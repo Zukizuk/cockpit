@@ -129,7 +129,20 @@ const BOARD_NOTE =
   'x, y, text }, every place a fraction from 0 to 1 of the picture\'s width and height (0,0 its top-left), each with ' +
   'an optional color (red, yellow, green, blue, white or black; red if not given). Look at the picture first (read() ' +
   'gives its file path: open it with your Read tool) so the marks land on what you mean; blur hides a name, number ' +
-  'or face before the user shares it.'
+  'or face before the user shares it. ' +
+  'Drawings: the user draws on the board itself (pen lines, boxes and text, behind the cards), and the board lists ' +
+  'what is drawn on the space shown in drawings, in the order drawn. Each has a ref (d1, d2: it stays the same), kind ' +
+  '(pen, box, text), color, and shape: loop (a closed pen stroke), line (an open one), box or text; text says the ' +
+  'words; bounds is where it lies (x, y, w, h); around lists the cards inside a loop or box; a line says from and to, ' +
+  'the card nearest each end; near is the card nearest one that names none. A drawing in the user\'s hand says ' +
+  'selected, and one you drew says madeBy: "Claude". Only cards you can see are named. Use it to learn what the user ' +
+  'circled or labelled ("these three", "this one"). You can draw too, on the space shown: Board\'s draw(spec) with ' +
+  '{ shape: "box", around: [cards] } (a box round them), { shape: "line", from: card, to: card } (a straight line ' +
+  'between them) or { shape: "text", text, at: card, side?: "above" | "below" | "left" | "right" } (words beside a card, ' +
+  'above if no side); each may give color (ink, red, orange, green or blue). It returns the new drawing\'s ref. Use text ' +
+  'for a short label, not for content to keep: that is a sticky note. eraseDrawing(ref) takes a drawing off (it waits ' +
+  'for the user\'s Allow). drawingToSection(ref, title?) turns a loop or box with cards in it into a section round ' +
+  'those cards, and the drawing is gone.'
 
 export const TOOLS = [
   {

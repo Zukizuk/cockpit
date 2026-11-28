@@ -548,14 +548,19 @@ export interface BoardLink {
 
 export type DrawColor = 'ink' | 'red' | 'orange' | 'green' | 'blue'
 
-/** A pen stroke or a box drawn on the board itself (flow coordinates), shown only in the space it was drawn in. */
+/** A pen stroke, a box or some text drawn on the board itself (flow coordinates), shown only in the space it was drawn in. */
 export interface Drawing {
   id: string
-  kind: 'pen' | 'box'
+  kind: 'pen' | 'box' | 'text'
   space: string
   color: DrawColor
   points?: [number, number][]
   rect?: { x: number; y: number; w: number; h: number }
+  /** A text: where its top-left is, and the words (line breaks kept). */
+  at?: { x: number; y: number }
+  text?: string
+  /** Drawn by Claude, as with a card. */
+  madeBy?: 'Claude'
 }
 
 export interface Board {

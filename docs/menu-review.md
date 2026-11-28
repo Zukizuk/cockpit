@@ -125,6 +125,18 @@ Each line is **Keep**, **More** (moved under the More submenu), **Cut**, or **Fi
 | Label, Point the other way, Dashed / Solid, Remove | **Keep** |
 | Arrowheads at both ends, Plain line | **Merge** into one "Arrowheads ▸ One end / Both ends / None" |
 
+## 10b. Drawing (right-click on a drawing's line)
+
+Added 28 Nov. It acts on every drawing picked ("Remove these N" when more than one).
+
+| Item | Shown |
+|---|---|
+| The five colours, in one row (the current one ticked) | Always |
+| Make a section of the N cards in it | Only for one closed shape (a loop or a box) with cards inside |
+| Edit the text | Only for one text |
+| Duplicate, Copy as a picture | Always |
+| Remove | Always, last, with Del shown |
+
 ## 11. Bugs found on the way
 
 - **Right-click inside a text box blocks Cut, Copy and Paste.** That covers a note you're typing in, a table cell, and an

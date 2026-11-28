@@ -1791,3 +1791,25 @@ test('drawings: kept with the board in their space; bad kinds, colours and numbe
   fs.writeFileSync(file, JSON.stringify({ cards: [], viewport: null }))
   assert.deepEqual(readBoard().drawings, [])
 })
+
+test('drawings: a text is kept with its words and place; one with no words, no place or a bad place is dropped', async () => {
+  const { readBoard, saveBoard } = await import('../server/lib/board.js')
+  const long = 'x'.repeat(2500)
+  saveBoard({
+    cards: [],
+    viewport: null,
+    drawings: [
+      { id: 't1', kind: 'text', space: 'main', color: 'green', at: { x: 10.04, y: 20.06 }, text: 'Plan A\r\nstill open', madeBy: 'Claude' },
+      { id: 't2', kind: 'text', space: 'main', color: 'red', at: { x: 1, y: 1 }, text: '   ' },
+      { id: 't3', kind: 'text', space: 'main', color: 'red', at: { x: 'a', y: 1 }, text: 'no place' },
+      { id: 't4', kind: 'text', space: 'main', color: 'red', text: 'no place at all' },
+      { id: 't5', kind: 'text', space: 'main', color: 'red', at: { x: 1, y: 1 }, text: long },
+      { id: 't6', kind: 'pen', space: 'main', color: 'blue', points: [[1, 1], [2, 2]], madeBy: 'someone' },
+    ],
+  })
+  const got = readBoard().drawings
+  assert.deepEqual(got.map(d => d.id), ['t1', 't5', 't6'])
+  assert.deepEqual(got[0], { id: 't1', kind: 'text', space: 'main', color: 'green', at: { x: 10, y: 20.1 }, text: 'Plan A\nstill open', madeBy: 'Claude' })
+  assert.equal(got[1].text.length, 2000, 'a text is cut to 2,000 characters')
+  assert.equal(got[2].madeBy, undefined, 'only Claude is a maker')
+})

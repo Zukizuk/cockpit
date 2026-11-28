@@ -4,6 +4,15 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- Pick a drawing. Click a line (a box's outline, or a text's words) on the board and it gets a dashed outline. Drag it to move it, Shift+click to pick several, Delete to take it off. Right-click for its colour, Duplicate and "Copy as a picture", which puts a PNG on the clipboard (Ctrl+C does it too). Each is one Undo.
+- Text on the board. In draw mode the new Text tool (or T) writes words straight on the board, for labelling an area or a group; double-click one to write it again. It moves, takes colours and copies like any drawing, and the eraser takes it.
+- Draw a loop or a box round some cards and a small "Make a section of these cards" appears; click it and they are in a section (the loop goes, in one Undo). Right-click a loop any time later for the same.
+- Claude sees what you have drawn: a loop round three cards is "these three". It can draw a box round cards, a line between two, or a label beside one, and make a section from a loop. Taking a drawing off waits for your Allow.
+
+**Improved**
+- The eraser takes out a text it touches, and Undo covers every one of these changes.
+
 **Fixed**
 - If Cockpit has gone missing from Settings > Apps, an update puts it back, so you can uninstall it from there again.
 

@@ -1,76 +1,317 @@
-// Drawing on the board itself: freehand lines and boxes around and between the cards (pictures have their own editor,
-// views/ImageEditor). The drawings live in flow coordinates, so they pan and zoom with the board, and each shows only in
-// the space it was drawn in. Behind the cards (ViewportPortal, under the nodes); while draw mode is on, a clear sheet
-// over the board takes the mouse, so a drag draws instead of moving a card.
-import { useRef, useState } from 'react'
+// Drawing on the board itself: freehand lines, boxes and words around and between the cards (pictures have their own
+// editor, views/ImageEditor). The drawings live in flow coordinates, so they pan and zoom with the board, and each shows
+// only in the space it was drawn in. Behind the cards (ViewportPortal, under the nodes); while draw mode is on, a clear
+// sheet over the board takes the mouse, so a drag draws instead of moving a card. Outside draw mode a drawing is picked
+// by a click on it (DrawPick), moved by a drag, and written again by a double-click (a text).
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
-import { Check, Eraser, Pencil, Square } from 'lucide-react'
+import { Check, Eraser, Pencil, Square, Type, X } from 'lucide-react'
 import { useBoard } from './board'
 import type { DrawColor, Drawing } from './api'
+import { onEvent } from './lib'
+import { copyPng } from './lib/markup'
+import { TEXT_LINE, TEXT_MAX, TEXT_SIZE, WIDTH, boundsOf, touches, unionOf, type Pt, type Rect } from './drawGeo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-type Pt = [number, number]
-type Tool = 'pen' | 'box' | 'eraser'
+export { touches } from './drawGeo'
+type Tool = 'pen' | 'box' | 'text' | 'eraser'
 
 export const DRAW_COLORS: DrawColor[] = ['ink', 'red', 'orange', 'green', 'blue']
-const WIDTH = 3 // flow pixels: 3 on screen at 100%, bigger or smaller with the board
 const THIN = 2 // a stroke point closer than this to the last one adds nothing
-const REACH = 6 // screen pixels the eraser reaches round the line
+const REACH = 6 // screen pixels a click or the eraser reaches round the line
+const SECTION_OFFER_MS = 8000 // how long "Make a section of these cards" waits by a finished loop
 
 /** The colour as the theme has it (styles.css), so it reads on the dark board and the light one. */
-const inkOf = (c: DrawColor) => `var(--draw-${c})`
+export const inkOf = (c: DrawColor) => `var(--draw-${c})`
 
 /** The path of a stroke; one point is a dot (a zero-length line with round caps). */
 const pathOf = (pts: Pt[]) => (pts.length === 1 ? `M${pts[0][0]} ${pts[0][1]}l0 0` : pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(''))
 
-function Shape({ d }: { d: Pick<Drawing, 'kind' | 'color' | 'points' | 'rect'> }) {
+/** The baseline of a text's first line, below its top: a line is 1.3 times the size tall, the letters sit in it. */
+const BASE = 0.95 * TEXT_SIZE
+
+function Words({ d }: { d: Pick<Drawing, 'color' | 'at' | 'text'> }) {
+  if (!d.at) return null
+  const lines = (d.text ?? '').split('\n')
+  return (
+    <text xmlSpace="preserve" style={{ fill: inkOf(d.color), stroke: 'none', fontSize: TEXT_SIZE, fontFamily: 'var(--font-sans)', whiteSpace: 'pre' }}>
+      {lines.map((l, i) => (
+        <tspan key={i} x={d.at!.x} y={d.at!.y + BASE + i * TEXT_LINE * TEXT_SIZE}>
+          {l || ' '}
+        </tspan>
+      ))}
+    </text>
+  )
+}
+
+function Shape({ d }: { d: Pick<Drawing, 'kind' | 'color' | 'points' | 'rect' | 'at' | 'text'> }) {
   const style = { stroke: inkOf(d.color) }
+  if (d.kind === 'text') return <Words d={d} />
   if (d.kind === 'box' && d.rect) return <rect x={d.rect.x} y={d.rect.y} width={d.rect.w} height={d.rect.h} rx={8} style={style} />
   return d.points ? <path d={pathOf(d.points)} style={style} /> : null
 }
 
 const SHAPES = { fill: 'none', strokeWidth: WIDTH, strokeLinecap: 'round', strokeLinejoin: 'round', overflow: 'visible' } as const
 
-/** The drawings of the space shown, under the cards. Inside <ReactFlow>. */
+// ---- the text being written (kept outside React so a click that starts another can finish this one first) --------
+type Edit = { id?: string; at: { x: number; y: number }; color: DrawColor; text: string; stamp: number }
+let editing: Edit | null = null
+let finishEditing: (() => void) | null = null
+const editWatchers = new Set<() => void>()
+const setEditing = (e: Edit | null) => {
+  editing = e
+  editWatchers.forEach(f => f())
+}
+/** Opens the text box at a spot on the board (a new text), or on a text that is there already. */
+export function openTextEdit(e: Omit<Edit, 'stamp'>) {
+  finishEditing?.() // what was being written is kept first
+  setEditing({ ...e, stamp: Date.now() + Math.random() })
+}
+const useEditing = () => useSyncExternalStore(cb => (editWatchers.add(cb), () => void editWatchers.delete(cb)), () => editing)
+
+/** The drawings of the space shown, under the cards, and a dashed line round the ones picked. Inside <ReactFlow>. */
 export function Drawings() {
   const board = useBoard()
+  const writing = useEditing()
   const here = board.drawings.filter(d => d.space === board.space)
   if (!here.length) return null
+  const picked = new Set(board.pickedDrawings)
   return (
     <ViewportPortal>
       {/* z-index -1: behind the arrows and the cards, inside the board's own layer */}
       <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: -1 }} aria-hidden data-testid="drawings">
-        {here.map(d => (
-          <Shape key={d.id} d={d} />
-        ))}
+        {here.map(d => (d.id === writing?.id ? null : <Shape key={d.id} d={d} />))}
+        <g data-testid="draw-outlines">
+          {here
+            .filter(d => picked.has(d.id))
+            .map(d => {
+              const b = boundsOf(d)
+              const pad = 6
+              return <rect key={d.id} className="draw-outline" data-draw={d.id} x={b.x - pad} y={b.y - pad} width={b.w + pad * 2} height={b.h + pad * 2} rx={6} />
+            })}
+        </g>
       </svg>
     </ViewportPortal>
   )
 }
 
-/** How far a point is from a segment. */
-function nearSegment(p: Pt, a: Pt, b: Pt) {
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const len = dx * dx + dy * dy
-  const t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0
-  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+/** The drawing under a spot on the board (the one on top of any others), if one is there. */
+export function drawingAt(drawings: Drawing[], space: string, p: Pt, zoom: number) {
+  return [...drawings].reverse().find(d => d.space === space && touches(d, p, REACH / zoom))
 }
 
-/** Is the point on the drawing's line, give or take `reach` (flow pixels)? A box is its outline, not its inside. */
-export function touches(d: Drawing, p: Pt, reach: number) {
-  const slack = reach + WIDTH / 2
-  if (d.kind === 'box' && d.rect) {
-    const { x, y, w, h } = d.rect
-    const inOuter = p[0] >= x - slack && p[0] <= x + w + slack && p[1] >= y - slack && p[1] <= y + h + slack
-    const inInner = p[0] > x + slack && p[0] < x + w - slack && p[1] > y + slack && p[1] < y + h - slack
-    return inOuter && !inInner
-  }
-  const pts = d.points ?? []
-  if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= slack
-  return pts.some((a, i) => i > 0 && nearSegment(p, pts[i - 1], a) <= slack)
+/**
+ * Outside draw mode: a click on a drawing's line (on empty board: a card on top wins) picks it, Shift or Ctrl adds or
+ * takes it off the pick, a drag moves what's picked, a double-click on a text writes it again. The pointer is caught on
+ * the way down to the board, before React Flow's own (which would start a selection box or deselect), only when it is
+ * on a drawing. Right-click and the keys are in App.
+ */
+export function DrawPick() {
+  const board = useBoard()
+  const rf = useReactFlow()
+  const live = useRef(board)
+  live.current = board
+  useEffect(() => {
+    const el = document.querySelector('.board')
+    if (!el) return
+    let swallow = false // this gesture is on a drawing: its mouse events and click are ours
+    let drag: { ids: string[]; at: Pt; from: { x: number; y: number }; moved: boolean; solo: string } | null = null
+    const flow = (e: MouseEvent) => {
+      const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+      return [p.x, p.y] as Pt
+    }
+    const onPane = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('.react-flow__pane')
+    const hit = (e: MouseEvent) => (onPane(e) ? drawingAt(live.current.drawings, live.current.space, flow(e), rf.getZoom()) : undefined)
+    const down = (e: PointerEvent) => {
+      swallow = false
+      const b = live.current
+      if (e.button !== 0 || b.drawing) return
+      const d = hit(e)
+      if (!d) {
+        // empty board: nothing is picked any more (Shift keeps the pick, as it does for cards)
+        if (b.pickedDrawings.length && onPane(e) && !(e.shiftKey || e.ctrlKey || e.metaKey)) b.pickDrawings([])
+        return
+      }
+      swallow = true
+      e.stopPropagation()
+      ;(document.activeElement as HTMLElement | null)?.blur() // typing in a note stops: the keys are for the drawing now
+      const add = e.shiftKey || e.ctrlKey || e.metaKey
+      let ids = b.pickedDrawings
+      if (add) {
+        ids = ids.includes(d.id) ? ids.filter(i => i !== d.id) : [...ids, d.id]
+        b.pickDrawings(ids)
+        if (!ids.includes(d.id)) return // taken off the pick: no drag
+      } else if (!ids.includes(d.id)) {
+        ids = [d.id]
+        b.pickDrawings(ids)
+      }
+      drag = { ids, at: flow(e), from: { x: e.clientX, y: e.clientY }, moved: false, solo: add ? '' : d.id }
+      addEventListener('pointermove', move)
+      addEventListener('pointerup', up)
+      addEventListener('pointercancel', up)
+    }
+    const move = (e: PointerEvent) => {
+      if (!drag) return
+      if (!drag.moved && Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 3) return
+      const p = flow(e)
+      // one Undo for the whole drag: the first step is remembered, the rest are the same
+      live.current.moveDrawings(drag.ids, p[0] - drag.at[0], p[1] - drag.at[1], drag.moved)
+      drag.at = p
+      drag.moved = true
+    }
+    const up = () => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+      // a click on one of several picked narrows it to that one
+      if (drag && !drag.moved && drag.solo && drag.ids.length > 1) live.current.pickDrawings([drag.solo])
+      drag = null
+    }
+    // (the mouse events that follow a pointer on a drawing, and the click, don't reach the board either)
+    const mouse = (e: Event) => {
+      if (swallow) e.stopPropagation()
+    }
+    const click = (e: Event) => {
+      if (!swallow) return
+      swallow = false
+      e.stopPropagation()
+    }
+    const dbl = (e: Event) => {
+      const d = hit(e as MouseEvent)
+      if (!d || d.kind !== 'text' || !d.at) return
+      e.stopPropagation() // (React Flow zooms in on a double-click on the board)
+      openTextEdit({ id: d.id, at: d.at, color: d.color, text: d.text ?? '' })
+    }
+    el.addEventListener('pointerdown', down as EventListener, true)
+    el.addEventListener('mousedown', mouse, true)
+    el.addEventListener('mouseup', mouse, true)
+    el.addEventListener('click', click, true)
+    el.addEventListener('dblclick', dbl, true)
+    return () => {
+      el.removeEventListener('pointerdown', down as EventListener, true)
+      el.removeEventListener('mousedown', mouse, true)
+      el.removeEventListener('mouseup', mouse, true)
+      el.removeEventListener('click', click, true)
+      el.removeEventListener('dblclick', dbl, true)
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+    }
+  }, [rf])
+  return null
 }
+
+/** The box where a text is written: over the board, where the words will be, as big as they will be. */
+export function DrawText() {
+  const board = useBoard()
+  const edit = useEditing()
+  const [x, y, zoom] = useStore(s => s.transform)
+  const box = useRef<HTMLTextAreaElement>(null)
+  // what's written is kept when the box is left (a click elsewhere, Esc, or another text started); once
+  const finish = () => {
+    if (!edit || editing?.stamp !== edit.stamp) return
+    const text = (box.current?.value ?? edit.text).replace(/\s+$/, '').slice(0, TEXT_MAX)
+    setEditing(null)
+    finishEditing = null
+    if (edit.id) {
+      if (text !== edit.text) board.setDrawingText(edit.id, text)
+    } else if (text.trim()) board.addDrawing({ kind: 'text', color: edit.color, at: edit.at, text })
+  }
+  useEffect(() => {
+    finishEditing = edit ? finish : null
+    return () => {
+      finishEditing = null
+    }
+  })
+  useEffect(() => {
+    if (!edit) return
+    const t = setTimeout(() => {
+      box.current?.focus()
+      box.current?.setSelectionRange(box.current.value.length, box.current.value.length)
+    }, 40)
+    return () => clearTimeout(t)
+  }, [edit?.stamp]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!edit) return null
+  return (
+    <textarea
+      key={edit.stamp}
+      ref={box}
+      data-testid="draw-text"
+      aria-label="Text on the board"
+      className="draw-text"
+      defaultValue={edit.text}
+      rows={Math.max(1, edit.text.split('\n').length)}
+      spellCheck={false}
+      maxLength={TEXT_MAX}
+      style={{ left: edit.at.x * zoom + x, top: edit.at.y * zoom + y, color: inkOf(edit.color), fontSize: TEXT_SIZE * zoom, lineHeight: TEXT_LINE }}
+      onBlur={finish}
+      onKeyDown={e => {
+        e.stopPropagation()
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          finish()
+        }
+      }}
+      onPointerDown={e => e.stopPropagation()}
+    />
+  )
+}
+
+// ---- a picture of drawings, for the clipboard -------------------------------------------------------------------
+const xml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
+
+/** Any CSS colour (the theme's oklch ones) as the plain rgb a picture file can have. */
+function rgbOf(css: string) {
+  const c = document.createElement('canvas')
+  c.width = c.height = 1
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  g.fillStyle = css
+  g.fillRect(0, 0, 1, 1)
+  const [r, gr, b] = g.getImageData(0, 0, 1, 1).data
+  return `rgb(${r},${gr},${b})`
+}
+
+/** The drawings as a PNG: 2x, on the board's background colour, 16 px of margin round. */
+async function pictureOf(list: Drawing[]): Promise<Blob> {
+  const root = getComputedStyle(document.documentElement)
+  const ink = (c: DrawColor) => rgbOf(root.getPropertyValue(`--draw-${c}`).trim() || '#888')
+  const bg = rgbOf(root.getPropertyValue('--background').trim() || '#000')
+  const font = xml(getComputedStyle(document.body).fontFamily || 'sans-serif')
+  const MARGIN = 16
+  const edge = unionOf(list.map(boundsOf))
+  const b = { x: edge.x - WIDTH / 2, y: edge.y - WIDTH / 2, w: edge.w + WIDTH, h: edge.h + WIDTH }
+  const w = Math.ceil(b.w) + MARGIN * 2
+  const h = Math.ceil(b.h) + MARGIN * 2
+  const scale = Math.min(2, 8000 / Math.max(w, h))
+  const parts = list.map(d => {
+    const c = ink(d.color)
+    if (d.kind === 'text' && d.at) {
+      const lines = (d.text ?? '').split('\n')
+      const tspans = lines.map((l, i) => `<tspan x="${d.at!.x}" y="${d.at!.y + BASE + i * TEXT_LINE * TEXT_SIZE}">${xml(l) || ' '}</tspan>`).join('')
+      return `<text xml:space="preserve" fill="${c}" font-size="${TEXT_SIZE}" font-family="${font}">${tspans}</text>`
+    }
+    const line = `fill="none" stroke="${c}" stroke-width="${WIDTH}" stroke-linecap="round" stroke-linejoin="round"`
+    if (d.kind === 'box' && d.rect) return `<rect x="${d.rect.x}" y="${d.rect.y}" width="${d.rect.w}" height="${d.rect.h}" rx="8" ${line}/>`
+    return `<path d="${pathOf(d.points ?? [])}" ${line}/>`
+  })
+  const vb = `${b.x - MARGIN} ${b.y - MARGIN} ${w} ${h}`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w * scale)}" height="${Math.round(h * scale)}" viewBox="${vb}"><rect x="${b.x - MARGIN}" y="${b.y - MARGIN}" width="${w}" height="${h}" fill="${bg}"/>${parts.join('')}</svg>`
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image()
+    i.onload = () => resolve(i)
+    i.onerror = () => reject(new Error("Couldn't copy the drawing"))
+    i.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(w * scale)
+  canvas.height = Math.round(h * scale)
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Couldn't copy the drawing"))), 'image/png'))
+}
+
+/** The drawings on the clipboard as a picture, to paste into a chat or a document. Start it from the click itself. */
+export const copyDrawings = (list: Drawing[]) => copyPng(pictureOf(list))
 
 /** A box from the corner where the drag began to where it is now, whichever way it went. */
 const boxOf = (a: Pt, b: Pt) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) })
@@ -84,9 +325,22 @@ export function DrawTools() {
   const [tool, setTool] = useState<Tool>('pen')
   const [color, setColor] = useState<DrawColor>('ink')
   const [draft, setDraft] = useState<Draft | null>(null)
+  // a loop or box just finished round cards: the offer to make a section of them, by its end
+  const [offer, setOffer] = useState<{ id: string; cards: number; at: Pt; edge: Rect } | null>(null)
   const draftRef = useRef<Draft | null>(null)
   const rubbing = useRef(false)
   const [x, y, zoom] = useStore(s => s.transform)
+  // T picks the text tool (App passes the key on while drawing)
+  useEffect(() => onEvent('draw-tool', (t: Tool) => setTool(t)), [])
+  // the offer goes after a few seconds, with Done or Esc (draw mode ending), and when another stroke starts
+  useEffect(() => {
+    if (!offer) return
+    const t = setTimeout(() => setOffer(null), SECTION_OFFER_MS)
+    return () => clearTimeout(t)
+  }, [offer])
+  useEffect(() => {
+    if (!board.drawing) setOffer(null)
+  }, [board.drawing])
   if (!board.drawing) return null
 
   const at = (e: React.PointerEvent): Pt => {
@@ -107,12 +361,14 @@ export function DrawTools() {
 
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0) return
+    setOffer(null)
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = at(e)
     if (tool === 'eraser') {
       rubbing.current = false
       rub(p)
-    } else keep(tool === 'pen' ? { kind: 'pen', points: [p] } : { kind: 'box', from: p, to: p })
+    } else if (tool === 'text') openTextEdit({ at: { x: p[0], y: p[1] }, color, text: '' })
+    else keep(tool === 'pen' ? { kind: 'pen', points: [p] } : { kind: 'box', from: p, to: p })
   }
   const move = (e: React.PointerEvent) => {
     const p = at(e)
@@ -131,16 +387,23 @@ export function DrawTools() {
     const d = draftRef.current
     keep(null)
     if (!d) return
+    let made: Omit<Drawing, 'id' | 'space'> | null = null
+    let end = at(e)
     if (d.kind === 'pen') {
       // the end of the stroke is where the mouse was let go
-      const end = at(e)
       const last = d.points[d.points.length - 1]
-      board.addDrawing({ kind: 'pen', color, points: end[0] === last[0] && end[1] === last[1] ? d.points : [...d.points, end] })
+      made = { kind: 'pen', color, points: end[0] === last[0] && end[1] === last[1] ? d.points : [...d.points, end] }
     } else {
       const rect = boxOf(d.from, d.to)
       // a click with no drag isn't a box
-      if (rect.w >= 3 || rect.h >= 3) board.addDrawing({ kind: 'box', color, rect })
+      if (rect.w >= 3 || rect.h >= 3) made = { kind: 'box', color, rect }
+      end = d.to
     }
+    if (!made) return
+    const id = board.addDrawing(made)
+    // a closed shape with cards in it: offer to make them a section
+    const cards = board.cardsIn(made, zoom)
+    if (cards.length) setOffer({ id, cards: cards.length, at: end, edge: boundsOf(made) })
   }
   // the wheel still moves around the board (the sheet is over it, so it's passed on)
   const wheel = (e: React.WheelEvent) => rf.setViewport({ x: x - e.deltaX, y: y - e.deltaY, zoom })
@@ -148,14 +411,18 @@ export function DrawTools() {
   const tools: { id: Tool; label: string; icon: typeof Pencil }[] = [
     { id: 'pen', label: 'Pen', icon: Pencil },
     { id: 'box', label: 'Box', icon: Square },
+    { id: 'text', label: 'Text', icon: Type },
     { id: 'eraser', label: 'Eraser', icon: Eraser },
   ]
+  // the offer sits by the end of the shape, just above it (below if there is no room), so it covers none of what's inside
+  const above = offer ? offer.edge.y * zoom + y - 44 : 0
+  const pill = offer && { left: Math.max(8, Math.min(innerWidth - 300, offer.at[0] * zoom + x)), top: above >= 8 ? above : Math.min(innerHeight - 120, (offer.edge.y + offer.edge.h) * zoom + y + 10) }
   return (
     <>
       <div
         data-testid="draw-sheet"
         className="draw-sheet"
-        style={{ cursor: tool === 'eraser' ? 'cell' : 'crosshair' }}
+        style={{ cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair' }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -170,6 +437,24 @@ export function DrawTools() {
           </svg>
         )}
       </div>
+      {offer && pill && (
+        <div className="draw-offer glass" style={pill} data-testid="draw-offer">
+          <button
+            type="button"
+            className="draw-offer-go"
+            onClick={() => {
+              setOffer(null)
+              board.drawingToSection(offer.id)
+              board.setDrawing(false)
+            }}
+          >
+            Make a section of {offer.cards === 1 ? 'this card' : `these ${offer.cards} cards`}
+          </button>
+          <button type="button" aria-label="Dismiss" className="draw-offer-x" onClick={() => setOffer(null)}>
+            <X className="size-[13px]" strokeWidth={2} />
+          </button>
+        </div>
+      )}
       <div className="draw-strip glass" role="toolbar" aria-label="Draw">
         {tools.map(t => (
           <Tooltip key={t.id}>
@@ -180,6 +465,7 @@ export function DrawTools() {
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={8}>
               {t.label}
+              {t.id === 'text' && <span className="ml-2 opacity-60">T</span>}
             </TooltipContent>
           </Tooltip>
         ))}

@@ -144,5 +144,10 @@ export function copyImage(src: string) {
         c.toBlob(b => (b ? resolve(b) : reject(new Error("Couldn't copy the picture"))), 'image/png')
       }),
   )
+  return copyPng(png)
+}
+
+/** A PNG (made as a promise, so the write can start while the click still counts) on the clipboard. */
+export function copyPng(png: Promise<Blob>) {
   return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }

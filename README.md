@@ -55,7 +55,8 @@ Windows may warn that the installer is from an unknown publisher: the release is
   arrows between them, and adds tasks, notes, links and snippets; anything it takes away waits for your Allow. It sees only what you share:
   cards you select or share (right-click: Share with agents) and shared spaces. A card or space kept private never
   shows. Settings → Agents sets this per agent and lists what agents looked at. While Claude is at work, a frame round
-  each card it reads or changes says so.
+  each card it reads or changes says so. It also sees what you have drawn on the board (a loop round three cards is
+  "these three") and can draw a box round cards, a line between two, or a label beside one.
 - **Bring in files from Windows.** Right-click files or folders in Explorer and choose **Send to → Cockpit**, or
   pick **Choose files…** in the + box for Windows' own Open dialog. A folder becomes a card with its files as a tree.
   Something sent while Cockpit is closed is there when you open it.
@@ -77,6 +78,11 @@ Windows may warn that the installer is from an unknown publisher: the release is
   for heads, dashes and which way it points.
 - **Sections**: a titled area that the cards in it move with. Right-click the board for one, or select cards and
   press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>G</kbd>.
+- **Drawing on the board** (<kbd>B</kbd>): a pen, boxes, words (the Text tool, <kbd>T</kbd>) and an eraser, in five
+  colours, behind the cards, one set per space. Outside draw mode, click a drawing to pick it (Shift adds more), drag
+  it, <kbd>Delete</kbd> it, or right-click for its colour, Duplicate and **Copy as a picture** (also <kbd>Ctrl</kbd>
+  <kbd>C</kbd>). Double-click a text to write it again. Draw a loop or box round some cards and Cockpit offers to
+  make a section of them.
 - **Tuck away and the shelf**: tuck a card or section away as a tab at the top for now, or put it on the shelf
   (bottom-left corner) for a week or two, until a day you pick: on that day it comes back to the tabs at the top.
 - **Pages that remember**: a page on the board (one Claude makes, a drawing from a chat, any HTML file) keeps what

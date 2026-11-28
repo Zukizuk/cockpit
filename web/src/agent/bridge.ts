@@ -50,6 +50,7 @@ function needsAllow(component: string, action: string, args: unknown[] | undefin
   if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${where}`
   if (component === 'board' && action === 'removeSection')
     return `remove the section "${arg}"${args?.[1] === true || String(args?.[1]) === 'true' ? ' and everything in it' : ' (its cards stay)'}`
+  if (component === 'board' && action === 'eraseDrawing') return `erase the drawing ${arg}`
   if (component !== 'card') return null
   if (action === 'setRows') return `replace everything in the table "${String(label)}"`
   if (action === 'setText') return `rewrite the note "${String(label)}"`
@@ -128,9 +129,19 @@ export function startAgentBridge(asker: Ask) {
     const steps = (input as { steps?: { args?: unknown[] }[] } | null)?.steps
     if (!Array.isArray(steps)) return input
     const isRef = (v: unknown) => typeof v === 'string' && /^c\d+$/.test(v)
-    if (!steps.some(s => Array.isArray(s?.args) && s.args.flat().some(isRef))) return input
+    // (a drawing's spec is an object: the cards it names are in around, from, to and at)
+    const NAMING = ['around', 'from', 'to', 'at']
+    const naming = (v: unknown): boolean => (Array.isArray(v) ? v.some(naming) : isRef(v) || (!!v && typeof v === 'object' && NAMING.some(k => naming((v as Record<string, unknown>)[k]))))
+    if (!steps.some(s => Array.isArray(s?.args) && s.args.some(naming))) return input
     const label = new Map((agent.snapshot() as { ref?: string; label?: string }[]).filter(c => c.ref && c.label).map(c => [c.ref!, c.label!]))
-    const swap = (v: unknown): unknown => (Array.isArray(v) ? v.map(swap) : isRef(v) && label.has(v as string) ? label.get(v as string) : v)
+    const swap = (v: unknown): unknown =>
+      Array.isArray(v)
+        ? v.map(swap)
+        : isRef(v) && label.has(v as string)
+          ? label.get(v as string)
+          : v && typeof v === 'object'
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.includes(k) ? swap(x) : x]))
+            : v
     return { ...(input as object), steps: steps.map(s => (Array.isArray(s?.args) ? { ...s, args: s.args.map(swap) } : s)) }
   }
   /** A step the app refused because nobody pressed Allow: says so, and why, instead of only "refused". */

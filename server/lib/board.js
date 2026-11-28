@@ -74,11 +74,12 @@ export function linksOf(list, cardIds) {
   return out
 }
 
-// Pen strokes and boxes drawn on the board itself, each in the space it was drawn in.
+// Pen strokes, boxes and text drawn on the board itself, each in the space it was drawn in.
 const MAX_DRAWINGS = 1000
 const MAX_POINTS = 2000
+const MAX_TEXT = 2000
 export const DRAW_COLORS = ['ink', 'red', 'orange', 'green', 'blue']
-const DRAW_KINDS = new Set(['pen', 'box'])
+const DRAW_KINDS = new Set(['pen', 'box', 'text'])
 const round1 = n => Math.round(n * 10) / 10
 
 /** The drawings as saved: known kinds only, numbers rounded, a stroke cut to its first points, a space that's gone drops its drawings. */
@@ -93,19 +94,26 @@ export function drawingsOf(list, spaceIds) {
     // an unknown colour is ink rather than a lost drawing
     const color = DRAW_COLORS.includes(d.color) ? d.color : DRAW_COLORS[0]
     const id = d.id.slice(0, 80)
-    if (d.kind === 'pen') {
+    const made = d.madeBy === 'Claude' ? { madeBy: 'Claude' } : {}
+    if (d.kind === 'text') {
+      const text = typeof d.text === 'string' ? d.text.replace(/\r\n?/g, '\n').slice(0, MAX_TEXT) : ''
+      const at = d.at
+      if (!text.trim() || !at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) continue
+      seen.add(id)
+      out.push({ id, kind: 'text', space, color, at: { x: round1(at.x), y: round1(at.y) }, text, ...made })
+    } else if (d.kind === 'pen') {
       const points = (Array.isArray(d.points) ? d.points : [])
         .filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
         .slice(0, MAX_POINTS)
         .map(p => [round1(p[0]), round1(p[1])])
       if (!points.length) continue
       seen.add(id)
-      out.push({ id, kind: 'pen', space, color, points })
+      out.push({ id, kind: 'pen', space, color, points, ...made })
     } else {
       const r = d.rect
       if (!r || ![r.x, r.y, r.w, r.h].every(Number.isFinite)) continue
       seen.add(id)
-      out.push({ id, kind: 'box', space, color, rect: { x: round1(r.x), y: round1(r.y), w: round1(Math.abs(r.w)), h: round1(Math.abs(r.h)) } })
+      out.push({ id, kind: 'box', space, color, rect: { x: round1(r.x), y: round1(r.y), w: round1(Math.abs(r.w)), h: round1(Math.abs(r.h)) }, ...made })
     }
   }
   return out

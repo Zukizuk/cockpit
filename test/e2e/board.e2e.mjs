@@ -1727,3 +1727,365 @@ test('while Focus is on: no Focus, Lock, Tuck or Shelf in a card menu, no Tidy o
   assert.ok(await until(async () => await card.isVisible()), 'Undo brings it back')
   await clearSelection()
 })
+
+// ---- drawings: picked, moved, written, made into sections, and seen and drawn by Claude (a space of their own) --------
+
+/** The drawings of the "Sketch" space, as saved (it saves a moment after a change). */
+const sketch = async () => {
+  const b = await api('/api/board')
+  const id = b.spaces.find(s => s.name === 'Sketch')?.id
+  return (b.drawings || []).filter(d => d.space === id)
+}
+const sketchCount = async n => (await until(async () => (await sketch()).length === n, 4000)) && (await sketch())
+const outlines = () => page.locator('[data-testid=draw-outlines] rect')
+/** A stroke made with the pen (draw mode is on): through these screen points. */
+const pen = async (...pts) => {
+  await page.mouse.move(...pts[0])
+  await page.mouse.down()
+  for (const p of pts.slice(1)) await page.mouse.move(p[0], p[1], { steps: 8 })
+  await page.mouse.up()
+}
+const undo = async () => {
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press('Control+z')
+}
+const drawMode = async () => {
+  await page.getByRole('button', { name: 'Draw', exact: true }).click()
+  await page.getByTestId('draw-sheet').waitFor()
+}
+const menuTexts = async menu => (await menu.locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
+
+test('drawings: a click picks one with a dashed outline, Delete takes it off, a drag moves it, the menu recolours and duplicates it, each one Undo', async () => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Sketch'] }] })
+  assert.equal(made.output.ok, true)
+  await page.waitForTimeout(600)
+  await drawMode()
+  await pen([400, 200], [500, 260], [600, 200])
+  await page.getByRole('button', { name: 'Box', exact: true }).click()
+  await pen([400, 350], [600, 430])
+  assert.ok(await sketchCount(2), 'a stroke and a box')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+
+  // a click on the stroke picks it: a dashed outline round it; a click on empty board lets go
+  await page.mouse.click(500, 260)
+  assert.ok(await until(async () => (await outlines().count()) === 1), 'one outline')
+  assert.notEqual(await outlines().first().evaluate(el => getComputedStyle(el).strokeDasharray), 'none', 'dashed')
+  await page.mouse.click(900, 600)
+  assert.ok(await until(async () => (await outlines().count()) === 0), 'empty board lets go')
+  // inside a box is empty board (only its outline is the drawing)
+  await page.mouse.click(500, 390)
+  await page.waitForTimeout(200)
+  assert.equal(await outlines().count(), 0, 'inside a box picks nothing')
+
+  // Delete takes it off, one Undo brings it back
+  await page.mouse.click(500, 260)
+  await page.keyboard.press('Delete')
+  assert.ok(await sketchCount(1), 'Delete took the stroke off')
+  await undo()
+  assert.ok(await sketchCount(2), 'Undo brings it back')
+
+  // a drag moves it (every point), as one Undo
+  const before = (await sketch()).find(d => d.kind === 'pen').points
+  await pen([500, 260], [500, 300], [500, 330])
+  const moved = await until(async () => {
+    const p = (await sketch()).find(d => d.kind === 'pen')?.points
+    return p && Math.abs(p[0][1] - before[0][1] - 70) < 3 && p
+  })
+  assert.ok(moved, 'the stroke moved down 70')
+  assert.equal(moved.length, before.length, 'with all its points')
+  assert.ok(Math.abs(moved[0][0] - before[0][0]) < 1, 'and not sideways')
+  await undo()
+  assert.ok(await until(async () => Math.abs((await sketch()).find(d => d.kind === 'pen').points[0][1] - before[0][1]) < 0.2), 'one Undo puts the whole drag back')
+
+  // Shift+click adds the box to the pick; the menu then acts on both
+  await page.mouse.click(500, 260)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(400, 390)
+  await page.keyboard.up('Shift')
+  assert.ok(await until(async () => (await outlines().count()) === 2), 'two picked')
+  await page.mouse.click(400, 390, { button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  assert.deepEqual(await menuTexts(menu), ['Duplicate', 'Copy as a picture', 'Remove these 2'], 'nothing that does not fit: no section, no text to edit')
+  await page.keyboard.press('Escape')
+
+  // the menu of the box alone: the five colours first (one ticked), then the rest
+  await page.mouse.click(900, 600)
+  await page.mouse.click(400, 390, { button: 'right' })
+  await menu.waitFor()
+  const swatches = menu.getByRole('group', { name: 'Colour' }).getByRole('menuitem')
+  assert.equal(await swatches.count(), 5)
+  assert.ok((await swatches.first().getAttribute('class')).includes('is-on'), 'ink is ticked')
+  assert.deepEqual((await menuTexts(menu)).slice(-3), ['Duplicate', 'Copy as a picture', 'Remove'])
+  assert.deepEqual(await wrapped(), [], 'no item wraps')
+  await menu.getByRole('menuitem', { name: 'Red', exact: true }).click()
+  assert.ok(await until(async () => (await sketch()).find(d => d.kind === 'box').color === 'red'), 'recoloured')
+
+  // Duplicate: the copy lands 24 down and right, picked; one Undo
+  const box = (await sketch()).find(d => d.kind === 'box')
+  await page.mouse.click(400, 390, { button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: /^Duplicate/ }).click()
+  const three = await sketchCount(3)
+  assert.ok(three, 'a copy')
+  const copy = three.find(d => d.kind === 'box' && d.id !== box.id)
+  assert.deepEqual(copy.rect, { ...box.rect, x: box.rect.x + 24, y: box.rect.y + 24 }, '24 px down and right')
+  assert.equal(copy.color, 'red')
+  assert.ok(await until(async () => (await outlines().count()) === 1 && (await outlines().first().getAttribute('data-draw')) === copy.id), 'the copy is the one picked')
+  await undo()
+  assert.ok(await sketchCount(2), 'one Undo takes the copy off')
+  // Ctrl+D does it from the keys
+  await page.mouse.click(400, 390)
+  await page.keyboard.press('Control+d')
+  assert.ok(await sketchCount(3), 'Ctrl+D copies')
+  await undo()
+  assert.ok(await sketchCount(2))
+
+  // Copy as a picture: a PNG on the clipboard, 2x with 16 px of margin, on the board's background
+  await page.mouse.click(900, 600)
+  await page.mouse.click(500, 260)
+  await page.mouse.click(500, 260, { button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: /^Copy as a picture/ }).click()
+  await page.getByText('Copied the drawing').waitFor()
+  const png = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    const bmp = await createImageBitmap(await item.getType('image/png'))
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const g = c.getContext('2d')
+    g.drawImage(bmp, 0, 0)
+    return { types: item.types, w: bmp.width, h: bmp.height, corner: [...g.getImageData(2, 2, 1, 1).data] }
+  })
+  assert.deepEqual(png.types, ['image/png'])
+  // the stroke is 200 wide and 60 tall, and its line 3 wide; 16 px of margin each side; at 2x
+  assert.ok(Math.abs(png.w - 2 * (203 + 32)) <= 4 && Math.abs(png.h - 2 * (63 + 32)) <= 4, `the picture's size: ${png.w} x ${png.h}`)
+  const bg = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 1
+    const g = c.getContext('2d', { willReadFrequently: true })
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--background').trim()
+    g.fillRect(0, 0, 1, 1)
+    return [...g.getImageData(0, 0, 1, 1).data]
+  })
+  assert.deepEqual(png.corner, bg, "on the board's own background colour")
+
+  // Esc lets go of the pick
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await outlines().count()) === 0), 'Esc lets go')
+})
+
+test('drawings: text is written in draw mode (T), written again by a double-click, moved, recoloured, and the eraser takes it', async () => {
+  const texts = async () => (await sketch()).filter(d => d.kind === 'text')
+  const box = page.getByTestId('draw-text')
+  await drawMode()
+  await page.keyboard.press('t')
+  assert.equal(await page.getByRole('button', { name: 'Text', exact: true }).getAttribute('aria-pressed'), 'true', 'T picks the Text tool')
+  await page.mouse.click(700, 500)
+  await box.waitFor()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('Plan A')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('still open')
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'detached' })
+  const one = await until(async () => (await texts()).length === 1 && (await texts())[0])
+  assert.ok(one, 'the text is kept')
+  assert.equal(one.text, 'Plan A\nstill open', 'the line break is kept')
+  assert.equal(one.color, 'ink')
+  // drawn in the board, behind the cards; Esc finished the text and stayed in draw mode
+  assert.equal(await page.locator('[data-testid=drawings] text').count(), 1)
+  assert.equal(await page.getByTestId('draw-sheet').count(), 1, 'still drawing')
+  // an empty text is dropped
+  await page.mouse.click(900, 560)
+  await box.waitFor()
+  await page.waitForTimeout(150) // (the box takes the cursor a moment after it opens)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  assert.equal((await texts()).length, 1, 'an empty text is dropped')
+  // a click elsewhere finishes a text, and starts the next one there
+  await page.mouse.click(900, 560)
+  await box.waitFor()
+  await page.waitForTimeout(150)
+  await page.keyboard.type('Two')
+  await page.mouse.click(1000, 620)
+  assert.ok(await until(async () => (await texts()).length === 2), 'a click elsewhere finished it')
+  await box.waitFor()
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+  assert.equal((await texts()).length, 2, 'the new one was empty and dropped')
+  // one Undo per text written
+  await undo()
+  assert.ok(await until(async () => (await texts()).length === 1), 'Undo takes the last text off')
+
+  // double-click it: written again in place; one Undo
+  const spot = { x: 730, y: 510 }
+  await page.mouse.dblclick(spot.x, spot.y)
+  await box.waitFor()
+  assert.equal(await box.inputValue(), 'Plan A\nstill open')
+  await page.waitForTimeout(100)
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('Plan B')
+  await page.mouse.click(1100, 300)
+  assert.ok(await until(async () => (await texts())[0]?.text === 'Plan B'), 'written again')
+  await undo()
+  assert.ok(await until(async () => (await texts())[0]?.text === 'Plan A\nstill open'), 'one Undo puts the words back')
+
+  // right-click it: Edit the text is there, and the colours work on it
+  await page.mouse.click(spot.x, spot.y, { button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  assert.deepEqual((await menuTexts(menu)).slice(-4), ['Edit the text', 'Duplicate', 'Copy as a picture', 'Remove'])
+  await menu.getByRole('menuitem', { name: 'Green', exact: true }).click()
+  assert.ok(await until(async () => (await texts())[0]?.color === 'green'), 'recoloured')
+  await page.mouse.click(spot.x, spot.y, { button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Edit the text' }).click()
+  await box.waitFor()
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'detached' })
+
+  // a drag moves it
+  const was = (await texts())[0].at
+  await pen([spot.x, spot.y], [spot.x + 40, spot.y + 40], [spot.x + 80, spot.y + 40])
+  assert.ok(await until(async () => Math.abs((await texts())[0].at.x - was.x - 80) < 3), 'moved')
+  await undo()
+  assert.ok(await until(async () => Math.abs((await texts())[0].at.x - was.x) < 0.2), 'one Undo puts it back')
+
+  // the eraser takes a text it touches
+  await drawMode()
+  await page.getByRole('button', { name: 'Eraser', exact: true }).click()
+  await page.mouse.click(spot.x, spot.y)
+  assert.ok(await until(async () => (await texts()).length === 0), 'the eraser took the text')
+  await page.keyboard.press('Escape')
+  await undo()
+  assert.ok(await until(async () => (await texts()).length === 1), 'Undo brings it back')
+})
+
+/** Where a card lies on screen. */
+const rectOf = title => page.locator('.react-flow__node', { hasText: title }).first().boundingBox()
+
+test('drawings: a loop round cards offers a section of them; it and the drawing going are one Undo; the menu offers it later', async () => {
+  for (const t of ['Loop A', 'Loop B', 'Loop C']) await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [t] }] })
+  await page.waitForTimeout(400)
+  // lined up as wanted: B right of A, C below A
+  await agent('act', { steps: [{ ref: 'Loop B', action: 'placeNextTo', args: ['Loop A', 'right'] }] })
+  await agent('act', { steps: [{ ref: 'Loop C', action: 'placeNextTo', args: ['Loop A', 'below'] }] })
+  await page.waitForTimeout(500)
+  await clearSelection() // (a new note has the cursor: a key would be typed into it)
+  await page.keyboard.press('0') // show everything
+  await page.waitForTimeout(800)
+  const a = await rectOf('Loop A')
+  const b = await rectOf('Loop B')
+  const c = await rectOf('Loop C')
+  assert.ok(c.y > a.y + a.height * 0.9, 'C is below A')
+  const l = a.x - 30
+  const r = b.x + b.width + 30
+  const t = a.y - 30
+  const bt = a.y + a.height + 12 // above C's middle
+  assert.ok(bt < c.y + c.height / 2, "C's middle is outside the loop")
+  const mid = (l + r) / 2
+  const loop = [[l, t], [mid, t - 6], [r, t], [r + 6, (t + bt) / 2], [r, bt], [mid, bt + 6], [l, bt], [l - 6, (t + bt) / 2], [l + 4, t + 14]]
+  const before = (await sketch()).length
+  const sections = () => page.locator('.react-flow__node-section').count()
+  const sectionsBefore = await sections()
+  const offer = page.getByTestId('draw-offer')
+  await drawMode()
+  await page.getByRole('button', { name: 'Pen', exact: true }).click()
+  await pen(...loop)
+  await offer.waitFor()
+  assert.equal((await offer.innerText()).trim(), 'Make a section of these 2 cards')
+  // the next stroke takes the offer away
+  await pen([r + 60, t], [r + 100, t + 30])
+  assert.ok(await until(async () => (await offer.count()) === 0), 'the next stroke clears the offer')
+  await page.keyboard.press('Escape')
+  await undo() // the little stroke goes
+  await undo() // and the loop with it: start again below
+  assert.ok(await until(async () => (await sketch()).length === before), 'both strokes undone')
+
+  await drawMode()
+  await pen(...loop)
+  await offer.waitFor()
+  await offer.getByRole('button', { name: /Make a section/ }).click()
+  assert.ok(await until(async () => (await sections()) === sectionsBefore + 1), 'a section round the two cards')
+  assert.ok(await until(async () => (await sketch()).length === before), 'and the loop drawing is gone')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+  // one Undo takes the section away and brings the drawing back
+  await page.keyboard.press('Escape')
+  await undo()
+  assert.ok(await until(async () => (await sections()) === sectionsBefore), 'Undo takes the section off')
+  assert.ok(await until(async () => (await sketch()).length === before + 1), 'and brings the loop back')
+
+  // later: right-click the loop, on its line, for the same
+  await page.mouse.click(r, bt, { button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  const items = await menuTexts(menu)
+  assert.equal(items[0], 'Make a section of the 2 cards in it', `first after the colours: ${items}`)
+  await menu.getByRole('menuitem', { name: /^Make a section of/ }).click()
+  assert.ok(await until(async () => (await sections()) === sectionsBefore + 1), 'a section from the menu')
+  await page.keyboard.press('Escape')
+  await undo()
+  assert.ok(await until(async () => (await sections()) === sectionsBefore), 'Undo takes it off again')
+  assert.ok(await until(async () => (await sketch()).length === before + 1), 'the loop is back')
+})
+
+test('Claude sees a loop with the cards inside it, draws a box, a line and a label, and erasing waits for Allow', async () => {
+  const snap = async () => (await agent('snapshot')).output.find(c => c.component === 'board').value
+  const loops = (await snap()).drawings.filter(d => d.shape === 'loop')
+  assert.equal(loops.length, 1, JSON.stringify((await snap()).drawings))
+  assert.deepEqual([...loops[0].around].sort(), ['Loop A', 'Loop B'], 'the cards inside it, not the one outside')
+  assert.match(loops[0].ref, /^d\d+$/)
+  assert.equal(loops[0].kind, 'pen')
+  assert.ok(loops[0].bounds.w > 100 && loops[0].bounds.h > 50, 'where it lies')
+
+  const box = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'box', around: ['Loop A', 'Loop B'], color: 'red' }] }] })
+  assert.equal(box.output.ok, true, JSON.stringify(box).slice(0, 400))
+  const boxRef = box.output.steps[0].result
+  assert.match(String(boxRef), /^d\d+$/, 'it returns the ref')
+  const line = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'line', from: 'Loop A', to: 'Loop C' }] }] })
+  assert.equal(line.output.ok, true, JSON.stringify(line).slice(0, 400))
+  const label = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'text', text: 'Pair', at: 'Loop B', side: 'below', color: 'green' }] }] })
+  assert.equal(label.output.ok, true, JSON.stringify(label).slice(0, 400))
+  const bad = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'box', around: ['Private diary'] }] }] })
+  assert.equal(bad.output.ok, false, 'a card it cannot see is not drawn round')
+
+  const now = (await snap()).drawings
+  const mine = now.find(d => d.ref === boxRef)
+  assert.equal(mine.shape, 'box')
+  assert.equal(mine.madeBy, 'Claude')
+  assert.equal(mine.color, 'red')
+  assert.deepEqual([...mine.around].sort(), ['Loop A', 'Loop B'])
+  assert.ok(await until(async () => (await sketch()).some(d => d.kind === 'box' && d.madeBy === 'Claude' && d.color === 'red')), "saved as Claude's")
+  const ln = now.find(d => d.shape === 'line' && d.madeBy === 'Claude')
+  assert.equal(ln.from, 'Loop A')
+  assert.equal(ln.to, 'Loop C')
+  assert.equal(ln.madeBy, 'Claude')
+  const words = now.find(d => d.shape === 'text' && d.madeBy === 'Claude')
+  assert.equal(words.text, 'Pair')
+  assert.equal(words.near, 'Loop B', 'a text names the card nearest it')
+
+  // taking one off waits for the user's Allow
+  const gone = agent('act', { steps: [{ ref: 'Board', action: 'eraseDrawing', args: [boxRef] }] })
+  const allow = page.getByRole('button', { name: 'Allow' })
+  assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
+  assert.ok((await snap()).drawings.some(d => d.ref === boxRef), 'not gone before Allow')
+  await allow.click()
+  assert.equal((await gone).output.ok, true)
+  assert.ok(await until(async () => !(await snap()).drawings.some(d => d.ref === boxRef)), 'taken off')
+
+  // a loop made into a section by Claude, in one step
+  const sec = await agent('act', { steps: [{ ref: 'Board', action: 'drawingToSection', args: [loops[0].ref, 'The pair'] }] })
+  assert.equal(sec.output.ok, true, JSON.stringify(sec).slice(0, 400))
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-section', { hasText: 'The pair' }).count()) === 1), 'the section')
+  assert.ok(await until(async () => !(await snap()).drawings?.some(d => d.ref === loops[0].ref)), 'and the loop is gone')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

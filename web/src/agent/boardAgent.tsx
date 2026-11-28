@@ -11,7 +11,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
+import type { DrawColor, Drawing } from '../api'
 import { get, post, put, type Question, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { evaluate, hasFormulas } from '../lib/formula'
@@ -39,6 +41,27 @@ function pick<T>(list: T[], which: unknown, id: (t: T) => string, name: (t: T) =
 
 // ---- the board -----------------------------------------------------------------------------------------------
 
+/** A drawing on the board, as an agent reads it. */
+type DrawingValue = {
+  /** d1, d2, ...: stays the same for the drawing's life */
+  ref: string
+  kind: 'pen' | 'box' | 'text'
+  color: string
+  /** a loop is a closed pen stroke, a line an open one */
+  shape: 'loop' | 'line' | 'box' | 'text'
+  text?: string
+  bounds: { x: number; y: number; w: number; h: number }
+  /** the cards inside a loop or box (titles) */
+  around?: string[]
+  /** a line: the card nearest each end, when within 60 px of it */
+  from?: string
+  to?: string
+  /** the card nearest it, when nothing above names one */
+  near?: string
+  madeBy?: string
+  selected?: boolean
+}
+
 type BoardValue = {
   space: string
   spaces: { name: string; cards: number }[]
@@ -53,8 +76,8 @@ type BoardValue = {
   overlapping?: string[]
   /** cards on the space shown that stick out of the section they're in */
   stickingOut?: string[]
-  /** pen strokes and boxes the user has drawn on the space shown (you can't see them or draw any) */
-  drawings?: number
+  /** what is drawn on the space shown (pen strokes, boxes and text), in the order drawn */
+  drawings?: DrawingValue[]
   selected: string[]
   inView: string[]
   focus?: string[]
@@ -79,6 +102,9 @@ type BoardOptions = {
   onRemoveSection?: (section: string, withCards: boolean) => void
   onFoldSection?: (section: string, fold: boolean) => void
   onTuckSection?: (section: string, tuck: boolean) => void
+  onDraw?: (spec: Record<string, unknown>) => string
+  onEraseDrawing?: (ref: string) => void
+  onDrawingToSection?: (ref: string, title: string) => void
   /** the sections in the space shown (for fitSection) */
   sectionNames?: string[]
 }
@@ -92,7 +118,7 @@ function rowsOf(rows: unknown): string[][] {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] } }),
   sync: options => (options.value === undefined ? {} : { value: options.value }),
   api: context => {
@@ -154,6 +180,15 @@ const boardPrimitive = definePrimitive({
       foldSection: (section: string, fold?: unknown) => call('onFoldSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), !(fold === false || words(fold).toLowerCase() === 'false')),
       // a section tucked away at the top with what's in it, or brought back (tuck false)
       tuckSection: (section: string, tuck?: unknown) => call('onTuckSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), !(tuck === false || words(tuck).toLowerCase() === 'false')),
+      // a box round cards, a line between two, or some words beside one, drawn on the board; returns the drawing's ref
+      draw: (spec: unknown) => {
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Say what to draw: { shape: "box", around: [cards] }, { shape: "line", from: card, to: card } or { shape: "text", text, at: card, side? }.')
+        return call('onDraw')(spec as Record<string, unknown>)
+      },
+      // a drawing taken off (it waits for the user's Allow)
+      eraseDrawing: (ref: string) => call('onEraseDrawing')(pick(v().drawings || [], ref, d => d.ref, d => d.ref, 'drawing').ref),
+      // a section round the cards a loop or box holds, and the drawing gone
+      drawingToSection: (ref: string, title?: string) => call('onDrawingToSection')(pick(v().drawings || [], ref, d => d.ref, d => d.ref, 'drawing').ref, words(title)),
       // a small page (HTML) as a card that keeps what's typed in it: a checklist, a calculator, a form to fill in
       addPage: async (title: string, html: unknown, s?: string) => {
         const page = typeof html === 'string' ? html : ''
@@ -169,7 +204,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -726,6 +761,58 @@ export function BoardAgent() {
     }
     return { overlaps, out }
   }, [boxesKey])
+  // What is drawn on the space shown, as the agent reads it. Only cards it may see are named (the rule for "in it" is
+  // the board's: a card whose middle lies inside, not a section, not in one already). A space whose cards it can't see
+  // has no drawings listed.
+  const drawingRefs = useRef(new Map<string, string>())
+  const refOfDrawing = (id: string) => {
+    if (!drawingRefs.current.has(id)) drawingRefs.current.set(id, `d${drawingRefs.current.size + 1}`)
+    return drawingRefs.current.get(id)!
+  }
+  const drawingList = useMemo(() => {
+    const here = board.drawings.filter(d => d.space === board.space)
+    if (!here.length || access === 'off' || !openSpaces.some(s => s.id === board.space)) return []
+    type B = Box & { section: boolean }
+    const boxes: B[] = (JSON.parse(boxesKey) as [string, number, number, number, number, number][]).map(([id, x, y, w, h, sec]) => ({ id, x, y, w, h, section: !!sec }))
+    const secs = boxes.filter(b => b.section)
+    const free = (b: B) => !secs.some(x => b.x + b.w / 2 > x.x && b.x + b.w / 2 < x.x + x.w && b.y + b.h / 2 > x.y && b.y + b.h / 2 < x.y + x.h)
+    const titleOf = new Map(visible.map(c => [c.id, c.title]))
+    // the cards it can see (here, not sections) with where they lie
+    const seen = boxes.filter(b => !b.section && titleOf.has(b.id))
+    const nearest = (gap: (b: B) => number, within: number) => {
+      let best: { title: string; gap: number } | null = null
+      for (const b of seen) {
+        const g = gap(b)
+        if (g <= within && (!best || g < best.gap)) best = { title: titleOf.get(b.id)!, gap: g }
+      }
+      return best?.title
+    }
+    const picked = new Set(board.pickedDrawings)
+    return here.slice(-200).map((d): DrawingValue => {
+      const shape = shapeOf(d)
+      const b = boundsOf(d)
+      const inside = cardsInside(d, boxes.filter(x => !x.section && free(x)))
+      const around = inside.filter(id => titleOf.has(id)).map(id => titleOf.get(id)!)
+      const pts = d.points ?? []
+      const from = shape === 'line' && pts.length ? nearest(x => gapToBox(pts[0], x), 60) : undefined
+      const to = shape === 'line' && pts.length ? nearest(x => gapToBox(pts[pts.length - 1], x), 60) : undefined
+      const near = around.length || from || to ? undefined : nearest(x => gapBetween(b, x), 300)
+      return {
+        ref: refOfDrawing(d.id),
+        kind: d.kind,
+        color: d.color,
+        shape,
+        ...(d.kind === 'text' ? { text: d.text } : {}),
+        bounds: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) },
+        ...(around.length ? { around } : {}),
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(near ? { near } : {}),
+        ...(d.madeBy ? { madeBy: d.madeBy } : {}),
+        ...(picked.has(d.id) ? { selected: true } : {}),
+      }
+    })
+  }, [board.drawings, board.space, board.pickedDrawings, boxesKey, visible, openSpaces, access]) // eslint-disable-line react-hooks/exhaustive-deps
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
@@ -749,7 +836,7 @@ export function BoardAgent() {
         const out = [...layout.out].filter(id => titleOf.has(id)).map(id => `"${titleOf.get(id)}"`)
         return { ...(pairs.length ? { overlapping: pairs.slice(0, 20) } : {}), ...(out.length ? { stickingOut: out.slice(0, 20) } : {}) }
       })(),
-      ...(board.drawings.some(d => d.space === board.space) ? { drawings: board.drawings.filter(d => d.space === board.space).length } : {}),
+      ...(drawingList.length ? { drawings: drawingList } : {}),
       selected: visible.filter(c => c.value.selected).map(c => c.title),
       inView: visible.filter(c => c.value.inView).map(c => c.title),
       ...(board.focusing ? { focus: visible.filter(c => c.value.selected).map(c => c.title) } : {}),
@@ -758,7 +845,7 @@ export function BoardAgent() {
         : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, openSpaces, sectionList, board.space, board.focusing, board.drawings, access, layout],
+    [visible, openSpaces, sectionList, board.space, board.focusing, drawingList, access, layout],
   )
   // the arrows between the cards it can see, on each card's value: "→ Title" it points to, "← Title" from
   const edgesKey = useStore(s => s.edges.map(e => [e.id, e.source, e.target, (e.data as LinkData | undefined)?.label || ''].join('|')).join(';'))
@@ -1001,6 +1088,68 @@ export function BoardAgent() {
   }
 
   /**
+   * What Claude draws on the board: { shape: 'box', around: [cards] } a box 16 px round them, { shape: 'line', from, to }
+   * a straight stroke between the nearest edges of two cards, { shape: 'text', text, at: card, side? } words beside a
+   * card (above unless a side is given); each may give color (ink, red, orange, green or blue). The drawing is marked as
+   * Claude's. Returns its ref.
+   */
+  const draw = (spec: Record<string, unknown>): string => {
+    const shape = words(spec.shape).toLowerCase()
+    const names: Record<string, DrawColor> = { ink: 'ink', black: 'ink', white: 'ink', charcoal: 'ink', red: 'red', orange: 'orange', green: 'green', blue: 'blue' }
+    const given = words(spec.color).toLowerCase()
+    if (given && !names[given]) throw new Error(`A colour is ink, red, orange, green or blue, not "${given}".`)
+    const color = names[given] ?? 'ink'
+    const card = (which: unknown) => {
+      const c = pick(visible, which, c => c.id, c => c.title, 'card')
+      if (c.spaceId !== board.space) throw new Error(`"${c.title}" is in another space: switchSpace there first, or moveToSpace it here.`)
+      const n = rf.getNode(c.id)
+      if (!n) throw new Error(`No card "${c.title}" on the board.`)
+      return { title: c.title, box: boxOf(n) }
+    }
+    let made: Omit<Drawing, 'id' | 'space'>
+    let what: string
+    if (shape === 'box') {
+      const list = [spec.around].flat().map(words).filter(Boolean)
+      if (!list.length) throw new Error('Name the cards to draw the box round: around: [titles].')
+      const cs = list.map(card)
+      const u = unionOf(cs.map(c => c.box))
+      const PAD = 16
+      made = { kind: 'box', color, rect: { x: Math.round(u.x - PAD), y: Math.round(u.y - PAD), w: Math.round(u.w + PAD * 2), h: Math.round(u.h + PAD * 2) } }
+      what = `a box round ${cs.length === 1 ? cs[0].title : `${cs.length} cards`}`
+    } else if (shape === 'line') {
+      const a = card(spec.from)
+      const b = card(spec.to)
+      if (a.title === b.title) throw new Error('A line goes from one card to another: name two cards (from, to).')
+      made = { kind: 'pen', color, points: betweenEdges(a.box, b.box) }
+      what = `a line from ${a.title} to ${b.title}`
+    } else if (shape === 'text') {
+      const text = String(spec.text ?? '').replace(/\s+$/, '').slice(0, TEXT_MAX)
+      if (!text.trim()) throw new Error('Give the words to write: text.')
+      const c = card(spec.at)
+      const side = words(spec.side) ? SIDES[words(spec.side).toLowerCase()] : 'above'
+      if (!side) throw new Error('A side is above, below, left or right.')
+      const t = textBounds(text, { x: 0, y: 0 })
+      const GAP = side === 'above' || side === 'below' ? 12 : 16
+      const at =
+        side === 'above' ? { x: c.box.x, y: c.box.y - t.h - GAP }
+        : side === 'below' ? { x: c.box.x, y: c.box.y + c.box.h + GAP }
+        : side === 'left' ? { x: c.box.x - t.w - GAP, y: c.box.y }
+        : { x: c.box.x + c.box.w + GAP, y: c.box.y }
+      made = { kind: 'text', color, at: { x: Math.round(at.x), y: Math.round(at.y) }, text }
+      what = `"${text.length > 30 ? `${text.slice(0, 30)}…` : text}" ${side === 'above' || side === 'below' ? side : `to the ${side} of`} ${c.title}`
+    } else throw new Error('A shape is "box" (around: [cards]), "line" (from, to) or "text" (text, at, side?).')
+    const id = board.addDrawing({ ...made, madeBy: 'Claude' })
+    const ref = refOfDrawing(id)
+    said(`Claude drew ${what}`)
+    return ref
+  }
+  const drawingId = (ref: string) => {
+    const id = [...drawingRefs.current].find(([, r]) => r === ref)?.[0]
+    if (!id || !board.drawings.some(d => d.id === id)) throw new Error(`No drawing "${ref}".`)
+    return id
+  }
+
+  /**
    * Claude's marks on a picture, drawn as the user's "Draw on it" draws them, then saved the same way (the original
    * kept). Places are fractions of the picture's width and height (0 to 1), so Claude needn't know its size:
    * { shape: 'arrow', from: [x, y], to: [x, y] }, { shape: 'box' | 'circle' | 'blur', x, y, w, h },
@@ -1148,6 +1297,23 @@ export function BoardAgent() {
           said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the section "${title}"`)
         }}
         sectionNames={sectionNames}
+        onDraw={draw}
+        onEraseDrawing={ref => {
+          board.eraseDrawings([drawingId(ref)])
+          said(`Claude erased the drawing ${ref}`)
+        }}
+        onDrawingToSection={(ref, title) => {
+          const id = drawingId(ref)
+          const d = drawingList.find(x => x.ref === ref)
+          if (!d?.around?.length) throw new Error(`The drawing ${ref} isn't a closed shape (a loop or a box) with cards in it.`)
+          // just the cards it can see
+          const names = new Set(d.around)
+          const section = board.drawingToSection(id, { title: title || undefined, only: visible.filter(c => names.has(c.title)).map(c => c.id) })
+          if (!section) throw new Error(`The drawing ${ref} has no cards in it to make a section of.`)
+          touchCard(section, 'made')
+          setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === section ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
+          said(`Claude made a section of the cards in the drawing ${ref}`)
+        }}
         onRemoveSection={(name, withCards) => {
           const id = sectionList.find(s => s.name === name)?.id
           const s = id && rf.getNode(id)

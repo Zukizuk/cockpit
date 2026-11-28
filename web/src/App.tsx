@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { ArrowLeftRight, Bookmark, Check, ChevronRight, Ellipsis, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { BoardProvider, besideSpot, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -37,7 +37,7 @@ import { ImageEditor } from './views/ImageEditor'
 import { looksSecret } from './cards/SnippetsCard'
 import { BoardAgent } from './agent/boardAgent'
 import { AgentFrames, AgentPill } from './agent/presence'
-import { DrawTools, Drawings } from './draw'
+import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, inkOf, openTextEdit } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
@@ -89,7 +89,9 @@ export function App() {
           <FocusBar />
           <UsageAsk />
           <CornerTools />
+          <DrawPick />
           <DrawTools />
+          <DrawText />
           <SpaceSwitcher />
           <TuckedTray />
           <PutAwayDialog />
@@ -120,6 +122,8 @@ function Canvas({ initial }: { initial: Board }) {
     (changes: NodeChange<CardNode>[]) => {
       changes = snapToLinked(changes)
       changes = carryContents(changes)
+      // a card picked lets go of the drawings picked
+      if (board.pickedDrawings.length && changes.some(c => c.type === 'select' && c.selected)) board.pickDrawings([])
       // a box dragged out on the board picks cards, not the sections they're in (a section is picked by its title)
       if (store.getState().userSelectionActive) changes = changes.filter(c => !(c.type === 'select' && c.selected && rf.getNode(c.id)?.type === 'section'))
       // a card that got bigger (a table's new rows, a resize let go; not its first measuring): its section grows to hold it
@@ -389,6 +393,33 @@ function Canvas({ initial }: { initial: Board }) {
         else board.undo()
         return
       }
+      // Drawings picked (a click on one): Delete takes them off, Ctrl+D copies them, Ctrl+C puts a picture of them on
+      // the clipboard, Esc lets go
+      const drawn = board.drawings.filter(d => board.pickedDrawings.includes(d.id))
+      if (drawn.length) {
+        if (!ctrl && !alt && (e.key === 'Delete' || e.key === 'Backspace')) {
+          e.preventDefault()
+          board.eraseDrawings(drawn.map(d => d.id))
+          return
+        }
+        if (ctrl && !alt && key === 'd') {
+          e.preventDefault()
+          board.duplicateDrawings(drawn.map(d => d.id))
+          return
+        }
+        if (ctrl && !alt && key === 'c') {
+          e.preventDefault()
+          copyDrawings(drawn).then(
+            () => board.toast('Copied the drawing'),
+            (err: Error) => board.toast(err.message),
+          )
+          return
+        }
+        if (e.key === 'Escape') {
+          board.pickDrawings([])
+          return
+        }
+      }
       // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%
       if (ctrl && !alt && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0' || digit === '0')) {
         e.preventDefault()
@@ -467,7 +498,8 @@ function Canvas({ initial }: { initial: Board }) {
         o: () => board.setOutputsOpen(true),
         p: () => board.setPinnedOpen(!board.pinnedOpen),
         q: () => board.setPinnedOpen(!board.pinnedOpen),
-        t: () => board.addCard('tasks', 'today'),
+        // (while drawing, T is the Text tool)
+        t: () => (board.drawing ? emit('draw-tool', 'text') : board.addCard('tasks', 'today')),
         // the journal card, back on today (it's moved, not doubled, if it was on an earlier day)
         j: () =>
           board.prefs.extras.journal &&
@@ -571,6 +603,9 @@ function Canvas({ initial }: { initial: Board }) {
   // where it was opened stays after it closes: the menu fades out where it was, not at the top-left corner its
   // anchor would jump back to (it flashed there for a moment)
   // (section: the one right-clicked inside, if any: its menu comes first)
+  // right-click on a drawing: its menu, acting on the drawings picked
+  const [drawMenu, setDrawMenu] = useState<{ x: number; y: number } | null>(null)
+  const [drawOpen, setDrawOpen] = useState(false)
   const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; at: { x: number; y: number }; section?: string } | null>(null)
   const [paneOpen, setPaneOpen] = useState(false)
   // right-clicked inside a section: its own menu first, and only what can go there from the board's (the board-wide
@@ -635,6 +670,12 @@ function Canvas({ initial }: { initial: Board }) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         )}
+      </DropdownMenu>
+      <DropdownMenu open={drawOpen} onOpenChange={open => !open && setDrawOpen(false)} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <span aria-hidden data-anchor="drawing" className="pointer-events-none fixed size-px" style={{ left: drawMenu?.x ?? 0, top: drawMenu?.y ?? 0 }} />
+        </DropdownMenuTrigger>
+        {drawOpen && <DrawingMenu />}
       </DropdownMenu>
       <DropdownMenu open={paneOpen} onOpenChange={open => !open && setPaneOpen(false)} modal={false}>
         <DropdownMenuTrigger asChild>
@@ -841,8 +882,17 @@ function Canvas({ initial }: { initial: Board }) {
         onPaneClick={() => rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))}
         onPaneContextMenu={e => {
           e.preventDefault()
-          track('board.menu')
           const at = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+          // on a drawing's line: the drawing's menu (it's picked first, unless it is picked already)
+          const drawing = drawingAt(board.drawings, board.space, [at.x, at.y], rf.getZoom())
+          if (drawing) {
+            track('board.drawmenu')
+            if (!board.pickedDrawings.includes(drawing.id)) board.pickDrawings([drawing.id])
+            setDrawMenu({ x: e.clientX, y: e.clientY })
+            setDrawOpen(true)
+            return
+          }
+          track('board.menu')
           // inside a section (the smallest one there, on this space): its menu, then what can go there
           const section = rf
             .getNodes()
@@ -871,6 +921,68 @@ function Canvas({ initial }: { initial: Board }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** The menu of the drawings picked: one colour for them all, a section from what a loop holds, write a text again, copy,
+ * duplicate, take off. */
+function DrawingMenu() {
+  const board = useBoard()
+  const rf = useReactFlow<CardNode>()
+  const chosen = board.drawings.filter(d => board.pickedDrawings.includes(d.id))
+  if (!chosen.length) return null
+  const ids = chosen.map(d => d.id)
+  const one = chosen.length === 1 ? chosen[0] : null
+  // a loop or box with cards inside, as the loop is judged closed at this zoom
+  const held = one ? board.cardsIn(one, rf.getZoom()) : []
+  const colour = chosen.every(d => d.color === chosen[0].color) ? chosen[0].color : null
+  const NAMES = { ink: 'Ink', red: 'Red', orange: 'Orange', green: 'Green', blue: 'Blue' } as const
+  return (
+    <DropdownMenuContent align="start" className="min-w-56" aria-label="Drawing">
+      <div className="sticky-swatches" role="group" aria-label="Colour">
+        {DRAW_COLORS.map(c => (
+          <DropdownMenuItem key={c} aria-label={NAMES[c]} title={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} />
+        ))}
+      </div>
+      {(held.length > 0 || one?.kind === 'text') && <DropdownMenuSeparator />}
+      {held.length > 0 && (
+        <DropdownMenuItem onSelect={() => board.drawingToSection(one!.id)}>
+          <SquareDashed strokeWidth={1.75} />
+          Make a section of {held.length === 1 ? 'the card' : `the ${held.length} cards`} in it
+        </DropdownMenuItem>
+      )}
+      {one?.kind === 'text' && one.at && (
+        // (once the menu has closed: it would take the focus back from the text box)
+        <DropdownMenuItem onSelect={() => setTimeout(() => openTextEdit({ id: one.id, at: one.at!, color: one.color, text: one.text ?? '' }), 60)}>
+          <Type strokeWidth={1.75} />
+          Edit the text
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => board.duplicateDrawings(ids)}>
+        <CopyPlus strokeWidth={1.75} />
+        Duplicate
+        <DropdownMenuShortcut>{shortcut('Ctrl D')}</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() =>
+          void copyDrawings(chosen).then(
+            () => board.toast('Copied the drawing'),
+            (err: Error) => board.toast(err.message),
+          )
+        }
+      >
+        <ImageDown strokeWidth={1.75} />
+        Copy as a picture
+        <DropdownMenuShortcut>{shortcut('Ctrl C')}</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" onSelect={() => board.eraseDrawings(ids)}>
+        <Trash2 strokeWidth={1.75} />
+        {chosen.length === 1 ? 'Remove' : `Remove these ${chosen.length}`}
+        <DropdownMenuShortcut>Del</DropdownMenuShortcut>
+      </DropdownMenuItem>
+    </DropdownMenuContent>
   )
 }
 

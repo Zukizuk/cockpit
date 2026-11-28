@@ -7,7 +7,8 @@ import { startAgentBridge } from './agent/bridge'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useReactFlow, useStore, type Edge, type Node } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
-import { get, post, put, track, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
+import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
+import { get, post, put, track, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
 import { fileManager, mac } from './platform'
 import { useData, useEvent } from './lib'
@@ -391,10 +392,28 @@ interface Ctx {
   /** Draw mode: cards stay put and the mouse draws. */
   drawing: boolean
   setDrawing: (on: boolean) => void
-  /** Adds a drawing to the space shown; Undo takes it off. */
-  addDrawing: (d: Omit<Drawing, 'id' | 'space'>) => void
+  /** Adds a drawing to the space shown (Undo takes it off); returns its id. */
+  addDrawing: (d: Omit<Drawing, 'id' | 'space'>) => string
   /** Rubs out drawings (one Undo brings back what one rub took). `again`: the same rub carries on. */
   eraseDrawings: (ids: string[], again?: boolean) => void
+  /** The drawings picked (a click on one outside draw mode), in the space shown. */
+  pickedDrawings: string[]
+  /** Picks these drawings (none: lets go); picking some lets go of the cards picked. */
+  pickDrawings: (ids: string[]) => void
+  /** Moves drawings by a distance. `again`: the same drag carries on (one Undo for it all). */
+  moveDrawings: (ids: string[], dx: number, dy: number, again?: boolean) => void
+  /** Draws these drawings in another colour (one Undo). */
+  recolorDrawings: (ids: string[], color: DrawColor) => void
+  /** Writes a text again; no words left rubs it out. */
+  setDrawingText: (id: string, text: string) => void
+  /** Copies drawings 24 px down and right, picks the copies; returns their ids (one Undo). */
+  duplicateDrawings: (ids: string[]) => string[]
+  /** The cards a closed shape holds: the visible cards of this space whose middle is in it, not sections and not cards
+   * already in one. `zoom`: how a loop is judged closed (24 screen pixels). */
+  cardsIn: (d: Pick<Drawing, 'kind' | 'points' | 'rect'>, zoom?: number) => string[]
+  /** A section round the cards a closed drawing holds (`only`: just these of them), and the drawing gone: one Undo.
+   * Returns the section's id, or undefined when there's nothing to put in it. */
+  drawingToSection: (id: string, opts?: { title?: string; only?: string[] }) => string | undefined
   /** Rubs out every drawing in the space shown. */
   clearDrawings: () => void
   /** Comments on cards, by card id. */
@@ -1170,6 +1189,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const id = `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
       setDrawings([...drawingsRef.current, { ...d, id, space: spaceRef.current }])
       persist()
+      return id
     },
     [remember, persist, setDrawings],
   )
@@ -1183,6 +1203,86 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       persist()
     },
     [remember, persist, setDrawings],
+  )
+  // the drawings picked (a click on one outside draw mode); only the ones still there, in the space shown
+  const [picked, setPicked] = useState<string[]>([])
+  const pickedDrawings = useMemo(() => picked.filter(id => drawings.some(d => d.id === id && d.space === space)), [picked, drawings, space])
+  const pickDrawings = useCallback(
+    (ids: string[]) => {
+      setPicked(ids)
+      // a drawing and a card are never picked together
+      if (ids.length) rf.setNodes(ns => (ns.some(n => n.selected) ? ns.map(n => (n.selected ? { ...n, selected: false } : n)) : ns))
+    },
+    [rf],
+  )
+  const moveDrawings = useCallback(
+    (ids: string[], dx: number, dy: number, again = false) => {
+      const set = new Set(ids)
+      if (!drawingsRef.current.some(d => set.has(d.id))) return
+      if (!again) remember()
+      setDrawings(drawingsRef.current.map(d => (set.has(d.id) ? movedBy(d, dx, dy) : d)))
+      persist()
+    },
+    [remember, persist, setDrawings],
+  )
+  const recolorDrawings = useCallback(
+    (ids: string[], color: DrawColor) => {
+      const set = new Set(ids)
+      if (!drawingsRef.current.some(d => set.has(d.id) && d.color !== color)) return
+      remember()
+      setDrawings(drawingsRef.current.map(d => (set.has(d.id) ? { ...d, color } : d)))
+      persist()
+    },
+    [remember, persist, setDrawings],
+  )
+  const setDrawingText = useCallback(
+    (id: string, text: string) => {
+      const was = drawingsRef.current.find(d => d.id === id)
+      if (!was) return
+      remember()
+      setDrawings(text.trim() ? drawingsRef.current.map(d => (d.id === id ? { ...d, text: text.slice(0, TEXT_MAX) } : d)) : drawingsRef.current.filter(d => d.id !== id))
+      persist()
+    },
+    [remember, persist, setDrawings],
+  )
+  const duplicateDrawings = useCallback(
+    (ids: string[]) => {
+      const set = new Set(ids)
+      const from = drawingsRef.current.filter(d => set.has(d.id))
+      if (!from.length) return []
+      remember()
+      const stamp = Date.now().toString(36)
+      const copies = from.map((d, i) => ({ ...movedBy(d, 24, 24), id: `w${stamp}${i}${Math.random().toString(36).slice(2, 6)}` }))
+      setDrawings([...drawingsRef.current, ...copies])
+      persist()
+      const made = copies.map(d => d.id)
+      pickDrawings(made)
+      return made
+    },
+    [remember, persist, setDrawings, pickDrawings],
+  )
+  const cardsIn = useCallback(
+    (d: Pick<Drawing, 'kind' | 'points' | 'rect'>, zoom = 1) => {
+      const all = rf.getNodes()
+      // the cards you can see here (not sections, not tucked or in another space), and not already in a section
+      const free = all.filter(n => !n.hidden && !isSection(n) && !sectionOf(n, all)).map(n => ({ id: n.id, ...boxOf(n) }))
+      return cardsInside(d, free, zoom)
+    },
+    [rf],
+  )
+  const drawingToSection = useCallback(
+    (id: string, opts: { title?: string; only?: string[] } = {}) => {
+      const d = drawingsRef.current.find(x => x.id === id)
+      if (!d) return undefined
+      const only = opts.only ? new Set(opts.only) : null
+      const cards = cardsIn(d).filter(c => !only || only.has(c))
+      if (!cards.length) return undefined
+      // the section is made (remembered) first; the drawing's going is the same Undo
+      const section = addSection({ around: cards, title: opts.title })
+      eraseDrawings([id], true)
+      return section
+    },
+    [cardsIn, addSection, eraseDrawings],
   )
   const clearDrawings = useCallback(() => {
     const here = drawingsRef.current.filter(d => d.space === spaceRef.current)
@@ -1798,10 +1898,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned: pinned.data || { items: [], groups: [], often: [] }, pin, openPin, openOften, readPin, putOnBoard,
       outputs: outputs.data || [], unseenOutputs: (outputs.data || []).filter(g => !g.seen).length, reloadOutputs: outputs.reload,
       showImage, items: items.data || [], notes: notes.data, trackers: trackers.data || [], versions, persist,
-      spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, clearDrawings,
+      spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
       comments: commentsData.data?.cards || {}, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink,
     }),
-    [addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, keysOpen, focusing, toggleFocus, compareCards, tidy, expanded, toast, toastState, copy, openLink, palette, setPalette, paletteSeed, outputsOpen, settingsOpen, prefs, config.reload, openChangelog, sendFeedback, pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned.data, pin, openPin, openOften, readPin, putOnBoard, expand, outputs.data, outputs.reload, items.data, notes.data, trackers.data, versions, persist, showImage, spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, clearDrawings, commentsData.data, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink],
+    [addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, keysOpen, focusing, toggleFocus, compareCards, tidy, expanded, toast, toastState, copy, openLink, palette, setPalette, paletteSeed, outputsOpen, settingsOpen, prefs, config.reload, openChangelog, sendFeedback, pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned.data, pin, openPin, openOften, readPin, putOnBoard, expand, outputs.data, outputs.reload, items.data, notes.data, trackers.data, versions, persist, showImage, spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings, commentsData.data, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink],
   )
 
   return <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>

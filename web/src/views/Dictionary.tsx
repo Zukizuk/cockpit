@@ -524,10 +524,14 @@ export function DictionaryExtra() {
   useEffect(() => onEvent('dictionary-open', (d: { word?: string }) => openWith(d?.word || pickedWord()?.word || '')), [openWith])
 
   // Ctrl+D: the selected word's meaning, beside it (anywhere, even while typing); nothing selected: the Dictionary
+  // (with drawings picked it is Duplicate's, unless a word is selected)
+  const drawingsPicked = useRef(false)
+  drawingsPicked.current = board.pickedDrawings.length > 0
   useEffect(() => {
     if (!on) return
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'd') return
+      if (drawingsPicked.current && !pickedWord()) return
       e.preventDefault()
       e.stopPropagation()
       const p = pickedWord()

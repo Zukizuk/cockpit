@@ -4589,6 +4589,83 @@ body.col-resizing .reader-divider::after {
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
+/* a drawing picked: a thin dashed line round it (it stays thin however far the board is zoomed) */
+.draw-outline {
+  fill: none;
+  stroke: oklch(var(--contrast) / 0.7);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+
+/* the box a text is written in: over the board where the words will be, no frame but a dashed line */
+.draw-text {
+  position: fixed;
+  z-index: 30;
+  min-width: 4ch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed oklch(var(--contrast) / 0.5);
+  outline-offset: 4px;
+  background: transparent;
+  font-family: var(--font-sans);
+  white-space: pre;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+  caret-color: currentColor;
+}
+
+/* "Make a section of these cards", by the loop just drawn */
+.draw-offer {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 4px;
+  border-radius: 999px;
+  animation: draw-offer-in 160ms var(--ease-out);
+}
+
+@keyframes draw-offer-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.draw-offer-go,
+.draw-offer-x {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--foreground);
+  outline: none;
+}
+
+.draw-offer-go {
+  padding: 0 10px;
+}
+
+.draw-offer-x {
+  width: 28px;
+  color: var(--muted-foreground);
+}
+
+.draw-offer-go:hover,
+.draw-offer-x:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+
+.draw-offer-go:focus-visible,
+.draw-offer-x:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
 /* Focus: the sections stay behind, faded, while their cards wait in the column on the left */
 .is-focusing .react-flow__node-section {
   opacity: 0.3;
