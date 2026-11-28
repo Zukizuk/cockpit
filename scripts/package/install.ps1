@@ -29,6 +29,8 @@ $sendTo = Join-Path ([Environment]::GetFolderPath('SendTo')) 'Cockpit.lnk'
 if ($Update) {
   # keep what was chosen at install: the login start, the helper, the Start menu and Send to only if they're there now
   # and point at this copy (not another install, or a clone's); Claude as it is
+  # a record of the update beside it (~/.cockpit/updates/<version>/install.log): it runs hidden, with no one to see it
+  try { Start-Transcript (Join-Path (Split-Path $from) 'install.log') -Force | Out-Null } catch {}
   $NoOpen = $true
   $Claude = 'no'
   $sh0 = New-Object -ComObject WScript.Shell
@@ -63,6 +65,45 @@ $app = Join-Path $InstallDir 'app'
 $scripts = Join-Path $app 'scripts'
 $node = Join-Path $InstallDir 'runtime\node.exe'
 $sh = New-Object -ComObject WScript.Shell
+
+# an update of a copy installed with Setup.exe: Settings > Apps shows the new version. Done here, right after the
+# copy, not at the end: twice (0.2.26, 0.2.27) the steps after the helper did not run during an update, cause unknown
+if ($Update) {
+  # installed with Setup.exe: Settings > Apps shows the new version too
+  $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{F123EE23-6B69-452D-8502-CC346A602483}_is1'
+  $version = (Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
+  $uninstaller = Join-Path $InstallDir 'unins000.exe'
+  if (-not (Test-Path $entry) -and (Test-Path $uninstaller)) {
+    # Setup's uninstaller is here but its Settings > Apps entry is gone (seen 28 Nov, cause unknown): put it back,
+    # as Setup writes it, so Cockpit can be uninstalled from Settings again
+    New-Item $entry -Force | Out-Null
+    $kb = [int]((Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
+    $values = [ordered]@{
+      'Inno Setup: App Path' = $InstallDir
+      'InstallLocation' = $InstallDir.TrimEnd('\') + '\'
+      'DisplayName' = 'Cockpit'
+      'DisplayIcon' = Join-Path $app 'cockpit.ico'
+      'UninstallString' = "`"$uninstaller`""
+      'QuietUninstallString' = "`"$uninstaller`" /SILENT"
+      'Publisher' = 'Zukizuk'
+      'URLInfoAbout' = 'https://github.com/Zukizuk/cockpit'
+      'HelpLink' = 'https://github.com/Zukizuk/cockpit/issues'
+      'URLUpdateInfo' = 'https://github.com/Zukizuk/cockpit/releases'
+      'InstallDate' = (Get-Date -Format 'yyyyMMdd')
+    }
+    foreach ($name in $values.Keys) { New-ItemProperty $entry $name -Value $values[$name] -PropertyType String -Force | Out-Null }
+    foreach ($name in 'NoModify', 'NoRepair') { New-ItemProperty $entry $name -Value 1 -PropertyType DWord -Force | Out-Null }
+    New-ItemProperty $entry 'EstimatedSize' -Value $kb -PropertyType DWord -Force | Out-Null
+    New-ItemProperty $entry 'Inno Setup: Language' -Value 'default' -PropertyType String -Force | Out-Null
+  }
+  if (Test-Path $entry) {
+    $v = $version.Split('.')
+    foreach ($pair in @(('MajorVersion', 'VersionMajor', 0), ('MinorVersion', 'VersionMinor', 1))) {
+      foreach ($name in $pair[0..1]) { New-ItemProperty $entry $name -Value ([int]$v[$pair[2]]) -PropertyType DWord -Force | Out-Null }
+    }
+  }
+  if (Test-Path $entry) { Set-ItemProperty $entry DisplayVersion $version }
+}
 
 # Start menu: Cockpit (starts the server if needed, then opens the window). If Cockpit was installed as an app
 # from Edge, that shortcut is kept: it opens the same thing.
@@ -137,40 +178,6 @@ Write-Host ''
 if ($Update) {
   # the one-off task Cockpit started this update with (server/lib/updates.js)
   cmd /d /c 'schtasks /Delete /TN "Cockpit update" /F >nul 2>&1'
-  # installed with Setup.exe: Settings > Apps shows the new version too
-  $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{F123EE23-6B69-452D-8502-CC346A602483}_is1'
-  $version = (Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
-  $uninstaller = Join-Path $InstallDir 'unins000.exe'
-  if (-not (Test-Path $entry) -and (Test-Path $uninstaller)) {
-    # Setup's uninstaller is here but its Settings > Apps entry is gone (seen 28 Nov, cause unknown): put it back,
-    # as Setup writes it, so Cockpit can be uninstalled from Settings again
-    New-Item $entry -Force | Out-Null
-    $kb = [int]((Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
-    $values = [ordered]@{
-      'Inno Setup: App Path' = $InstallDir
-      'InstallLocation' = $InstallDir.TrimEnd('\') + '\'
-      'DisplayName' = 'Cockpit'
-      'DisplayIcon' = Join-Path $app 'cockpit.ico'
-      'UninstallString' = "`"$uninstaller`""
-      'QuietUninstallString' = "`"$uninstaller`" /SILENT"
-      'Publisher' = 'Zukizuk'
-      'URLInfoAbout' = 'https://github.com/Zukizuk/cockpit'
-      'HelpLink' = 'https://github.com/Zukizuk/cockpit/issues'
-      'URLUpdateInfo' = 'https://github.com/Zukizuk/cockpit/releases'
-      'InstallDate' = (Get-Date -Format 'yyyyMMdd')
-    }
-    foreach ($name in $values.Keys) { New-ItemProperty $entry $name -Value $values[$name] -PropertyType String -Force | Out-Null }
-    foreach ($name in 'NoModify', 'NoRepair') { New-ItemProperty $entry $name -Value 1 -PropertyType DWord -Force | Out-Null }
-    New-ItemProperty $entry 'EstimatedSize' -Value $kb -PropertyType DWord -Force | Out-Null
-    New-ItemProperty $entry 'Inno Setup: Language' -Value 'default' -PropertyType String -Force | Out-Null
-  }
-  if (Test-Path $entry) {
-    $v = $version.Split('.')
-    foreach ($pair in @(('MajorVersion', 'VersionMajor', 0), ('MinorVersion', 'VersionMinor', 1))) {
-      foreach ($name in $pair[0..1]) { New-ItemProperty $entry $name -Value ([int]$v[$pair[2]]) -PropertyType DWord -Force | Out-Null }
-    }
-  }
-  if (Test-Path $entry) { Set-ItemProperty $entry DisplayVersion $version }
   Write-Host 'Cockpit is updated.'
 }
 elseif ($hotkey) { Write-Host 'Cockpit is installed. Open it from the Start menu, or press Ctrl+Alt+K.' }
