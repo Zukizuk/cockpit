@@ -37,7 +37,7 @@ import { ImageEditor } from './views/ImageEditor'
 import { looksSecret } from './cards/SnippetsCard'
 import { BoardAgent } from './agent/boardAgent'
 import { AgentFrames, AgentPill } from './agent/presence'
-import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, inkOf, openTextEdit } from './draw'
+import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
@@ -508,7 +508,7 @@ function Canvas({ initial }: { initial: Board }) {
             if (card && card.data.ref !== r.path) board.retarget(card.id, r.path, true)
             else board.addCard('note', r.path)
           }, err => board.toast(err.message)),
-        '0': () => rf.fitView({ duration: 320, padding: 0.15, maxZoom: 1 }),
+        '0': () => fitEverything(rf, board.drawings, board.space),
         f: () => {
           // every selected card (a sticky note rolls up into its strip); all fold, unless they all are already
           const cards = picked.filter(n => !isSection(n))
@@ -623,7 +623,7 @@ function Canvas({ initial }: { initial: Board }) {
   }
   const hasDrawings = board.drawings.some(d => d.space === board.space)
   const onlyStickies = nodes.some(n => !n.hidden) && !foldable.length
-  const fitAll = () => rf.fitView({ duration: 320, padding: 0.15, maxZoom: 1 })
+  const fitAll = () => fitEverything(rf, board.drawings, board.space)
 
   return (
     <div className="board" onDragOver={onDragOver} onDrop={onDrop} onContextMenuCapture={throughDot('menu')} onDoubleClickCapture={throughDot('label')}>
@@ -1080,7 +1080,7 @@ function Dock() {
         <PenLine className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       <span className="mx-0.5 h-5 w-px bg-ink/10" />
-      <DockButton label="Show everything" shortcut="0" onClick={() => rf.fitView({ duration: 320, padding: 0.15, maxZoom: 1 })}>
+      <DockButton label="Show everything" shortcut="0" onClick={() => fitEverything(rf, board.drawings, board.space)}>
         <Maximize className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       <DockButton label={update.data?.available ? `Settings: Cockpit ${update.data.latest?.version} is available` : 'Settings'} shortcut="," onClick={() => board.setSettingsOpen(true)}>

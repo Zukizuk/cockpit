@@ -1790,7 +1790,12 @@ test('drawings: a click picks one with a dashed outline, Delete takes it off, a 
 
   // a drag moves it (every point), as one Undo
   const before = (await sketch()).find(d => d.kind === 'pen').points
-  await pen([500, 260], [500, 300], [500, 330])
+  await page.mouse.move(500, 260)
+  await page.mouse.down()
+  await page.mouse.move(500, 300, { steps: 8 })
+  assert.equal(await page.locator('.react-flow__selection').count(), 0, 'no selection box while a drawing is dragged')
+  await page.mouse.move(500, 330, { steps: 8 })
+  await page.mouse.up()
   const moved = await until(async () => {
     const p = (await sketch()).find(d => d.kind === 'pen')?.points
     return p && Math.abs(p[0][1] - before[0][1] - 70) < 3 && p
@@ -2087,6 +2092,38 @@ test('Claude sees a loop with the cards inside it, draws a box, a line and a lab
   assert.equal(sec.output.ok, true, JSON.stringify(sec).slice(0, 400))
   assert.ok(await until(async () => (await page.locator('.react-flow__node-section', { hasText: 'The pair' }).count()) === 1), 'the section')
   assert.ok(await until(async () => !(await snap()).drawings?.some(d => d.ref === loops[0].ref)), 'and the loop is gone')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test('Show everything (0) takes in the drawings too: in a space with no cards, they come to the middle', async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Fit'] }] })
+  assert.equal(made.output.ok, true)
+  await page.waitForTimeout(600)
+  await drawMode()
+  await pen([200, 150], [300, 200], [380, 160])
+  await page.getByRole('button', { name: 'Box', exact: true }).click()
+  await pen([220, 260], [360, 330])
+  await page.keyboard.press('Escape')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+  const b = await api('/api/board')
+  const id = b.spaces.find(s => s.name === 'Fit')?.id
+  assert.ok(await until(async () => ((await api('/api/board')).drawings || []).filter(d => d.space === id).length === 2), 'a stroke and a box')
+  const ds = (await api('/api/board')).drawings.filter(d => d.space === id)
+  await page.mouse.click(900, 600)
+  await page.keyboard.press('0')
+  await page.waitForTimeout(600)
+  const off = await page.evaluate(ds => {
+    const vp = document.querySelector('.react-flow__viewport')
+    const m = new DOMMatrix(getComputedStyle(vp).transform)
+    const r = document.querySelector('.react-flow').getBoundingClientRect()
+    const xs = ds.flatMap(d => (d.points ? d.points.map(p => p[0]) : [d.rect.x, d.rect.x + d.rect.w]))
+    const ys = ds.flatMap(d => (d.points ? d.points.map(p => p[1]) : [d.rect.y, d.rect.y + d.rect.h]))
+    const cx = r.left + m.e + ((Math.min(...xs) + Math.max(...xs)) / 2) * m.a
+    const cy = r.top + m.f + ((Math.min(...ys) + Math.max(...ys)) / 2) * m.a
+    return [Math.abs(cx - (r.left + r.width / 2)), Math.abs(cy - (r.top + r.height / 2))]
+  }, ds)
+  assert.ok(off[0] < 8 && off[1] < 8, `Show everything centres the drawings (off by ${off.map(Math.round)})`)
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })

@@ -4,7 +4,7 @@
 // sheet over the board takes the mouse, so a drag draws instead of moving a card. Outside draw mode a drawing is picked
 // by a click on it (DrawPick), moved by a drag, and written again by a double-click (a text).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
+import { ViewportPortal, getViewportForBounds, useReactFlow, useStore, type ReactFlowInstance } from '@xyflow/react'
 import { Check, Eraser, Pencil, Square, Type, X } from 'lucide-react'
 import { useBoard } from './board'
 import type { DrawColor, Drawing } from './api'
@@ -21,6 +21,22 @@ export const DRAW_COLORS: DrawColor[] = ['ink', 'red', 'orange', 'green', 'blue'
 const THIN = 2 // a stroke point closer than this to the last one adds nothing
 const REACH = 6 // screen pixels a click or the eraser reaches round the line
 const SECTION_OFFER_MS = 8000 // how long "Make a section of these cards" waits by a finished loop
+
+/** Show everything (0, the dock, the board menu): the cards showing and this space's drawings, all in view. React
+ *  Flow's own fitView knows only the cards: a drawing on its own was left off screen. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function fitEverything(rf: ReactFlowInstance<any, any>, drawings: Drawing[], space: string) {
+  const rects: Rect[] = drawings.filter(d => d.space === space).map(boundsOf)
+  const shown = rf.getNodes().filter(n => !n.hidden)
+  if (shown.length) {
+    const b = rf.getNodesBounds(shown)
+    rects.push({ x: b.x, y: b.y, w: b.width, h: b.height })
+  }
+  const el = document.querySelector<HTMLElement>('.react-flow')
+  if (!rects.length || !el) return
+  const u = unionOf(rects)
+  rf.setViewport(getViewportForBounds({ x: u.x, y: u.y, width: u.w, height: u.h }, el.clientWidth, el.clientHeight, 0.15, 1, 0.15), { duration: 320 })
+}
 
 /** The colour as the theme has it (styles.css), so it reads on the dark board and the light one. */
 export const inkOf = (c: DrawColor) => `var(--draw-${c})`
@@ -197,8 +213,13 @@ export function DrawPick() {
       const c = inPicked(e) ? 'move' : hit(e) ? 'pointer' : ''
       if ((el as HTMLElement).style.cursor !== c) (el as HTMLElement).style.cursor = c
     }
+    // the press is caught on the window, before React's own listener at the root: caught on the board, React Flow has
+    // already started its selection box by then (it showed while a drawing was dragged)
+    const press = (e: PointerEvent) => {
+      if (el.contains(e.target as Node)) down(e)
+    }
     el.addEventListener('pointermove', hover as EventListener)
-    el.addEventListener('pointerdown', down as EventListener, true)
+    addEventListener('pointerdown', press, true)
     el.addEventListener('mousedown', mouse, true)
     el.addEventListener('mouseup', mouse, true)
     el.addEventListener('click', click, true)
@@ -206,7 +227,7 @@ export function DrawPick() {
     return () => {
       el.removeEventListener('pointermove', hover as EventListener)
       ;(el as HTMLElement).style.cursor = ''
-      el.removeEventListener('pointerdown', down as EventListener, true)
+      removeEventListener('pointerdown', press, true)
       el.removeEventListener('mousedown', mouse, true)
       el.removeEventListener('mouseup', mouse, true)
       el.removeEventListener('click', click, true)
