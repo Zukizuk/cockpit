@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 28 November 2026 (version 0.2.26)
 
 **Improved**
 - A picked drawing can be dragged from anywhere inside its dashed outline, not only by its thin line, and the pointer shows it.
