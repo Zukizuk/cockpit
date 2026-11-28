@@ -58,7 +58,7 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['Click'], what: 'Pick a drawing (Shift adds more); drag to move it' },
       { keys: ['Double-click'], what: 'Write a text again' },
       { keys: ['Delete'], what: 'Take the picked drawings off' },
-      { keys: ['Ctrl', 'D'], what: 'Copy them (Ctrl C: as a picture)' },
+      { keys: ['Ctrl', 'D'], what: `Copy them (${shortcut('Ctrl C')}: as a picture)` },
     ],
   },
   {
