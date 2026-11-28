@@ -1933,7 +1933,7 @@ test('drawings: text is written in draw mode (T), written again by a double-clic
   await box.waitFor()
   assert.equal(await box.inputValue(), 'Plan A\nstill open')
   await page.waitForTimeout(100)
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('Plan B')
   await page.mouse.click(1100, 300)
   assert.ok(await until(async () => (await texts())[0]?.text === 'Plan B'), 'written again')
