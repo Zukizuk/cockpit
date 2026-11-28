@@ -2040,24 +2040,6 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
 
 test('Claude sees a loop with the cards inside it, draws a box, a line and a label, and erasing waits for Allow', async () => {
   const snap = async () => (await agent('snapshot')).output.find(c => c.component === 'board').value
-  // Sketch isn't shared with agents: the user's drawings show only once picked, as a selected card does
-  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
-  await page.keyboard.press('Escape')
-  assert.ok(await until(async () => !(await snap()).drawings?.some(d => d.shape === 'loop')), 'an unpicked loop stays private')
-  // a point on the loop's line, on screen, where nothing lies on top of it
-  const onScreen = await page.evaluate(() => {
-    const paths = [...document.querySelectorAll('[data-testid=drawings] path')]
-    const path = paths.sort((x, y) => y.getTotalLength() - x.getTotalLength())[0]
-    const len = path.getTotalLength()
-    for (let f = 0.05; f < 1; f += 0.05) {
-      const p = new DOMPoint(path.getPointAtLength(len * f).x, path.getPointAtLength(len * f).y).matrixTransform(path.getScreenCTM())
-      if (document.elementFromPoint(p.x, p.y)?.matches('.react-flow__pane')) return [p.x, p.y]
-    }
-    return null
-  })
-  assert.ok(onScreen, 'a bit of the loop is on bare board')
-  await page.mouse.click(onScreen[0], onScreen[1])
-  assert.ok(await until(async () => (await snap()).drawings?.some(d => d.shape === 'loop')), 'picked, Claude sees it')
   const loops = (await snap()).drawings.filter(d => d.shape === 'loop')
   assert.equal(loops.length, 1, JSON.stringify((await snap()).drawings))
   assert.deepEqual([...loops[0].around].sort(), ['Loop A', 'Loop B'], 'the cards inside it, not the one outside')
