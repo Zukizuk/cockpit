@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- While Focus is on, right-clicking where a faded section lies gives the board's menu, not the section's (which offered Tuck, Shelf and Lock).
+- On a Mac, the shortcuts list says ⌘C for copying a drawing as a picture.
+
 ## 28 November 2026 (version 0.2.25)
 
 **New**

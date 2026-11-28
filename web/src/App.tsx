@@ -893,8 +893,9 @@ function Canvas({ initial }: { initial: Board }) {
             return
           }
           track('board.menu')
-          // inside a section (the smallest one there, on this space): its menu, then what can go there
-          const section = rf
+          // inside a section (the smallest one there, on this space): its menu, then what can go there. Not while
+          // Focus is on: the sections are faded out then, so this is just the board
+          const section = board.focusing ? undefined : rf
             .getNodes()
             .filter(n => isSection(n) && !n.hidden && !n.data.folded)
             .map(n => ({ n, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 }))
