@@ -123,11 +123,19 @@ export function DrawPick() {
     }
     const onPane = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('.react-flow__pane')
     const hit = (e: MouseEvent) => (onPane(e) ? drawingAt(live.current.drawings, live.current.space, flow(e), rf.getZoom()) : undefined)
+    // a picked drawing can be taken anywhere inside its dashed outline, not only on its thin line (a loop is mostly empty)
+    const inPicked = (e: MouseEvent) => {
+      if (!onPane(e)) return undefined
+      const b = live.current
+      const [px, py] = flow(e)
+      const pad = 6
+      return b.drawings.find(d => b.pickedDrawings.includes(d.id) && d.space === b.space && (r => px >= r.x - pad && px <= r.x + r.w + pad && py >= r.y - pad && py <= r.y + r.h + pad)(boundsOf(d)))
+    }
     const down = (e: PointerEvent) => {
       swallow = false
       const b = live.current
       if (e.button !== 0 || b.drawing) return
-      const d = hit(e)
+      const d = hit(e) ?? (e.shiftKey || e.ctrlKey || e.metaKey ? undefined : inPicked(e))
       if (!d) {
         // empty board: nothing is picked any more (Shift keeps the pick, as it does for cards)
         if (b.pickedDrawings.length && onPane(e) && !(e.shiftKey || e.ctrlKey || e.metaKey)) b.pickDrawings([])
@@ -183,12 +191,21 @@ export function DrawPick() {
       e.stopPropagation() // (React Flow zooms in on a double-click on the board)
       openTextEdit({ id: d.id, at: d.at, color: d.color, text: d.text ?? '' })
     }
+    // the pointer says what a press would do: move what's picked, or pick the drawing under it
+    const hover = (e: PointerEvent) => {
+      if (drag || live.current.drawing || e.buttons) return
+      const c = inPicked(e) ? 'move' : hit(e) ? 'pointer' : ''
+      if ((el as HTMLElement).style.cursor !== c) (el as HTMLElement).style.cursor = c
+    }
+    el.addEventListener('pointermove', hover as EventListener)
     el.addEventListener('pointerdown', down as EventListener, true)
     el.addEventListener('mousedown', mouse, true)
     el.addEventListener('mouseup', mouse, true)
     el.addEventListener('click', click, true)
     el.addEventListener('dblclick', dbl, true)
     return () => {
+      el.removeEventListener('pointermove', hover as EventListener)
+      ;(el as HTMLElement).style.cursor = ''
       el.removeEventListener('pointerdown', down as EventListener, true)
       el.removeEventListener('mousedown', mouse, true)
       el.removeEventListener('mouseup', mouse, true)
@@ -414,9 +431,16 @@ export function DrawTools() {
     { id: 'text', label: 'Text', icon: Type },
     { id: 'eraser', label: 'Eraser', icon: Eraser },
   ]
-  // the offer sits by the end of the shape, just above it (below if there is no room), so it covers none of what's inside
-  const above = offer ? offer.edge.y * zoom + y - 44 : 0
-  const pill = offer && { left: Math.max(8, Math.min(innerWidth - 300, offer.at[0] * zoom + x)), top: above >= 8 ? above : Math.min(innerHeight - 120, (offer.edge.y + offer.edge.h) * zoom + y + 10) }
+  // the offer sits to the right of the shape, level with its middle (to its left when there's no room), and always
+  // on screen: a shape that runs off the edge still shows it, clear of the draw strip at the bottom
+  const pill = offer && (() => {
+    const W = 260
+    const H = 36
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+    const right = (offer.edge.x + offer.edge.w) * zoom + x + 12
+    const left = right + W <= innerWidth - 8 ? right : offer.edge.x * zoom + x - W - 12
+    return { left: clamp(left, 8, innerWidth - W - 8), top: clamp((offer.edge.y + offer.edge.h / 2) * zoom + y - H / 2, 64, innerHeight - H - 140) }
+  })()
   return (
     <>
       <div

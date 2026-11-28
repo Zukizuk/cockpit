@@ -762,16 +762,21 @@ export function BoardAgent() {
     return { overlaps, out }
   }, [boxesKey])
   // What is drawn on the space shown, as the agent reads it. Only cards it may see are named (the rule for "in it" is
-  // the board's: a card whose middle lies inside, not a section, not in one already). A space whose cards it can't see
-  // has no drawings listed.
+  // the board's: a card whose middle lies inside, not a section, not in one already). In a space not shared with agents
+  // only the drawings the user has picked are listed.
   const drawingRefs = useRef(new Map<string, string>())
   const refOfDrawing = (id: string) => {
     if (!drawingRefs.current.has(id)) drawingRefs.current.set(id, `d${drawingRefs.current.size + 1}`)
     return drawingRefs.current.get(id)!
   }
   const drawingList = useMemo(() => {
-    const here = board.drawings.filter(d => d.space === board.space)
-    if (!here.length || access === 'off' || !openSpaces.some(s => s.id === board.space)) return []
+    // a space shared with agents: all its drawings; otherwise the ones the user has picked and the ones an agent drew, as
+    // with cards
+    // (the same rule as for cards: everything with "everything", none in a private space)
+    if (access === 'off' || markOf(board.space) === 'private') return []
+    const shared = access === 'all' || markOf(board.space) === 'shared'
+    const here = board.drawings.filter(d => d.space === board.space && (shared || d.madeBy === 'Claude' || board.pickedDrawings.includes(d.id)))
+    if (!here.length) return []
     type B = Box & { section: boolean }
     const boxes: B[] = (JSON.parse(boxesKey) as [string, number, number, number, number, number][]).map(([id, x, y, w, h, sec]) => ({ id, x, y, w, h, section: !!sec }))
     const secs = boxes.filter(b => b.section)
@@ -812,7 +817,7 @@ export function BoardAgent() {
         ...(picked.has(d.id) ? { selected: true } : {}),
       }
     })
-  }, [board.drawings, board.space, board.pickedDrawings, boxesKey, visible, openSpaces, access]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [board.drawings, board.space, board.spaces, board.pickedDrawings, boxesKey, visible, openSpaces, access]) // eslint-disable-line react-hooks/exhaustive-deps
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList

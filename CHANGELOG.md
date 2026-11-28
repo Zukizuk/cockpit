@@ -4,6 +4,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Improved**
+- A picked drawing can be dragged from anywhere inside its dashed outline, not only by its thin line, and the pointer shows it.
+- "Make a section of these cards" appears to the right of the loop, level with its middle, and always on screen.
+- Claude sees a drawing you pick, as it sees a card you select, even in a space you haven't shared. Drawings in a shared space it sees anyway; a private space's never.
+
 **Fixed**
 - While Focus is on, right-clicking where a faded section lies gives the board's menu, not the section's (which offered Tuck, Shelf and Lock).
 - On a Mac, the shortcuts list says ⌘C for copying a drawing as a picture.
