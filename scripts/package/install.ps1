@@ -139,10 +139,38 @@ if ($Update) {
   cmd /d /c 'schtasks /Delete /TN "Cockpit update" /F >nul 2>&1'
   # installed with Setup.exe: Settings > Apps shows the new version too
   $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{F123EE23-6B69-452D-8502-CC346A602483}_is1'
-  if (Test-Path $entry) {
-    $version = (Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
-    Set-ItemProperty $entry DisplayVersion $version
+  $version = (Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
+  $uninstaller = Join-Path $InstallDir 'unins000.exe'
+  if (-not (Test-Path $entry) -and (Test-Path $uninstaller)) {
+    # Setup's uninstaller is here but its Settings > Apps entry is gone (seen 28 Nov, cause unknown): put it back,
+    # as Setup writes it, so Cockpit can be uninstalled from Settings again
+    New-Item $entry -Force | Out-Null
+    $kb = [int]((Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
+    $values = [ordered]@{
+      'Inno Setup: App Path' = $InstallDir
+      'InstallLocation' = $InstallDir.TrimEnd('\') + '\'
+      'DisplayName' = 'Cockpit'
+      'DisplayIcon' = Join-Path $app 'cockpit.ico'
+      'UninstallString' = "`"$uninstaller`""
+      'QuietUninstallString' = "`"$uninstaller`" /SILENT"
+      'Publisher' = 'Zukizuk'
+      'URLInfoAbout' = 'https://github.com/Zukizuk/cockpit'
+      'HelpLink' = 'https://github.com/Zukizuk/cockpit/issues'
+      'URLUpdateInfo' = 'https://github.com/Zukizuk/cockpit/releases'
+      'InstallDate' = (Get-Date -Format 'yyyyMMdd')
+    }
+    foreach ($name in $values.Keys) { New-ItemProperty $entry $name -Value $values[$name] -PropertyType String -Force | Out-Null }
+    foreach ($name in 'NoModify', 'NoRepair') { New-ItemProperty $entry $name -Value 1 -PropertyType DWord -Force | Out-Null }
+    New-ItemProperty $entry 'EstimatedSize' -Value $kb -PropertyType DWord -Force | Out-Null
+    New-ItemProperty $entry 'Inno Setup: Language' -Value 'default' -PropertyType String -Force | Out-Null
   }
+  if (Test-Path $entry) {
+    $v = $version.Split('.')
+    foreach ($pair in @(('MajorVersion', 'VersionMajor', 0), ('MinorVersion', 'VersionMinor', 1))) {
+      foreach ($name in $pair[0..1]) { New-ItemProperty $entry $name -Value ([int]$v[$pair[2]]) -PropertyType DWord -Force | Out-Null }
+    }
+  }
+  if (Test-Path $entry) { Set-ItemProperty $entry DisplayVersion $version }
   Write-Host 'Cockpit is updated.'
 }
 elseif ($hotkey) { Write-Host 'Cockpit is installed. Open it from the Start menu, or press Ctrl+Alt+K.' }

@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- If Cockpit has gone missing from Settings > Apps, an update puts it back, so you can uninstall it from there again.
+
 ## 28 November 2026 (version 0.2.24)
 
 **Fixed**
