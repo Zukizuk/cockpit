@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 28 November 2026 (version 0.2.25)
 
 **New**
 - Pick a drawing. Click a line (a box's outline, or a text's words) on the board and it gets a dashed outline. Drag it to move it, Shift+click to pick several, Delete to take it off. Right-click for its colour, Duplicate and "Copy as a picture", which puts a PNG on the clipboard (Ctrl+C does it too). Each is one Undo.
