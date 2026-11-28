@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 28 November 2026 (version 0.2.27)
 
 **Fixed**
 - Show everything (0) brings the drawings into view too. Before, a space with only drawings, or with drawings away from its cards, could be left off screen.
