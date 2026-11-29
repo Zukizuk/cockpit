@@ -97,17 +97,33 @@ export function QuestionsPanel() {
     seen.current = ids
   }, [s.open])
   useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
+  // Esc, or a click anywhere else, slides it away (what was typed in it stays)
   useEffect(() => {
     if (!open) return
     const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const away = (e: PointerEvent) => {
+      const el = e.target as HTMLElement
+      if (!el.closest?.('.qpanel, .qpanel-tab, [data-radix-popper-content-wrapper], [role=menu], [data-sonner-toast]')) setOpen(false)
+    }
     addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
+    addEventListener('pointerdown', away, true)
+    return () => {
+      removeEventListener('keydown', key)
+      removeEventListener('pointerdown', away, true)
+    }
   }, [open])
+  // the pointer resting on the tab a moment opens it too
+  const hover = useRef<number>(0)
   if (!s.mine.length && !open) return null
   return (
     <>
       {!open && (
-        <button type="button" className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')} onClick={() => setOpen(true)} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
+        <button
+          type="button"
+          className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')}
+          onClick={() => setOpen(true)}
+          onMouseEnter={() => (hover.current = window.setTimeout(() => setOpen(true), 250))}
+          onMouseLeave={() => window.clearTimeout(hover.current)} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
           <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
           {s.open.length > 0 && <span className="qpanel-count">{s.open.length}</span>}
         </button>
@@ -128,10 +144,19 @@ export function QuestionsPanel() {
     </>
   )
 }
+/** Answers typed and not sent yet, by question: the panel and the card come and go, these stay (until a reload). */
+const drafts = new Map<string, string>()
+
 function QuestionRow({ q, where, onAnswer, onRemove }: { q: Question; where?: string; onAnswer: (text: string) => Promise<unknown>; onRemove: () => void }) {
   const done = !!q.answeredAt
   const [editing, setEditing] = useState(false)
-  const [text, setText] = useState('')
+  // an answer half typed stays while the panel slides away and back (kept until it's sent)
+  const [text, setTextState] = useState(() => drafts.get(q.id) ?? '')
+  const setText = (t: string) => {
+    if (t) drafts.set(q.id, t)
+    else drafts.delete(q.id)
+    setTextState(t)
+  }
   const keep = async () => {
     const t = text.trim()
     if (!t) return

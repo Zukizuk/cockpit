@@ -23,6 +23,8 @@ export const UPDATE_TASK = 'Cockpit update'
 const stateFile = () => path.join(DATA_DIR, 'update.json')
 let busy = '' // 'downloading' | 'installing' while an update runs
 let lastError = ''
+/** while downloading: how much has come of how much (bytes), and which try this is */
+let progress = null
 
 function readState() {
   try {
@@ -71,6 +73,7 @@ export function status(cfg) {
     available: !!latest && compareVersions(latest.version, VERSION) > 0,
     checkedAt: s.checkedAt || 0,
     busy,
+    ...(busy === 'downloading' && progress ? { progress } : {}),
     error: lastError,
   }
 }
@@ -98,8 +101,42 @@ export async function check(cfg, { force = false, get = fetch } = {}) {
 const run = (file, args) =>
   new Promise((resolve, reject) => execFile(file, args, { windowsHide: true }, (e, out, err) => (e ? reject(new Error(String(err || e.message).trim())) : resolve(out))))
 
-/** Downloads, checks and unzips the latest release, then starts its installer (-Update) on its own. */
-export async function apply(cfg, { log = () => {} } = {}) {
+/** Downloads the release's zip into memory, counting what has come (progress), retrying a dropped connection. */
+export async function download(latest, { tries = 3, get = fetch, wait = 2000 } = {}) {
+  let lastProblem
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    progress = { received: 0, total: latest.size || 0, attempt }
+    try {
+      const r = await get(latest.zip, { headers: { 'User-Agent': 'Cockpit' }, signal: AbortSignal.timeout(15 * 60_000) })
+      if (!r.ok) throw new Error(`the download failed (${r.status})`)
+      progress.total = Number(r.headers.get('content-length')) || progress.total
+      const parts = []
+      const reader = r.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        parts.push(value)
+        progress.received += value.length
+      }
+      const buf = Buffer.concat(parts)
+      if (latest.size && buf.length !== latest.size) throw new Error('the download was incomplete')
+      return buf
+    } catch (e) {
+      lastProblem = e
+      // a dropped connection or an incomplete download is tried again; a refusal (404 and the like) isn't
+      if (/download failed \(4\d\d\)/.test(e.message)) break
+      if (attempt < tries) await new Promise(r => setTimeout(r, wait * attempt))
+    }
+  }
+  throw lastProblem
+}
+
+/**
+ * Starts the update and answers at once: the download (its progress in status()), the check, the unzip, then the
+ * installer (-Update) on its own. Settings follows it through status(), so it shows what's happening even after it
+ * was closed and opened again. onInstall: called as the installer is about to start (Cockpit stops soon after).
+ */
+export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) {
   const st = status(cfg)
   if (!st.installed) throw new Error('This copy runs from source: update it with git pull')
   if (!st.available) throw new Error('Cockpit is up to date')
@@ -108,39 +145,40 @@ export async function apply(cfg, { log = () => {} } = {}) {
   const dir = path.join(DATA_DIR, 'updates', latest.version)
   busy = 'downloading'
   lastError = ''
-  try {
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.mkdirSync(dir, { recursive: true })
-    const r = await fetch(latest.zip, { headers: { 'User-Agent': 'Cockpit' }, signal: AbortSignal.timeout(10 * 60_000) })
-    if (!r.ok) throw new Error(`the download failed (${r.status})`)
-    const buf = Buffer.from(await r.arrayBuffer())
-    if (latest.size && buf.length !== latest.size) throw new Error('the download was incomplete')
-    const sum = crypto.createHash('sha256').update(buf).digest('hex')
-    if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum)")
-    const zip = path.join(dir, 'cockpit.zip')
-    fs.writeFileSync(zip, buf)
-    busy = 'installing'
-    // .NET's own unzip: Expand-Archive takes many minutes over node_modules' thousands of small files
-    const ps = v => v.replace(/'/g, "''")
-    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${ps(zip)}', '${ps(dir)}')`])
-    const installer = path.join(dir, 'Cockpit', 'install.ps1')
-    if (!fs.existsSync(installer)) throw new Error("the release couldn't be unzipped (or has no installer)")
-    log(`update: installing ${latest.version} (sha256 ${sum.slice(0, 12)}…)`)
-    // Started by Task Scheduler, through a hidden script, not as a child of this server: the installer stops this
-    // server, and a child can be taken down with it (when the server runs inside a job, as when a terminal or an
-    // agent started it). The task is removed again by the installer.
-    const runner = path.join(dir, 'run-update.vbs')
-    const q = s => s.replace(/"/g, '""')
-    fs.writeFileSync(
-      runner,
-      `CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""${q(installer)}"" -InstallDir ""${q(installDir())}"" -Update", 0, False\r\n`,
-    )
-    await run('schtasks.exe', ['/Create', '/TN', UPDATE_TASK, '/TR', `wscript.exe "${runner}"`, '/SC', 'ONCE', '/ST', '00:00', '/F'])
-    await run('schtasks.exe', ['/Run', '/TN', UPDATE_TASK])
-    return { ok: true, version: latest.version }
-  } catch (e) {
-    busy = ''
-    lastError = `Update failed: ${e.message}`
-    throw new Error(lastError)
-  }
+  progress = { received: 0, total: latest.size || 0, attempt: 1 }
+  ;(async () => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+      fs.mkdirSync(dir, { recursive: true })
+      const buf = await download(latest)
+      const sum = crypto.createHash('sha256').update(buf).digest('hex')
+      if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum)")
+      const zip = path.join(dir, 'cockpit.zip')
+      fs.writeFileSync(zip, buf)
+      busy = 'installing'
+      // .NET's own unzip: Expand-Archive takes many minutes over node_modules' thousands of small files
+      const ps = v => v.replace(/'/g, "''")
+      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${ps(zip)}', '${ps(dir)}')`])
+      const installer = path.join(dir, 'Cockpit', 'install.ps1')
+      if (!fs.existsSync(installer)) throw new Error("the release couldn't be unzipped (or has no installer)")
+      log(`update: installing ${latest.version} (sha256 ${sum.slice(0, 12)}…)`)
+      // Started by Task Scheduler, through a hidden script, not as a child of this server: the installer stops this
+      // server, and a child can be taken down with it (when the server runs inside a job, as when a terminal or an
+      // agent started it). The task is removed again by the installer.
+      const runner = path.join(dir, 'run-update.vbs')
+      const q = s => s.replace(/"/g, '""')
+      fs.writeFileSync(
+        runner,
+        `CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""${q(installer)}"" -InstallDir ""${q(installDir())}"" -Update", 0, False\r\n`,
+      )
+      onInstall(latest.version)
+      await run('schtasks.exe', ['/Create', '/TN', UPDATE_TASK, '/TR', `wscript.exe "${runner}"`, '/SC', 'ONCE', '/ST', '00:00', '/F'])
+      await run('schtasks.exe', ['/Run', '/TN', UPDATE_TASK])
+    } catch (e) {
+      busy = ''
+      lastError = `Update failed: ${e.message}`
+      log(`update: ${lastError}`)
+    }
+  })()
+  return { ok: true, version: latest.version }
 }

@@ -2,6 +2,13 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- Updates: Settings shows how far the download is ("Downloading… 23 of 45 MB"), still shows it after you close and reopen Settings, and offers Try again with the reason when it fails. A dropped connection is tried again by itself, up to three times.
+- Questions: the panel slides in when the pointer rests on its tab, and away with a click anywhere else. An answer you started typing stays there until you send it.
+- The old Questions card isn't needed any more: questions live in the panel at the side.
+
 ## 29 November 2026 (version 0.2.33)
 
 **New**

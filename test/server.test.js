@@ -1205,6 +1205,18 @@ test('updates: versions compare by number; a release is read for its zip and che
   assert.equal(asked, true, 'but does when Check now is pressed')
   assert.equal(s.available, false)
   await assert.rejects(u.apply({ updates: true }), /git pull/)
+
+  // a download that drops is tried again; one refused (404) isn't
+  const zip = Buffer.from('a zip')
+  let calls = 0
+  const flaky = async () => (++calls === 1 ? Promise.reject(new Error('terminated')) : new Response(zip, { headers: { 'content-length': String(zip.length) } }))
+  const got = await u.download({ zip: 'https://x/z.zip', size: zip.length }, { get: flaky, wait: 1 })
+  assert.equal(String(got), 'a zip')
+  assert.equal(calls, 2, 'tried again after the drop')
+  calls = 0
+  const refused = async () => (++calls, new Response('no', { status: 404 }))
+  await assert.rejects(u.download({ zip: 'https://x/z.zip', size: 5 }, { get: refused, wait: 1 }), /404/)
+  assert.equal(calls, 1, 'a refusal is not tried again')
 })
 
 test('board: a copy is kept once a day, the last 14', async () => {

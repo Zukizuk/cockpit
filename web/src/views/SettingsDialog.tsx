@@ -660,7 +660,14 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
 function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStatus) => void }) {
   const board = useBoard()
   const [busy, setBusy] = useState('')
-  const [updating, setUpdating] = useState('')
+  // an update runs in Cockpit itself: Settings follows it (closed and opened again, it still shows where it is)
+  const running = st?.busy
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => get<UpdateStatus>('/api/update').then(setSt, () => {}), 1000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running])
   if (!st) return <Heading hint="Couldn't ask Cockpit about updates.">Updates</Heading>
   const checkNow = async () => {
     setBusy('check')
@@ -677,13 +684,15 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
   const updateNow = async () => {
     setBusy('update')
     try {
-      const r = await post<{ version: string }>('/api/update/apply')
-      setUpdating(r.version)
+      await post<{ version: string }>('/api/update/apply')
+      setSt(await get<UpdateStatus>('/api/update'))
     } catch (e: any) {
       board.toast(e.message)
+    } finally {
       setBusy('')
     }
   }
+  const mb = (n: number) => `${Math.round(n / 1e5) / 10}`
   const checked = st.checkedAt ? `Last checked ${ago(new Date(st.checkedAt).toISOString())}.` : 'Not checked yet.'
   return (
     <section className="grid gap-4">
@@ -698,8 +707,18 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {st.available && st.installed && (
-            <Button size="sm" onClick={updateNow} disabled={!!busy}>
-              {busy === 'update' ? 'Downloading…' : `Install ${st.latest?.version}`}
+            <Button size="sm" onClick={updateNow} disabled={!!busy || !!running}>
+              {running === 'downloading'
+                ? st.progress?.total
+                  ? `Downloading… ${mb(st.progress.received)} of ${mb(st.progress.total)} MB`
+                  : 'Downloading…'
+                : running === 'installing'
+                  ? 'Installing…'
+                  : busy === 'update'
+                    ? 'Starting…'
+                    : st.error
+                      ? 'Try again'
+                      : `Install ${st.latest?.version}`}
             </Button>
           )}
           {st.available && st.latest?.page && (
@@ -725,7 +744,7 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
           <OnOff on={st.enabled} onChange={setAuto} />
         </Row>
       )}
-      {updating && <Updating version={updating} />}
+      {running === 'installing' && st.latest && <Updating version={st.latest.version} />}
     </section>
   )
 }

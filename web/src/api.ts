@@ -334,6 +334,8 @@ export interface UpdateStatus {
   available: boolean
   checkedAt: number
   busy: '' | 'downloading' | 'installing'
+  /** while downloading: bytes come so far, of how many; which try */
+  progress?: { received: number; total: number; attempt: number }
   error: string
 }
 
