@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- In the Mac app, a right-click on the text in a card (a table cell, a note) opens Cockpit's menu again, not the Cut/Copy/Paste one. Right-clicking text you're typing in still gives Cut/Copy/Paste.
+
 ## 29 November 2026 (version 0.2.34)
 
 **Improved**
