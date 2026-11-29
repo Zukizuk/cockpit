@@ -48,6 +48,17 @@ between the two (a tunnel), which this plan avoids on purpose.
 - ~/services has no off-box backup. Don't write into /srv/hermes/data directly; leave the journal gate alone.
 - Runbooks: /srv/shared/.platform (add a section for the new service, key and gate). Back up a file before editing it.
 
+## Kokoro's Board, read closely (the vps session, 29 Nov)
+
+- It is a pin-and-view surface: every card points at a shown entry (written text, a file, a link, a live widget),
+  written once. No notes or tables to edit, no sections, comments or questions; no revisions, no conflict check.
+- Outside changes go through the desk API on 127.0.0.1:8095 (add, pin, place, unpin) or its inbox; the store belongs to
+  hermes, so a gate run as zuki must use the API, not the files.
+- Proposed instead: a new editable layer inside Kokoro, desk/cockpit/space/ (board.json, notes/*.md, tables/*.csv +
+  .json, threads/*.json, each with rev and updated), save-with-rev (409, keep both) on the desk like the journal; the
+  gate calls the desk. Wins: nightly backup, Mira can reference it, the phone sees it, one board. Cost: a medium change
+  in mira-desk (Python), a desk rebuild; Kokoro's own UI only if edits should show on #board too.
+
 ## Decided (29 Nov, Marzuk)
 
 - The goal: a cloud version of the local board, where he gets work done the same way. If Kokoro's Board is the right
