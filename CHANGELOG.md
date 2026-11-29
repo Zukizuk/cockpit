@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- A card dropped onto a section's cards, and moved beside them, sometimes stuck out of the section; the section now always grows to hold it.
+
 ## 29 November 2026 (version 0.2.34)
 
 **Improved**
