@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 29 November 2026 (version 0.2.32)
+
+**Improved**
+- Questions: the card shows only the questions asked in the space it's in. Older answers fold away below.
+
 ## 29 November 2026 (version 0.2.31)
 
 **Improved**
