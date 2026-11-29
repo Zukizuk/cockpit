@@ -2174,7 +2174,7 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await page.mouse.down()
   await page.mouse.move(b.x + 20, b.y + 10, { steps: 6 })
   await page.mouse.up()
-  assert.equal(await card.locator('td.is-sel').count(), 6, 'six cells tinted')
+  assert.ok(await until(async () => (await card.locator('td.is-sel').count()) === 6), 'six cells tinted')
   const snap = await agent('snapshot')
   assert.equal(snap.output.find(c => c.label === 'Event test')?.value?.selection, 'A2:B4', 'Claude sees the block')
   const seen = (await act([['read']])).output.steps[0].result.selected
@@ -2187,7 +2187,8 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await menu.getByRole('menuitem', { name: 'Make a chart of A2:B4' }).click()
   const chart = page.locator('.react-flow__node-chart')
   assert.ok(await until(async () => (await chart.count()) === 1), 'a chart card')
-  assert.equal(await chart.locator('path.chart-fill').count(), 3, 'three bars')
+  // (the card reads its table first: a slow runner draws the bars a moment after the card)
+  assert.ok(await until(async () => (await chart.locator('path.chart-fill').count()) === 3), 'three bars')
 
   // Esc lets the block go; Claude sees nothing selected
   await page.mouse.click(a.x + 10, a.y + 10)
@@ -2201,10 +2202,10 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   const bar = card.locator('.tbl-guide')
   await bar.waitFor()
   assert.match(await bar.innerText(), /step 1 of 2/)
-  assert.equal(await card.locator('td.guide-1').count(), 1)
+  assert.ok(await until(async () => (await card.locator('td.guide-1').count()) === 1), 'the first step lights B5')
   await bar.getByRole('button', { name: 'Next' }).click()
-  assert.equal(await card.locator('td.guide-1').count(), 3, 'B2:B4 in the first colour')
-  assert.equal(await card.locator('td.guide-2').count(), 1, 'B5 in the second')
+  assert.ok(await until(async () => (await card.locator('td.guide-1').count()) === 3), 'B2:B4 in the first colour')
+  assert.ok(await until(async () => (await card.locator('td.guide-2').count()) === 1), 'B5 in the second')
   assert.equal(await bar.locator('.guide-text-2').first().innerText(), 'B5', 'its name in its colour')
   assert.equal((await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.walkThrough, 'step 2 of 2')
   await bar.getByRole('button', { name: 'Done' }).click()
