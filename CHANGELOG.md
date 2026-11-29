@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 November 2026 (version 0.2.31)
 
 **Improved**
 - Questions: your answer goes straight to a Claude chat that's listening; no "Tell Claude I've answered" click. The card says when Claude has it.
