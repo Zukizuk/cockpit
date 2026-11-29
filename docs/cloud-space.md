@@ -67,3 +67,39 @@ between the two (a tunnel), which this plan avoids on purpose.
 - A new store on the VPS (~/services/cockpit-cloud), not Kokoro's desk.
 - One cloud space to start.
 - While it's open, Cockpit pulls about every minute; closed, nothing runs.
+
+## Decided too (29 Nov, Marzuk)
+
+- Inside Kokoro, as a new editable layer (not the pins). Cockpit only for now: Kokoro's own #board page unchanged.
+- The vps session builds the VPS side (desk layer and API, the gate and its key, the MCP server); this session builds
+  Cockpit's side. Both build to the contract below.
+
+## The contract
+
+**Store** (Kokoro desk, `desk/cockpit/space/`, written only by the desk): `layout.json` (rev, cards), `notes/<id>.md`,
+`tables/<id>.csv` + `tables/<id>.json` (title, column settings), `threads/<id>.json` (comments on a card),
+`questions.json`. Every note, table, thread and the layout carry `rev` (an integer, +1 per save), `updated` (ISO) and
+`by` ("you", "Claude", "Claude (VPS)", "Mira"). Removing archives (`space/.archive/`), never deletes.
+
+**Cards in the layout:** `{id, type: "note" | "table" | "section" | "pin", x, y, w, h, folded?, color? (note),
+title? (section), ref? (pin: a shown entry id, so Kokoro's existing pins can sit in the space too)}`.
+
+**Gate** (Cockpit's own key, `restrict,command=` running `~/services/cockpit-cloud/gate.py`, as zuki; it calls the desk
+API, never the files). One JSON request on stdin, one JSON answer on stdout, ASCII-only:
+
+- `{"op": "list"}` -> `{"layout": {rev, cards}, "notes": [{id, text, color, rev, updated, by}], "tables": [{id, title,
+  rows, meta, rev, updated, by}], "threads": {cardId: {rev, comments: [{id, by, text, at}]}}, "questions": [{id,
+  question, guess?, choices?, about?, by, at, answer?, answeredAt?}]}`
+- `{"op": "save", "items": [...]}` -> `{"results": [{"status": 200 | 409 | 400, "item"?: saved, "current"?: theirs}]}`.
+  Each item: `{"kind": "note" | "table" | "layout" | "comment" | "question" | "answer" | "remove", "id"?, "rev"?, ...its
+  fields}`. No id: a new one. A rev that isn't the current one: 409 with `current`; Cockpit then keeps both (its own
+  saved as a copy beside it). Limits as the journal gate: 8 MB in, 60 items, 50 000 characters a note, 500 x 30 a table.
+
+**MCP server for VPS Claude** (`cockpit-cloud`, stdio, Python stdlib, user scope in ~/.claude.json): `cloud_read`
+(the whole space, as `list`), `cloud_act(steps)` with addNote(text, color?), append(note, text), addTable(title, rows),
+setCell(table, row, column, text), addRows(table, rows), comment(card, text), ask(question, guess?, choices?, about?),
+names by a card's title or id. Its writes carry `by: "Claude (VPS)"`.
+
+**Cockpit** (this session): a cloud space made from the space menu, its key made by Cockpit (`~/.cockpit/cloud/key`,
+the public half shown to add to the VPS), its cards from `list` while the space is shown (about every minute), saves
+pushed a moment after a change, 409 kept as a copy, and local Claude's board tools working on it as on any space.
