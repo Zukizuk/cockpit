@@ -2,14 +2,16 @@
 // throwaway Cockpit with a board made up front. They cover what broke by hand before: pasting and Later, what an agent
 // sees and changes, sticky notes rolling up, Fold all, the card menu's order and the board menu closing.
 // Run with `npm run test:e2e` (after `npm run build`). Never touches the real notes, board or Claude settings.
-import { after, before, test } from 'node:test'
+// COCKPIT_E2E_BROWSER=webkit runs them in WebKit instead, the engine of the Mac app's window (Playwright's build of it:
+// npx playwright-core install webkit).
+import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-e2e-'))
@@ -19,6 +21,9 @@ const notesDir = path.join(home, 'Documents', 'Cockpit')
 const port = 4900 + Math.floor(Math.random() * 80)
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
+const inWebKit = process.env.COCKPIT_E2E_BROWSER === 'webkit'
+/** Lets the page read and write the clipboard. Playwright's WebKit has no such permission to give: it lets them be. */
+const allowClipboard = options => (inWebKit ? Promise.resolve() : page.context().grantPermissions(['clipboard-read', 'clipboard-write'], options))
 
 let server
 let browser
@@ -76,8 +81,14 @@ before(async () => {
   // (30 s: a busy PC, or one just done building, can take a while to start it)
   const up = await until(() => fetch(`${base}/api/health`).then(r => r.ok, () => false), 30000)
   assert.ok(up, 'the server started')
-  browser = await chromium.launch({ channel: 'msedge' })
+  browser = inWebKit ? await webkit.launch() : await chromium.launch({ channel: 'msedge' })
   page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+  // WebKit lets a page read the clipboard only after a click in it: there, what the board writes is kept to check
+  if (inWebKit)
+    await page.addInitScript(() => {
+      const write = navigator.clipboard.write.bind(navigator.clipboard)
+      navigator.clipboard.write = items => ((window.__copied = items), write(items))
+    })
   page.on('pageerror', e => console.log('page error:', e.message))
   await page.route('**/api/open-url', route => {
     opened.push(route.request().postDataJSON()?.url)
@@ -86,6 +97,15 @@ before(async () => {
   await page.goto(base + '/')
   await until(async () => (await page.locator('.react-flow__node').count()) >= 4, 15000)
   await page.waitForTimeout(800)
+})
+
+// COCKPIT_E2E_SHOTS=<folder>: a picture of the page when a test fails (CI keeps the folder), to see what the browser showed
+afterEach(async t => {
+  const dir = process.env.COCKPIT_E2E_SHOTS
+  if (t.passed || !dir || !page) return
+  fs.mkdirSync(dir, { recursive: true })
+  const name = t.name.replace(/[^\w]+/g, '-').slice(0, 80)
+  await page.screenshot({ path: path.join(dir, `${name}.png`) }).catch(e => console.log('no screenshot:', e.message))
 })
 
 after(async () => {
@@ -1179,10 +1199,14 @@ test('a table tucked away: Claude adds to it and fills a cell, each once, answer
   assert.deepEqual(read.output?.steps?.[0]?.result?.rows, [['Feature', 'Status'], ['Arrows', 'Done · 0.2.9'], ['Shelf', 'Done']], 'each change made once')
 })
 
-test('a call Claude stopped waiting for, done later all the same: its next call says so, once', async () => {
-  // the board holds a Web Lock, so Edge doesn't freeze it in the background (a frozen page answers nothing)
+test("the board holds a Web Lock, so the browser doesn't freeze it in the background", async () => {
+  // a frozen page answers nothing
   const locks = await page.evaluate(async () => (await navigator.locks.query()).held.map(l => l.name))
   assert.ok(locks.includes('cockpit-board-tools'), `held: ${locks}`)
+})
+
+// (Playwright's WebKit lets the page's answer past page.route, so a slow answer can't be made up there)
+test('a call Claude stopped waiting for, done later all the same: its next call says so, once', { skip: inWebKit && "Playwright's WebKit doesn't hold the answer" }, async () => {
   // the window's answer is slow, and the agent's side gives up first (as an MCP server with a shorter wait did)
   let held = 0
   await page.route('**/api/agent/result', async route => {
@@ -1375,12 +1399,12 @@ test('a picture: Claude draws on it, the user draws on it and saves, and goes ba
   assert.ok(await until(async () => !(await editor.count())), 'the editor closes')
 
   // the picture itself onto the clipboard, from its strip: a PNG to paste to Claude
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard()
   await node.hover()
   await node.getByRole('button', { name: 'Copy the picture' }).click()
   assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Picture copied')), 'it says so')
   const pasted = await page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read()
+    const [item] = window.__copied || (await navigator.clipboard.read())
     return item.types.includes('image/png') ? (await item.getType('image/png')).size : 0
   })
   assert.ok(pasted > 100, `a PNG on the clipboard (${pasted} bytes)`)
@@ -1757,7 +1781,7 @@ const drawMode = async () => {
 const menuTexts = async menu => (await menu.locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
 
 test('drawings: a click picks one with a dashed outline, Delete takes it off, a drag moves it, the menu recolours and duplicates it, each one Undo', async () => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
+  await allowClipboard({ origin: base })
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Sketch'] }] })
   assert.equal(made.output.ok, true)
@@ -1858,7 +1882,7 @@ test('drawings: a click picks one with a dashed outline, Delete takes it off, a 
   await menu.getByRole('menuitem', { name: /^Copy as a picture/ }).click()
   await page.getByText('Copied the drawing').waitFor()
   const png = await page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read()
+    const [item] = window.__copied || (await navigator.clipboard.read())
     const bmp = await createImageBitmap(await item.getType('image/png'))
     const c = document.createElement('canvas')
     c.width = bmp.width
@@ -2106,10 +2130,14 @@ test('Show everything (0) takes in the drawings too: in a space with no cards, t
   await pen([220, 260], [360, 330])
   await page.keyboard.press('Escape')
   await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
-  const b = await api('/api/board')
-  const id = b.spaces.find(s => s.name === 'Fit')?.id
-  assert.ok(await until(async () => ((await api('/api/board')).drawings || []).filter(d => d.space === id).length === 2), 'a stroke and a box')
-  const ds = (await api('/api/board')).drawings.filter(d => d.space === id)
+  // the new space is saved a moment after the last change, so it's looked up each time
+  const fitDrawings = async () => {
+    const b = await api('/api/board')
+    const id = b.spaces.find(s => s.name === 'Fit')?.id
+    return (b.drawings || []).filter(d => id && d.space === id)
+  }
+  assert.ok(await until(async () => (await fitDrawings()).length === 2), 'a stroke and a box')
+  const ds = await fitDrawings()
   await page.mouse.click(900, 600)
   await page.keyboard.press('0')
   await page.waitForTimeout(600)

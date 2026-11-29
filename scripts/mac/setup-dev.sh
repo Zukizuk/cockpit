@@ -1,7 +1,8 @@
 #!/bin/bash
 # For working on Cockpit from a clone on a Mac (`npm run setup:mac`, after `npm install`): runs this copy the way an
 # installed one runs, with the Node your shell finds now (kept, so Cockpit.app and the login start use it too).
-#   - Cockpit.app in ~/Applications (open it from Launchpad or Spotlight, or keep it in the Dock)
+#   - Cockpit.app in ~/Applications (open it from Launchpad or Spotlight, or keep it in the Dock): Cockpit in a window
+#     of its own, or with no Swift compiler (xcode-select --install), in a Chrome or Edge window
 #   - the server at login
 #   - optionally connects Claude Code to this copy's MCP server, and lists what each turn makes under Outputs
 # Undo with: scripts/mac/install-startup.sh --remove, and move ~/Applications/Cockpit.app to the Bin.
@@ -15,8 +16,12 @@ claude_answer=ask
 # Cockpit.app; an installed Cockpit keeps its own, and this one is called Cockpit (dev)
 apps="$HOME/Applications"
 app="$apps/Cockpit.app"
-ours="exec /bin/bash $(printf %q "$here/open.sh")"
-if [ -d "$app" ] && ! grep -qxF "$ours" "$app/Contents/MacOS/Cockpit" 2>/dev/null; then app="$apps/Cockpit (dev).app"; fi
+# this clone's: the native app's Info.plist names its start.sh; the browser one's program runs its open.sh
+ours() {
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CockpitStart' "$1/Contents/Info.plist" 2>/dev/null)" = "$here/start.sh" ] ||
+    grep -qxF "exec /bin/bash $(printf %q "$here/open.sh")" "$1/Contents/MacOS/Cockpit" 2>/dev/null
+}
+if [ -d "$app" ] && ! ours "$app"; then app="$apps/Cockpit (dev).app"; fi
 # nvm and the like set Node up only in an interactive shell, which the Dock and the login start don't have
 export COCKPIT_NODE="$(command -v node || true)"
 mkdir -p "$apps"
