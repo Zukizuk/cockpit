@@ -458,9 +458,13 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
 
   // Ask Claude about this: a chat listening for the board is woken with the cells named
   const ask = async (g: Range) => {
-    const what = multi(g) ? `cells ${rangeName(g)}` : `cell ${rangeName(g)}${rows[g.r0]?.[g.c0]?.startsWith('=') ? ` (${rows[g.r0][g.c0]})` : ''}`
+    const cellText = rows[g.r0]?.[g.c0] ?? ''
+    const formula = !multi(g) && cellText.startsWith('=')
+    const what = multi(g) ? `cells ${rangeName(g)}` : `cell ${rangeName(g)}${formula ? ` (${cellText})` : cellText ? ` ("${cellText.slice(0, 80)}")` : ' (empty)'}`
+    // a formula or a block: how it works; one plain cell: what it is, and anything worth knowing about it
+    const asking = multi(g) || formula ? 'walk me through how it works' : 'tell me about it'
     try {
-      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": walk me through how it works, on the board.`, about: title })
+      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": ${asking}, on the board.`, about: title })
       board.toast(r.told.length ? 'Asked Claude: it will walk you through it' : 'No Claude chat is listening for the board right now')
     } catch (e: any) {
       board.toast(e.message)
@@ -476,7 +480,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const cellActions: CardAction[] = at
     ? [
         { label: `Make a chart of ${block_ ? rangeName(block_) : ''}`, icon: ChartColumn, run: () => block_ && newChart(board, id, data.ref, block_), context: true, hidden: !block_ },
-        { label: 'Ask Claude about this', icon: MessageCircleQuestion, run: () => ask(block_ ?? block(at, at)), context: true, hidden: !listening.length || (!block_ && !formulaAt) },
+        { label: 'Ask Claude about this', icon: MessageCircleQuestion, run: () => ask(block_ ?? block(at, at)), context: true, hidden: !listening.length },
         { label: `Sort by ${colName(at.c)}, A to Z`, icon: ArrowDownAZ, run: () => sortBy(at.c), context: true, hidden: rows.length < 3, gap: !!block_ || (!!listening.length && formulaAt) },
         { label: `Sort by ${colName(at.c)}, Z to A`, icon: ArrowUpZA, run: () => sortBy(at.c, true), context: true, hidden: rows.length < 3 },
         { label: filters ? `Filter ${colName(at.c)}` : 'Filter rows', icon: Filter, run: () => (openFilter(), requestAnimationFrame(() => grid.current?.querySelector<HTMLInputElement>(`input[data-filter="${at.c}"]`)?.focus())), context: true },

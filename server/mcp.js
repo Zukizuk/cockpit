@@ -134,9 +134,11 @@ const BOARD_NOTE =
   "refused because nobody pressed Allow, its message says why (the window may be minimised): ask the user in the chat, " +
   "don't go around it. A card you (or an earlier chat) made says madeBy: \"Claude\"; one without it is the user's. " +
   "A card's ref (c12) stays the same when its title changes (setText or rename can change a note's title): keep using " +
-  'the ref, and a ref works wherever a card is named (placeNextTo, connectTo, focusOn, addSection). moveToSection ' +
-  'brings a tucked, shelved or folded section back first. When you ask a question, the Questions card comes out to ' +
-  'where the user is looking, even if it was put away; focus() brings a put-away card back too. Listening for Tell ' +
+  'the ref, and a ref works wherever a card is named (placeNextTo, connectTo, focusOn, addSection). A ref lasts while the ' +
+  'Cockpit window stays open: when it reloads (an update, a restart) the cards are numbered again, so take a fresh ' +
+  'snapshot, or name the card by its title, before using a ref you noted earlier. moveToSection ' +
+  'brings a tucked, shelved or folded section back first. When you ask a question, the Questions panel slides in at ' +
+  'the side of the screen where the user is (it shows the questions of the space shown); focus() brings a put-away card back. Listening for Tell ' +
   "Claude: the board has a Stop listening button; when the listener ends saying the user stopped it, don't start it " +
   'again unless they ask. Pictures: an image card says image (and drawnOn once drawn on; the original is kept and ' +
   "the user can go back to it). Its markUp(marks) draws on it, as the user's Draw on it does: marks is an array of " +

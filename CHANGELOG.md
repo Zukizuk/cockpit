@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- Tables: Ask Claude about this is on every cell (with a Claude chat listening): a formula or a block, Claude walks you through it; one cell, it tells you about it.
+- Claude knows a card's number lasts only while the Cockpit window stays open, so after a reload it looks again before using one.
+
 ## 29 November 2026 (version 0.2.34)
 
 **Improved**
