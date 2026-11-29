@@ -168,6 +168,8 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
   // fits its content now (Snippets, until a height is dragged by hand)
   const fits = !!autoHeight && !node?.data.sized
   const startH = useRef(0)
+  /** Whether the text box under the last right-click had the cursor already, noted as the button went down. */
+  const typedIn = useRef<boolean | undefined>(undefined)
   const setSized = (sized: boolean) =>
     rf.setNodes(ns =>
       ns.map(n => {
@@ -435,12 +437,25 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
             // it the cursor (so the card's menu opens, as on any other part of the card); on the one that has, the
             // event goes no further, so the card's menu never hears of it and the browser's own (Cut, Copy, Paste) opens.
             // On a Mac, Ctrl+click is a right-click too: it mustn't give the text box the cursor either.
+            // WebKit (Safari, the Mac app's window) gives it the cursor all the same, to pick the word under the pointer,
+            // so whether it was being typed in is decided as the button goes down, not when the menu is asked for.
             onMouseDownCapture={e => {
               const rightClick = e.button === 2 || (mac && e.button === 0 && e.ctrlKey)
-              if (rightClick && inField(e.target) && inField(e.target) !== document.activeElement) e.preventDefault()
+              const field = inField(e.target)
+              typedIn.current = rightClick ? !!field && field === document.activeElement : undefined
+              if (rightClick && field && !typedIn.current) e.preventDefault()
             }}
+            // (the menu key asks afresh: a right-click let go elsewhere left no menu, and its note mustn't stay)
+            onKeyDownCapture={() => (typedIn.current = undefined)}
             onContextMenuCapture={e => {
-              if (inField(e.target) && inField(e.target) === document.activeElement) return e.stopPropagation()
+              const field = inField(e.target)
+              // (the menu key, with no button pressed: the text box with the cursor is the one asked about)
+              const typing = typedIn.current ?? (!!field && field === document.activeElement)
+              typedIn.current = undefined
+              if (field && typing) return e.stopPropagation()
+              // WebKit gave it the cursor anyway: take it back, or the card's menu hands it back on closing (and a
+              // panel the menu opened, Format this column, closes at once, the cursor being outside it)
+              if (field && field === document.activeElement) (field as HTMLElement).blur()
               onContext?.(e)
             }}
             className={cn(

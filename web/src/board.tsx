@@ -5,7 +5,7 @@
 // card added or taken off) can be undone with Ctrl+Z.
 import { startAgentBridge } from './agent/bridge'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useReactFlow, useStore, type Edge, type Node } from '@xyflow/react'
+import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { get, post, put, track, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
@@ -451,7 +451,7 @@ interface Ctx {
   /** Folds a section to its bar (what's in it hidden, where it was) or opens it again. */
   foldSection: (id: string, fold: boolean) => void
   /** The sections these cards are in grow to hold them, with room round them (never shrink); true if one did. */
-  growAround: (ids: string[], into?: string) => boolean
+  growAround: (ids: string[], into?: string, at?: Record<string, XYPosition>) => boolean
   /** What's in a section: the cards on the board in it, and the ones it holds while folded. */
   sectionCards: (id: string) => CardNode[]
 }
@@ -1045,10 +1045,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
    * that), and a locked one stays as it is. A section that grows may make the one it's in grow too.
    */
   const growAround = useCallback(
-    (ids: string[], into?: string) => {
+    (ids: string[], into?: string, at?: Record<string, XYPosition>) => {
       const PAD = 40
       const all = rf.getNodes()
-      const boxes = new Map(all.map(n => [n.id, boxOf(n)]))
+      // (at: where cards were just moved, which the nodes may not show yet: they change on the next render)
+      const boxes = new Map(all.map(n => [n.id, boxOf(at?.[n.id] ? { ...n, position: at[n.id] } : n)]))
       const grown = new Set<string>()
       let todo = all.filter(n => ids.includes(n.id) && !n.hidden)
       for (let round = 0; round < 4 && todo.length; round++) {
