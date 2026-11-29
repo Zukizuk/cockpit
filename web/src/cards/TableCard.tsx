@@ -303,12 +303,16 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     addEventListener('mouseup', up)
     return () => removeEventListener('mouseup', up)
   }, [])
-  // a click anywhere else lets the block go (a menu or the column panel is part of the table)
+  // the block stays while the person answers Claude about it (the Questions card, Tell Claude, another card): only a
+  // click on empty board or in another table lets it go (and Esc)
   useEffect(() => {
     if (!sel) return
     const away = (e: PointerEvent) => {
       const el = e.target as HTMLElement
-      if (grid.current?.contains(el) || el.closest?.('[data-radix-popper-content-wrapper], [role=menu], .tbl-guide')) return
+      const otherTable = !!el.closest?.('.tbl-grid') && !grid.current?.contains(el)
+      // (the cards sit inside the board: empty board is the board outside any card, arrow or panel)
+      const emptyBoard = !!el.closest?.('.react-flow') && !el.closest?.('.react-flow__node, .react-flow__edge, .react-flow__panel')
+      if (!otherTable && !emptyBoard) return
       anchor.current = null
       select(undefined)
     }

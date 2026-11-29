@@ -7,6 +7,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **New**
 - On a Mac, Cockpit.app is a Mac app of its own: Cockpit in its own window, with Cockpit in the menu bar and the Dock, and no browser needed. Closing the window keeps the board open, so Claude can still use it; the Dock icon brings it back, and ⌘Q quits. A clone gets it with `npm run setup:mac`.
 
+**Fixed**
+- Tables: the cells you select stay selected while you answer Claude about them (the Questions card, Tell Claude, another card). A click on empty board, a click in another table, or Esc lets them go.
+
 ## 29 November 2026 (version 0.2.29)
 
 **New**

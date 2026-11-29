@@ -2218,11 +2218,16 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   // (the card reads its table first: a slow runner draws the bars a moment after the card)
   assert.ok(await until(async () => (await chart.locator('path.chart-fill').count()) === 3), 'three bars')
 
-  // Esc lets the block go; Claude sees nothing selected
-  await page.mouse.click(a.x + 10, a.y + 10)
-  await page.keyboard.press('Escape')
-  await page.mouse.click(1300, 860)
-  assert.ok(await until(async () => !(await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.selection), 'no selection')
+  // the block stays while the person does something else (the menu, another card: answering Claude about it)
+  const selection = async () => (await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.selection
+  assert.equal(await selection(), 'A2:B4', 'kept through the menu')
+  await chart.locator('.card-title, header').first().click()
+  assert.equal(await selection(), 'A2:B4', 'kept through a click on another card')
+  // a click on empty board lets it go; Claude sees nothing selected
+  const box = await card.boundingBox()
+  // (under the table: the chart is to its right, and the table may be partly off screen to the left)
+  await page.mouse.click(Math.max(30, box.x + box.width / 2), box.y + box.height + 80)
+  assert.ok(await until(async () => !(await selection())), 'no selection')
 
   // Claude walks through the total, step by step
   const walk = await act([['walkThrough', [{ cells: 'B5', say: 'B5 is the total: =SUM(B2:B4).' }, { cells: ['B2:B4', 'B5'], say: 'SUM adds B2 to B4, and B5 shows it.' }]]])
