@@ -9,7 +9,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Claude knows a card's number lasts only while the Cockpit window stays open, so after a reload it looks again before using one.
 
 **Fixed**
-- The Allow box for many changes at once stays on screen: each line is short, past six the rest are counted, and it scrolls.
+- The Allow box for many changes at once stays on screen: each line is short, past six the rest are counted, and it scrolls. A longer list gives you longer to answer.
 
 ## 29 November 2026 (version 0.2.34)
 

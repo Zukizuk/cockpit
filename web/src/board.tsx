@@ -562,7 +562,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           // minimised or behind other windows: the person can't see the toast, so the taskbar button flashes and the
           // window's title says what's waiting, and it waits longer (till they come back, up to a minute)
           const away = document.hidden
-          const ms = away ? 60_000 : 20_000
+          // a list of several things takes longer to read: 2 s more for each line past the first
+          const lines = text.split('\n').length
+          const ms = (away ? 60_000 : 20_000) + Math.max(0, lines - 2) * 2000
           const title = document.title
           if (away) {
             document.title = 'Claude is waiting for you · Cockpit'
