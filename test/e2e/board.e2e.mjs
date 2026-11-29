@@ -2340,6 +2340,14 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
     const c = standin()?.layout.cards.find(x => x.id === 'tvps')
     return c && c.x !== 600
   }, 15000), 'the new place is on the VPS')
+
+  // made there while the space is open and idle: Sync now (the space menu) brings it
+  const db2 = standin()
+  db2.notes.nvps = { id: 'nvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', text: 'From Claude on the VPS\n\nhello' }
+  fs.writeFileSync(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db2))
+  await page.locator('.space-switch').click()
+  await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-note', { hasText: 'From Claude on the VPS' }).count()) === 1, 10000), 'Sync now brings it')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })

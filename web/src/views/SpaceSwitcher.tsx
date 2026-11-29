@@ -2,11 +2,11 @@
 // The space can be shared with agents (all its cards) or private (none of them, whatever else says).
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, Cloud, Layers, Pencil, Plus, ShieldOff, Trash2 } from 'lucide-react'
+import { Bot, Check, ChevronDown, Cloud, Layers, Pencil, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react'
 import { get } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { onEvent } from '../lib'
+import { emit, onEvent } from '../lib'
 
 export function SpaceSwitcher() {
   const board = useBoard()
@@ -90,6 +90,12 @@ export function SpaceSwitcher() {
           >
             <Cloud strokeWidth={1.75} />
             New cloud space
+          </DropdownMenuItem>
+        )}
+        {current.cloud && board.prefs.extras.cloud && (
+          <DropdownMenuItem onSelect={() => emit('cloud-sync-now')}>
+            <RefreshCw strokeWidth={1.75} />
+            Sync now with the VPS
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => setTimeout(() => setEditing(true), 50)}>

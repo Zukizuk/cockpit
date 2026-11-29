@@ -1,7 +1,9 @@
-// The cloud space (an extra): while it is the space shown, its cards are synced with the VPS (server/lib/cloud.js):
-// on opening it, about every minute, and a moment after something in it changes (a card moved, made or taken off, a
-// note or table edited). What comes back is applied here: cards made there appear, cards moved there move, cards taken
-// off there go. Nothing runs while another space is shown.
+// The cloud space (an extra): while it is the space shown, its cards are synced with the VPS (server/lib/cloud.js)
+// when something is happening, never on a clock all day: on opening it; on coming back to Cockpit's window (if the last
+// sync was over 5 minutes ago); a moment after something in it changes here (a card moved, made or taken off, a note or
+// table edited); every 5 minutes for 30 minutes after the last change, here or on the VPS; and on Sync now (the space
+// menu). Idle, it doesn't run. What comes back is applied here: cards made there appear, cards moved there move, cards
+// taken off there go. Nothing runs while another space is shown.
 import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { post } from './api'
@@ -10,7 +12,11 @@ import { onEvent } from './lib'
 
 type CloudCard = { id: string | null; cloud: string; type: 'note' | 'table' | 'section'; ref?: string; title?: string; x: number; y: number; w: number; h: number; folded?: boolean; color?: string }
 const SYNCED = new Set(['note', 'table', 'section'])
-const EVERY = 60_000
+const EVERY = 5 * 60_000
+/** how long after the last change (here or there) it keeps looking, every 5 minutes */
+const LIVELY = 30 * 60_000
+/** coming back to the window looks again only if the last look is older than this */
+const STALE = 5 * 60_000
 
 export function CloudSync() {
   const board = useBoard()
@@ -20,6 +26,8 @@ export function CloudSync() {
   const spaceId = space?.id ?? ''
   const running = useRef(false)
   const again = useRef(false)
+  const lastChange = useRef(0)
+  const lastSync = useRef(0)
   const known = useRef<Set<string>>(new Set()) // the refs the cloud had last time: one gone from there leaves here
   const live = useRef({ board, spaceId, on })
   live.current = { board, spaceId, on }
@@ -52,10 +60,12 @@ export function CloudSync() {
     running.current = true
     const here = live.current.spaceId
     try {
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[] }>('/api/cloud/sync', { nodes: nodesHere() })
+      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; written: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
+      lastSync.current = Date.now()
       // the person moved to another space meanwhile: what came back is for later
       if (live.current.spaceId !== here) return
-      apply(r.cards)
+      // something came from the VPS: a lively spell, as after a change here
+      if (apply(r.cards) || r.written.length) lastChange.current = Date.now()
       if (r.conflicts.length) live.current.board.toast(`${r.conflicts.length === 1 ? 'A card' : `${r.conflicts.length} cards`} changed here and on the VPS: both versions kept`)
     } catch (e: any) {
       // a sync that fails says so once, then waits for the next round
@@ -70,7 +80,7 @@ export function CloudSync() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, nodesHere])
 
-  const apply = (cards: CloudCard[]) => {
+  const apply = (cards: CloudCard[]): boolean => {
     const b = live.current.board
     const byId = new Map(cards.filter(c => c.id).map(c => [c.id!, c]))
     let changed = false
@@ -110,16 +120,35 @@ export function CloudSync() {
     }
     known.current = now
     if (changed) b.persist()
+    return changed
   }
 
-  // on opening the space, then about every minute while it is shown
+  // on opening the space; then every 5 minutes, but only in the 30 minutes after a change (idle, nothing runs)
   useEffect(() => {
     if (!on) return
     known.current = new Set()
     void run()
-    const t = setInterval(run, EVERY)
+    const t = setInterval(() => Date.now() - lastChange.current < LIVELY && run(), EVERY)
     return () => clearInterval(t)
   }, [on, spaceId, run])
+
+  // back to Cockpit's window from another app: a look, if the last one is a while ago
+  useEffect(() => {
+    if (!on) return
+    const back = () => document.visibilityState === 'visible' && Date.now() - lastSync.current > STALE && run()
+    addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [on, run])
+
+  // Sync now (the space menu)
+  useEffect(() => onEvent('cloud-sync-now', () => {
+    if (!live.current.on) return live.current.board.toast('Open the cloud space to sync it')
+    void run().then(() => live.current.board.toast('Synced with the VPS'))
+  }), [run])
 
   // a moment after a card in it moves, comes or goes
   const shape = useStore(s =>
@@ -134,6 +163,7 @@ export function CloudSync() {
   useEffect(() => {
     if (!on) return
     if (first.current) return void (first.current = false)
+    lastChange.current = Date.now()
     const t = setTimeout(run, 2500)
     return () => clearTimeout(t)
   }, [shape, on, run])
@@ -144,6 +174,7 @@ export function CloudSync() {
     let t = 0
     const edited = (d: { path?: string }) => {
       if (!d.path || !rf.getNodes().some(n => spaceOf(n) === live.current.spaceId && n.data.ref === d.path)) return
+      lastChange.current = Date.now()
       window.clearTimeout(t)
       t = window.setTimeout(run, 2500)
     }
