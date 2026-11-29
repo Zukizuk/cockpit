@@ -2154,7 +2154,10 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   assert.match(await td(1, 1).getAttribute('class'), /shade-red/, 'above 800 is red')
   assert.doesNotMatch(await td(3, 1).getAttribute('class'), /shade-/)
   assert.match(await td(1, 2).getAttribute('class'), /shade-orange/, 'a date gone by is orange')
-  const file = (await api(`/api/tables?p=${encodeURIComponent((await api('/api/board')).cards.find(c => c.type === 'table' && c.ref.includes('Event test')).ref)}`))
+  // (by the tables list: the file itself, there at once; the board is saved a moment later)
+  const listed = (await api('/api/tables/list')).find(x => x.title === 'Event test')
+  assert.ok(listed, 'the table file')
+  const file = await api(`/api/tables?p=${encodeURIComponent(listed.path)}`)
   assert.equal(file.rows[1][1], '1200', 'the file keeps the plain number')
   assert.equal(file.meta.columns[1].symbol, 'GH₵')
   const info = (await act([['read']])).output.steps[0].result
