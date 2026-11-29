@@ -1253,6 +1253,9 @@ button.space-switch:active {
 /* a line break in what it says is kept (a list of what Claude wants to do, one per line) */
 .toast > span {
   white-space: pre-line;
+  /* a long list stays on screen, and scrolls */
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
 }
 
 .toast-btn {

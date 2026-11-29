@@ -195,8 +195,16 @@ export function startAgentBridge(asker: Ask) {
     })
     if (asks.length < 2) return true
     for (const a of asks) emit('agent-asking', { component: a.component, action: a.action, label: a.label, arg: a.arg })
-    // one per line
-    const list = asks.map((a, i) => `${i + 1}. ${a.what[0].toUpperCase()}${a.what.slice(1)}`).join('\n')
+    // one per line, each short enough to read at a glance; past six, the rest are counted (the box stays on screen)
+    const SHOWN = 6
+    const line = (w: string) => {
+      const t = `${w[0].toUpperCase()}${w.slice(1)}`
+      return t.length > 90 ? `${t.slice(0, 89).trimEnd()}…` : t
+    }
+    const list = [
+      ...asks.slice(0, asks.length > SHOWN + 1 ? SHOWN : asks.length).map((a, i) => `${i + 1}. ${line(a.what)}`),
+      ...(asks.length > SHOWN + 1 ? [`…and ${asks.length - SHOWN} more like these`] : []),
+    ].join('\n')
     const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all')
     if (ok) for (const a of asks) allowed.set(a.action, (allowed.get(a.action) ?? 0) + 1)
     return ok
