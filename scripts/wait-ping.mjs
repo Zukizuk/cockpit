@@ -24,6 +24,14 @@ for (;;) {
       console.log("The user pressed Stop listening on the Cockpit board. Don't start listening again unless they ask you to.")
       process.exit(0)
     }
+    if (j?.updating) {
+      console.log(
+        `Cockpit is updating itself to ${j.updating}: it will be back in about a minute. Wait until ` +
+          `http://127.0.0.1:${port}/api/health answers with version ${j.updating}, then start this again in the background ` +
+          '(the update replaces the Node this listener runs on, so it has to stop).',
+      )
+      process.exit(0)
+    }
     if (j?.ping) {
       const about = j.ping.about ? ` (about the card "${j.ping.about}")` : ''
       console.log(`The user, on the Cockpit board${about}: ${j.ping.text}`)

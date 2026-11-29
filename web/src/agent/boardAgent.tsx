@@ -91,10 +91,10 @@ type BoardOptions = {
   onSwitchSpace?: (space: string) => void
   onNewSpace?: (name: string) => void
   onRenameSpace?: (space: string, name: string) => void
-  onAddSticky?: (text: string, space?: string) => void
+  onAddSticky?: (text: string, space?: string) => Promise<void>
   onJot?: (text: string) => void
-  onShow?: (target: string, space?: string) => void
-  onAddTable?: (title: string, rows: string[][], space?: string) => void
+  onShow?: (target: string, space?: string) => Promise<void>
+  onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
   onTidy?: (section?: string) => void
   onShelveSection?: (section: string, days?: number) => void
   onFocusOn?: (cards: string[]) => void
@@ -122,7 +122,9 @@ function rowsOf(rows: unknown): string[][] {
 const boardPrimitive = definePrimitive({
   name: 'board',
   options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
-  state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] } }),
+  // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
+  // same call can use it (UI SDK's act waits while pending)
+  state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
   sync: options => (options.value === undefined ? {} : { value: options.value }),
   api: context => {
     const v = () => context.store.get().value as BoardValue
@@ -134,6 +136,14 @@ const boardPrimitive = definePrimitive({
     const space = (which: string) => pick(v().spaces, which, s => s.name, s => s.name, 'space').name
     // another space to put it in (the user stays where they are); none: the one shown
     const into = (which: unknown) => (words(which) ? space(words(which)) : undefined)
+    const track = (p: Promise<void>) => {
+      context.store.set({ pending: true, error: null })
+      p.then(
+        () => context.store.set({ pending: false }),
+        (e: unknown) => context.store.set({ pending: false, error: e instanceof Error ? e.message : String(e) }),
+      )
+      return p
+    }
     const text = (t: unknown, what = 'text') => {
       const w = words(t)
       if (!w) throw new Error(`Give the ${what}.`)
@@ -143,13 +153,14 @@ const boardPrimitive = definePrimitive({
       switchSpace: (s: string) => call('onSwitchSpace')(space(s)),
       newSpace: (name: string) => call('onNewSpace')(text(name, 'name')),
       renameSpace: (s: string, name: string) => call('onRenameSpace')(space(s), text(name, 'new name')),
-      addSticky: (t: string, s?: string) => call('onAddSticky')(text(t, 'note'), into(s)),
+      // (each resolves once the new card is there for the next step of the same call to use)
+      addSticky: (t: string, s?: string) => track(call('onAddSticky')(text(t, 'note'), into(s))),
       jot: (t: string) => {
         const fn = context.options().onJot
         if (typeof fn !== 'function') throw new Error('The journal is off: use addSticky instead, or ask the user to turn it on in Cockpit: Settings > Extras > Journal.')
         fn(text(t, 'thought'))
       },
-      show: (target: string, s?: string) => call('onShow')(text(target, 'path or link'), into(s)),
+      show: (target: string, s?: string) => track(call('onShow')(text(target, 'path or link'), into(s))),
       // the loose cards packed round the sections; or, given a section, what's in it laid out in rows, the section
       // fitted round it
       tidy: (section?: unknown) => call('onTidy')(words(section) ? pick(context.options().sectionNames || [], section, x => x, x => x, 'section') : undefined),
@@ -193,16 +204,16 @@ const boardPrimitive = definePrimitive({
       // a section round the cards a loop or box holds, and the drawing gone
       drawingToSection: (ref: string, title?: string) => call('onDrawingToSection')(pick(v().drawings || [], ref, d => d.ref, d => d.ref, 'drawing').ref, words(title)),
       // a small page (HTML) as a card that keeps what's typed in it: a checklist, a calculator, a form to fill in
-      addPage: async (title: string, html: unknown, s?: string) => {
+      addPage: (title: string, html: unknown, s?: string) => {
         const page = typeof html === 'string' ? html : ''
         if (!page.trim()) throw new Error('Give the page its HTML (a string): a whole page, or just what goes in its body.')
-        const r = await post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page })
-        await call('onShow')(r.path, into(s))
+        const where = into(s)
+        return track(post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page }).then(r => call('onShow')(r.path, where)))
       },
       addTable: (title: string, rows: unknown, s?: string) => {
         const fn = context.options().onAddTable
         if (typeof fn !== 'function') throw new Error('Tables are off. Ask the user to turn them on in Cockpit: Settings > Extras > Tables.')
-        fn(words(title) || 'Table', rowsOf(rows), into(s))
+        return track(fn(words(title) || 'Table', rowsOf(rows), into(s)))
       },
     }
   },
@@ -601,6 +612,7 @@ export function BoardAgent() {
       let url: string | undefined
       let peek: string | undefined
       let picture: '' | 'image' | 'drawn' = ''
+      let chartOf = ''
       if (type === 'item') {
         const e = board.items.find(x => x.id === ref)
         if (e?.format === 'image') picture = e.original ? 'drawn' : 'image'
@@ -630,8 +642,11 @@ export function BoardAgent() {
       } else if (type === 'chart') {
         const p = parseChartRef(ref)
         const t = tables.data?.find(x => x?.path === p.path)
-        title = `Chart of ${t?.title || p.path.split('/').pop()?.replace(/\.csv$/i, '') || 'a table'}${p.range ? `, ${rangeName(p.range)}` : ''}`
-        peek = `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${t?.title ?? p.path}"; it follows the table as it changes.`
+        // named by its kind and cells, not its table's name: a name holding the table's would make the table's own
+        // name hit both cards (the table it charts is in its value, ofTable)
+        title = `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${p.range ? rangeName(p.range) : 'no cells'}`
+        chartOf = t?.title || p.path.split('/').pop()?.replace(/\.csv$/i, '') || 'a table'
+        peek = `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
       } else if (type === 'tracker') title = `Tracker: ${ref}`
       // the lists themselves are "Today's tasks", "Later" and "Snippets": their cards are named apart
       else if (type === 'tasks') title = 'Today card'
@@ -650,6 +665,7 @@ export function BoardAgent() {
         ...(held === 'folded' ? { inFoldedSection: true } : {}),
         ...(shelf >= 0 ? { onShelf: backWhen(shelf) } : {}),
         ...(madeBy ? { madeBy } : {}),
+        ...(chartOf ? { ofTable: chartOf } : {}),
         ...(picture ? { image: true } : {}),
         ...(picture === 'drawn' ? { drawnOn: true } : {}),
         ...(veiled ? { hidden: true } : {}),
@@ -715,6 +731,19 @@ export function BoardAgent() {
   const visible = useMemo(() => cards.filter(sees), [cards, access, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   useEffect(() => setVisible(visibleIds, visible.map(c => c.title)), [visibleIds, visible])
+  // the user's comment on a card Claude may see goes straight to a chat listening (as an answer does); a card it may
+  // not see keeps its comments to itself
+  const seenNow = useRef(visible)
+  seenNow.current = visible
+  useEffect(
+    () =>
+      onEvent('comments', (d: { card?: string; by?: string; text?: string }) => {
+        if (d.by !== 'you' || !d.card || !d.text) return
+        const c = seenNow.current.find(x => x.id === d.card)
+        if (c) void post('/api/agent/ping', { text: `On the board, the user commented on the card "${c.title}": ${d.text}`, about: c.title }).catch(() => {})
+      }),
+    [],
+  )
   // the spaces it may name: not private; with "what I share", a shared one or one with a card it can see
   const openSpaces = useMemo(
     () => board.spaces.filter(s => s.agents !== 'private' && (access === 'all' || s.agents === 'shared' || visible.some(c => c.spaceId === s.id))),
@@ -1165,6 +1194,32 @@ export function BoardAgent() {
     said(done)
   }
 
+  // a card just made is there for an agent once its part is drawn and open to agents: the next step of the same call
+  // can use it (up to 3 s; after that the step says what it can't find, as before)
+  const ready = async (id?: string) => {
+    if (!id) return
+    for (let i = 0; i < 60; i++) {
+      const el = document.querySelector(`[data-card="${id}"]`)
+      if (el && !el.hasAttribute('data-agent-hidden')) {
+        // (a moment more: the agent layer lists a part after it's drawn and its effects have run)
+        for (let f = 0; f < 3; f++) await new Promise(r => requestAnimationFrame(() => r(null)))
+        await new Promise(r => setTimeout(r, 60))
+        return
+      }
+      await new Promise(r => setTimeout(r, 50))
+    }
+  }
+
+  // a question (or a plan) is seen where the person is: a Questions card open in this space shows it; otherwise the
+  // Questions panel slides in at the side of the screen (no card is moved or brought onto the board)
+  const showQuestion = () => {
+    const card = rf.getNodes().find(n => n.type === 'questions')
+    if (card && !card.hidden && !card.data.tucked && !card.data.inside && spaceOf(card) === board.space) {
+      if (card.data.folded) bringOut(card.id)
+      touchCard(card.id, 'writing')
+    } else emit('questions-panel', { open: true })
+  }
+
   // made for another space: it goes there (the user's view stays where it is; the toast says where it went)
   const place = (id: string | undefined, space?: string) => {
     // what an agent makes is shared with agents: it can go on working with it
@@ -1363,7 +1418,7 @@ export function BoardAgent() {
         }}
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
-        onAddSticky={(t, s) => void board.newSticky(t, { quiet: true }).then(id => place(id, s))}
+        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(id => (place(id, s), ready(id)))}
         onJot={board.prefs.extras.journal ? t => post('/api/notes/thought', { text: t }).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message)) : undefined}
         onTidy={name => {
           if (!name) return board.tidy()
@@ -1465,19 +1520,20 @@ export function BoardAgent() {
           if (!id || !board.fitSection(id)) throw new Error(`The section "${name}" has nothing in it to fit to.`)
           said(`Claude fitted the section "${name}" to what's in it`)
         }}
-        onShow={(t, s) => void (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => place(id, s))}
+        onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), ready(id)))}
         onAddTable={
           board.prefs.extras.tables
             ? (title, rows, s) =>
-                void newTable(board, { title, rows }).then(id => {
+                newTable(board, { title, rows }).then(id => {
                   if (id && !s) said(`Claude made the table "${title}"`)
                   place(id, s)
+                  return ready(id)
                 })
             : undefined
         }
       />
       {cards.map(c => (
-        <div key={c.id} {...(visibleIds.has(c.id) ? {} : { 'data-agent-hidden': '' })}>
+        <div key={c.id} data-card={c.id} {...(visibleIds.has(c.id) ? {} : { 'data-agent-hidden': '' })}>
           <CardRoot
             // what a card can do is settled when it's made: a picture is known once its item has loaded, so it's made
             // again then, with markUp
@@ -1544,14 +1600,7 @@ export function BoardAgent() {
           void post<{ id: string }>('/api/questions', { question, guess, about, choices, by: 'Claude', space: board.space }).then(
             () => {
               questions.reload()
-              // the Questions card comes onto the board where the person is looking, if it isn't on it yet
-              const card = rf.getNodes().find(n => n.type === 'questions')
-              // put away (in a tucked section, on the shelf, another space): brought out, else the question is never seen
-              if (card) {
-                bringOut(card.id)
-                touchCard(card.id, 'writing')
-              }
-              else place(board.addCard('questions', 'questions', { at: rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 3 }) }))
+              showQuestion()
               said('Claude left you a question')
             },
             (e: Error) => said(e.message),
@@ -1561,14 +1610,7 @@ export function BoardAgent() {
           void post<{ id: string }>('/api/questions', { question: plan, about, kind: 'proposal', by: 'Claude', space: board.space }).then(
             () => {
               questions.reload()
-              // the Questions card comes onto the board where the person is looking, if it isn't on it yet
-              const card = rf.getNodes().find(n => n.type === 'questions')
-              // put away (in a tucked section, on the shelf, another space): brought out, else the question is never seen
-              if (card) {
-                bringOut(card.id)
-                touchCard(card.id, 'writing')
-              }
-              else place(board.addCard('questions', 'questions', { at: rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 3 }) }))
+              showQuestion()
               said("Claude wants to change the board: Do it or Don't, in Questions")
             },
             (e: Error) => said(e.message),

@@ -17,7 +17,7 @@ import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
-import { block, cellRefsIn, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
 import { newChart } from './ChartCard'
@@ -365,6 +365,19 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     const g = step?.cells[0]
     if (g) grid.current?.querySelector(`[data-cell="${g.r0}:${g.c0}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [step])
+  // a walk-through is a mode of its own: the table in Focus, the rest folded aside, until Done (Focus the person had
+  // on already is left as it was)
+  const guideFocused = useRef(false)
+  useEffect(() => {
+    if (guide && !board.focusing) {
+      guideFocused.current = true
+      board.toggleFocus(id)
+    } else if (!guide && guideFocused.current) {
+      guideFocused.current = false
+      if (board.focusing) board.toggleFocus()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!guide])
   const guideAt = (r: number, c: number) => (step ? step.cells.findIndex(g => inRange(g, r, c)) : -1)
   const goTo = (at: number) => guide && tableLive.set(data.ref, { guide: at >= guide.steps.length ? undefined : { ...guide, at: Math.max(0, at) } })
 
@@ -447,7 +460,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const ask = async (g: Range) => {
     const what = multi(g) ? `cells ${rangeName(g)}` : `cell ${rangeName(g)}${rows[g.r0]?.[g.c0]?.startsWith('=') ? ` (${rows[g.r0][g.c0]})` : ''}`
     try {
-      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": walk me through how it works, on the board.`, about: id })
+      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": walk me through how it works, on the board.`, about: title })
       board.toast(r.told.length ? 'Asked Claude: it will walk you through it' : 'No Claude chat is listening for the board right now')
     } catch (e: any) {
       board.toast(e.message)
@@ -604,10 +617,22 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
           <div className={cn('tbl-grid', multi(sel) && 'is-picking')}>
             <table ref={grid} className="tbl" onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node) && save()}>
               <tbody>
+                {/* the cells' names, as in Excel: a letter over each column, a number beside each row (a click picks it all) */}
+                <tr className="tbl-letters">
+                  <td className="tbl-corner" />
+                  {rows[0]?.map((_, c) => (
+                    <td key={c}>
+                      <button type="button" tabIndex={-1} title={`Select column ${colLetters(c)}`} onClick={() => ((anchor.current = { r: 0, c }), select({ r0: 0, c0: c, r1: rows.length - 1, c1: c }))}>
+                        {colLetters(c)}
+                      </button>
+                    </td>
+                  ))}
+                </tr>
                 {rows.map((row, r) => (
                   <Fragment key={r}>
                     {r === 1 && filters && (
                       <tr className="tbl-filter">
+                        <td className="tbl-num" />
                         {rows[0].map((h, c) => (
                           <td key={c}>
                             <input
@@ -628,9 +653,15 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                     )}
                     {shown[r] && (
                       <tr className={cn(r === 0 && 'tbl-head')}>
+                        <td className="tbl-num">
+                          <button type="button" tabIndex={-1} title={`Select row ${r + 1}`} onClick={() => ((anchor.current = { r, c: 0 }), select({ r0: r, c0: 0, r1: r, c1: cols - 1 }))}>
+                            {r + 1}
+                          </button>
+                        </td>
                         {row.map((v, c) => {
                           const setting = settingOf(meta, c)
-                          const shade = r > 0 ? shadeFor(setting, values ? values[r][c].value : v, today) : undefined
+                          // (a total row, =SUM over the column, is no item: the rules leave it out)
+                          const shade = r > 0 && !isTotalRow(row) ? shadeFor(setting, values ? values[r][c].value : v, today) : undefined
                           const g = guideAt(r, c)
                           const Icon = r === 0 && setting?.type && setting.type !== 'text' ? TYPE_ICON[setting.type] : null
                           return (

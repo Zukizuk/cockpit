@@ -628,7 +628,13 @@ async function api(req, res, url) {
   if (area === 'update') {
     if (!a && method === 'GET') return json(res, 200, updates.status(cfg))
     if (a === 'check' && method === 'POST') return json(res, 200, await updates.check(cfg, { force: true }))
-    if (a === 'apply' && method === 'POST') return json(res, 200, await updates.apply(cfg, { log }))
+    if (a === 'apply' && method === 'POST') {
+      const r = await updates.apply(cfg, { log })
+      // the installer stops everything running from Cockpit's folder, a listening chat's Node too: the listeners are
+      // told first, so their chat knows to listen again once Cockpit is back (instead of the listener just dying)
+      if (r?.ok) for (const w of [...pingWaiters]) answerWaiter(w, { updating: r.version })
+      return json(res, 200, r)
+    }
   }
 
   if (area === 'telemetry') {
@@ -1024,7 +1030,7 @@ async function api(req, res, url) {
     if (!a && method === 'POST') {
       const body = await readBody(req)
       const c = comments.addComment({ card: body.card, text: body.text, by: body.by })
-      broadcast('comments', { card: body.card, by: c.by })
+      broadcast('comments', { card: body.card, by: c.by, text: c.text })
       return json(res, 200, c)
     }
     if (a && b === 'remove' && method === 'POST') {

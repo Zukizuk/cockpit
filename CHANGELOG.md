@@ -2,6 +2,23 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 29 November 2026 (version 0.2.33)
+
+**New**
+- Questions slide in from the side of the screen, in any space: a tab on the right edge says how many wait, and a new question from Claude opens it by itself. No Questions card is brought onto the board any more.
+- Tables show their cell names, as in Excel: letters over the columns, numbers beside the rows. A click on one selects that column or row.
+- Your comment on a card Claude can see goes straight to a Claude chat that's listening.
+
+**Improved**
+- A walk-through puts its table in Focus until Done.
+- Highlight rules leave a total row out.
+- A chart is named by its kind and cells ("Bar chart, A1:C5"), so Claude no longer mixes it up with its table.
+- Claude can make a card and use it in the same go.
+- When Cockpit updates itself, a listening Claude chat is told, and starts listening again once Cockpit is back.
+
+**Fixed**
+- Ask Claude about this names the table, not its inner id.
+
 ## 29 November 2026 (version 0.2.32)
 
 **Improved**

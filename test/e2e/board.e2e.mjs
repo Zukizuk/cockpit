@@ -853,9 +853,11 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   await page.getByRole('button', { name: 'Saturday' }).click()
   assert.ok(await until(async () => (await read()).some(q => q.question === 'Which day?' && q.answer === 'Saturday' && q.choices?.length === 3)), 'picked')
 
-  // taking a question away waits for Allow, the Questions card framed meanwhile
+  // the questions show in the Questions panel at the side (no card brought onto the board)
+  assert.equal(await page.locator('.react-flow__node-questions').count(), 0, 'no Questions card made')
+  assert.ok(await page.getByRole('complementary', { name: 'Questions' }).isVisible(), 'the panel')
+  // taking a question away waits for Allow
   const gone = agent('act', { steps: [{ ref: 'Questions list', action: 'remove', args: ['Which day?'] }] })
-  assert.ok(await until(async () => (await page.locator('.agent-frame', { hasText: 'Claude · wants to remove' }).count()) === 1), 'framed while it waits')
   await page.getByRole('button', { name: 'Allow', exact: true }).click()
   assert.equal((await gone).output.ok, true)
 
@@ -875,7 +877,8 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   await all.click()
   assert.equal((await both).output.ok, true)
   assert.ok(await until(async () => !(await left()).some(q => q === 'How many are coming?' || q === 'Which room?')), 'both gone, one Allow')
-  await page.locator('.react-flow__node-questions').evaluate(el => el.scrollIntoView())
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.getByRole('complementary', { name: 'Questions' }).count()) === 0), 'Esc slides the panel away')
 })
 
 test('a chat listening for the board shows on the pill; Tell Claude wakes it with what was typed', async () => {
@@ -991,8 +994,10 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
 
   // a Mac's delete key (Backspace) takes a selected card off the board; elsewhere only Delete does
   await clearSelection()
+  // (the note N makes: not one an earlier test left on the board)
+  const before = new Set((await api('/api/board')).cards.map(c => c.id))
   await page.keyboard.press('n')
-  const sticky = await until(async () => (await api('/api/board')).cards.find(c => c.type === 'note' && !['shared', 'private', 'plain'].includes(c.id)))
+  const sticky = await until(async () => (await api('/api/board')).cards.find(c => c.type === 'note' && !before.has(c.id)))
   assert.ok(sticky, 'a new sticky note')
   // Esc leaves the note, which stays selected
   await page.keyboard.press('Escape')
@@ -1312,16 +1317,17 @@ test('a question comes out of a tucked section; moving into a tucked section bri
   await ok([{ ref: 'Board', action: 'addSticky', args: ['Hold me'] }, { ref: 'Board', action: 'addSticky', args: ['Join later'] }])
   assert.ok(await until(async () => !!(await card('Join later'))), 'made')
   assert.equal((await card('Hold me')).value.madeBy, 'Claude', 'a card Claude made says so')
-  assert.ok(await until(async () => !!(await card('Questions card'))), 'the Questions card is on the board')
 
-  // the Questions card put away in a tucked section, as the user had it
-  await ok([{ ref: 'Board', action: 'addSection', args: ['Hide here', ['Questions card', 'Hold me']] }])
+  // a section tucked away, as the user had it
+  await ok([{ ref: 'Board', action: 'addSection', args: ['Hide here', ['Hold me']] }])
   await ok([{ ref: 'Board', action: 'tuckSection', args: ['Hide here', true] }])
-  const qCard = async () => (await api('/api/board')).cards.find(c => c.type === 'questions')
-  assert.ok(await until(async () => !!(await qCard())?.inside), 'held by the tucked section')
   await ok([{ ref: 'Questions list', action: 'ask', args: ['Seen now?', 'Yes'] }])
-  assert.ok(await until(async () => { const q = await qCard(); return q && !q.inside && !q.tucked }), 'the Questions card came out of the section')
-  assert.ok(await until(() => page.getByRole('textbox', { name: 'Answer: Seen now?' }).isVisible()), 'and the question shows on the board (opened, not folded)')
+  // the Questions panel slides in at the side with it; the card stays where the user put it
+  const panel = page.getByRole('complementary', { name: 'Questions' })
+  assert.ok(await until(() => panel.getByRole('textbox', { name: 'Answer: Seen now?' }).isVisible()), 'the question shows in the Questions panel')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await panel.count()) === 0), 'Esc slides the panel away')
+  assert.equal(await page.locator('.qpanel-tab .qpanel-count').innerText(), '1', 'the tab says one is waiting')
 
   // into the tucked section: it comes back first, and the card goes in
   await ok([{ ref: 'Join later', action: 'moveToSection', args: ['Hide here'] }])
@@ -2167,7 +2173,8 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   assert.equal(made.output.ok, true)
   await page.waitForTimeout(500)
   const rows = [['Item', 'Cost', 'Due', 'Status', 'Done'], ['Venue', '1200', '2026-01-20', 'Booked', 'TRUE'], ['Food', '850.5', '2099-12-05', 'Waiting', 'FALSE'], ['Sound', '300', '2099-11-25', 'Waiting', 'FALSE'], ['Total', '=SUM(B2:B4)', '', '', '']]
-  const t = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Event test', rows] }] })
+  // made and used in one call: the next step waits for the new table
+  const t = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Event test', rows] }, { ref: 'Event test', action: 'setColumnType', args: ['Done', 'checkbox'] }] })
   assert.notEqual(t.output?.ok, false, JSON.stringify(t).slice(0, 300))
   const card = page.locator('.react-flow__node-table', { hasText: 'Event test' })
   await card.waitFor()
@@ -2187,6 +2194,7 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   assert.equal(await cell(4, 4).getAttribute('type'), null, 'a total row stays plain')
   assert.match(await td(1, 1).getAttribute('class'), /shade-red/, 'above 800 is red')
   assert.doesNotMatch(await td(3, 1).getAttribute('class'), /shade-/)
+  assert.doesNotMatch(await td(4, 1).getAttribute('class'), /shade-/, 'the total row is no item: left out')
   assert.match(await td(1, 2).getAttribute('class'), /shade-orange/, 'a date gone by is orange')
   // (by the tables list: the file itself, there at once; the board is saved a moment later)
   const listed = (await api('/api/tables/list')).find(x => x.title === 'Event test')
@@ -2240,6 +2248,8 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   assert.equal(walk.output.ok, true, JSON.stringify(walk).slice(0, 300))
   const bar = card.locator('.tbl-guide')
   await bar.waitFor()
+  // a mode of its own: the table in Focus, the rest folded aside
+  assert.ok(await until(async () => (await page.getByRole('button', { name: 'Bring everything back' }).count()) === 1), 'the walk-through puts the table in Focus')
   assert.match(await bar.innerText(), /step 1 of 2/)
   assert.ok(await until(async () => (await card.locator('td.guide-1').count()) === 1), 'the first step lights B5')
   await bar.getByRole('button', { name: 'Next' }).click()
@@ -2249,6 +2259,7 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   assert.equal((await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.walkThrough, 'step 2 of 2')
   await bar.getByRole('button', { name: 'Done' }).click()
   assert.ok(await until(async () => (await card.locator('.tbl-guide').count()) === 0), 'Done ends it')
+  assert.ok(await until(async () => (await page.getByRole('button', { name: 'Bring everything back' }).count()) === 0), 'and the Focus it started')
   const bad = await act([['walkThrough', [{ cells: 'Z99', say: 'nowhere' }]]])
   assert.equal(bad.output.ok, false, 'a cell outside the table is refused')
 

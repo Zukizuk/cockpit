@@ -4,75 +4,130 @@
 //
 // The card shows only the questions of the space it's in, newest first; answers older than a few minutes fold below,
 // one click away: nothing to scroll past to reach the question just asked.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
 import { ArrowUp, Check, ChevronRight, MessageCircleQuestion, Pencil, Sparkles, X } from 'lucide-react'
 import { get, post, type Question } from '../api'
 import { spaceOf, useBoard, type CardNode } from '../board'
-import { ago, useData } from '../lib'
+import { ago, onEvent, useData } from '../lib'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
 
-export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
+/** The questions of one space: what waits (newest first), what was answered a moment ago, and older answers. */
+export function useSpaceQuestions(space: string) {
   const board = useBoard()
-  const rf = useReactFlow()
   const qs = useData(() => get<Question[]>('/api/questions'), [], { refreshOn: ['questions'] })
-  const [showAnswered, setShowAnswered] = useState(false)
-  const node = rf.getNode(id) as CardNode | undefined
-  const here = node ? spaceOf(node) : board.space
   const list = qs.data || []
   const newest = (a: Question, b: Question) => (b.answeredAt || b.at).localeCompare(a.answeredAt || a.at)
   // only this space's questions (one asked before Cockpit kept the space belongs to the first space)
   const spaceOfQ = (q: Question) => q.space || board.spaces[0]?.id || 'main'
-  const mine = list.filter(q => spaceOfQ(q) === here)
-  const openHere = mine.filter(q => !q.answeredAt).sort(newest)
-  // answered a moment ago in this space: still in view, saying Claude has it; older answers fold away
+  const mine = list.filter(q => spaceOfQ(q) === space)
+  // answered a moment ago: still in view, saying Claude has it; older answers fold away
   const RECENT = 10 * 60_000
   const isRecent = (q: Question) => Date.now() - Date.parse(q.answeredAt!) < RECENT
-  const answeredNow = mine.filter(q => q.answeredAt && isRecent(q)).sort(newest)
-  const answered = mine.filter(q => q.answeredAt && !isRecent(q)).sort(newest)
-  const answer = (q: Question, text: string) => post(`/api/questions/${q.id}`, { answer: text }).then(() => qs.reload(), (e: Error) => board.toast(e.message))
-  const remove = (q: Question) => post(`/api/questions/${q.id}/remove`).then(() => qs.reload(), (e: Error) => board.toast(e.message))
-  const actions: CardAction[] = [{ label: 'Remove from board', icon: X, run: () => board.removeCard(id), gap: true }]
+  return {
+    mine,
+    open: mine.filter(q => !q.answeredAt).sort(newest),
+    answeredNow: mine.filter(q => q.answeredAt && isRecent(q)).sort(newest),
+    answered: mine.filter(q => q.answeredAt && !isRecent(q)).sort(newest),
+    answer: (q: Question, text: string) => post(`/api/questions/${q.id}`, { answer: text }).then(() => qs.reload(), (e: Error) => board.toast(e.message)),
+    remove: (q: Question) => post(`/api/questions/${q.id}/remove`).then(() => qs.reload(), (e: Error) => board.toast(e.message)),
+  }
+}
+
+/** The list itself: on the Questions card, and in the Questions panel at the side of the screen. */
+export function QuestionsList({ q: s }: { q: ReturnType<typeof useSpaceQuestions> }) {
+  const [showAnswered, setShowAnswered] = useState(false)
   const row = (q: Question) =>
     q.kind === 'proposal' ? (
-      <ProposalRow key={q.id} q={q} onAnswer={t => answer(q, t)} onRemove={() => remove(q)} />
+      <ProposalRow key={q.id} q={q} onAnswer={t => s.answer(q, t)} onRemove={() => s.remove(q)} />
     ) : (
-      <QuestionRow key={q.id} q={q} onAnswer={t => answer(q, t)} onRemove={() => remove(q)} />
+      <QuestionRow key={q.id} q={q} onAnswer={t => s.answer(q, t)} onRemove={() => s.remove(q)} />
     )
-  const fold = (label: string, count: number, on: boolean, toggle: () => void) => (
-    <button type="button" className="questions-fold" aria-expanded={on} onClick={toggle}>
-      <ChevronRight className={cn('size-3.5 transition-transform', on && 'rotate-90')} strokeWidth={2} />
-      {label} ({count})
-    </button>
-  )
+  if (!s.mine.length)
+    return (
+      <p className="px-1 py-2 text-[13px] leading-relaxed text-muted-foreground">
+        When Claude needs something only you know, it asks here with its best guess, in grey, and carries on with that. Type over the grey whenever you like.
+      </p>
+    )
   return (
-    <CardShell
-      selected={!!selected}
-      pulse={data.pulse}
-      born={data.born}
-      icon={MessageCircleQuestion}
-      title="Questions"
-      subtitle={!mine.length ? 'From Claude, when it needs you' : openHere.length ? `${openHere.length} waiting for you` : 'All answered'}
-      actions={actions}
-    >
-      {!mine.length ? (
-        <p className="px-1 py-2 text-[13px] leading-relaxed text-muted-foreground">
-          When Claude needs something only you know, it asks here with its best guess, in grey, and carries on with that. Type over the grey whenever you like.
-        </p>
-      ) : (
-        <div className="questions">
-          {openHere.map(q => row(q))}
-          {!openHere.length && !answeredNow.length && <p className="questions-none">Nothing waiting in this space.</p>}
-          {answeredNow.map(q => row(q))}
-          {answered.length > 0 && fold('Answered', answered.length, showAnswered, () => setShowAnswered(v => !v))}
-          {showAnswered && answered.map(q => row(q))}
-        </div>
+    <div className="questions">
+      {s.open.map(row)}
+      {!s.open.length && !s.answeredNow.length && <p className="questions-none">Nothing waiting in this space.</p>}
+      {s.answeredNow.map(row)}
+      {s.answered.length > 0 && (
+        <button type="button" className="questions-fold" aria-expanded={showAnswered} onClick={() => setShowAnswered(v => !v)}>
+          <ChevronRight className={cn('size-3.5 transition-transform', showAnswered && 'rotate-90')} strokeWidth={2} />
+          Answered ({s.answered.length})
+        </button>
       )}
+      {showAnswered && s.answered.map(row)}
+    </div>
+  )
+}
+
+export const questionsSubtitle = (s: ReturnType<typeof useSpaceQuestions>) => (!s.mine.length ? 'From Claude, when it needs you' : s.open.length ? `${s.open.length} waiting for you` : 'All answered')
+
+export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
+  const board = useBoard()
+  const rf = useReactFlow()
+  const node = rf.getNode(id) as CardNode | undefined
+  const s = useSpaceQuestions(node ? spaceOf(node) : board.space)
+  const actions: CardAction[] = [{ label: 'Remove from board', icon: X, run: () => board.removeCard(id), gap: true }]
+  return (
+    <CardShell selected={!!selected} pulse={data.pulse} born={data.born} icon={MessageCircleQuestion} title="Questions" subtitle={questionsSubtitle(s)} actions={actions}>
+      <QuestionsList q={s} />
     </CardShell>
   )
 }
 
+/**
+ * Questions at the side of the screen, in every space: a tab on the right edge says how many wait here; a click slides
+ * the panel in. A new question in the space shown slides it in by itself.
+ */
+export function QuestionsPanel() {
+  const board = useBoard()
+  const s = useSpaceQuestions(board.space)
+  const [open, setOpen] = useState(false)
+  // a question just asked here (or a plan to approve) brings the panel out; one seen already doesn't again
+  const seen = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const ids = new Set(s.open.map(q => q.id))
+    if (seen.current && [...ids].some(id => !seen.current!.has(id))) setOpen(true)
+    seen.current = ids
+  }, [s.open])
+  useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [open])
+  if (!s.mine.length && !open) return null
+  return (
+    <>
+      {!open && (
+        <button type="button" className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')} onClick={() => setOpen(true)} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
+          <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
+          {s.open.length > 0 && <span className="qpanel-count">{s.open.length}</span>}
+        </button>
+      )}
+      {open && (
+        <aside className="qpanel glass" aria-label="Questions">
+          <div className="qpanel-head">
+            <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
+            <span className="qpanel-title">Questions</span>
+            <span className="qpanel-sub">{questionsSubtitle(s)}</span>
+            <IconButton icon={X} label="Slide the questions away (Esc)" onClick={() => setOpen(false)} />
+          </div>
+          <div className="qpanel-body">
+            <QuestionsList q={s} />
+          </div>
+        </aside>
+      )}
+    </>
+  )
+}
 function QuestionRow({ q, where, onAnswer, onRemove }: { q: Question; where?: string; onAnswer: (text: string) => Promise<unknown>; onRemove: () => void }) {
   const done = !!q.answeredAt
   const [editing, setEditing] = useState(false)

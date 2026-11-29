@@ -43,6 +43,7 @@ import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
 import { TableCard } from './cards/TableCard'
 import { ChartCard } from './cards/ChartCard'
+import { QuestionsPanel } from './cards/QuestionsCard'
 import { Arrow } from './cards/Arrow'
 import { SectionCard, SectionMenuItems } from './cards/SectionCard'
 import { QuestionsCard } from './cards/QuestionsCard'
@@ -92,6 +93,7 @@ export function App() {
           <CornerTools />
           <DrawPick />
           <DrawTools />
+          <QuestionsPanel />
           <DrawText />
           <SpaceSwitcher />
           <TuckedTray />
