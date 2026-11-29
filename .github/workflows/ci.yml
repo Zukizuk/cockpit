@@ -42,3 +42,12 @@ jobs:
       - run: npm run test:e2e
         env:
           COCKPIT_E2E_BROWSER: webkit
+          COCKPIT_E2E_SHOTS: e2e-shots
+      # a picture of each WebKit test that failed, to see what the page showed
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webkit-e2e-shots
+          path: e2e-shots/
+          if-no-files-found: ignore
+          retention-days: 7

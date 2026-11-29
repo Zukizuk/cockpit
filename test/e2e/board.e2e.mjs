@@ -4,7 +4,7 @@
 // Run with `npm run test:e2e` (after `npm run build`). Never touches the real notes, board or Claude settings.
 // COCKPIT_E2E_BROWSER=webkit runs them in WebKit instead, the engine of the Mac app's window (Playwright's build of it:
 // npx playwright-core install webkit).
-import { after, before, test } from 'node:test'
+import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -97,6 +97,15 @@ before(async () => {
   await page.goto(base + '/')
   await until(async () => (await page.locator('.react-flow__node').count()) >= 4, 15000)
   await page.waitForTimeout(800)
+})
+
+// COCKPIT_E2E_SHOTS=<folder>: a picture of the page when a test fails (CI keeps the folder), to see what the browser showed
+afterEach(async t => {
+  const dir = process.env.COCKPIT_E2E_SHOTS
+  if (t.passed || !dir || !page) return
+  fs.mkdirSync(dir, { recursive: true })
+  const name = t.name.replace(/[^\w]+/g, '-').slice(0, 80)
+  await page.screenshot({ path: path.join(dir, `${name}.png`) }).catch(e => console.log('no screenshot:', e.message))
 })
 
 after(async () => {
