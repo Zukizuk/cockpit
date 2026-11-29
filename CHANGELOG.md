@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 November 2026 (version 0.2.30)
 
 **New**
 - On a Mac, Cockpit.app is a Mac app of its own: Cockpit in its own window, with Cockpit in the menu bar and the Dock, and no browser needed. Closing the window keeps the board open, so Claude can still use it; the Dock icon brings it back, and ⌘Q quits. A clone gets it with `npm run setup:mac`.
