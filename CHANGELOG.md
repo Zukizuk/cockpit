@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 November 2026 (version 0.2.28)
 
 **Fixed**
 - An update shows its new version in Settings > Apps (it could still show the one before), and keeps a record of what it did in .cockpit\updates.
