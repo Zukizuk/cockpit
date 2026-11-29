@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 November 2026 (version 0.2.34)
 
 **Improved**
 - Updates: Settings shows how far the download is ("Downloading… 23 of 45 MB"), still shows it after you close and reopen Settings, and offers Try again with the reason when it fails. A dropped connection is tried again by itself, up to three times.
