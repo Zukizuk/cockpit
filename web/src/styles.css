@@ -4734,3 +4734,179 @@ body.col-resizing .reader-divider::after {
 .proposal-no:active {
   scale: 0.96;
 }
+
+/* ---- Tables: a block of cells selected, highlight shades, Claude's walk-through, column types (docs/tables-next.md) ---- */
+:root {
+  --shade-red: oklch(0.62 0.19 25 / 0.26);
+  --shade-orange: oklch(0.72 0.16 60 / 0.26);
+  --shade-yellow: oklch(0.85 0.16 95 / 0.22);
+  --shade-green: oklch(0.7 0.16 150 / 0.24);
+  --shade-blue: oklch(0.66 0.14 250 / 0.26);
+  /* a walk-through's blocks, in order: blue, orange, aqua, violet (the chart palette's first hues, dark steps) */
+  --guide-1: #3987e5;
+  --guide-2: #d95926;
+  --guide-3: #199e70;
+  --guide-4: #9085e9;
+  /* the categorical chart palette, dark steps (dataviz reference palette, validated) */
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --series-other: oklch(0.55 0 0);
+}
+
+:root[data-theme='light'] {
+  --shade-red: oklch(0.64 0.2 25 / 0.2);
+  --shade-orange: oklch(0.75 0.16 60 / 0.24);
+  --shade-yellow: oklch(0.9 0.16 95 / 0.42);
+  --shade-green: oklch(0.72 0.16 150 / 0.22);
+  --shade-blue: oklch(0.66 0.14 250 / 0.2);
+  --guide-1: #2a78d6;
+  --guide-2: #eb6834;
+  --guide-3: #1baf7a;
+  --guide-4: #6250d6;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --series-other: oklch(0.7 0 0);
+}
+
+.tbl td.shade-red { background: var(--shade-red); }
+.tbl td.shade-orange { background: var(--shade-orange); }
+.tbl td.shade-yellow { background: var(--shade-yellow); }
+.tbl td.shade-green { background: var(--shade-green); }
+.tbl td.shade-blue { background: var(--shade-blue); }
+
+/* a block selected: tinted, the text in it not selectable while dragging */
+.tbl-grid.is-picking .tbl { user-select: none; }
+.tbl td.is-sel { background-image: linear-gradient(color-mix(in oklab, var(--guide-1) 18%, transparent), color-mix(in oklab, var(--guide-1) 18%, transparent)); }
+.tbl td.is-sel input:focus { box-shadow: none; }
+
+/* a walk-through step: its cells ringed in the step's colours */
+.tbl td[class*='guide-'] { z-index: 1; }
+.tbl td.guide-1 { box-shadow: inset 0 0 0 2px var(--guide-1) !important; background-image: linear-gradient(color-mix(in oklab, var(--guide-1) 16%, transparent), color-mix(in oklab, var(--guide-1) 16%, transparent)); }
+.tbl td.guide-2 { box-shadow: inset 0 0 0 2px var(--guide-2) !important; background-image: linear-gradient(color-mix(in oklab, var(--guide-2) 16%, transparent), color-mix(in oklab, var(--guide-2) 16%, transparent)); }
+.tbl td.guide-3 { box-shadow: inset 0 0 0 2px var(--guide-3) !important; background-image: linear-gradient(color-mix(in oklab, var(--guide-3) 16%, transparent), color-mix(in oklab, var(--guide-3) 16%, transparent)); }
+.tbl td.guide-4 { box-shadow: inset 0 0 0 2px var(--guide-4) !important; background-image: linear-gradient(color-mix(in oklab, var(--guide-4) 16%, transparent), color-mix(in oklab, var(--guide-4) 16%, transparent)); }
+.guide-text-1 { color: var(--guide-1); }
+.guide-text-2 { color: var(--guide-2); }
+.guide-text-3 { color: var(--guide-3); }
+.guide-text-4 { color: var(--guide-4); }
+
+.tbl-guide {
+  margin-top: 8px;
+  max-width: min(520px, 80vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--ring-1), var(--lift);
+  font-size: 13.5px;
+}
+.tbl-guide-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); }
+.tbl-guide-top button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }
+.tbl-guide-top button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.tbl-guide-say { margin: 4px 0 10px; line-height: 1.45; text-wrap: pretty; }
+.tbl-guide-ref { font-weight: 650; font-variant-numeric: tabular-nums; }
+.tbl-guide-nav { display: flex; justify-content: flex-end; gap: 6px; }
+.tbl-guide-nav button { height: 28px; padding: 0 12px; border-radius: 8px; background: oklch(var(--contrast) / 0.06); transition: background-color 150ms ease-out, scale 150ms ease-out; }
+.tbl-guide-nav button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.12); }
+.tbl-guide-nav button:active:not(:disabled) { scale: 0.96; }
+.tbl-guide-nav button:disabled { opacity: 0.4; }
+.tbl-guide-nav button.is-main { background: var(--foreground); color: var(--background); }
+
+/* column types: a mark in the heading, numbers to the right, a box to tick, a dropdown */
+.tbl td.has-type input { padding-left: 24px; }
+.tbl-type { position: absolute; left: 7px; top: 50%; translate: 0 -50%; display: grid; place-items: center; min-width: 13px; font-size: 11px; font-weight: 600; color: var(--muted-foreground); pointer-events: none; }
+.tbl input.is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl-check { display: grid; place-items: center; height: 30px; min-width: 72px; cursor: pointer; }
+.tbl-check input { width: 15px; height: 15px; min-width: 0; padding: 0; accent-color: var(--foreground); }
+.tbl-check input:focus { box-shadow: 0 0 0 2px var(--ring); }
+.tbl-choice { display: block; box-sizing: border-box; width: 100%; min-width: 96px; height: 30px; padding: 0 8px; background: transparent; outline: none; color: inherit; }
+.tbl-choice:focus { box-shadow: inset 0 0 0 2px var(--ring); }
+.tbl-choice option { background: var(--card); color: var(--foreground); }
+
+/* Format this column: type, then highlight rules */
+.col-panel { padding: 10px 12px 12px; font-size: 13px; }
+.col-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+.col-panel-head button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted-foreground); }
+.col-panel-head button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.col-panel-label { display: block; margin: 10px 0 6px; font-size: 11.5px; color: var(--muted-foreground); }
+.col-types { display: flex; flex-wrap: wrap; gap: 4px; }
+.col-types button { height: 26px; padding: 0 9px; border-radius: 7px; background: oklch(var(--contrast) / 0.05); transition: background-color 150ms ease-out; }
+.col-types button:hover { background: oklch(var(--contrast) / 0.1); }
+.col-types button.is-on { background: var(--foreground); color: var(--background); }
+.col-symbols { margin-top: 6px; }
+.col-choices textarea { width: 100%; padding: 6px 8px; border-radius: 7px; background: oklch(var(--contrast) / 0.05); outline: none; resize: vertical; }
+.col-choices textarea:focus { box-shadow: 0 0 0 2px var(--ring); }
+.col-rules { display: grid; gap: 4px; margin-bottom: 8px; }
+.col-rules li { display: flex; align-items: center; gap: 8px; }
+.col-rules li span:nth-child(2) { flex: 1; }
+.col-rules button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--muted-foreground); }
+.col-rules button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.col-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.15); }
+.col-swatch.shade-red { background: var(--shade-red); }
+.col-swatch.shade-orange { background: var(--shade-orange); }
+.col-swatch.shade-yellow { background: var(--shade-yellow); }
+.col-swatch.shade-green { background: var(--shade-green); }
+.col-swatch.shade-blue { background: var(--shade-blue); }
+.col-rule-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.col-rule-new select, .col-rule-new input { height: 28px; padding: 0 8px; border-radius: 7px; background: oklch(var(--contrast) / 0.05); outline: none; }
+.col-rule-new input { width: 96px; }
+.col-rule-new select:focus, .col-rule-new input:focus { box-shadow: 0 0 0 2px var(--ring); }
+.col-rule-new select option { background: var(--card); color: var(--foreground); }
+.col-shades { display: flex; gap: 4px; }
+.col-shades .col-swatch { width: 20px; height: 20px; border-radius: 6px; }
+.col-shades .col-swatch.is-on { box-shadow: 0 0 0 2px var(--foreground); }
+.col-add { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--foreground); color: var(--background); transition: scale 150ms ease-out, opacity 150ms ease-out; }
+.col-add:active:not(:disabled) { scale: 0.96; }
+.col-add:disabled { opacity: 0.4; }
+
+/* ---- A chart of a table's cells ---- */
+.chart-card { position: relative; padding: 4px 6px 6px; }
+.chart-empty { padding: 24px 12px; color: var(--muted-foreground); font-size: 13px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 2px 6px 6px; font-size: 12px; color: var(--muted-foreground); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.chart-plot { position: relative; }
+.chart-plot svg { display: block; overflow: visible; }
+.chart-axis line { stroke: oklch(var(--contrast) / 0.08); stroke-width: 1; }
+.chart-axis line.is-zero { stroke: oklch(var(--contrast) / 0.28); }
+.chart-axis text, .chart-label { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-legend-row text { fill: var(--foreground); font-size: 12px; }
+.chart-muted { fill: var(--muted-foreground); }
+.chart-fill { stroke: var(--card); stroke-width: 2; paint-order: stroke; }
+.chart-slice { transition: opacity 150ms ease-out; }
+.chart-slice:hover { opacity: 0.85; }
+.chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { stroke: var(--card); stroke-width: 2; }
+.chart-hit { fill: transparent; }
+.chart-hit:hover { fill: oklch(var(--contrast) / 0.04); }
+.chart-tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 8px); padding: 6px 9px; border-radius: 8px; background: var(--popover, var(--card)); box-shadow: var(--ring-1), var(--lift); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.chart-tip-head { font-weight: 600; margin-bottom: 2px; }
+.series-1 { color: var(--series-1); fill: var(--series-1); }
+.chart-line.series-1 { stroke: var(--series-1); fill: none; }
+.series-2 { color: var(--series-2); fill: var(--series-2); }
+.chart-line.series-2 { stroke: var(--series-2); fill: none; }
+.series-3 { color: var(--series-3); fill: var(--series-3); }
+.chart-line.series-3 { stroke: var(--series-3); fill: none; }
+.series-4 { color: var(--series-4); fill: var(--series-4); }
+.chart-line.series-4 { stroke: var(--series-4); fill: none; }
+.series-5 { color: var(--series-5); fill: var(--series-5); }
+.chart-line.series-5 { stroke: var(--series-5); fill: none; }
+.series-6 { color: var(--series-6); fill: var(--series-6); }
+.chart-line.series-6 { stroke: var(--series-6); fill: none; }
+.series-7 { color: var(--series-7); fill: var(--series-7); }
+.chart-line.series-7 { stroke: var(--series-7); fill: none; }
+.series-8 { color: var(--series-8); fill: var(--series-8); }
+.chart-line.series-8 { stroke: var(--series-8); fill: none; }
+.series-other { color: var(--series-other); fill: var(--series-other); }
+

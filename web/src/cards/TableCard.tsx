@@ -1,17 +1,26 @@
 // The Table extra (Settings > Extras): a small grid on the board, kept as a .csv in the notes folder's tables/, so it
 // opens in Excel too. Type in a cell; Tab and Enter move along (and add a row at the end); a block copied from Excel
-// pastes across the cells; Copy gives it back for Excel. The first row is the
-// header. Claude can make a table, read it and fill it in.
+// pastes across the cells; Copy gives it back for Excel. The first row is the header. Claude can make a table, read it
+// and fill it in, see the cells selected, and walk the person through cells step by step.
+//
+// Each column can have a type (Number, Currency, Date, Choice, Checkbox) and highlight rules, kept beside the .csv
+// (docs/tables-next.md): the cells stay plain for Excel; only how they show changes.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
-import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, Copy, ExternalLink, Filter, FilterX, Heading, Plus, Table2, Trash2, X } from 'lucide-react'
+import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
 import { get, openOutside, post, put, type TableData } from '../api'
 import { useBoard, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
+import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
+import { block, cellRefsIn, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
+import { useListening } from '../agent/presence'
+import { newChart } from './ChartCard'
 
 type Board = ReturnType<typeof useBoard>
 
@@ -84,6 +93,11 @@ export function passes(row: string[], filters: string[]) {
   return filters.every((f, c) => !f.trim() || (row[c] ?? '').toLowerCase().includes(f.trim().toLowerCase()))
 }
 const filterKey = (ref: string) => `cockpit-table-filter:${ref}`
+const todayIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const multi = (g?: Range) => !!g && (g.r0 !== g.r1 || g.c0 !== g.c1)
 
 /** A new table on the board (rows given, or a header and two empty rows); resolves to its card's id. */
 export async function newTable(board: Board, { title, rows }: { title?: string; rows?: string[][] } = {}) {
@@ -95,25 +109,57 @@ export async function newTable(board: Board, { title, rows }: { title?: string; 
   }
 }
 
+/** The line of a walk-through step, its cell names ("B2", "D2:D7") written in the colour of the cells they point at. */
+function GuideLine({ step }: { step: GuideStep }) {
+  const refs = cellRefsIn(step.say)
+  const out: React.ReactNode[] = []
+  let at = 0
+  refs.forEach((ref, k) => {
+    out.push(step.say.slice(at, ref.at))
+    const i = step.cells.findIndex(g => inRange(g, ref.range.r0, ref.range.c0) && inRange(g, ref.range.r1, ref.range.c1))
+    out.push(
+      <b key={k} className={cn('tbl-guide-ref', i >= 0 && `guide-text-${(i % GUIDE_COLORS) + 1}`)}>
+        {ref.text}
+      </b>,
+    )
+    at = ref.at + ref.text.length
+  })
+  out.push(step.say.slice(at))
+  return <p className="tbl-guide-say">{out}</p>
+}
+
+const TYPE_ICON = { number: Hash, currency: Coins, date: CalendarDays, choice: ChevronDown, checkbox: SquareCheck } as const
+
 export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoard()
+  const listening = useListening()
   const [t, setT] = useState<TableData | null>(null)
   const [err, setErr] = useState('')
   const [naming, setNaming] = useState(false)
   const [fresh] = useState(() => !!data.born && Date.now() - data.born < 2500)
   const rowsRef = useRef<string[][]>([])
+  const metaRef = useRef<TableMeta>(emptyMeta())
   const mtime = useRef(0)
   const dirty = useRef(false)
+  const metaDirty = useRef(false)
   const timer = useRef<number>(0)
   const grid = useRef<HTMLTableElement>(null)
   const tabFrom = useRef<number | null>(null)
+  const live = useTableLive(data.ref)
+  const sel = live.selection
+  const guide = live.guide
+  const step = guide?.steps[guide.at]
+  const anchor = useRef<{ r: number; c: number } | null>(null)
+  const dragging = useRef(false)
 
   const load = useCallback(async () => {
     try {
       const r = await get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
       mtime.current = r.mtime
       rowsRef.current = r.rows
+      metaRef.current = r.meta ?? emptyMeta()
       dirty.current = false
+      metaDirty.current = false
       setT(r)
       setErr('')
     } catch (e: any) {
@@ -128,10 +174,12 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
 
   const save = useCallback(async () => {
     window.clearTimeout(timer.current)
-    if (!dirty.current) return
+    if (!dirty.current && !metaDirty.current) return
+    const withMeta = metaDirty.current
     dirty.current = false
+    metaDirty.current = false
     try {
-      const r = await put<{ mtime: number }>('/api/tables', { path: data.ref, rows: rowsRef.current, baseMtime: mtime.current })
+      const r = await put<{ mtime: number }>('/api/tables', { path: data.ref, rows: rowsRef.current, baseMtime: mtime.current, ...(withMeta ? { meta: metaRef.current } : {}) })
       mtime.current = r.mtime
     } catch (e: any) {
       board.toast(e.message)
@@ -144,12 +192,16 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     () =>
       onEvent('tables', (d: { path?: string; to?: string }) => {
         if (d.path !== data.ref) return
-        if (d.to) return board.retarget(id, d.to)
+        if (d.to) {
+          tableLive.move(data.ref, d.to)
+          return board.retarget(id, d.to)
+        }
         get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
           .then(r => {
-            if (Math.abs(r.mtime - mtime.current) <= 1 || dirty.current) return
+            if (Math.abs(r.mtime - mtime.current) <= 1 || dirty.current || metaDirty.current) return
             mtime.current = r.mtime
             rowsRef.current = r.rows
+            metaRef.current = r.meta ?? emptyMeta()
             setT(r)
           })
           .catch(() => {})
@@ -166,20 +218,26 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     }
   }, [save])
 
-  const change = (rows: string[][]) => {
+  const change = (rows: string[][], meta?: TableMeta) => {
     rowsRef.current = even(rows)
     dirty.current = true
-    setT(x => (x ? { ...x, rows: rowsRef.current } : x))
+    if (meta) {
+      metaRef.current = meta
+      metaDirty.current = true
+    }
+    setT(x => (x ? { ...x, rows: rowsRef.current, meta: metaRef.current } : x))
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(save, 600)
   }
+  const meta = t?.meta ?? emptyMeta()
+  const setColumn = (c: number, s: ColumnSetting | null) => change(rowsRef.current, withSetting(metaRef.current, c, s))
 
   // at once when the cell is there (typing goes on straight away); a row just added is there after it's drawn
   const focusCell = (r: number, c: number) => {
     const go = () => {
-      const el = grid.current?.querySelector<HTMLInputElement>(`input[data-cell="${r}:${c}"]`)
+      const el = grid.current?.querySelector<HTMLInputElement>(`[data-cell="${r}:${c}"]`)
       el?.focus()
-      el?.select()
+      if (el instanceof HTMLInputElement && el.type === 'text') el.select()
       return !!el
     }
     if (!go()) requestAnimationFrame(go)
@@ -197,6 +255,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const values = useMemo(() => (hasFormulas(rows) ? evaluate(rows) : null), [rows])
   const shows = (r: number) => (values ? values[r].map(x => x.value) : rows[r])
   const [editing, setEditing] = useState<string | null>(null)
+  const today = todayIso()
 
   // Filter: a box under each heading; only the rows that match are shown (the file keeps them all). Kept for this
   // table on this PC until cleared.
@@ -235,9 +294,77 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const addRow = (at = rows.length) => change([...rows.slice(0, at), Array(cols).fill(''), ...rows.slice(at)])
   const addCol = () => change(rows.map((row, i) => [...row, i === 0 ? `Column ${cols + 1}` : '']))
   const dropRow = (r: number) => rows.length > 1 && change(rows.filter((_, i) => i !== r))
-  const dropCol = (c: number) => cols > 1 && change(rows.map(row => row.filter((_, j) => j !== c)))
+  const dropCol = (c: number) => cols > 1 && change(rows.map(row => row.filter((_, j) => j !== c)), metaDrop(metaRef.current, c))
 
-  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+  // ---- selecting a block of cells: a drag across them, or Shift+click; Claude sees it too ----
+  const select = (g: Range | undefined) => tableLive.set(data.ref, { selection: g })
+  useEffect(() => {
+    const up = () => (dragging.current = false)
+    addEventListener('mouseup', up)
+    return () => removeEventListener('mouseup', up)
+  }, [])
+  // a click anywhere else lets the block go (a menu or the column panel is part of the table)
+  useEffect(() => {
+    if (!sel) return
+    const away = (e: PointerEvent) => {
+      const el = e.target as HTMLElement
+      if (grid.current?.contains(el) || el.closest?.('[data-radix-popper-content-wrapper], [role=menu], .tbl-guide')) return
+      anchor.current = null
+      select(undefined)
+    }
+    addEventListener('pointerdown', away, true)
+    return () => removeEventListener('pointerdown', away, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!sel, data.ref])
+  // with a block selected (no cell being typed in): Ctrl+C copies it for Excel, Delete empties it, Esc lets it go
+  useEffect(() => {
+    if (!multi(sel)) return
+    const key = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null
+      if (el && el.closest('input, textarea, select, [contenteditable="true"]')) return
+      const g = sel!
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && e.key.toLowerCase() === 'c') {
+        const out = rows.slice(g.r0, g.r1 + 1).map((_, i) => shows(g.r0 + i).slice(g.c0, g.c1 + 1).map((v, j) => display(v, g.r0 + i ? settingOf(meta, g.c0 + j) : null).text))
+        board.copy(toTsv(out), `Copied ${rangeName(g)}: paste it into Excel`)
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
+      } else if (e.key === 'Escape') select(undefined)
+      else return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    addEventListener('keydown', key, true)
+    return () => removeEventListener('keydown', key, true)
+  })
+  const pressCell = (e: React.MouseEvent, r: number, c: number) => {
+    if (e.button !== 0) return
+    if (e.shiftKey && anchor.current) {
+      e.preventDefault()
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      return select(block(anchor.current, { r, c }))
+    }
+    anchor.current = { r, c }
+    dragging.current = true
+    select(block(anchor.current, anchor.current))
+  }
+  const overCell = (e: React.MouseEvent, r: number, c: number) => {
+    const a = anchor.current
+    if (!dragging.current || !(e.buttons & 1) || !a || (a.r === r && a.c === c)) return
+    e.preventDefault()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    select(block(a, { r, c }))
+  }
+
+  // ---- a walk-through: the cells of each step lit, scrolled into view ----
+  useEffect(() => {
+    const g = step?.cells[0]
+    if (g) grid.current?.querySelector(`[data-cell="${g.r0}:${g.c0}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [step])
+  const guideAt = (r: number, c: number) => (step ? step.cells.findIndex(g => inRange(g, r, c)) : -1)
+  const goTo = (at: number) => guide && tableLive.set(data.ref, { guide: at >= guide.steps.length ? undefined : { ...guide, at: Math.max(0, at) } })
+
+  const onKey = (e: React.KeyboardEvent<HTMLElement>, r: number, c: number) => {
     e.stopPropagation()
     if (e.key === 'Tab') {
       e.preventDefault()
@@ -265,6 +392,8 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       }
       return focusCell(below, from ?? c)
     }
+    // (a dropdown's own arrows choose; Alt+Down opens it)
+    if (e.currentTarget instanceof HTMLSelectElement && /^Arrow(Up|Down)$/.test(e.key)) return
     if (e.key === 'ArrowDown' && nextShown(r, 1) > 0) return e.preventDefault(), focusCell(nextShown(r, 1), c)
     if (e.key === 'ArrowUp' && r > 0) return e.preventDefault(), focusCell(nextShown(r, -1), c)
     if (e.key === 'Escape') {
@@ -294,7 +423,23 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     try {
       await save()
       const r = await post<TableData>('/api/tables/rename', { path: data.ref, title: v })
+      tableLive.move(data.ref, r.path)
       board.retarget(id, r.path)
+    } catch (e: any) {
+      board.toast(e.message)
+    }
+  }
+
+  // the column whose settings are open (Format this column…), by its heading
+  const [formatCol, setFormatCol] = useState<number | null>(null)
+  const headingOf = (c: number) => grid.current?.querySelector(`[data-cell="0:${c}"]`)?.closest('td')
+
+  // Ask Claude about this: a chat listening for the board is woken with the cells named
+  const ask = async (g: Range) => {
+    const what = multi(g) ? `cells ${rangeName(g)}` : `cell ${rangeName(g)}${rows[g.r0]?.[g.c0]?.startsWith('=') ? ` (${rows[g.r0][g.c0]})` : ''}`
+    try {
+      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": walk me through how it works, on the board.`, about: id })
+      board.toast(r.told.length ? 'Asked Claude: it will walk you through it' : 'No Claude chat is listening for the board right now')
     } catch (e: any) {
       board.toast(e.message)
     }
@@ -302,19 +447,25 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
 
   // what was right-clicked: a cell's menu is only about it, its row and its column (the card's own menu is the title's)
   const [at, setAt] = useState<{ r: number; c: number } | null>(null)
-  const insertCol = (at: number) => change(rows.map((row, i) => [...row.slice(0, at), i === 0 ? `Column ${cols + 1}` : '', ...row.slice(at)]))
+  const insertCol = (at: number) => change(rows.map((row, i) => [...row.slice(0, at), i === 0 ? `Column ${cols + 1}` : '', ...row.slice(at)]), metaInsert(metaRef.current, at))
   const colName = (c: number) => rows[0]?.[c]?.trim() || `column ${c + 1}`
+  const block_ = at && sel && multi(sel) && inRange(sel, at.r, at.c) ? sel : null
+  const formulaAt = !!at && !!rows[at.r]?.[at.c]?.startsWith('=')
   const cellActions: CardAction[] = at
     ? [
-        { label: `Sort by ${colName(at.c)}, A to Z`, icon: ArrowDownAZ, run: () => sortBy(at.c), context: true, hidden: rows.length < 3 },
+        { label: `Make a chart of ${block_ ? rangeName(block_) : ''}`, icon: ChartColumn, run: () => block_ && newChart(board, id, data.ref, block_), context: true, hidden: !block_ },
+        { label: 'Ask Claude about this', icon: MessageCircleQuestion, run: () => ask(block_ ?? block(at, at)), context: true, hidden: !listening.length || (!block_ && !formulaAt) },
+        { label: `Sort by ${colName(at.c)}, A to Z`, icon: ArrowDownAZ, run: () => sortBy(at.c), context: true, hidden: rows.length < 3, gap: !!block_ || (!!listening.length && formulaAt) },
         { label: `Sort by ${colName(at.c)}, Z to A`, icon: ArrowUpZA, run: () => sortBy(at.c, true), context: true, hidden: rows.length < 3 },
-        { label: filters ? `Filter ${colName(at.c)}` : 'Filter rows', icon: Filter, run: () => (openFilter(), requestAnimationFrame(() => grid.current?.querySelector<HTMLInputElement>(`input[data-filter="${at.c}"]`)?.focus())), context: true, gap: true },
+        { label: filters ? `Filter ${colName(at.c)}` : 'Filter rows', icon: Filter, run: () => (openFilter(), requestAnimationFrame(() => grid.current?.querySelector<HTMLInputElement>(`input[data-filter="${at.c}"]`)?.focus())), context: true },
+        { label: 'Format this column…', icon: Paintbrush, run: () => setFormatCol(at.c), context: true },
         { label: 'Insert a row above', icon: ArrowUpToLine, run: () => addRow(Math.max(1, at.r)), context: true, hidden: at.r === 0, gap: true },
         { label: 'Insert a row below', icon: ArrowDownToLine, run: () => addRow(at.r + 1), context: true },
         { label: 'Insert a column left', icon: ArrowLeftToLine, run: () => insertCol(at.c), context: true },
         { label: 'Insert a column right', icon: ArrowRightToLine, run: () => insertCol(at.c + 1), context: true },
-        { label: 'Delete this row', icon: Trash2, run: () => dropRow(at.r), context: true, danger: true, gap: true, hidden: at.r === 0 || rows.length <= 2 },
-        { label: `Delete ${colName(at.c)}`, icon: Trash2, run: () => dropCol(at.c), context: true, danger: true, gap: at.r === 0 || rows.length <= 2, hidden: cols <= 1 },
+        { label: `Empty ${block_ ? rangeName(block_) : ''}`, icon: Eraser, run: () => block_ && change(rows.map((row, r) => (r >= Math.max(1, block_.r0) && r <= block_.r1 ? row.map((v, c) => (c >= block_.c0 && c <= block_.c1 ? '' : v)) : row))), context: true, danger: true, gap: true, hidden: !block_ },
+        { label: 'Delete this row', icon: Trash2, run: () => dropRow(at.r), context: true, danger: true, gap: !block_, hidden: !!block_ || at.r === 0 || rows.length <= 2 },
+        { label: `Delete ${colName(at.c)}`, icon: Trash2, run: () => dropCol(at.c), context: true, danger: true, gap: !block_ && (at.r === 0 || rows.length <= 2), hidden: !!block_ || cols <= 1 },
       ]
     : []
 
@@ -344,6 +495,71 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del' },
   ]
 
+  /** One cell: as its column's type has it (a box to tick, a dropdown, a number to the right), tinted by its rules. */
+  const cell = (r: number, c: number, v: string) => {
+    const key = `${r}:${c}`
+    const setting = r > 0 ? settingOf(meta, c) : null
+    // a total row (=SUM over the column) is plain text: no box to tick, no dropdown
+    const type = r > 0 && isTotalRow(rows[r]) && (setting?.type === 'checkbox' || setting?.type === 'choice') ? 'text' : (setting?.type ?? 'text')
+    const value = values ? values[r][c].value : v
+    const formula = !!values && v.startsWith('=') && v.length > 1
+    const common = {
+      'data-cell': key,
+      'aria-label': r === 0 ? `Column ${c + 1} heading` : `${rows[0][c] || `Column ${c + 1}`}, row ${r}`,
+      onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => onKey(e, r, c),
+      onFocus: () => {
+        setEditing(key)
+        if (!dragging.current && !(sel && multi(sel) && inRange(sel, r, c))) {
+          anchor.current = { r, c }
+          select(block(anchor.current, anchor.current))
+        }
+      },
+      onBlur: () => setEditing(e => (e === key ? null : e)),
+    }
+    if (type === 'checkbox' && !formula)
+      return (
+        <label className="tbl-check">
+          <input type="checkbox" {...common} checked={isTicked(v)} onChange={e => set(r, c, e.target.checked ? 'TRUE' : 'FALSE')} />
+        </label>
+      )
+    if (type === 'choice' && !formula) {
+      const options = setting?.options ?? []
+      return (
+        <select {...common} className="tbl-choice" value={v} onChange={e => set(r, c, e.target.value)}>
+          <option value="" />
+          {v && !options.includes(v) && <option value={v}>{v}</option>}
+          {options.map(o => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      )
+    }
+    const shows = display(value, setting)
+    return (
+      <input
+        {...common}
+        value={editing === key ? v : shows.text}
+        title={formula ? v : undefined}
+        className={cn(formula && 'is-formula', values?.[r][c].error && 'is-error', shows.right && 'is-number')}
+        placeholder={r === 0 ? `Column ${c + 1}` : ''}
+        spellCheck={false}
+        onChange={e => set(r, c, e.target.value)}
+        onBlur={e => {
+          common.onBlur()
+          // a date typed any way (3 Dec, 3/12/2026) is kept as Excel reads it
+          if (type === 'date' && !formula) {
+            const kept = stored(e.target.value, setting)
+            if (kept !== e.target.value) set(r, c, kept)
+          }
+        }}
+        onPaste={e => onPaste(e, r, c)}
+        onMouseDown={() => (tabFrom.current = null)}
+      />
+    )
+  }
+
   const title = t?.title || data.ref.split('/').pop()?.replace(/\.csv$/i, '') || 'Table'
   return (
     <CardShell
@@ -357,8 +573,11 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       bare
       onMenuButton={() => setAt(null)}
       onContext={e => {
-        const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell]')?.dataset.cell
-        setAt(cell ? { r: Number(cell.split(':')[0]), c: Number(cell.split(':')[1]) } : null)
+        const cellKey = (e.target as HTMLElement).closest<HTMLElement>('[data-cell]')?.dataset.cell
+        const hit = cellKey ? { r: Number(cellKey.split(':')[0]), c: Number(cellKey.split(':')[1]) } : null
+        // a right-click outside the block picks that one cell, as in Excel
+        if (hit && !(sel && inRange(sel, hit.r, hit.c))) select(block(hit, hit))
+        setAt(hit)
       }}
       actions={actions}
       bodyClassName="table-body"
@@ -373,64 +592,88 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
               </button>
             </div>
           )}
-          <div className="tbl-grid">
+          <div className={cn('tbl-grid', multi(sel) && 'is-picking')}>
             <table ref={grid} className="tbl" onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node) && save()}>
               <tbody>
                 {rows.map((row, r) => (
                   <Fragment key={r}>
-                  {r === 1 && filters && (
-                    <tr className="tbl-filter">
-                      {rows[0].map((h, c) => (
-                        <td key={c}>
-                          <input
-                            data-filter={c}
-                            value={filters[c] ?? ''}
-                            placeholder="Filter…"
-                            aria-label={`Filter ${h.trim() || `column ${c + 1}`}`}
-                            spellCheck={false}
-                            onChange={e => setFilter(c, e.target.value)}
-                            onKeyDown={e => {
-                              e.stopPropagation()
-                              if (e.key === 'Escape') setFilters(null)
-                            }}
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  )}
-                  {shown[r] && (
-                  <tr className={cn(r === 0 && 'tbl-head')}>
-                    {row.map((v, c) => (
-                      <td key={c}>
-                        <input
-                          data-cell={`${r}:${c}`}
-                          value={editing === `${r}:${c}` || !values ? v : values[r][c].value}
-                          title={v.startsWith('=') && v.length > 1 ? v : undefined}
-                          className={cn(values && v.startsWith('=') && v.length > 1 && 'is-formula', values?.[r][c].error && 'is-error')}
-                          onFocus={() => setEditing(`${r}:${c}`)}
-                          onBlur={() => setEditing(e => (e === `${r}:${c}` ? null : e))}
-                          aria-label={r === 0 ? `Column ${c + 1} heading` : `${rows[0][c] || `Column ${c + 1}`}, row ${r}`}
-                          placeholder={r === 0 ? `Column ${c + 1}` : ''}
-                          spellCheck={false}
-                          onChange={e => set(r, c, e.target.value)}
-                          onKeyDown={e => onKey(e, r, c)}
-                          onPaste={e => onPaste(e, r, c)}
-                          onMouseDown={() => (tabFrom.current = null)}
-                        />
-                        {r === 0 && cols > 1 && (
-                          <button type="button" className="tbl-drop-col" aria-label={`Delete ${colName(c)}`} title="Delete this column" onClick={() => dropCol(c)}>
-                            <X className="size-3" strokeWidth={2} />
-                          </button>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                  )}
+                    {r === 1 && filters && (
+                      <tr className="tbl-filter">
+                        {rows[0].map((h, c) => (
+                          <td key={c}>
+                            <input
+                              data-filter={c}
+                              value={filters[c] ?? ''}
+                              placeholder="Filter…"
+                              aria-label={`Filter ${h.trim() || `column ${c + 1}`}`}
+                              spellCheck={false}
+                              onChange={e => setFilter(c, e.target.value)}
+                              onKeyDown={e => {
+                                e.stopPropagation()
+                                if (e.key === 'Escape') setFilters(null)
+                              }}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    )}
+                    {shown[r] && (
+                      <tr className={cn(r === 0 && 'tbl-head')}>
+                        {row.map((v, c) => {
+                          const setting = settingOf(meta, c)
+                          const shade = r > 0 ? shadeFor(setting, values ? values[r][c].value : v, today) : undefined
+                          const g = guideAt(r, c)
+                          const Icon = r === 0 && setting?.type && setting.type !== 'text' ? TYPE_ICON[setting.type] : null
+                          return (
+                            <td
+                              key={c}
+                              className={cn(multi(sel) && inRange(sel!, r, c) && 'is-sel', shade && `shade-${shade}`, g >= 0 && `guide-${(g % GUIDE_COLORS) + 1}`, r === 0 && setting?.type && setting.type !== 'text' && 'has-type')}
+                              onMouseDown={e => pressCell(e, r, c)}
+                              onMouseEnter={e => overCell(e, r, c)}
+                            >
+                              {r === 0 && setting?.type && setting.type !== 'text' && (
+                                <span className="tbl-type" title={`${setting.type[0].toUpperCase()}${setting.type.slice(1)} column`}>
+                                  {Icon && <Icon className="size-3" strokeWidth={2} />}
+                                </span>
+                              )}
+                              {cell(r, c, v)}
+                              {r === 0 && cols > 1 && (
+                                <button type="button" className="tbl-drop-col" aria-label={`Delete ${colName(c)}`} title="Delete this column" onClick={() => dropCol(c)}>
+                                  <X className="size-3" strokeWidth={2} />
+                                </button>
+                              )}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    )}
                   </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
+          {/* Claude's walk-through: the step's line, its cell names in their cells' colours */}
+          {guide && step && (
+            <div className="tbl-guide" role="group" aria-label={`${guide.by}'s walk-through`}>
+              <div className="tbl-guide-top">
+                <span>
+                  {guide.by} · step {guide.at + 1} of {guide.steps.length}
+                </span>
+                <button type="button" aria-label="End the walk-through" title="End the walk-through" onClick={() => tableLive.set(data.ref, { guide: undefined })}>
+                  <X className="size-3.5" strokeWidth={2} />
+                </button>
+              </div>
+              <GuideLine step={step} />
+              <div className="tbl-guide-nav">
+                <button type="button" disabled={guide.at === 0} onClick={() => goTo(guide.at - 1)}>
+                  Back
+                </button>
+                <button type="button" className="is-main" onClick={() => goTo(guide.at + 1)}>
+                  {guide.at + 1 < guide.steps.length ? 'Next' : 'Done'}
+                </button>
+              </div>
+            </div>
+          )}
           {/* a column and a row are added from the table's own edges */}
           <button type="button" className="tbl-edge tbl-edge-col" aria-label="Add a column" title="Add a column" onClick={addCol}>
             <Plus className="size-3.5" strokeWidth={2} />
@@ -438,6 +681,21 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
           <button type="button" className="tbl-edge tbl-edge-row" aria-label="Add a row" title="Add a row" onClick={() => (addRow(), focusCell(rows.length, 0))}>
             <Plus className="size-3.5" strokeWidth={2} />
           </button>
+          <Popover open={formatCol !== null && formatCol < cols} onOpenChange={o => !o && setFormatCol(null)}>
+            <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => headingOf(formatCol ?? 0)?.getBoundingClientRect() ?? new DOMRect() } }} />
+            <PopoverContent align="start" className="w-72" onOpenAutoFocus={e => e.preventDefault()}>
+              {formatCol !== null && (
+                <ColumnPanel
+                  key={formatCol}
+                  name={colName(formatCol)}
+                  setting={settingOf(meta, formatCol)}
+                  values={rows.slice(1).map(r => r[formatCol] ?? '')}
+                  onChange={s => setColumn(formatCol, s)}
+                  onClose={() => setFormatCol(null)}
+                />
+              )}
+            </PopoverContent>
+          </Popover>
         </div>
       )}
     </CardShell>

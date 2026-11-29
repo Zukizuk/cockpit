@@ -76,6 +76,66 @@ function freePath(cfg, title, except) {
   }
 }
 
+// What a .csv can't hold, each column's type and highlight rules, is kept beside it in tables/.cockpit/<name>.json
+// (one entry per column, in the columns' order). Excel never sees it; the cells stay plain.
+export const TYPES = ['text', 'number', 'currency', 'date', 'choice', 'checkbox']
+export const WHEN = ['above', 'below', 'equals', 'contains', 'empty', 'overdue', 'ticked']
+export const SHADES = ['red', 'orange', 'yellow', 'green', 'blue']
+const metaOf = (cfg, rel) => {
+  const abs = resolveTable(cfg, rel)
+  return path.join(path.dirname(abs), '.cockpit', path.basename(abs).replace(/\.csv$/i, '.json'))
+}
+
+/** Only what Cockpit understands, within limits: anything else in a column's settings is dropped. */
+export function tidyMeta(meta) {
+  const cols = Array.isArray(meta?.columns) ? meta.columns.slice(0, MAX_COLS) : []
+  const text = (v, n = 80) => String(v ?? '').slice(0, n)
+  return {
+    columns: cols.map(c => {
+      if (!c || typeof c !== 'object') return null
+      const out = {}
+      if (TYPES.includes(c.type) && c.type !== 'text') out.type = c.type
+      if (out.type === 'currency') out.symbol = text(c.symbol, 4) || '€'
+      if (out.type === 'choice') out.options = (Array.isArray(c.options) ? c.options : []).map(o => text(o)).filter(Boolean).slice(0, 30)
+      const rules = (Array.isArray(c.rules) ? c.rules : [])
+        .filter(r => r && WHEN.includes(r.when))
+        .slice(0, 8)
+        .map(r => ({ when: r.when, ...(['above', 'below', 'equals', 'contains'].includes(r.when) ? { value: text(r.value) } : {}), color: SHADES.includes(r.color) ? r.color : 'red' }))
+      if (rules.length) out.rules = rules
+      return Object.keys(out).length ? out : null
+    }),
+  }
+}
+
+export function readMeta(cfg, rel) {
+  try {
+    return tidyMeta(JSON.parse(fs.readFileSync(metaOf(cfg, rel), 'utf8')))
+  } catch {
+    return { columns: [] }
+  }
+}
+
+export function writeMeta(cfg, rel, meta) {
+  const file = metaOf(cfg, rel)
+  const clean = tidyMeta(meta)
+  if (!clean.columns.some(Boolean)) {
+    fs.rmSync(file, { force: true })
+    return clean
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  writeFileAtomic(file, JSON.stringify(clean, null, 2))
+  return clean
+}
+
+/** The settings file goes where its table goes (renamed, archived); a table without one has nothing to move. */
+function moveMeta(cfg, fromRel, toAbs) {
+  const from = metaOf(cfg, fromRel)
+  if (!fs.existsSync(from)) return
+  const to = path.join(path.dirname(toAbs), '.cockpit', path.basename(toAbs).replace(/\.csv$/i, '.json'))
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.renameSync(from, to)
+}
+
 export function readTable(cfg, rel) {
   const abs = resolveTable(cfg, rel)
   let text
@@ -84,15 +144,17 @@ export function readTable(cfg, rel) {
   } catch {
     throw new UserError('That table is gone (its file was moved or deleted)', 404)
   }
-  return { path: rel, title: titleOf(rel), rows: tidyRows(parseCsv(text)), mtime: fs.statSync(abs).mtimeMs }
+  return { path: rel, title: titleOf(rel), rows: tidyRows(parseCsv(text)), meta: readMeta(cfg, rel), mtime: fs.statSync(abs).mtimeMs }
 }
 
-/** Saves the rows; with baseMtime, refuses when the file changed since (someone else wrote it). */
-export function writeTable(cfg, rel, rows, baseMtime) {
+/** Saves the rows (and, when given, the columns' settings); with baseMtime, refuses when the file changed since (someone
+ *  else wrote it). */
+export function writeTable(cfg, rel, rows, baseMtime, meta) {
   const abs = resolveTable(cfg, rel)
   if (baseMtime && fs.existsSync(abs) && Math.abs(fs.statSync(abs).mtimeMs - baseMtime) > 1) throw new UserError('Changed elsewhere: reload it first', 409)
   // a BOM, so Excel reads it as UTF-8
   writeFileAtomic(abs, '﻿' + toCsv(tidyRows(rows)))
+  if (meta !== undefined) writeMeta(cfg, rel, meta)
   return { path: rel, title: titleOf(rel), mtime: fs.statSync(abs).mtimeMs }
 }
 
@@ -153,6 +215,7 @@ export function archiveTable(cfg, rel) {
   let target = path.join(root, '.archive', rel)
   if (fs.existsSync(target)) target = target.replace(/(\.csv)$/i, `-${Date.now()}$1`)
   fs.mkdirSync(path.dirname(target), { recursive: true })
+  moveMeta(cfg, rel, target)
   fs.renameSync(abs, target)
   return { archivedTo: path.relative(root, target).split(path.sep).join('/') }
 }
@@ -162,6 +225,7 @@ export function renameTable(cfg, rel, title) {
   const abs = resolveTable(cfg, rel)
   const next = freePath(cfg, title, rel)
   if (next === rel) return readTable(cfg, rel)
+  moveMeta(cfg, rel, resolveTable(cfg, next))
   fs.renameSync(abs, resolveTable(cfg, next))
   return readTable(cfg, next)
 }

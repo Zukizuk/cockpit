@@ -1053,7 +1053,7 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, tables.readTable(cfg, url.searchParams.get('p')))
     if (!a && method === 'PUT') {
       const body = await readBody(req)
-      const r = tables.writeTable(cfg, body.path, body.rows, body.baseMtime)
+      const r = tables.writeTable(cfg, body.path, body.rows, body.baseMtime, body.meta)
       broadcast('tables', { path: r.path, by: body.by === 'Claude' ? 'Claude' : 'you' })
       return json(res, 200, r)
     }

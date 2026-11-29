@@ -42,6 +42,7 @@ import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
 import { TableCard } from './cards/TableCard'
+import { ChartCard } from './cards/ChartCard'
 import { Arrow } from './cards/Arrow'
 import { SectionCard, SectionMenuItems } from './cards/SectionCard'
 import { QuestionsCard } from './cards/QuestionsCard'
@@ -63,7 +64,7 @@ function agentHost() {
   return el
 }
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard }
 const edgeTypes = { arrow: Arrow }
 
 export function App() {

@@ -2127,3 +2127,99 @@ test('Show everything (0) takes in the drawings too: in a space with no cards, t
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test('tables: column types and highlights, a block selected that Claude sees, a walk-through, and a chart', async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Sheets'] }] })
+  assert.equal(made.output.ok, true)
+  await page.waitForTimeout(500)
+  const rows = [['Item', 'Cost', 'Due', 'Status', 'Done'], ['Venue', '1200', '2026-01-20', 'Booked', 'TRUE'], ['Food', '850.5', '2099-12-05', 'Waiting', 'FALSE'], ['Sound', '300', '2099-11-25', 'Waiting', 'FALSE'], ['Total', '=SUM(B2:B4)', '', '', '']]
+  const t = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Event test', rows] }] })
+  assert.notEqual(t.output?.ok, false, JSON.stringify(t).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Event test' })
+  await card.waitFor()
+  const cell = (r, c) => card.locator(`[data-cell="${r}:${c}"]`)
+  const td = (r, c) => cell(r, c).locator('xpath=ancestor::td[1]')
+  const act = steps => agent('act', { steps: steps.map(([action, ...args]) => ({ ref: 'Event test', action, args })) })
+
+  // Claude sets the types and a highlight; the cells stay plain in the file
+  const set = await act([['setColumnType', 'Cost', 'currency', 'GH₵'], ['setColumnType', 'Due', 'date'], ['setColumnType', 'Status', 'choice'], ['setColumnType', 'Done', 'checkbox'], ['highlight', 'Cost', 'above', '800', 'red'], ['highlight', 'Due', 'overdue', '', 'orange']])
+  assert.equal(set.output.ok, true, JSON.stringify(set).slice(0, 400))
+  assert.ok(await until(async () => (await cell(1, 1).inputValue()) === 'GH₵ 1,200.00'), 'currency shows with its sign')
+  assert.equal(await cell(4, 1).inputValue(), 'GH₵ 2,350.50', 'a formula result too')
+  assert.equal(await cell(1, 2).inputValue(), '20 Jan 2026', 'a date in words')
+  assert.equal(await cell(1, 4).getAttribute('type'), 'checkbox')
+  assert.ok(await cell(1, 4).isChecked())
+  assert.equal(await cell(2, 3).evaluate(el => el.tagName), 'SELECT', 'a dropdown of the choices')
+  assert.equal(await cell(4, 4).getAttribute('type'), null, 'a total row stays plain')
+  assert.match(await td(1, 1).getAttribute('class'), /shade-red/, 'above 800 is red')
+  assert.doesNotMatch(await td(3, 1).getAttribute('class'), /shade-/)
+  assert.match(await td(1, 2).getAttribute('class'), /shade-orange/, 'a date gone by is orange')
+  const file = (await api(`/api/tables?p=${encodeURIComponent((await api('/api/board')).cards.find(c => c.type === 'table' && c.ref.includes('Event test')).ref)}`))
+  assert.equal(file.rows[1][1], '1200', 'the file keeps the plain number')
+  assert.equal(file.meta.columns[1].symbol, 'GH₵')
+  const info = (await act([['read']])).output.steps[0].result
+  assert.deepEqual(info.columns.map(c => c.column), ['Cost', 'Due', 'Status', 'Done'], 'Claude reads the columns back')
+
+  // a box ticked by a click is kept as TRUE or FALSE
+  await cell(2, 4).click()
+  assert.ok(await until(async () => (await api(`/api/tables?p=${encodeURIComponent(file.path)}`)).rows[2][4] === 'TRUE'), 'ticked')
+
+  // a drag across cells selects a block; Claude sees it and reads it
+  const a = await cell(1, 0).boundingBox()
+  const b = await cell(3, 1).boundingBox()
+  await page.mouse.move(a.x + 10, a.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 20, b.y + 10, { steps: 6 })
+  await page.mouse.up()
+  assert.equal(await card.locator('td.is-sel').count(), 6, 'six cells tinted')
+  const snap = await agent('snapshot')
+  assert.equal(snap.output.find(c => c.label === 'Event test')?.value?.selection, 'A2:B4', 'Claude sees the block')
+  const seen = (await act([['read']])).output.steps[0].result.selected
+  assert.deepEqual(seen.rows, [['Venue', '1200'], ['Food', '850.5'], ['Sound', '300']])
+
+  // its menu: a chart of the block
+  await page.mouse.click(a.x + 10, a.y + 10, { button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Make a chart of A2:B4' }).click()
+  const chart = page.locator('.react-flow__node-chart')
+  assert.ok(await until(async () => (await chart.count()) === 1), 'a chart card')
+  assert.equal(await chart.locator('path.chart-fill').count(), 3, 'three bars')
+
+  // Esc lets the block go; Claude sees nothing selected
+  await page.mouse.click(a.x + 10, a.y + 10)
+  await page.keyboard.press('Escape')
+  await page.mouse.click(1300, 860)
+  assert.ok(await until(async () => !(await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.selection), 'no selection')
+
+  // Claude walks through the total, step by step
+  const walk = await act([['walkThrough', [{ cells: 'B5', say: 'B5 is the total: =SUM(B2:B4).' }, { cells: ['B2:B4', 'B5'], say: 'SUM adds B2 to B4, and B5 shows it.' }]]])
+  assert.equal(walk.output.ok, true, JSON.stringify(walk).slice(0, 300))
+  const bar = card.locator('.tbl-guide')
+  await bar.waitFor()
+  assert.match(await bar.innerText(), /step 1 of 2/)
+  assert.equal(await card.locator('td.guide-1').count(), 1)
+  await bar.getByRole('button', { name: 'Next' }).click()
+  assert.equal(await card.locator('td.guide-1').count(), 3, 'B2:B4 in the first colour')
+  assert.equal(await card.locator('td.guide-2').count(), 1, 'B5 in the second')
+  assert.equal(await bar.locator('.guide-text-2').first().innerText(), 'B5', 'its name in its colour')
+  assert.equal((await agent('snapshot')).output.find(c => c.label === 'Event test')?.value?.walkThrough, 'step 2 of 2')
+  await bar.getByRole('button', { name: 'Done' }).click()
+  assert.ok(await until(async () => (await card.locator('.tbl-guide').count()) === 0), 'Done ends it')
+  const bad = await act([['walkThrough', [{ cells: 'Z99', say: 'nowhere' }]]])
+  assert.equal(bad.output.ok, false, 'a cell outside the table is refused')
+
+  // Format this column: the panel by the heading sets a type
+  await cell(1, 0).click({ button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: /^Format this column/ }).click()
+  const panel = page.locator('.col-panel')
+  await panel.waitFor()
+  await panel.getByRole('radio', { name: 'Checkbox' }).click()
+  assert.ok(await until(async () => (await api(`/api/tables?p=${encodeURIComponent(file.path)}`)).meta.columns[0]?.type === 'checkbox', 4000), 'kept beside the table')
+  await panel.getByRole('radio', { name: 'Text' }).click()
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await panel.count()) === 0), 'Esc closes it')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

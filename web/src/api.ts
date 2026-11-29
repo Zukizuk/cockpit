@@ -396,6 +396,8 @@ export interface TableData {
   path: string
   title: string
   rows: string[][]
+  /** each column's type and highlight rules (kept beside the .csv) */
+  meta?: import('./lib/tableFormat').TableMeta
   mtime: number
 }
 
@@ -412,7 +414,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions' | 'chart'
 
 /** A task on the Today card's own list (when Todoist isn't connected). */
 export interface LocalTask {

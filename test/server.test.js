@@ -183,6 +183,24 @@ test('tables: csv in the notes folder, quotes and commas kept, renamed by title,
   assert.ok(!fs.existsSync(file))
   assert.throws(() => tables.readTable(cfg, '../escape.csv'), /note path|Outside/)
   assert.throws(() => tables.readTable(cfg, 'tables/x.md'), /\.csv/)
+
+  // the columns' types and highlight rules: beside the table, tidied, moved with it, gone when there are none
+  const m = tables.newTable(cfg, 'Budget', [['Item', 'Cost', 'Due']])
+  assert.deepEqual(m.meta, { columns: [] })
+  tables.writeTable(cfg, m.path, m.rows, undefined, {
+    columns: [null, { type: 'currency', symbol: 'GH₵', rules: [{ when: 'above', value: '100', color: 'red' }, { when: 'nonsense' }], junk: 1 }, { type: 'date', rules: [{ when: 'overdue', color: 'purple' }] }],
+  })
+  const side = path.join(cfg.notesDir, 'tables', '.cockpit', 'Budget.json')
+  assert.ok(fs.existsSync(side), 'kept beside the table')
+  assert.deepEqual(tables.readTable(cfg, m.path).meta.columns, [null, { type: 'currency', symbol: 'GH₵', rules: [{ when: 'above', value: '100', color: 'red' }] }, { type: 'date', rules: [{ when: 'overdue', color: 'red' }] }], 'only what Cockpit knows')
+  assert.ok(!tables.listTables(cfg).some(x => x.path.includes('.cockpit')), 'not listed as a table')
+  const moved = tables.renameTable(cfg, m.path, 'Budget 2027')
+  assert.ok(!fs.existsSync(side) && moved.meta.columns[1].type === 'currency', 'renamed with its table')
+  tables.writeTable(cfg, moved.path, moved.rows, undefined, { columns: [null, {}] })
+  assert.ok(!fs.existsSync(path.join(cfg.notesDir, 'tables', '.cockpit', 'Budget 2027.json')), 'no settings, no file')
+  tables.writeTable(cfg, moved.path, moved.rows, undefined, { columns: [{ type: 'number' }] })
+  tables.archiveTable(cfg, moved.path)
+  assert.ok(fs.existsSync(path.join(cfg.notesDir, '.archive', 'tables', '.cockpit', 'Budget 2027.json')), 'archived with its table')
 })
 
 test('security: only Cockpit itself may read or change anything', () => {

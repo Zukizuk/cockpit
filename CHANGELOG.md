@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Tables: drag across cells (or Shift+click) to select a block. Ctrl+C copies it for Excel, Delete empties it, and Claude sees what you selected when you say "this".
+- Tables: Claude can walk you through cells step by step: it lights the cells, writes each cell name in the same colour, and you press Next. Right-click a formula or a block and pick **Ask Claude about this** to start one from a chat listening for the board.
+- Tables: column types. Number, Currency (€, $, £, GH₵), Date, Choice (a dropdown) and Checkbox, from a cell's menu, **Format this column…**. The file keeps plain values, so Excel still reads it.
+- Tables: highlight rules in the same panel: above, below, equal to, contains, empty, a date before today, ticked, in five colours.
+- Charts: select a block and pick **Make a chart**. A bar, line or pie chart card sits beside the table and follows it as it changes. Claude can make one too.
+
 ## 29 November 2026 (version 0.2.28)
 
 **Fixed**

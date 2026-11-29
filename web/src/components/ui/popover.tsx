@@ -28,4 +28,7 @@ function PopoverContent({ className, align = "center", sideOffset = 6, ...props 
   )
 }
 
-export { Popover, PopoverTrigger, PopoverContent }
+/** What the popover sits by when it has no trigger (a table's column heading, through virtualRef). */
+const PopoverAnchor = PopoverPrimitive.Anchor
+
+export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor }

@@ -98,6 +98,17 @@ const BOARD_NOTE =
   "the user's Allow. A cell can hold a formula, written as in Excel so the file still works there: =SUM(D2:D7), " +
   '=B2*C2, =ROUND(D2/3, 1) (cells named A1 style, row 1 being the header; SUM, AVERAGE, MIN, MAX, COUNT, ROUND, ' +
   'ABS); read() then also gives values, what each cell shows. ' +
+  "A table card's value has selection (\"B2:C4\") when the user has selected cells in it: when they say \"this\" or " +
+  '"these", read() gives them under selected. setColumnType(column, type, options?) sets how a column shows (text, ' +
+  'number, currency with options its sign "€" "$" "£" "GH₵", date, choice with options its choices, checkbox); the ' +
+  'cells stay plain for Excel. highlight(column, when, value?, color?) tints the cells that meet a rule (above, below, ' +
+  'equals, contains with a value; empty, overdue, ticked; red, orange, yellow, green or blue), clearHighlights(column?) ' +
+  'takes them off; read() lists them under columns. walkThrough(steps) teaches: it lights cells on the board step by ' +
+  'step, each step { cells: "B2" | ["B2", "C2"] | "B2:B7", say: "one or two sentences" }, the user pressing Next; ' +
+  'each block in a step has its own colour, and a cell named in say ("B2 times C2 gives D2") is written in that ' +
+  'colour. Use it when the user asks how a formula, a total or a result works, or to show them what changed; keep each ' +
+  'step to one idea. makeChart(range, kind?) puts a chart card beside the table of a block ("A1:C6": labels in its ' +
+  'first column, a series per other column, its first row naming them), bar, line or pie; it follows the table. ' +
   "If addTable says tables are off, tell the user where to turn them on. " +
   "Pages: Board's addPage(title, html, space?) puts a small page you write (HTML with its own CSS and script, or just " +
   'what goes in its body) on the board as a card that keeps what the user types or ticks in it: use it for a ' +

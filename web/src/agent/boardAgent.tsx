@@ -16,7 +16,10 @@ import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, tex
 import type { DrawColor, Drawing } from '../api'
 import { get, post, put, type Question, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
+import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
+import { SHADES, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
+import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
 import { emit, onEvent, useData } from '../lib'
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
@@ -244,6 +247,10 @@ export type CardValue = {
   drawnOn?: boolean
   /** arrows to and from the other cards you can see: "→ Title" points to it, "← Title" from it, a label after a colon */
   arrows?: string[]
+  /** a table: the block of cells the user has selected in it ("B2:C4"); read() gives them */
+  selection?: string
+  /** a table: a walk-through of yours is showing, and the step the user is on */
+  walkThrough?: string
 }
 /** What read() gives: a card's contents, asked for one card at a time. */
 export type CardContent = {
@@ -259,6 +266,10 @@ export type CardContent = {
   rows?: string[][]
   /** a table with formulas: what each cell shows (a formula's result), beside rows (what's written in it) */
   values?: string[][]
+  /** a table: its columns' types and highlight rules, by heading */
+  columns?: unknown[]
+  /** a table: the cells the user has selected (what's written in them, and what they show) */
+  selected?: { cells: string; rows: string[][]; values?: string[][] }
   comments?: { by: string; text: string }[]
 }
 type CardOptions = {
@@ -291,7 +302,18 @@ type CardOptions = {
 }
 export type Side = 'right' | 'left' | 'below' | 'above'
 const SIDES: Record<string, Side> = { right: 'right', left: 'left', below: 'below', under: 'below', beneath: 'below', above: 'above', over: 'above', top: 'above', bottom: 'below' }
-export type TableChange = { setCell?: [row: unknown, column: unknown, text: string]; addRows?: string[][]; setRows?: string[][]; removeRow?: unknown; sortBy?: [column: unknown, desc: boolean] }
+export type TableChange = {
+  setCell?: [row: unknown, column: unknown, text: string]
+  addRows?: string[][]
+  setRows?: string[][]
+  removeRow?: unknown
+  sortBy?: [column: unknown, desc: boolean]
+  setType?: [column: unknown, type: unknown, options?: unknown]
+  highlight?: [column: unknown, when: unknown, value?: unknown, color?: unknown]
+  clearHighlights?: [column?: unknown]
+  guide?: unknown
+  chart?: [range: unknown, kind?: unknown]
+}
 const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', pink: 'pink', orange: 'orange', charcoal: 'ink', ink: 'ink', dark: 'ink', black: 'ink' }
 
 const cardPrimitive = definePrimitive({
@@ -350,6 +372,15 @@ const cardPrimitive = definePrimitive({
       removeRow: (row: unknown) => track(call('onTable')({ removeRow: row })),
       // the rows under the header in order of one column: 'asc' (A to Z, small to big) or 'desc'
       sortBy: (column: unknown, order?: unknown) => track(call('onTable')({ sortBy: [column, /^(desc|z)/i.test(String(order ?? ''))] })),
+      // a column's type: text, number, currency (options: the sign), date, choice (options: the choices), checkbox
+      setColumnType: (column: unknown, type: unknown, options?: unknown) => track(call('onTable')({ setType: [column, type, options] })),
+      // tint the cells of a column that meet a rule: above, below, equals, contains (with a value), empty, overdue, ticked
+      highlight: (column: unknown, when: unknown, value?: unknown, color?: unknown) => track(call('onTable')({ highlight: [column, when, value, color] })),
+      clearHighlights: (column?: unknown) => track(call('onTable')({ clearHighlights: [column] })),
+      // walk the user through cells, step by step: [{ cells: "B2" | ["B2", "C2"] | "B2:B7", say: "…" }]
+      walkThrough: (steps: unknown) => track(call('onTable')({ guide: steps })),
+      // a chart card beside the table, of a block ("A1:C6": labels in its first column), bar, line or pie
+      makeChart: (range: unknown, kind?: unknown) => track(call('onTable')({ chart: [range, kind] })),
       // a note: add to its end, or write all of it anew (that waits for the user's Allow)
       append: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: true })),
       setText: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: false })),
@@ -371,7 +402,7 @@ const cardPrimitive = definePrimitive({
     // them on every card (UI SDK lists each function the api has)
     const o = context.options()
     const only: [boolean, (keyof typeof api)[]][] = [
-      [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy']],
+      [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
       [!!o.onWrite, ['append', 'setText']],
       [!!o.onColor, ['setColor']],
       [!!o.onRename, ['rename']],
@@ -381,7 +412,7 @@ const cardPrimitive = definePrimitive({
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -496,7 +527,7 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 // ---- on the page -------------------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', questions: 'questions' }
+const KIND: Record<string, string> = { item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', questions: 'questions', chart: 'chart' }
 /** The title of the section a card is in ("Section" for one with no title), or '' for none. */
 const sectionTitle = (n: CardNode, all: CardNode[]) => {
   // held by a folded or tucked section: that one
@@ -549,6 +580,8 @@ export function BoardAgent() {
   const snippets = useData(() => get<Snippet[]>('/api/snippets'), [], { refreshOn: ['snippets'] })
   // the tables on the board, read so an agent sees their rows
   const tableRefs = useMemo(() => [...new Set((JSON.parse(cardsKey) as Row[]).filter(r => r[1] === 'table').map(r => r[2]))].sort(), [cardsKey])
+  // what is selected in each table, and any walk-through showing
+  const live = useAllTableLive()
   const tables = useData(
     () => Promise.all(tableRefs.map(p => get<TableData>(`/api/tables?p=${encodeURIComponent(p)}`).catch(() => null))),
     [tableRefs.join('|')],
@@ -594,6 +627,11 @@ export function BoardAgent() {
         const t = tables.data?.find(x => x?.path === ref)
         title = t?.title || ref.split('/').pop()?.replace(/\.csv$/i, '') || 'Table'
         if (notes) file = notes.root + sep + ref.split('/').join(sep)
+      } else if (type === 'chart') {
+        const p = parseChartRef(ref)
+        const t = tables.data?.find(x => x?.path === p.path)
+        title = `Chart of ${t?.title || p.path.split('/').pop()?.replace(/\.csv$/i, '') || 'a table'}${p.range ? `, ${rangeName(p.range)}` : ''}`
+        peek = `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${t?.title ?? p.path}"; it follows the table as it changes.`
       } else if (type === 'tracker') title = `Tracker: ${ref}`
       // the lists themselves are "Today's tasks", "Later" and "Snippets": their cards are named apart
       else if (type === 'tasks') title = 'Today card'
@@ -634,7 +672,20 @@ export function BoardAgent() {
           value.rowCount = Math.max(0, t.rows.length - 1)
           content.rows = t.rows.slice(0, 201)
           // with formulas (=SUM(B2:B7)): rows are what's written in the cells; values are what the user sees
-          if (hasFormulas(t.rows)) content.values = evaluate(t.rows.slice(0, 201)).map(r => r.map(c => c.value))
+          const shown = hasFormulas(t.rows) ? evaluate(t.rows.slice(0, 201)).map(r => r.map(c => c.value)) : null
+          if (shown) content.values = shown
+          // the columns' types and highlight rules, by heading
+          const set = (t.meta?.columns ?? []).map((s, i) => s && { column: t.rows[0]?.[i] || `column ${i + 1}`, ...(s.type ? { type: s.type === 'currency' ? `currency ${s.symbol ?? ''}`.trim() : s.type } : {}), ...(s.options ? { choices: s.options } : {}), ...(s.rules ? { highlights: s.rules.map(r => `${ruleText(r)}: ${r.color}`) } : {}) }).filter(Boolean)
+          if (set.length) content.columns = set
+          // what the user has selected in it, and where a walk-through is
+          const now = live[ref]
+          if (now?.selection) {
+            const g = now.selection
+            value.selection = rangeName(g)
+            const cut = (rs: string[][]) => rs.slice(g.r0, g.r1 + 1).map(r => r.slice(g.c0, g.c1 + 1))
+            content.selected = { cells: rangeName(g), rows: cut(t.rows), ...(shown ? { values: cut(shown) } : {}) }
+          }
+          if (now?.guide) value.walkThrough = `step ${now.guide.at + 1} of ${now.guide.steps.length}`
         }
       }
       return { id, type, ref, title, value, content, mark, spaceId: space }
@@ -650,7 +701,7 @@ export function BoardAgent() {
       seen.set(c.title, k)
       return { ...c, title: `${c.title} (${k})`, content: { ...c.content, title: `${c.title} (${k})` } }
     })
-  }, [cardsKey, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data])
+  }, [cardsKey, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, live])
 
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
@@ -997,10 +1048,44 @@ export function BoardAgent() {
     board.persist()
   }
   // a change Claude makes to a table: read it, change it, save it (the card reads it again)
-  const changeTable = async (ref: string, title: string, ch: TableChange) => {
+  const changeTable = async (ref: string, title: string, ch: TableChange, cardId?: string) => {
     const t = await get<TableData>(`/api/tables?p=${encodeURIComponent(ref)}`)
     let rows = t.rows.map(r => [...r])
     const head = rows[0] || []
+    let meta: TableMeta | undefined
+    // a block named as in Excel ("B2:C4"), inside the table
+    const blockOf = (v: unknown) => {
+      const g = parseRange(words(v))
+      const last = `${colLetters(Math.max(0, head.length - 1))}${rows.length}`
+      if (!g) throw new Error(`"${words(v)}" isn't a cell or a block of cells. Name them as in Excel: B2, or B2:C4 (row 1 is the header; this table runs A1 to ${last}).`)
+      if (g.r1 >= rows.length || g.c1 >= head.length) throw new Error(`${rangeName(g)} is outside the table, which runs A1 to ${last}.`)
+      return g
+    }
+    // a walk-through, shown on the table at once (nothing written)
+    if (ch.guide !== undefined) {
+      const raw = Array.isArray(ch.guide) ? ch.guide : []
+      if (!raw.length) throw new Error('Give the steps: [{ cells: "B2" | ["B2", "C2"] | "B2:B7", say: "what to notice" }, …].')
+      const steps: GuideStep[] = raw.slice(0, 30).map((s: any, i: number) => {
+        const names = (Array.isArray(s?.cells) ? s.cells : [s?.cells]).map(words).filter(Boolean)
+        if (!names.length) throw new Error(`Step ${i + 1} names no cells.`)
+        const say = words(s?.say ?? s?.text)
+        if (!say) throw new Error(`Step ${i + 1} says nothing: give it a line in "say".`)
+        return { cells: names.slice(0, 4).map(blockOf), names: names.slice(0, 4), say: say.slice(0, 400) }
+      })
+      tableLive.set(ref, { guide: { steps, at: 0, by: 'Claude' } })
+      if (cardId) setTimeout(() => rf.fitView({ nodes: [{ id: cardId }], duration: 320, padding: 0.25, maxZoom: 1 }), 60)
+      said(`Claude is walking you through ${title}: Next for each step`)
+      return
+    }
+    if (ch.chart) {
+      const g = blockOf(ch.chart[0])
+      const k = words(ch.chart[1]).toLowerCase()
+      const kind: ChartKind = /pie/.test(k) ? 'pie' : /line/.test(k) ? 'line' : 'bar'
+      if (!cardId) throw new Error('That table is not on the board.')
+      place(newChart(board, cardId, ref, g, kind))
+      said(`Claude made a ${kind} chart of ${title}, ${rangeName(g)}`)
+      return
+    }
     const col = (c: unknown) => {
       const n = Number(c)
       if (Number.isInteger(n) && n >= 1) return n - 1
@@ -1039,8 +1124,41 @@ export function BoardAgent() {
       const c = col(ch.sortBy[0])
       rows = sortRows(rows, c, ch.sortBy[1], hasFormulas(rows) ? evaluate(rows).map(r => r.map(x => x.value)) : undefined)
       done = `Claude sorted ${title} by ${head[c]?.trim() || `column ${c + 1}`}`
+    } else if (ch.setType) {
+      const c = col(ch.setType[0])
+      const type = typeFrom(words(ch.setType[1]))
+      if (!type) throw new Error('A column type is text, number, currency, date, choice or checkbox.')
+      const was = settingOf(t.meta, c) ?? {}
+      const opt = ch.setType[2] as any
+      const next: ColumnSetting = { ...(was.rules ? { rules: was.rules } : {}), ...(type === 'text' ? {} : { type }) }
+      if (type === 'currency') next.symbol = words(typeof opt === 'string' ? opt : opt?.symbol) || was.symbol || '€'
+      if (type === 'choice') {
+        const given = Array.isArray(opt) ? opt : Array.isArray(opt?.options) ? opt.options : null
+        next.options = (given ?? [...new Set(rows.slice(1).map(r => (r[c] ?? '').trim()).filter(Boolean))]).map(words).filter(Boolean).slice(0, 30)
+      }
+      meta = withSetting(t.meta, c, next)
+      // dates typed any way are kept as Excel reads them
+      if (type === 'date') rows = rows.map((r, i) => (i ? r.map((v, j) => (j === c ? stored(v, next) : v)) : r))
+      done = `Claude made ${head[c]?.trim() || `column ${c + 1}`} a ${type} column`
+    } else if (ch.highlight) {
+      const c = col(ch.highlight[0])
+      const w = words(ch.highlight[1]).toLowerCase()
+      // (overdue first: it starts with "over")
+      const when: When | undefined = /^(overdue|past|late|before today)/.test(w) ? 'overdue' : /^(above|over|greater|more|>|after)/.test(w) ? 'above' : /^(below|under|less|<|before$)/.test(w) ? 'below' : /^(equals?|is|=|==)$/.test(w) ? 'equals' : /^contain/.test(w) ? 'contains' : /^(empty|blank|missing)/.test(w) ? 'empty' : /^(ticked|checked|done|true)/.test(w) ? 'ticked' : undefined
+      if (!when) throw new Error('A rule is above, below, equals or contains (with a value), or empty, overdue (a date before today) or ticked.')
+      const value = words(ch.highlight[2])
+      if (['above', 'below', 'equals', 'contains'].includes(when) && !value) throw new Error(`"${when}" needs a value to compare with.`)
+      const color = (SHADES as string[]).includes(words(ch.highlight[3]).toLowerCase()) ? (words(ch.highlight[3]).toLowerCase() as Shade) : 'red'
+      const was = settingOf(t.meta, c) ?? {}
+      meta = withSetting(t.meta, c, { ...was, rules: [...(was.rules ?? []), { when, ...(['above', 'below', 'equals', 'contains'].includes(when) ? { value } : {}), color }] })
+      done = `Claude highlighted cells in ${head[c]?.trim() || `column ${c + 1}`}`
+    } else if (ch.clearHighlights) {
+      const given = ch.clearHighlights[0]
+      const which = given === undefined || words(given) === '' ? head.map((_, i) => i) : [col(given)]
+      meta = { columns: (t.meta?.columns ?? []).map((s, i) => (s && which.includes(i) ? (({ rules, ...rest }) => (Object.keys(rest).length ? rest : null))(s) : s)) }
+      done = `Claude took the highlights off ${title}`
     }
-    await put('/api/tables', { path: ref, rows, baseMtime: t.mtime, by: 'Claude' })
+    await put('/api/tables', { path: ref, rows, baseMtime: t.mtime, by: 'Claude', ...(meta ? { meta } : {}) })
     // what Claude reads next is the table as it is now, not as it was before this change (read again, then drawn)
     await tables.reload()
     await new Promise(r => requestAnimationFrame(() => r(null)))
@@ -1400,7 +1518,7 @@ export function BoardAgent() {
               said(`Claude put ${c.title} on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
             }}
             onVeil={v => board.setVeiled([c.id], v)}
-            onTable={c.type === 'table' ? ch => (touchCard(c.id, 'writing'), changeTable(c.ref, c.title, ch)) : undefined}
+            onTable={c.type === 'table' ? ch => (touchCard(c.id, 'writing'), changeTable(c.ref, c.title, ch, c.id)) : undefined}
             onWrite={c.type === 'note' ? ch => (touchCard(c.id, 'writing'), writeNote(c.ref, c.title, ch)) : undefined}
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
