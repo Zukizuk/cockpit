@@ -39,7 +39,19 @@ between the two (a tunnel), which this plan avoids on purpose.
 3. On the VPS: the `cockpit-cloud` MCP server, added to the Claude Code there.
 4. Questions and comments both ways; then see whether drawings are worth it.
 
+## What's on the VPS already (the vps session, 29 Nov)
+
+- Claude sessions there run as zuki; python3 3.12, no node on the host: the gate and the MCP server are Python stdlib.
+- MCP servers are user scope in ~/.claude.json (only mira today).
+- Kokoro already has a Board in Cockpit's card shapes (22 Nov): store /srv/hermes/data/desk/cockpit (shown, outputs,
+  board.json, an inbox drained every 2 s), fed by Mira, research cards and Kokoro chats; backed up nightly.
+- ~/services has no off-box backup. Don't write into /srv/hermes/data directly; leave the journal gate alone.
+- Runbooks: /srv/shared/.platform (add a section for the new service, key and gate). Back up a file before editing it.
+
 ## Decided (29 Nov, Marzuk)
+
+- The goal: a cloud version of the local board, where he gets work done the same way. If Kokoro's Board is the right
+  base for it, build on it (being checked: what it holds, how outside changes get in).
 
 - A new store on the VPS (~/services/cockpit-cloud), not Kokoro's desk.
 - One cloud space to start.
