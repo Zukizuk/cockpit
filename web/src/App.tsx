@@ -2,7 +2,7 @@
 // move, resize and put beside anything else. A small dock is the only chrome.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange } from '@xyflow/react'
+import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
 import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
@@ -866,14 +866,19 @@ function Canvas({ initial }: { initial: Board }) {
             const cards = dragged.filter(n => !isSection(n)).map(n => n.id)
             // dropped into a section on top of what's in it: it moves beside the nearest card there, lined up
             const s = joined && rf.getNode(joined)
+            let moved: Record<string, XYPosition> | undefined
             if (s && cards.length === 1) {
               const me = rf.getNode(cards[0])
               const others = contentsOf(s, rf.getNodes()).filter(n => n.id !== cards[0] && !isSection(n))
               const size = me && { w: me.measured?.width ?? me.width ?? 300, h: me.measured?.height ?? me.height ?? 280 }
               const to = me && size && besideSpot(me.position, size, others)
-              if (to) rf.setNodes(ns => ns.map(n => (n.id === cards[0] ? { ...n, position: to } : n)))
+              if (to) {
+                rf.setNodes(ns => ns.map(n => (n.id === cards[0] ? { ...n, position: to } : n)))
+                moved = { [cards[0]]: to }
+              }
             }
-            setTimeout(() => board.growAround(cards, joined && cards.length === 1 ? joined : undefined), 0)
+            // (told where it went: the nodes may not have it yet when this runs, and WebKit is often that quick)
+            setTimeout(() => board.growAround(cards, joined && cards.length === 1 ? joined : undefined, moved), 0)
           }, 0)
         }}
         // the Delete key only (cards taken off in code are kept for Undo where that happens)
