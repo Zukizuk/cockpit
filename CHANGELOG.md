@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 November 2026 (version 0.2.35)
 
 **New**
 - The cloud space (an extra, Settings > Extras): one space whose cards are kept on your VPS too, in Kokoro, so a Claude session there can work on them with you. Its sticky notes and tables sync while you have it open (about every minute, and a moment after a change); a card changed on both sides keeps both versions. Connect it in Settings, then make it from the space menu.
