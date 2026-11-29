@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- The cloud space (an extra, Settings > Extras): one space whose cards are kept on your VPS too, in Kokoro, so a Claude session there can work on them with you. Its sticky notes and tables sync while you have it open (about every minute, and a moment after a change); a card changed on both sides keeps both versions. Connect it in Settings, then make it from the space menu.
+
 **Improved**
 - Tables: Ask Claude about this is on every cell (with a Claude chat listening): a formula or a block, Claude walks you through it; one cell, it tells you about it.
 - Claude knows a card's number lasts only while the Cockpit window stays open, so after a reload it looks again before using one.

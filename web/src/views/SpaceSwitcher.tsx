@@ -2,7 +2,8 @@
 // The space can be shared with agents (all its cards) or private (none of them, whatever else says).
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, Layers, Pencil, Plus, ShieldOff, Trash2 } from 'lucide-react'
+import { Bot, Check, ChevronDown, Cloud, Layers, Pencil, Plus, ShieldOff, Trash2 } from 'lucide-react'
+import { get } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { onEvent } from '../lib'
@@ -52,6 +53,7 @@ export function SpaceSwitcher() {
         <button type="button" className="space-switch glass" aria-label={`Space: ${current.name}. Change space`} onDoubleClick={() => setEditing(true)}>
           <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
           <span className="truncate">{current.name}</span>
+          {current.cloud && <Cloud className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="kept on the VPS too" />}
           {current.agents === 'shared' && <Bot className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="shared with agents" />}
           {current.agents === 'private' && <ShieldOff className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="private from agents" />}
           <ChevronDown className="size-[14px] shrink-0 opacity-60" strokeWidth={1.75} />
@@ -62,6 +64,7 @@ export function SpaceSwitcher() {
           <DropdownMenuItem key={s.id} onSelect={() => board.switchSpace(s.id)}>
             <Check className={s.id === board.space ? '' : 'invisible'} strokeWidth={1.75} />
             <span className="truncate">{s.name}</span>
+            {s.cloud && <Cloud className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'shared' && <Bot className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'private' && <ShieldOff className="opacity-50" strokeWidth={1.75} />}
             {i < 9 && <DropdownMenuShortcut>Alt {i + 1}</DropdownMenuShortcut>}
@@ -72,6 +75,23 @@ export function SpaceSwitcher() {
           <Plus strokeWidth={1.75} />
           New space
         </DropdownMenuItem>
+        {/* the Cloud space extra: one space whose cards are kept on the VPS too */}
+        {board.prefs.extras.cloud && !board.spaces.some(s => s.cloud) && (
+          <DropdownMenuItem
+            onSelect={async () => {
+              const st = await get<{ host: string }>('/api/cloud').catch(() => ({ host: '' }))
+              if (!st.host) {
+                board.toast('Connect the cloud space first: Settings > Extras > Cloud space')
+                return board.setSettingsOpen(true)
+              }
+              board.newSpace('Cloud', { cloud: true })
+              board.toast('The cloud space: its cards are kept on the VPS too')
+            }}
+          >
+            <Cloud strokeWidth={1.75} />
+            New cloud space
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => setTimeout(() => setEditing(true), 50)}>
           <Pencil strokeWidth={1.75} />
           Rename this space

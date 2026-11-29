@@ -1,0 +1,105 @@
+// The cloud space's sync (server/lib/cloud.js), against the stand-in gate: the same contract as the VPS gate, on a folder.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-cloud-'))
+process.env.COCKPIT_HOME = T
+process.env.COCKPIT_DATA = path.join(T, 'data')
+const { loadConfig } = await import('../server/lib/config.js')
+const cloud = await import('../server/lib/cloud.js')
+const tables = await import('../server/lib/tables.js')
+const cfg = loadConfig()
+const notes = cfg.notesDir
+const write = (rel, text) => (fs.mkdirSync(path.dirname(path.join(notes, rel)), { recursive: true }), fs.writeFileSync(path.join(notes, rel), text))
+const read = rel => fs.readFileSync(path.join(notes, rel), 'utf8')
+const there = () => cloud.standinGate({ op: 'list' })
+const node = (id, type, ref, x = 0, y = 0, extra = {}) => ({ id, type, ref, x, y, w: 300, h: 280, ...extra })
+
+test('cloud: not connected, no sync; a host must be user@host or the stand-in', async () => {
+  await assert.rejects(cloud.sync(cfg, []), /Connect the cloud space/)
+  assert.throws(() => cloud.setup('not a host'), /user@host/)
+  assert.equal(cloud.setup('standin').host, 'standin')
+})
+
+test('cloud: a note goes up, an edit there comes down, an edit on both sides keeps both', async () => {
+  write('stickies/plan.md', 'Plan\n\nfirst line\n')
+  let r = await cloud.sync(cfg, [node('n1', 'note', 'stickies/plan.md', 10, 20)])
+  const up = there().notes
+  assert.equal(up.length, 1, 'the note is on the VPS')
+  assert.equal(up[0].text, 'Plan\n\nfirst line\n')
+  const id = up[0].id
+  assert.deepEqual(r.cards.map(c => [c.id, c.cloud, c.ref]), [['n1', id, 'stickies/plan.md']])
+
+  // edited there (Claude on the VPS): it comes down into the file
+  cloud.standinGate({ op: 'save', items: [{ kind: 'note', id, rev: up[0].rev, text: 'Plan\n\nedited on the VPS\n', by: 'Claude (VPS)' }] })
+  r = await cloud.sync(cfg, [node('n1', 'note', 'stickies/plan.md', 10, 20)])
+  assert.equal(read('stickies/plan.md'), 'Plan\n\nedited on the VPS\n')
+  assert.equal(r.conflicts.length, 0)
+
+  // edited on both sides before a sync: theirs in the file, ours as a new card beside it
+  const now = there().notes[0]
+  cloud.standinGate({ op: 'save', items: [{ kind: 'note', id, rev: now.rev, text: 'Plan\n\ntheirs\n' }] })
+  write('stickies/plan.md', 'Plan\n\nours\n')
+  r = await cloud.sync(cfg, [node('n1', 'note', 'stickies/plan.md', 10, 20)])
+  assert.equal(read('stickies/plan.md'), 'Plan\n\ntheirs\n', 'the file takes theirs')
+  assert.equal(r.conflicts.length, 1)
+  const copy = r.cards.find(c => c.cloud === r.conflicts[0].copy)
+  assert.ok(copy && copy.id === null && copy.ref, 'ours comes back as a new card for the board to add')
+  assert.equal(read(copy.ref), 'Plan\n\nours\n')
+})
+
+test('cloud: a table goes up with its column settings; one made there comes down; removing archives it there', async () => {
+  const t = tables.newTable(cfg, 'Budget', [['Item', 'Cost'], ['Venue', '1200']])
+  tables.writeTable(cfg, t.path, t.rows, undefined, { columns: [null, { type: 'currency', symbol: '€' }] })
+  const base = (await cloud.sync(cfg, [])).cards.filter(c => c.type === 'note').map(c => node(c.id ?? `n-${c.cloud}`, 'note', c.ref, c.x, c.y))
+  let r = await cloud.sync(cfg, [...base, node('t1', 'table', t.path, 400, 0)])
+  const up = there().tables
+  assert.equal(up.length, 1)
+  assert.equal(up[0].title, 'Budget')
+  assert.deepEqual(up[0].rows, [['Item', 'Cost'], ['Venue', '1200']])
+  assert.equal(up[0].meta.columns[1].type, 'currency', 'its column settings too')
+
+  // made there: comes down as a table file under tables/cloud, its card placed
+  cloud.standinGate({ op: 'save', items: [{ kind: 'table', title: 'From the VPS', rows: [['A'], ['1']], by: 'Claude (VPS)' }] })
+  r = await cloud.sync(cfg, [...base, node('t1', 'table', t.path, 400, 0)])
+  const made = r.cards.find(c => c.type === 'table' && c.id === null)
+  assert.ok(made, 'a new card for the board')
+  assert.equal(made.ref, 'tables/cloud/From the VPS.csv')
+  assert.deepEqual(tables.readTable(cfg, made.ref).rows, [['A'], ['1']])
+
+  // the board took it, then the person took the first table off: it is archived there, not deleted
+  const withNew = [...base, node('t1', 'table', t.path, 400, 0), node('t2', 'table', made.ref, 800, 0)]
+  await cloud.sync(cfg, withNew)
+  r = await cloud.sync(cfg, withNew.filter(n => n.id !== 't1'))
+  assert.deepEqual(there().tables.map(x => x.title), ['From the VPS'])
+  assert.ok(!r.cards.some(c => c.ref === t.path), 'its card is gone')
+  const db = JSON.parse(fs.readFileSync(path.join(process.env.COCKPIT_DATA, 'cloud', 'standin', 'space.json'), 'utf8'))
+  assert.ok(db.archive.some(a => a.title === 'Budget'), 'kept in the archive')
+
+  // an empty list is a board not loaded yet: nothing is taken off
+  await cloud.sync(cfg, [])
+  assert.equal(there().tables.length, 1)
+})
+
+test('cloud: where cards lie goes up when moved here, and comes down when moved there', async () => {
+  const now = await cloud.sync(cfg, [])
+  const nodes = now.cards.map(c => node(c.id ?? `x-${c.cloud}`, c.type, c.ref, c.x, c.y))
+  await cloud.sync(cfg, nodes)
+  // moved here
+  const moved = nodes.map((n, i) => (i === 0 ? { ...n, x: 999 } : n))
+  await cloud.sync(cfg, moved)
+  const lay = there().layout
+  assert.equal(lay.cards.find(c => c.x === 999)?.id !== undefined, true, 'the new place is on the VPS')
+  // moved there
+  const cards = lay.cards.map(c => (c.x === 999 ? { ...c, y: 555 } : c))
+  cloud.standinGate({ op: 'save', items: [{ kind: 'layout', rev: lay.rev, cards }] })
+  const r = await cloud.sync(cfg, moved)
+  assert.ok(r.cards.some(c => c.x === 999 && c.y === 555), 'comes down to the board')
+  // nothing changed: no new arrangement is sent
+  const rev = there().layout.rev
+  await cloud.sync(cfg, r.cards.map(c => node(c.id ?? `x-${c.cloud}`, c.type, c.ref, c.x, c.y)))
+  assert.equal(there().layout.rev, rev, 'an unchanged board sends nothing')
+})

@@ -44,6 +44,7 @@ import { KeyCaps } from './components/KeyCaps'
 import { TableCard } from './cards/TableCard'
 import { ChartCard } from './cards/ChartCard'
 import { QuestionsPanel } from './cards/QuestionsCard'
+import { CloudSync } from './cloud'
 import { Arrow } from './cards/Arrow'
 import { SectionCard, SectionMenuItems } from './cards/SectionCard'
 import { QuestionsCard } from './cards/QuestionsCard'
@@ -94,6 +95,7 @@ export function App() {
           <DrawPick />
           <DrawTools />
           <QuestionsPanel />
+          <CloudSync />
           <DrawText />
           <SpaceSwitcher />
           <TuckedTray />

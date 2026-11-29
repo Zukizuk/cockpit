@@ -2291,3 +2291,55 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test('the cloud space (an extra): connected, made from the space menu; a note made in it goes up, a table made there comes down, a move goes up', async () => {
+  const standin = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(data, 'cloud', 'standin', 'space.json'), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ extras: { cloud: true } }) })
+  const set = await api('/api/cloud/setup', { method: 'POST', body: JSON.stringify({ host: 'standin' }) })
+  assert.equal(set.host, 'standin')
+  await page.reload()
+  await page.waitForTimeout(800)
+  await page.locator('.space-switch').click()
+  await page.getByRole('menuitem', { name: 'New cloud space' }).click()
+  assert.ok(await until(async () => (await api('/api/board')).spaces.some(s => s.cloud && s.name === 'Cloud')), 'the cloud space, marked')
+  await page.waitForTimeout(600)
+
+  // a sticky note made in it goes up
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Cloud note\n\nmade in the cloud space'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  assert.ok(await until(async () => Object.values(standin()?.notes || {}).some(n => n.text.startsWith('Cloud note')), 15000), 'the note is on the VPS')
+
+  // a table made there (Claude on the VPS) comes down, the next time the space is opened
+  const db = standin()
+  db.tables.tvps = { id: 'tvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', title: 'From the VPS', rows: [['Item', 'Cost'], ['Venue', '1200']], meta: { columns: [] } }
+  db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards, { id: 'tvps', type: 'table', x: 600, y: 80, w: 520, h: 320 }] }
+  fs.writeFileSync(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db))
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
+  const table = page.locator('.react-flow__node-table', { hasText: 'From the VPS' })
+  assert.ok(await until(async () => (await table.count()) === 1, 15000), 'the table is on the board')
+  assert.ok(fs.existsSync(path.join(notesDir, 'tables', 'cloud', 'From the VPS.csv')), 'a file here too')
+
+  // a card moved here: its new place goes up (everything in view first: the table came down where it was placed there)
+  await page.mouse.click(1300, 450)
+  await page.keyboard.press('0')
+  await page.waitForTimeout(600)
+  const box = await table.locator('.card-drag').first().boundingBox()
+  await page.mouse.move(box.x + 40, box.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 140, box.y + 108, { steps: 8 })
+  await page.mouse.up()
+  assert.ok(await until(async () => {
+    const c = standin()?.layout.cards.find(x => x.id === 'tvps')
+    return c && c.x !== 600
+  }, 15000), 'the new place is on the VPS')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

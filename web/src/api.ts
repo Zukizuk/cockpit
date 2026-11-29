@@ -391,7 +391,7 @@ export interface OutputGroup {
   items: OutputItem[]
 }
 
-export type Extras = { dictionary: boolean; tables: boolean; journal: boolean }
+export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean }
 
 /** A table (the Table extra): a .csv in the notes folder's tables/; the first row is the header. */
 export interface TableData {
@@ -505,6 +505,8 @@ export interface Space {
   viewport?: { x: number; y: number; zoom: number } | null
   /** Its cards shared with agents, or all of them private. */
   agents?: AgentMark
+  /** The cloud space: its cards are kept on the VPS too (the Cloud space extra). */
+  cloud?: boolean
 }
 
 /** A comment on a card: the user's or Claude's. */

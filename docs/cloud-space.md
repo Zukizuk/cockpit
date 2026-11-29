@@ -103,3 +103,10 @@ names by a card's title or id. Its writes carry `by: "Claude (VPS)"`.
 **Cockpit** (this session): a cloud space made from the space menu, its key made by Cockpit (`~/.cockpit/cloud/key`,
 the public half shown to add to the VPS), its cards from `list` while the space is shown (about every minute), saves
 pushed a moment after a change, 409 kept as a copy, and local Claude's board tools working on it as on any space.
+
+## Status (29 Nov, late)
+
+- VPS side (the vps session): live. Desk API, gate (~/services/cockpit-cloud/gate.py), MCP cockpit-cloud for Claude there, runbook in /srv/shared/.platform/hermes.md. Cockpit's key is line 4 of zuki's authorized_keys.
+- Live gate checked from the PC: 9/9 against the contract, cleaned up after.
+- Cockpit side: committed locally, not released. server/lib/cloud.js (sync, stand-in), web/src/cloud.tsx (CloudSync), Settings > Extras > Cloud space, New cloud space in the space menu. Unit tests test/cloud.test.js; e2e on the stand-in.
+- Not done yet: comments and questions both ways (threads, questions.json), drawings, Kokoro's own view.

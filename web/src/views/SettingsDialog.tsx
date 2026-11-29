@@ -3,8 +3,8 @@
 // between openings), so nothing jumps in after it opens.
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ago, onEvent } from '../lib'
-import { BookA, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
+import { ago, onEvent, useData } from '../lib'
+import { BookA, Cloud, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
@@ -280,10 +280,17 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     about: 'One page a day for what you did and thought. The card always shows today; earlier days are a click back. Each page is a Markdown file in your notes folder.',
     how: "Press J. A thought typed in the + box goes into today's page, and Claude can add a line to it.",
   },
+  {
+    id: 'cloud',
+    name: 'Cloud space',
+    icon: Cloud,
+    about: 'One space whose cards are kept on your VPS too (in Kokoro), so a Claude session there can work on them with you. Its notes and tables stay files here as well; the other spaces never leave this ' + computer + '.',
+    how: 'Connect it below, then make it from the space menu at the top left (New cloud space). It syncs while you have it open.',
+  },
 ]
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const on = cfg.extras || { dictionary: false, tables: false, journal: false }
+  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false }
   return (
     <section className="grid gap-3">
       <Heading hint="Special things you can add to Cockpit. Each stays out of the way until you turn it on.">Extras</Heading>
@@ -299,6 +306,7 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
             </div>
             <p className="mt-1 text-[12.5px] text-muted-foreground">{x.about}</p>
             <p className="mt-1.5 text-[12.5px]">{x.how}</p>
+            {x.id === 'cloud' && on.cloud && <CloudConnect />}
           </div>
         </div>
       ))}
@@ -309,6 +317,53 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
   )
 }
 
+/** The cloud space's connection: the VPS (user@host), the key to add there, and how the last sync went. */
+function CloudConnect() {
+  const board = useBoard()
+  const st = useData(() => get<{ host: string; publicKey: string; lastSync: number; error: string }>('/api/cloud'), [])
+  const [host, setHost] = useState('')
+  const s = st.data
+  const connect = async () => {
+    try {
+      await post('/api/cloud/setup', { host })
+      st.reload()
+      board.toast('Connected: add the key on the VPS, then make the cloud space from the space menu')
+    } catch (e: any) {
+      board.toast(e.message)
+    }
+  }
+  return (
+    <div className="mt-3 grid gap-2 rounded-lg bg-ink/[0.04] p-3">
+      <div className="flex gap-2">
+        <input
+          className="h-8 flex-1 rounded-md bg-ink/[0.05] px-2.5 text-[13px] outline-none focus:ring-2 focus:ring-ring"
+          placeholder={s?.host || 'user@host of your VPS'}
+          value={host}
+          onChange={e => setHost(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && host.trim() && connect()}
+          aria-label="Your VPS, as user@host"
+          spellCheck={false}
+        />
+        <Button size="sm" onClick={connect} disabled={!host.trim()}>
+          {s?.host ? 'Change' : 'Connect'}
+        </Button>
+      </div>
+      {s?.host && <p className="text-[12.5px] text-muted-foreground">Connected to {s.host}. {s.lastSync ? `Last synced ${ago(new Date(s.lastSync).toISOString())}.` : 'Not synced yet.'}</p>}
+      {s?.error && <p className="text-[12.5px] text-destructive">{s.error}</p>}
+      {s?.publicKey && (
+        <div className="grid gap-1">
+          <p className="text-[12.5px]">Cockpit's key for the VPS (its gate only, nothing else):</p>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded bg-ink/[0.05] px-2 py-1 text-[11.5px]">{s.publicKey}</code>
+            <Button size="sm" variant="secondary" onClick={() => board.copy(s.publicKey, 'Copied the key')}>
+              Copy
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 function TasksSection({ cfg, save, setMsg }: { cfg: Config; save: Save; setMsg: SetMsg }) {
   const [token, setToken] = useState('')
   const [replacing, setReplacing] = useState(false)

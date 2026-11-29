@@ -287,7 +287,7 @@ function savedTheme(): Theme {
 }
 
 export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false } }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -382,7 +382,7 @@ interface Ctx {
   space: string
   switchSpace: (id: string) => void
   /** Makes a space (named, or "Space 2") and goes to it; returns its id. */
-  newSpace: (name?: string) => string
+  newSpace: (name?: string, opts?: { cloud?: boolean }) => string
   renameSpace: (id: string, name: string) => void
   /** Removes a space; its cards go to Main. */
   deleteSpace: (id: string) => void
@@ -537,7 +537,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
@@ -1610,7 +1610,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   )
 
   const newSpace = useCallback(
-    (name?: string) => {
+    (name?: string, opts: { cloud?: boolean } = {}) => {
       const list = spacesRef.current
       if (list.length >= 20) {
         toast('20 spaces is the most')
@@ -1620,7 +1620,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
       let id = base
       for (let i = 2; list.some(x => x.id === id) || id === 'main'; i++) id = `${base}-${i}`
-      setSpaces([...list, { id, name: label }])
+      setSpaces([...list, { id, name: label, ...(opts.cloud ? { cloud: true } : {}) }])
       switchSpace(id)
       return id
     },

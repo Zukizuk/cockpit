@@ -21,6 +21,7 @@ import * as tasks from './lib/tasks.js'
 import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
+import * as cloud from './lib/cloud.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleFence } from './lib/claude-link.js'
@@ -1036,6 +1037,18 @@ async function api(req, res, url) {
     }
   }
 
+  // the cloud space (an extra): its connection, and a round of sync both ways while it's shown
+  if (area === 'cloud') {
+    if (!a && method === 'GET') return json(res, 200, cloud.status())
+    if (a === 'setup' && method === 'POST') return json(res, 200, cloud.setup((await readBody(req)).host))
+    if (a === 'sync' && method === 'POST') {
+      if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Extras)')
+      const r = await cloud.sync(cfg, (await readBody(req)).nodes)
+      // the files written here are read again by their cards
+      for (const p of r.written) broadcast(p.startsWith('tables/') ? 'tables' : 'notes', { path: p })
+      return json(res, 200, r)
+    }
+  }
   // the connection to Claude Code (Settings > Claude Code): whether it's there, and making it
   if (area === 'claude-link') {
     if (!a && method === 'GET') return json(res, 200, await claudeLink())
