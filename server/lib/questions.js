@@ -39,7 +39,7 @@ function choicesOf(list) {
 /** A plan the agent proposes for a change to the board (Approve on the board): the person says Do it or Don't. */
 export const PROPOSAL_CHOICES = ['Do it', "Don't"]
 
-export function askQuestion({ question, guess, about, choices, by = 'Claude', kind }, now = new Date()) {
+export function askQuestion({ question, guess, about, choices, by = 'Claude', kind, space }, now = new Date()) {
   const q = clean(question)
   if (!q) throw new UserError(kind === 'proposal' ? 'Write the plan' : 'Write the question')
   const proposal = kind === 'proposal'
@@ -62,6 +62,8 @@ export function askQuestion({ question, guess, about, choices, by = 'Claude', ki
     ...(options.length ? { choices: options } : {}),
     ...(clean(about, 200) ? { about: clean(about, 200) } : {}),
     ...(proposal ? { kind: 'proposal' } : {}),
+    // the space it was asked in: the Questions card shows that space's questions first
+    ...(clean(space, 80) ? { space: clean(space, 80) } : {}),
     by: BY.has(by) ? by : 'An agent',
     at: now.toISOString(),
   }
@@ -84,6 +86,17 @@ export function answerQuestion(id, answer, now = new Date()) {
     delete q.answer
     delete q.answeredAt
   }
+  delete q.told
+  save(list)
+  return q
+}
+
+/** The answer reached a chat that was listening (the card says so: no Tell Claude needed). */
+export function markTold(id, who) {
+  const list = readAll()
+  const q = list.find(x => x.id === id)
+  if (!q) return null
+  q.told = who
   save(list)
   return q
 }

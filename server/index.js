@@ -978,7 +978,7 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, questions.listQuestions())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind })
+      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space })
       broadcast('questions', { id: q.id })
       return json(res, 200, q)
     }
@@ -1000,6 +1000,15 @@ async function api(req, res, url) {
         const sent = [...pingWaiters].map(w => w.label)
         for (const w of [...pingWaiters]) answerWaiter(w, { ping })
         logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${sent.join(', ') || 'no one listening'}` })
+      } else if (q.answeredAt && pingWaiters.size) {
+        // an answer goes straight to the chats listening too (no Tell Claude needed); one that isn't reads it when it looks
+        const ping = { text: `On the board, the user answered your question "${q.question}": ${q.answer}`, at: new Date().toISOString(), ...(q.about ? { about: q.about } : {}), answer: { id: q.id, question: q.question, answer: q.answer } }
+        const sent = [...pingWaiters].map(w => w.label)
+        for (const w of [...pingWaiters]) answerWaiter(w, { ping })
+        logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
+        const told = questions.markTold(q.id, [...new Set(sent)].join(', '))
+        broadcast('questions', { id: a })
+        return json(res, 200, told ?? q)
       }
       return json(res, 200, q)
     }

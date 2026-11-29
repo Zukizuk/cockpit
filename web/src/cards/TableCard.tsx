@@ -435,7 +435,12 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   }
 
   // the column whose settings are open (Format this column…), by its heading
-  const [formatCol, setFormatCol] = useState<number | null>(null)
+  const [formatCol, setFormatColState] = useState<number | null>(null)
+  const formatAt = useRef(0)
+  const setFormatCol = (c: number | null) => {
+    if (c !== null) formatAt.current = Date.now()
+    setFormatColState(c)
+  }
   const headingOf = (c: number) => grid.current?.querySelector(`[data-cell="0:${c}"]`)?.closest('td')
 
   // Ask Claude about this: a chat listening for the board is woken with the cells named
@@ -687,7 +692,15 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
           </button>
           <Popover open={formatCol !== null && formatCol < cols} onOpenChange={o => !o && setFormatCol(null)}>
             <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => headingOf(formatCol ?? 0)?.getBoundingClientRect() ?? new DOMRect() } }} />
-            <PopoverContent align="start" className="w-72" onOpenAutoFocus={e => e.preventDefault()}>
+            <PopoverContent
+              align="start"
+              className="w-72"
+              onOpenAutoFocus={e => e.preventDefault()}
+              // the menu it was opened from gives the cursor back to the cell as it closes: that isn't leaving the panel.
+              // It closes on a click outside it, its X, or Esc (and a click in the first moments is the menu's own)
+              onFocusOutside={e => e.preventDefault()}
+              onPointerDownOutside={e => Date.now() - formatAt.current < 400 && e.preventDefault()}
+            >
               {formatCol !== null && (
                 <ColumnPanel
                   key={formatCol}

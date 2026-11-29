@@ -835,9 +835,15 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   }
   assert.ok(await until(async () => (await read()).some(q => q.question === 'How many are coming?' && q.answer === '40' && q.state === 'answered')), 'Claude reads the answer')
 
+  // a chat listening gets the answer straight away (no Tell Claude needed), and the card says it has it
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Which room?', 'The big one'] }] })
+  const listener = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`, { headers: H }).then(r => r.json())
+  await page.waitForTimeout(300)
   await page.getByRole('button', { name: 'Use the guess' }).click()
+  const heard = await listener
+  assert.match(heard.ping?.text || '', /answered your question "Which room\?": The big one/, 'the answer, to the listening chat')
   assert.ok(await until(async () => (await read()).some(q => q.question === 'Which room?' && q.answer === 'The big one')), 'the guess taken as the answer')
+  assert.ok(await until(async () => (await api('/api/questions')).find(q => q.question === 'Which room?')?.told === 'Claude · answers'), 'it knows who has it')
 
   // choices: buttons to pick from, the guess marked
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Which day?', 'Friday', '', ['Thursday', 'Friday', 'Saturday']] }] })
@@ -2252,6 +2258,9 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await menu.getByRole('menuitem', { name: /^Format this column/ }).click()
   const panel = page.locator('.col-panel')
   await panel.waitFor()
+  // it stays open as the menu closes (the menu hands the cursor back to the cell: that isn't leaving the panel)
+  await page.waitForTimeout(700)
+  assert.equal(await panel.count(), 1, 'the panel stays open')
   await panel.getByRole('radio', { name: 'Checkbox' }).click()
   assert.ok(await until(async () => (await api(`/api/tables?p=${encodeURIComponent(file.path)}`)).meta.columns[0]?.type === 'checkbox', 4000), 'kept beside the table')
   await panel.getByRole('radio', { name: 'Text' }).click()

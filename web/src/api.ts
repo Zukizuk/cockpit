@@ -530,6 +530,10 @@ export interface Question {
   at: string
   answer?: string
   answeredAt?: string
+  /** the space it was asked in (its id) */
+  space?: string
+  /** the chats the answer went straight to (listening when it was given) */
+  told?: string
 }
 
 export type Side = 'top' | 'right' | 'bottom' | 'left'

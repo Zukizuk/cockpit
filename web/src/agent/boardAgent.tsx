@@ -1541,7 +1541,7 @@ export function BoardAgent() {
         value={questionsOpen ? questionList.map(({ question, state }) => ({ question, state })) : []}
         items={questionsOpen ? questionList : []}
         onAsk={(question, guess, about, choices) =>
-          void post<{ id: string }>('/api/questions', { question, guess, about, choices, by: 'Claude' }).then(
+          void post<{ id: string }>('/api/questions', { question, guess, about, choices, by: 'Claude', space: board.space }).then(
             () => {
               questions.reload()
               // the Questions card comes onto the board where the person is looking, if it isn't on it yet
@@ -1558,7 +1558,7 @@ export function BoardAgent() {
           )
         }
         onPropose={(plan, about) =>
-          void post<{ id: string }>('/api/questions', { question: plan, about, kind: 'proposal', by: 'Claude' }).then(
+          void post<{ id: string }>('/api/questions', { question: plan, about, kind: 'proposal', by: 'Claude', space: board.space }).then(
             () => {
               questions.reload()
               // the Questions card comes onto the board where the person is looking, if it isn't on it yet
