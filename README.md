@@ -199,8 +199,11 @@ npm run setup
 login, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd>, and optionally the Claude Code connection.
 
 On a Mac, run `npm run setup:mac` instead. It puts Cockpit.app in `~/Applications` (open it from Launchpad or
-Spotlight, or keep it in the Dock), starts the server at login, and optionally connects Claude Code. Undo it with
-`scripts/mac/install-startup.sh --remove` and by moving Cockpit.app to the Bin.
+Spotlight, or keep it in the Dock), starts the server at login, and optionally connects Claude Code. Cockpit.app is a
+Mac app of its own, built with the Mac's Swift compiler (`xcode-select --install` if you haven't got it; without it,
+Cockpit opens in a Chrome or Edge window instead). Closing its window keeps the board open for Claude; quit it with
+<kbd>⌘</kbd> <kbd>Q</kbd>. Undo it with `scripts/mac/install-startup.sh --remove` and by moving Cockpit.app to the Bin.
+`COCKPIT_E2E_BROWSER=webkit npm run test:e2e` runs the browser tests in WebKit, the engine of its window.
 
 | Command | What it does |
 | --- | --- |
@@ -222,8 +225,8 @@ $env:COCKPIT_PORT=4799; $env:COCKPIT_HOME="$env:TEMP\cockpit-test"; $env:COCKPIT
   server.
 - `web/`: React, Vite, Tailwind, shadcn/ui and React Flow (the board).
 - `scripts/`: the launcher, the login start, the <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> helper (C#, built
-  with Windows' own compiler), and the installer. `scripts/mac/` has the Mac's launcher (Cockpit.app) and login
-  start.
+  with Windows' own compiler), and the installer. `scripts/mac/` has the Mac app (`Cockpit.swift`, built by
+  `make-app.sh`) and the login start.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 

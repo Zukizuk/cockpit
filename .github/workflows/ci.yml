@@ -21,9 +21,11 @@ jobs:
       - run: npm run build
       # the board in Edge (on every Windows runner): pasting, agents, sticky notes, menus
       - run: npm run test:e2e
-  # macOS: the same, in the Edge on every macOS runner
+  # macOS: the same, in the Edge on every macOS runner, then in WebKit
   check-macos:
     runs-on: macos-latest
+    # two browser runs, and the Mac app built from Swift: a hang stops here, not hours later
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,3 +37,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:e2e
+      # the Mac app's window is WebKit (Safari's engine): the same browser tests in Playwright's build of it
+      - run: npx playwright-core install webkit
+      - run: npm run test:e2e
+        env:
+          COCKPIT_E2E_BROWSER: webkit
