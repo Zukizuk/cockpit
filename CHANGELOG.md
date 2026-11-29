@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 November 2026 (version 0.2.29)
 
 **New**
 - Tables: drag across cells (or Shift+click) to select a block. Ctrl+C copies it for Excel, Delete empties it, and Claude sees what you selected when you say "this".
