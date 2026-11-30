@@ -36,7 +36,8 @@ jobs:
       - name: winget (opens the pull request that updates Zukizuk.Cockpit)
         if: ${{ env.WINGET_TOKEN != '' }}
         continue-on-error: true
-        uses: vedantmgoyal9/winget-releaser@v2
+        # pinned to a commit (it is given WINGET_TOKEN): a moved tag cannot change what runs
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: Zukizuk.Cockpit
           installers-regex: 'Cockpit-Setup-.*\.exe$'
