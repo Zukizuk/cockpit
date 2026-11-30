@@ -64,7 +64,11 @@ export function setup(host) {
 
 export function status() {
   const s = readState()
-  return { host: s.host, publicKey: s.host && s.host !== 'standin' ? publicKey() : '', lastSync: s.lastSync, error: s.error, cards: Object.keys(s.items).length }
+  const key = s.host && s.host !== 'standin' ? publicKey() : ''
+  // the line for ~/.ssh/authorized_keys on the VPS: this key, let in only to run the gate
+  const user = s.host.split('@')[0]
+  const keyLine = key ? `restrict,command="/usr/bin/python3 /home/${user}/services/cockpit-cloud/gate.py" ${key}` : ''
+  return { host: s.host, publicKey: key, keyLine, lastSync: s.lastSync, error: s.error, cards: Object.keys(s.items).length }
 }
 
 // ---- the gate ------------------------------------------------------------------------------------------------
@@ -165,6 +169,23 @@ export function standinGate(request, dir = STANDIN()) {
 }
 
 const gateFor = host => (host === 'standin' ? req => Promise.resolve(standinGate(req)) : req => sshGate(host, req))
+
+/**
+ * Connect's test: one list through the gate. Says whether the VPS let Cockpit in, how many cards the cloud space has
+ * there, and (refused) whether it is the key the VPS doesn't know yet, so the panel shows the key only then.
+ */
+export async function check({ gate } = {}) {
+  const s = readState()
+  if (!s.host) return { ok: false, error: 'Not connected', refused: false }
+  try {
+    const got = await (gate || gateFor(s.host))({ op: 'list' })
+    writeState({ ...readState(), error: '' })
+    return { ok: true, cards: got.layout?.cards?.length ?? 0 }
+  } catch (e) {
+    writeState({ ...readState(), error: e.message })
+    return { ok: false, error: e.message, refused: /permission denied|publickey/i.test(e.message) }
+  }
+}
 
 // ---- the files here --------------------------------------------------------------------------------------------
 

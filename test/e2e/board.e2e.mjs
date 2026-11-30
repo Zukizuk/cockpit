@@ -1001,6 +1001,14 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
     assert.match(text, /Ctrl/)
     assert.doesNotMatch(text, /⌘/)
   }
+  // the eight used most on top; the search finds a shortcut by what it does
+  assert.match(text, /Most used/i)
+  for (const g of ['Open', 'Selected cards', 'Board and spaces', 'Tables', 'Drawings', 'Questions and anywhere']) assert.match(text, new RegExp(g, 'i'), g)
+  await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('excel')
+  assert.ok(await until(async () => !/Most used|Sticky/i.test(await list.innerText())), 'only what matches')
+  assert.match(await list.innerText(), /Copy the block, ready for Excel/)
+  await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('zzzz')
+  await list.getByText('No shortcut for').waitFor()
   await page.keyboard.press('Escape')
 
   // a Mac's delete key (Backspace) takes a selected card off the board; elsewhere only Delete does

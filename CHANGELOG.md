@@ -6,6 +6,12 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Improved**
 - The cloud space syncs only when something is happening: when you open it, when you come back to Cockpit's window (if the last sync is over 5 minutes old), a moment after you change something there, and every 5 minutes for half an hour after a change, here or on the VPS. Left alone, it makes no calls. **Sync now with the VPS** is in the space menu.
+- Keyboard shortcuts (?) is reorganized: a search box, the eight keys used most on top, and the rest in three columns, with new groups for tables and for Claude's questions.
+- Connecting the cloud space (Settings > Extras) tries the VPS at once and says in the panel whether it worked and how many cards are there. Its key is shown only when the VPS doesn't let Cockpit in yet, as the exact line to add there.
+
+**Fixed**
+- After an update, Cockpit reloads into the new version by itself again, even with Settings closed.
+- The cloud space's panel in Settings no longer makes the Extras page scroll sideways, and its message no longer flashes past in a toast.
 
 ## 30 November 2026 (version 0.2.35)
 

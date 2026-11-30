@@ -1040,7 +1040,13 @@ async function api(req, res, url) {
   // the cloud space (an extra): its connection, and a round of sync both ways while it's shown
   if (area === 'cloud') {
     if (!a && method === 'GET') return json(res, 200, cloud.status())
-    if (a === 'setup' && method === 'POST') return json(res, 200, cloud.setup((await readBody(req)).host))
+    if (a === 'setup' && method === 'POST') {
+      cloud.setup((await readBody(req)).host)
+      // tried at once, so the panel says whether it works rather than a toast that hopes so
+      const check = await cloud.check()
+      return json(res, 200, { ...cloud.status(), check })
+    }
+    if (a === 'check' && method === 'POST') return json(res, 200, { ...cloud.status(), check: await cloud.check() })
     if (a === 'sync' && method === 'POST') {
       if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Extras)')
       const r = await cloud.sync(cfg, (await readBody(req)).nodes)

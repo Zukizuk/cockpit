@@ -317,46 +317,72 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
   )
 }
 
-/** The cloud space's connection: the VPS (user@host), the key to add there, and how the last sync went. */
+/**
+ * The cloud space's connection: the VPS (user@host). Connect tries it at once and says here how it went (a toast would
+ * be gone before it's read). The key is shown only when the VPS doesn't let Cockpit in yet, with what to do with it.
+ */
+type CloudStatus = { host: string; publicKey: string; keyLine: string; lastSync: number; error: string; check?: { ok: boolean; cards?: number; error?: string; refused?: boolean } }
 function CloudConnect() {
   const board = useBoard()
-  const st = useData(() => get<{ host: string; publicKey: string; lastSync: number; error: string }>('/api/cloud'), [])
+  const st = useData(() => get<CloudStatus>('/api/cloud'), [])
   const [host, setHost] = useState('')
-  const s = st.data
-  const connect = async () => {
+  const [busy, setBusy] = useState(false)
+  const [got, setGot] = useState<CloudStatus | null>(null)
+  const [bad, setBad] = useState('')
+  const s = got ?? st.data
+  const run = async (path: string, body: object) => {
+    setBusy(true)
+    setBad('')
     try {
-      await post('/api/cloud/setup', { host })
-      st.reload()
-      board.toast('Connected: add the key on the VPS, then make the cloud space from the space menu')
+      setGot(await post<CloudStatus>(path, body))
+      setHost('')
     } catch (e: any) {
-      board.toast(e.message)
+      setBad(e.message)
+    } finally {
+      setBusy(false)
     }
   }
+  const check = s?.check
+  const error = bad || (check ? (check.ok ? '' : check.error) : s?.error) || ''
+  const refused = check ? !!check.refused : /permission denied|publickey/i.test(error)
   return (
-    <div className="mt-3 grid gap-2 rounded-lg bg-ink/[0.04] p-3">
-      <div className="flex gap-2">
+    <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 rounded-lg bg-ink/[0.04] p-3">
+      <div className="flex min-w-0 gap-2">
         <input
-          className="h-8 flex-1 rounded-md bg-ink/[0.05] px-2.5 text-[13px] outline-none focus:ring-2 focus:ring-ring"
+          className="h-8 min-w-0 flex-1 rounded-md bg-ink/[0.05] px-2.5 text-[13px] outline-none focus:ring-2 focus:ring-ring"
           placeholder={s?.host || 'user@host of your VPS'}
           value={host}
           onChange={e => setHost(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && host.trim() && connect()}
+          onKeyDown={e => e.key === 'Enter' && host.trim() && !busy && run('/api/cloud/setup', { host })}
           aria-label="Your VPS, as user@host"
           spellCheck={false}
         />
-        <Button size="sm" onClick={connect} disabled={!host.trim()}>
-          {s?.host ? 'Change' : 'Connect'}
+        <Button size="sm" onClick={() => run('/api/cloud/setup', { host })} disabled={!host.trim() || busy}>
+          {busy && host.trim() ? 'Connecting…' : s?.host ? 'Change' : 'Connect'}
         </Button>
+        {s?.host && !host.trim() && (
+          <Button size="sm" variant="secondary" onClick={() => run('/api/cloud/check', {})} disabled={busy}>
+            {busy ? 'Testing…' : 'Test'}
+          </Button>
+        )}
       </div>
-      {s?.host && <p className="text-[12.5px] text-muted-foreground">Connected to {s.host}. {s.lastSync ? `Last synced ${ago(new Date(s.lastSync).toISOString())}.` : 'Not synced yet.'}</p>}
-      {s?.error && <p className="text-[12.5px] text-destructive">{s.error}</p>}
-      {s?.publicKey && (
-        <div className="grid gap-1">
-          <p className="text-[12.5px]">Cockpit's key for the VPS (its gate only, nothing else):</p>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-ink/[0.05] px-2 py-1 text-[11.5px]">{s.publicKey}</code>
-            <Button size="sm" variant="secondary" onClick={() => board.copy(s.publicKey, 'Copied the key')}>
-              Copy
+      {s?.host && !error && (
+        <p className="text-[12.5px] text-muted-foreground">
+          <span className="text-emerald-500">●</span> Connected to {s.host}.{' '}
+          {check?.ok ? `The cloud space there has ${check.cards === 1 ? '1 card' : `${check.cards} cards`}.` : s.lastSync ? `Last synced ${ago(new Date(s.lastSync).toISOString())}.` : ''}{' '}
+          {board.spaces.some(x => x.cloud) ? '' : 'Make the cloud space from the space menu (New cloud space).'}
+        </p>
+      )}
+      {error && !refused && <p className="text-[12.5px] break-words text-destructive">{error}</p>}
+      {refused && s?.keyLine && (
+        <div className="grid min-w-0 gap-1.5">
+          <p className="text-[12.5px]">
+            The VPS doesn't let Cockpit in yet. Add this line to <code>~/.ssh/authorized_keys</code> there (or ask the VPS session to), then Test. It lets Cockpit run the cloud space's gate and nothing else.
+          </p>
+          <code className="block max-h-24 overflow-y-auto rounded bg-ink/[0.05] px-2 py-1.5 text-[11px] break-all whitespace-pre-wrap">{s.keyLine}</code>
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => board.copy(s.keyLine, 'Copied the line for the VPS')}>
+              Copy the line
             </Button>
           </div>
         </div>

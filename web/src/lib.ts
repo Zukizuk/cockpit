@@ -68,6 +68,21 @@ export function useEvent(name: string, fn: Listener) {
 }
 
 let source: EventSource | null = null
+let loadedVersion = ''
+/**
+ * After an update the installer restarts the server and the events come back: if it's a new version, the page is
+ * reloaded to run it, wherever the person is (Settings open or not, the update started here or elsewhere).
+ */
+async function reloadIfUpdated() {
+  try {
+    const v = String((await (await fetch('/api/health')).json()).version || '')
+    if (!v) return
+    if (!loadedVersion) loadedVersion = v
+    else if (v !== loadedVersion) location.reload()
+  } catch {
+    // not up yet: the next open tries again
+  }
+}
 const last = new Map<string, any>()
 /** The last data an event from the server carried (for a listener that starts after it came). */
 export const lastEvent = (name: string) => last.get(name)
@@ -86,7 +101,10 @@ export function startEvents() {
       emit(name, data)
     })
   }
-  source.onopen = () => emit('connection', { up: true })
+  source.onopen = () => {
+    emit('connection', { up: true })
+    void reloadIfUpdated()
+  }
   source.onerror = () => emit('connection', { up: false })
 }
 

@@ -22,6 +22,14 @@ test('cloud: not connected, no sync; a host must be user@host or the stand-in', 
   await assert.rejects(cloud.sync(cfg, []), /Connect the cloud space/)
   assert.throws(() => cloud.setup('not a host'), /user@host/)
   assert.equal(cloud.setup('standin').host, 'standin')
+  // Connect's test goes through the gate: the stand-in answers, a refusing VPS says it's the key
+  assert.deepEqual(await cloud.check(), { ok: true, cards: 0 })
+  const refused = await cloud.check({ gate: () => Promise.reject(new Error('Could not reach the cloud: zuki@host: Permission denied (publickey).')) })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.refused, true, 'the key the VPS does not know yet')
+  assert.match(cloud.status().error, /Permission denied/)
+  assert.deepEqual(await cloud.check(), { ok: true, cards: 0 }, 'and fine again: the error cleared')
+  assert.equal(cloud.status().error, '')
 })
 
 test('cloud: a note goes up, an edit there comes down, an edit on both sides keeps both', async () => {
