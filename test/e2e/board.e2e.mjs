@@ -176,7 +176,7 @@ test('an agent adds to a shared note and it shows at once; a rewrite waits for A
   assert.ok(await until(async () => (await note(line).count()) > 0), 'the card shows it without a reload')
 
   const rewrite = agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nrewritten'] }] })
-  const allow = page.getByRole('button', { name: 'Allow' })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
   assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
   await allow.click()
   // (its "Allowed" line may be replaced at once by the next message, so only the Allow going is checked)
@@ -470,7 +470,7 @@ test('Claude draws an arrow between cards it can see, sees it on both, and takin
   assert.ok(await until(async () => (await cards()).find(c => c.id === 'shared').x === was.x), 'Undo puts it back')
 
   const gone = agent('act', { steps: [{ ref: 'Shared plan', action: 'disconnect', args: ['Plain list'] }] })
-  const allow = page.getByRole('button', { name: 'Allow' })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
   assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
   await allow.click()
   assert.equal((await gone).output.ok, true)
@@ -2141,7 +2141,7 @@ test('Claude sees a loop with the cards inside it, draws a box, a line and a lab
 
   // taking one off waits for the user's Allow
   const gone = agent('act', { steps: [{ ref: 'Board', action: 'eraseDrawing', args: [boxRef] }] })
-  const allow = page.getByRole('button', { name: 'Allow' })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
   assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
   assert.ok((await snap()).drawings.some(d => d.ref === boxRef), 'not gone before Allow')
   await allow.click()
@@ -2541,4 +2541,17 @@ test('the floating chat: an agent asked from the corner answers there; a follow-
   const refused = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'codex', text: 'x' }) })
   assert.match(refused.error || '', /Only Cockpit's own window/)
   await page.keyboard.press('Escape')
+})
+
+// (last: for a minute after it, no Allow is asked, which the tests above rely on)
+test('Allow for a minute: changes asked one call at a time go ahead after one press, without asking again', async () => {
+  const first = agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nfirst rewrite'] }] })
+  const minute = page.getByRole('button', { name: 'Allow for a minute' })
+  assert.ok(await until(async () => (await minute.count()) > 0), 'the Allow toast offers a minute')
+  await minute.click()
+  assert.equal((await first).output.ok, true)
+  // the next one, a separate call, goes through without a toast to press
+  const second = await agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nsecond rewrite'] }] })
+  assert.equal(second.output.ok, true)
+  assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
 })

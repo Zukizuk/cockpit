@@ -60,12 +60,14 @@ export function CloudSync() {
     running.current = true
     const here = live.current.spaceId
     try {
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; written: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
+      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
       lastSync.current = Date.now()
       // the person moved to another space meanwhile: what came back is for later
       if (live.current.spaceId !== here) return
       // something came from the VPS: a lively spell, as after a change here
       if (apply(r.cards) || r.written.length) lastChange.current = Date.now()
+      // a card taken off here that the VPS wouldn't take off: said, and tried again next time (it stays off this board)
+      if (r.refused?.length) live.current.board.toast(`The VPS didn't take ${r.refused.length === 1 ? 'a card' : `${r.refused.length} cards`} off (${r.refused[0].error}); Cockpit tries again`)
       if (r.conflicts.length) live.current.board.toast(`${r.conflicts.length === 1 ? 'A card' : `${r.conflicts.length} cards`} changed here and on the VPS: both versions kept`)
     } catch (e: any) {
       // a sync that fails says so once, then waits for the next round

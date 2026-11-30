@@ -241,7 +241,7 @@ export async function sync(cfg, nodes = [], { gate } = {}) {
   try {
     const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call)
     writeState({ ...s, ...out.state, lastSync: Date.now(), error: '' })
-    return { cards: out.cards, conflicts: out.conflicts, written: out.written }
+    return { cards: out.cards, conflicts: out.conflicts, refused: out.refused, written: out.written }
   } catch (e) {
     writeState({ ...s, error: e.message })
     throw e
@@ -256,6 +256,7 @@ async function syncWith(cfg, s, nodes, call) {
   const rNotes = new Map((remote.notes || []).map(n => [n.id, n]))
   const rTables = new Map((remote.tables || []).map(t => [t.id, t]))
   const conflicts = []
+  const refused = [] // cards taken off here that the VPS wouldn't take off: { id, error }
   // the files written here this round (their cards read them again)
   const written = new Set()
   const _writeNote = writeNote
@@ -351,13 +352,25 @@ async function syncWith(cfg, s, nodes, call) {
   const here = new Set(nodes.map(n => (n.type === 'section' ? byNode.get(n.id) : byPath.get(n.ref))).filter(Boolean))
   // (never on an empty list: that is a board not loaded yet, not every card taken off)
   const gone = nodes.length ? Object.entries(items).filter(([id, v]) => v.kind !== 'section' && !here.has(id) && s.items[id] && (rNotes.has(id) || rTables.has(id)) && s.lastSync && v.seen) : []
+  // Only what the VPS says it took off is forgotten here: one it refused stays known (and off this board), so the next
+  // sync tries again, rather than finding it "new" there and putting it back on the board, over and over.
+  let removed = 0
   if (gone.length) {
-    await save(gone.map(([id]) => ({ kind: 'remove', id })))
-    for (const [id] of gone) {
+    const results = await save(gone.map(([id]) => ({ kind: 'remove', id })))
+    gone.forEach(([id], i) => {
+      const r = results[i]
+      // (404: it was gone there already)
+      if (r && r.status !== 200 && r.status !== 404) {
+        refused.push({ id, error: String(r.error || r.status) })
+        rNotes.delete(id)
+        rTables.delete(id)
+        return
+      }
+      removed++
       rNotes.delete(id)
       rTables.delete(id)
       delete items[id]
-    }
+    })
   }
 
   // 3. what changed there comes down (a new card from Claude on the VPS, an edit made there)
@@ -387,7 +400,7 @@ async function syncWith(cfg, s, nodes, call) {
     } else items[id] = { ...was, seen: true }
   }
   // gone there: gone here too (the file stays, only its card goes)
-  for (const [id, v] of Object.entries(items)) if (v.kind !== 'section' && !rNotes.has(id) && !rTables.has(id)) delete items[id]
+  for (const [id, v] of Object.entries(items)) if (v.kind !== 'section' && !rNotes.has(id) && !rTables.has(id) && !refused.some(x => x.id === id)) delete items[id]
 
   // 4. where the cards lie: this side's arrangement goes up when it changed here, else theirs comes down
   const nodeOf = new Map(nodes.map(n => [n.type === 'section' ? byNode.get(n.id) : byPath.get(n.ref), n]))
@@ -401,7 +414,9 @@ async function syncWith(cfg, s, nodes, call) {
   const hereHash = layoutHash(layoutHere)
   // (a card made this round was placed there by itself, so its arrangement is read again first)
   let layout = remote.layout || { rev: 0, cards: [] }
-  if (Object.keys(items).some(id => !s.items[id])) layout = (await call({ op: 'list' })).layout || layout
+  // (and so is it after taking cards off there, which changes the arrangement there too: sent on the old one, this
+  // side's arrangement would be refused as out of date, and theirs, with what was just taken off, would come back)
+  if (removed || Object.keys(items).some(id => !s.items[id])) layout = (await call({ op: 'list' })).layout || layout
   let layoutRev = s.layoutRev
   if (hereHash !== s.layoutHash && nodes.length) {
     const [r] = await save([{ kind: 'layout', rev: layout.rev, cards: layoutHere }])
@@ -423,6 +438,8 @@ async function syncWith(cfg, s, nodes, call) {
     return spot
   }
   for (const [id, v] of Object.entries(items)) {
+    // (taken off here, refused there: it stays off this board while it's tried again)
+    if (refused.some(x => x.id === id)) continue
     if (v.kind === 'section') {
       const p = placed.get(id) || nodeOf.get(id)
       if (!p && !nodes.some(n => n.id === v.node)) continue
@@ -441,7 +458,7 @@ async function syncWith(cfg, s, nodes, call) {
   }
   // what the board will show once it takes these cards: the arrangement next round compares with
   const finalHash = layoutHash(cards.filter(c => c.cloud).map(c => ({ id: c.cloud, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, ...(c.folded ? { folded: true } : {}), ...(c.color ? { color: c.color } : {}), ...(c.type === 'section' ? { title: c.title } : {}) })))
-  return { cards, conflicts, written: [...written], state: { items, layoutRev, layoutHash: finalHash } }
+  return { cards, conflicts, refused, written: [...written], state: { items, layoutRev, layoutHash: finalHash } }
 }
 /** An arrangement's fingerprint, whatever order its cards come in. */
 const layoutHash = list => hash(JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)).map(c => ({ id: c.id, type: c.type, x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), folded: !!c.folded, color: c.color || '', title: c.type === 'section' ? String(c.title || '') : '' }))))

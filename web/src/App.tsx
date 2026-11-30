@@ -1344,6 +1344,11 @@ function Toast() {
           {toastAction.label}
         </button>
       )}
+      {toastText && toastAction?.second && (
+        <button type="button" className="toast-btn is-second" onClick={toastAction.second.run}>
+          {toastAction.second.label}
+        </button>
+      )}
     </div>
   )
 }

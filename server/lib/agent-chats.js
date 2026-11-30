@@ -311,6 +311,8 @@ function send(chat, text, { agent, model, edit, space }) {
   chat.sessions ||= chat.session ? { [chat.agent]: chat.session } : {}
   chat.models ||= {}
   chat.turns ||= []
+  // (messages from before chats named their agent were the chat's agent's)
+  for (const i of chat.items) if (!i.agent && (i.kind === 'text' || i.kind === 'you')) i.agent = chat.agent
   const before = chat.items.filter(i => i.kind !== 'note' && i.kind !== 'error')
   const brief = chat.agent !== agent || !chat.sessions[agent] ? handoff(before, agent) : ''
   chat.agent = agent
@@ -412,6 +414,7 @@ export function chatNote({ space, edit }) {
     space ? `They're looking at the board's "${space}" space.` : '',
     "To see or change the board, use Cockpit's board tools (board_snapshot, board_query, board_act): you see the cards they share. Moving, making and arranging cards there is the point of most requests from this chat.",
     "Ask the user anything, and get their go for a change, here in the chat: don't use the board's questions (ask, propose), whose answers don't reach this chat. When they've asked for a change, just make it.",
+    'Several changes go as steps of one board_act call, never one call each: removing cards waits for the user to press Allow in Cockpit, and one call gets one Allow all for everything in it.',
     edit ? '' : "You may read files in the folder but not change them: the user hasn't ticked Can edit.",
     'The chat is narrow: answer in a few short lines.',
   ]

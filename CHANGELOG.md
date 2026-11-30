@@ -2,6 +2,16 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Not released yet
+
+**Improved**
+- An Allow from an agent has a second button, Allow for a minute: an agent changing cards one at a time asks once, not once a card. Agents are also told to send several changes in one go, for one Allow all.
+
+**Fixed**
+- The cloud space: a section (or any card) taken off together with another card no longer comes back after the next sync. A card the VPS won't take off now says so and stays off your board while Cockpit tries again, rather than coming back as new each time.
+- An agent sending a list of cards as text (as Claude did for a new section's cards) works, instead of failing.
+- In the chat, switching to another agent hands it the earlier messages under the right name (Codex, not "Agent").
+
 ## 30 November 2026 (version 0.2.45)
 
 **Improved**

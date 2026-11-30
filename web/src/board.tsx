@@ -274,7 +274,8 @@ export type PlaceOpts = { near?: string; at?: { x: number; y: number }; size?: {
 export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; title: string }
 /** A button in the toast: Undo, mostly. */
 /** ms: how long it stays (default 5 s with a button) */
-export type ToastAction = { label: string; run: () => void; ms?: number }
+/** A toast's button (and, rarely, a second one beside it). */
+export type ToastAction = { label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
 function savedTheme(): Theme {
@@ -553,6 +554,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         setToastState({ text: '', action: null })
         action.run()
       },
+      ...(action.second
+        ? {
+            second: {
+              label: action.second.label,
+              run: () => {
+                setToastState({ text: '', action: null })
+                action.second!.run()
+              },
+            },
+          }
+        : {}),
     }
     setToastState({ text, action: pressed ?? null })
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -562,10 +574,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const clearToast = useCallback(() => setToastState({ text: '', action: null }), [])
 
   // Cockpit's board tools (experimental): an agent's call is run here; a removal waits for the person's Allow
+  // Allow for a minute: the person let agents go ahead without asking, until then (an agent removing cards one call at a
+  // time asks once, not six times)
+  const allowUntil = useRef(0)
   useEffect(() => {
     startAgentBridge(
       (text, button = 'Allow') =>
         new Promise<boolean>(resolve => {
+          if (Date.now() < allowUntil.current) {
+            toast('Allowed: you let agents go ahead for a minute')
+            return resolve(true)
+          }
           let answered = false
           // minimised or behind other windows: the person can't see the toast, so the taskbar button flashes and the
           // window's title says what's waiting, and it waits longer (till they come back, up to a minute)
@@ -591,6 +610,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             run: () => {
               done(true)
               toast(button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
+            },
+            second: {
+              label: 'Allow for a minute',
+              run: () => {
+                allowUntil.current = Date.now() + 60_000
+                done(true)
+                toast('Allowed. For the next minute agents go ahead without asking')
+              },
             },
           })
           setTimeout(() => done(false), ms)

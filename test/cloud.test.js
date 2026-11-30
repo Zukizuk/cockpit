@@ -135,3 +135,45 @@ test('the stand-in never takes a half-written space for an empty one (its next s
   fs.writeFileSync(file, whole)
   assert.ok(cloud.standinGate({ op: 'list' }).notes, 'read again once whole')
 })
+
+test('cloud: a note and a section taken off here in one go both stay off (the arrangement is read again after the removal)', async () => {
+  write('stickies/stay.md', 'Stay\n')
+  let board = [node('st1', 'note', 'stickies/stay.md')]
+  await cloud.sync(cfg, board)
+  // a note made on the VPS, then a section made here
+  cloud.standinGate({ op: 'save', by: 'Claude', items: [{ kind: 'note', text: 'From the VPS\n' }] })
+  let r = await cloud.sync(cfg, board)
+  board = [...board, node('v1', 'note', r.cards.find(c => c.id === null).ref), { id: 'sec1', type: 'section', title: 'Old section', x: 0, y: 400, w: 600, h: 300 }]
+  await cloud.sync(cfg, board)
+  await cloud.sync(cfg, board)
+  assert.ok(there().layout.cards.some(c => c.title === 'Old section'), 'the section is there')
+
+  board = board.filter(n => n.id === 'st1')
+  r = await cloud.sync(cfg, board)
+  assert.ok(!there().notes.some(n => n.text.startsWith('From the VPS')), 'the note is off there')
+  assert.ok(!there().layout.cards.some(c => c.title === 'Old section'), 'and so is the section')
+  assert.ok(!r.cards.some(c => c.type === 'section' || c.id === null), 'nothing for the board to put back')
+})
+
+test('cloud: a removal the VPS refuses is said, kept off this board, and tried again; never put back as new', async () => {
+  write('stickies/base.md', 'Base\n')
+  let board = [node('b1', 'note', 'stickies/base.md')]
+  await cloud.sync(cfg, board)
+  cloud.standinGate({ op: 'save', by: 'Claude', items: [{ kind: 'note', text: 'Stubborn\n' }] })
+  let r = await cloud.sync(cfg, board)
+  board = [...board, node('sb1', 'note', r.cards.find(c => c.id === null).ref)]
+  await cloud.sync(cfg, board)
+  await cloud.sync(cfg, board)
+  const refusing = async req => (req.op === 'save' && req.items.some(i => i.kind === 'remove') ? { results: req.items.map(() => ({ status: 403, error: 'not yours to remove' })) } : cloud.standinGate(req))
+  board = board.filter(n => n.id === 'b1')
+  r = await cloud.sync(cfg, board, { gate: refusing })
+  assert.deepEqual(r.refused.map(x => x.error), ['not yours to remove'])
+  assert.ok(!r.cards.some(c => c.id === null), 'not put back on the board')
+  r = await cloud.sync(cfg, board, { gate: refusing })
+  assert.equal(r.refused.length, 1, 'tried again')
+  assert.ok(!r.cards.some(c => c.id === null), 'still not put back')
+  // the VPS takes it next time
+  r = await cloud.sync(cfg, board)
+  assert.equal(r.refused.length, 0)
+  assert.ok(!there().notes.some(n => n.text.startsWith('Stubborn')), 'off there now')
+})

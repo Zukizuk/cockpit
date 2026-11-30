@@ -5046,3 +5046,6 @@ body.col-resizing .reader-divider::after {
 .chat-time { font-size: 11px; color: var(--muted-foreground); opacity: 0.8; }
 .chat-foot > span { flex: 1; min-width: 0; }
 .chat-edit { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+
+/* a toast's second button (Allow for a minute): quieter than the first */
+.toast-btn.is-second { background: transparent; box-shadow: none; text-decoration: underline; text-underline-offset: 2px; opacity: 0.85; }

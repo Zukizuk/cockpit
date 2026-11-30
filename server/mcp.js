@@ -31,7 +31,9 @@ const BOARD_NOTE =
   'result. Read only the cards the user is asking about. When the user names a card ("my sticky note Post ideas"), ' +
   'board_query with { text: "<some of its words>" } finds it by title. When they say "this card", "the selected one" ' +
   "or \"what I am looking at\", call board_snapshot: those cards have selected: true or inView: true, and 'Board' " +
-  'lists their titles. Every board_act takes { steps: [{ ref, action, args: [...] }] }. ' +
+  'lists their titles. Every board_act takes { steps: [{ ref, action, args: [...] }] }. Several changes at once (removing ' +
+  'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
+  'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
@@ -299,11 +301,26 @@ function fromLabel() {
  * act takes { steps: [{ ref, action, args }] }. One step written flat ({ ref, action, args } or { ref, action, text })
  * is taken as that one step; no steps at all is an error, not an empty "ok" (an agent then thinks it did something).
  */
+// the actions whose arguments include a list (cards, rows), which some clients send as text
+const LIST_ACTIONS = new Set(['addSection', 'addRows', 'setRows', 'addTable', 'compare', 'drawingToSection'])
+const asList = v => {
+  if (typeof v !== 'string' || !/^\s*\[[^]*\]\s*$/.test(v)) return v
+  try {
+    const j = JSON.parse(v)
+    return Array.isArray(j) ? j : v
+  } catch {
+    return v
+  }
+}
+
 export function actSteps(input = {}) {
-  if (Array.isArray(input.steps) && input.steps.length) return input
+  if (Array.isArray(input.steps) && input.steps.length)
+    return { ...input, steps: input.steps.map(s => (s && LIST_ACTIONS.has(String(s.action)) && Array.isArray(s.args) ? { ...s, args: s.args.map(asList) } : s)) }
   if (input.ref && input.action) {
     const { ref, action, args, text, ...rest } = input
-    const given = Array.isArray(args) ? args : args !== undefined ? [args] : text !== undefined ? [text] : Object.values(rest)
+    // a list (addSection's cards) some clients send as text: '["A","B"]' is that list
+    const listed = v => (LIST_ACTIONS.has(String(action)) ? asList(v) : v)
+    const given = Array.isArray(args) ? args : args !== undefined ? [listed(args)] : text !== undefined ? [text] : Object.values(rest).map(listed)
     return { steps: [{ ref, action, args: given }] }
   }
   throw new Error('board_act takes { steps: [{ ref, action, args: [...] }] }, for example { steps: [{ ref: "c14", action: "append", args: ["a new line"] }] }. Nothing was done.')

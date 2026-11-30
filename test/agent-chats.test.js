@@ -167,3 +167,20 @@ test('the handoff keeps the latest when the conversation is long', () => {
   assert.doesNotMatch(h, /line 0 /)
   assert.equal(c.handoff([], 'claude'), '')
 })
+
+test('messages from before chats named their agent are handed over under that agent, not as "Agent"', async () => {
+  const id = 'legacy0000aa'
+  write(
+    path.join(process.env.COCKPIT_DATA, 'chats', `${id}.json`),
+    JSON.stringify({ id, agent: 'codex', cwd: T, title: 't', state: 'ready', session: 'old-codex', updatedAt: Date.now(), createdAt: Date.now(), items: [{ kind: 'you', text: 'what do you see?', at: 1 }, { kind: 'text', text: 'two notes', at: 2 }] }),
+  )
+  let told = ''
+  c.setDriver('claude', async ({ text, done }) => {
+    told = text
+    done()
+  })
+  await c.sendToChat(id, { text: 'and you?', agent: 'claude' })
+  assert.ok(await until(() => c.readChat(id).state === 'ready'))
+  assert.match(told, /User: what do you see\?\n\nCodex: two notes/)
+  assert.equal(c.readChat(id).sessions.codex, 'old-codex', "the older chat's session is kept as Codex's")
+})

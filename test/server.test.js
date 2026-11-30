@@ -1491,7 +1491,12 @@ test('board tools: act takes steps; one step written flat is that step; none at 
   assert.deepEqual(actSteps({ ref: 'c14', action: 'append', text: 'a line' }), { steps: [{ ref: 'c14', action: 'append', args: ['a line'] }] })
   assert.deepEqual(actSteps({ ref: 'c1', action: 'read' }), { steps: [{ ref: 'c1', action: 'read', args: [] }] })
   const ok = { steps: [{ ref: 'c1', action: 'fold' }] }
-  assert.equal(actSteps(ok), ok)
+  assert.deepEqual(actSteps(ok), ok)
+  // a list sent as text (as Claude did for addSection's cards) is that list; other text is left as it is
+  assert.deepEqual(actSteps({ ref: 'c1', action: 'addSection', title: 'P', cards: '["A","B"]' }).steps[0].args, ['P', ['A', 'B']])
+  assert.deepEqual(actSteps({ steps: [{ ref: 'c1', action: 'addSection', args: ['P', '["A"]'] }] }).steps[0].args, ['P', ['A']])
+  assert.deepEqual(actSteps({ steps: [{ ref: 'c9', action: 'setText', args: ['["kept as text"]'] }] }).steps[0].args, ['["kept as text"]'])
+  assert.deepEqual(actSteps({ ref: 'c9', action: 'append', line: '[ ] a task' }).steps[0].args, ['[ ] a task'])
   assert.throws(() => actSteps({}), /Nothing was done/)
   assert.throws(() => actSteps({ steps: [] }), /Nothing was done/)
 })
