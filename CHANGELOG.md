@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Not released yet
+
+**Fixed**
+- Pressing Allow (or any button on a message at the bottom, like Undo) closes the message at once and, for Allow, says Claude goes ahead. Before, the message stayed up until it timed out (up to a minute), so it looked as if the click hadn't worked.
+
 ## 30 November 2026 (version 0.2.43)
 
 **Improved**

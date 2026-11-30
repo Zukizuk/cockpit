@@ -546,7 +546,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   useEvent('outputs', () => outputs.reload())
 
   const toast = useCallback((text: string, action?: ToastAction) => {
-    setToastState({ text, action: action ?? null })
+    // its button closes it, then does its thing (which may say something new): pressed, a toast never lingers
+    const pressed = action && {
+      ...action,
+      run: () => {
+        setToastState({ text: '', action: null })
+        action.run()
+      },
+    }
+    setToastState({ text, action: pressed ?? null })
     if (toastTimer.current) clearTimeout(toastTimer.current)
     // with a button in it, it stays long enough to reach
     toastTimer.current = setTimeout(() => setToastState({ text: '', action: null }), action ? (action.ms ?? 5000) : 2600)
@@ -576,7 +584,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             if (away) document.title = title
             resolve(ok)
           }
-          toast(text, { label: button, ms, run: () => done(true) })
+          // (once pressed, the toast goes and says so, even where what's allowed isn't in view)
+          toast(text, {
+            label: button,
+            ms,
+            run: () => {
+              done(true)
+              toast(button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
+            },
+          })
           setTimeout(() => done(false), ms)
         }),
     )

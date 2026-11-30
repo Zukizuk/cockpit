@@ -179,6 +179,8 @@ test('an agent adds to a shared note and it shows at once; a rewrite waits for A
   const allow = page.getByRole('button', { name: 'Allow' })
   assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
   await allow.click()
+  assert.ok(await until(async () => (await allow.count()) === 0, 2000), 'pressed, the Allow toast goes at once (not after its 20 s)')
+  await page.locator('.toast', { hasText: 'Allowed. Claude goes ahead' }).waitFor()
   assert.equal((await rewrite).output.ok, true)
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /rewritten/)
 })
