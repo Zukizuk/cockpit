@@ -76,7 +76,7 @@ before(async () => {
   seed()
   server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
     // (no PowerPoint or LibreOffice for decks: the same on every computer; a deck shows its text)
-    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none' },
+    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none', COCKPIT_FAKE_AGENTS: '1' },
     stdio: 'ignore',
   })
   // (30 s: a busy PC, or one just done building, can take a while to start it)
@@ -2483,5 +2483,36 @@ test("Settings > Agents: the agents on this computer, the others folded away; Co
   // what agents looked at has a page of its own now
   await dialog.getByRole('button', { name: 'Activity', exact: true }).click()
   await dialog.getByText('What your agents looked at and did on the board, newest first.').waitFor()
+  await page.keyboard.press('Escape')
+})
+
+test('the floating chat: an agent asked from the corner answers there; a follow-up carries on; Stop stops it; only the page starts one', async () => {
+  // (the agents are stand-ins: COCKPIT_FAKE_AGENTS)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Chat with an agent' }).click()
+  const panel = page.getByRole('complementary', { name: 'Chat with an agent' })
+  await panel.getByRole('radio', { name: 'Codex' }).click()
+  const box = panel.getByRole('textbox', { name: 'Message' })
+  await box.fill('line up the notes')
+  await box.press('Enter')
+  await panel.getByText('You said:').waitFor()
+  assert.ok(await panel.getByText('board_snapshot').first().isVisible(), 'the tools it used, one line each')
+  assert.ok(await panel.getByRole('button', { name: /line up the notes/ }).isVisible(), 'the chat is named after what was asked')
+
+  await box.fill('and tidy them')
+  await box.press('Enter')
+  await panel.getByText('and tidy them', { exact: true }).last().waitFor()
+  assert.ok(await until(async () => (await panel.getByText('You said:').count()) === 2), 'it answers the follow-up in the same chat')
+
+  // a long one: Stop ends it
+  await box.fill('work slowly')
+  await box.press('Enter')
+  await panel.getByText('Codex is working…').waitFor()
+  await panel.getByRole('button', { name: 'Stop' }).click()
+  await panel.getByText('Stopped', { exact: true }).waitFor()
+
+  // only Cockpit's own window starts a chat (not a tool an agent runs)
+  const refused = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'codex', text: 'x' }) })
+  assert.match(refused.error || '', /Only Cockpit's own window/)
   await page.keyboard.press('Escape')
 })

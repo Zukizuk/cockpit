@@ -9,6 +9,7 @@ import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, ty
 import { BoardProvider, besideSpot, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { KeysDialog } from './views/KeysDialog'
+import { AgentChatButton } from './views/AgentChat'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -1062,6 +1063,7 @@ function CornerTools() {
   )
   return (
     <div className="corner-tools">
+      <AgentChatButton />
       <div className="corner-pill glass" role="group" aria-label={`Zoom, ${zoom}%`}>
         {tool(`Zoom out (${zoom}%)`, shortcut('Ctrl −'), () => rf.zoomOut({ duration: 200 }), <Minus className="size-[16px]" strokeWidth={1.75} />)}
         <span className="corner-sep" />

@@ -1,0 +1,125 @@
+// Chats with coding agents (server/lib/agent-chats.js): finding the installed CLIs behind their launchers, a chat's
+// turns (streamed, saved, followed up, stopped), and the line each tool call becomes. The agents are stand-ins here.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-chats-'))
+process.env.COCKPIT_HOME = T
+process.env.COCKPIT_DATA = path.join(T, '.cockpit')
+const c = await import('../server/lib/agent-chats.js')
+const write = (file, text = '') => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text), file)
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (check()) return true
+    await new Promise(r => setTimeout(r, 20))
+  }
+  return false
+}
+
+test('codex: the binary behind npm\'s launcher, found as the launcher finds it; a native one is itself', () => {
+  // Windows: <prefix>\codex.cmd, <prefix>\node_modules\@openai\codex, its platform package nested under it
+  const prefix = path.join(T, 'npm')
+  const cmd = write(path.join(prefix, 'codex.cmd'), '@echo off')
+  write(path.join(prefix, 'node_modules', '@openai', 'codex', 'package.json'), '{"name":"@openai/codex"}')
+  const nested = path.join(prefix, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64')
+  write(path.join(nested, 'package.json'), '{"name":"@openai/codex-win32-x64"}')
+  const exe = write(path.join(nested, 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'), 'MZ')
+  assert.equal(c.codexBinary([cmd], { platform: 'win32', arch: 'x64' }), fs.realpathSync(exe))
+
+  // an older layout: the binary in the package's own vendor folder
+  const old = path.join(T, 'old')
+  const oldCmd = write(path.join(old, 'codex.cmd'), '@echo off')
+  write(path.join(old, 'node_modules', '@openai', 'codex', 'package.json'), '{}')
+  const oldExe = write(path.join(old, 'node_modules', '@openai', 'codex', 'vendor', 'x86_64-pc-windows-msvc', 'codex', 'codex.exe'), 'MZ')
+  assert.equal(c.codexBinary([oldCmd], { platform: 'win32', arch: 'x64' }), fs.realpathSync(oldExe))
+
+  const native = write(path.join(T, 'bin', 'codex.exe'), 'MZ')
+  assert.equal(c.codexBinary([native], { platform: 'win32', arch: 'x64' }), fs.realpathSync(native))
+  assert.equal(c.codexBinary([path.join(T, 'nowhere', 'codex.cmd')], { platform: 'win32', arch: 'x64' }), '', 'nothing there')
+})
+
+test("claude: the native binary as it is; npm's launcher looked through to its cli.js", () => {
+  const native = write(path.join(T, 'local', 'claude.exe'), 'MZ')
+  assert.equal(c.claudeExecutable([native]), fs.realpathSync(native))
+  const prefix = path.join(T, 'npm2')
+  const cmd = write(path.join(prefix, 'claude.cmd'), '@echo off')
+  const js = write(path.join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'), '')
+  assert.equal(c.claudeExecutable([cmd]), path.join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'))
+  assert.ok(fs.existsSync(js))
+})
+
+test("the CLIs run without what a Claude session that started Cockpit left in the environment", () => {
+  const env = c.cleanEnv({ PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', ANTHROPIC_BASE_URL: 'http://proxy', HOME: '/h' })
+  assert.deepEqual(env, { PATH: '/bin', HOME: '/h' })
+  assert.equal(c.cleanEnv({ ANTHROPIC_BASE_URL: 'http://mine' }).ANTHROPIC_BASE_URL, 'http://mine', "a person's own proxy stays when Cockpit wasn't started from a Claude session")
+})
+
+test('a tool call becomes one line: its name without the server, and the gist', () => {
+  assert.equal(c.toolLine('mcp__cockpit__board_act', { steps: [{ ref: 'c3', action: 'tidy' }, { action: 'addSticky' }] }), 'board_act: tidy c3, addSticky')
+  assert.equal(c.toolLine('Read', { file_path: 'C:/x/plan.md' }), 'Read: C:/x/plan.md')
+  assert.equal(c.toolLine('Bash', { command: 'ls' }), 'Bash: ls')
+  assert.equal(c.toolLine('mcp__cockpit__board_snapshot', {}), 'board_snapshot')
+})
+
+test('the note an agent gets: where it is, the board tools, read-only unless Can edit', () => {
+  assert.match(c.chatNote({ space: 'Cloud', edit: false }), /"Cloud" space.*board tools.*not change them/s)
+  assert.doesNotMatch(c.chatNote({ space: '', edit: true }), /not change them/)
+})
+
+test('a chat: started in a folder, streamed and saved; a follow-up carries on; Stop stops; a failure says why', async () => {
+  const seen = []
+  c.onChatChange(ch => seen.push(ch.state))
+  const turns = []
+  c.setDriver('codex', async ({ chat, text, first, edit, signal, emit, setSession }) => {
+    turns.push({ text, first, edit, session: chat.session })
+    setSession('thread-1')
+    emit({ kind: 'tool', text: 'board_snapshot' })
+    if (text === 'wait') await new Promise(r => signal.addEventListener('abort', r, { once: true }))
+    else if (text === 'break') throw new Error('it broke')
+    else emit({ kind: 'text', text: `done: ${text}` })
+  })
+  await assert.rejects(c.startChat({ agent: 'nobody', text: 'x' }), /Claude or Codex/)
+  await assert.rejects(c.startChat({ agent: 'codex', cwd: path.join(T, 'missing'), text: 'x' }), /isn't a folder/)
+  await assert.rejects(c.startChat({ agent: 'codex', cwd: T, text: '  ' }), /Type what you want/)
+
+  const chat = await c.startChat({ agent: 'codex', cwd: T, text: 'line up the notes', space: 'Cloud' })
+  assert.equal(chat.title, 'line up the notes')
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
+  let saved = c.readChat(chat.id)
+  assert.equal(saved.session, 'thread-1')
+  assert.deepEqual(saved.items.map(i => i.kind), ['you', 'tool', 'text'])
+  assert.deepEqual(turns[0], { text: 'line up the notes', first: true, edit: false, session: '' })
+  assert.ok(seen.includes('working') && seen.at(-1) === 'ready', 'the page is told as it goes')
+  assert.equal(c.listChats()[0].last, 'done: line up the notes')
+
+  // a follow-up: the same thread, Can edit now ticked
+  await c.sendToChat(chat.id, { text: 'now tidy them', edit: true })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
+  assert.deepEqual(turns[1], { text: 'now tidy them', first: false, edit: true, session: 'thread-1' })
+
+  // one turn at a time; Stop ends it and says so
+  await c.sendToChat(chat.id, { text: 'wait' })
+  await assert.rejects(c.sendToChat(chat.id, { text: 'again' }), /still working/)
+  assert.deepEqual(c.stopChat(chat.id), { stopped: true })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'stopped'))
+  assert.equal(c.readChat(chat.id).items.at(-1).text, 'Stopped')
+
+  await c.sendToChat(chat.id, { text: 'break' })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'failed'))
+  saved = c.readChat(chat.id)
+  assert.equal(saved.error, 'it broke')
+  assert.equal(saved.items.at(-1).kind, 'error')
+  assert.throws(() => c.readChat('../../etc'), /No such chat/)
+})
+
+test('a chat that was working when Cockpit stopped says so when listed', () => {
+  const id = 'abcdef123456'
+  write(path.join(process.env.COCKPIT_DATA, 'chats', `${id}.json`), JSON.stringify({ id, agent: 'claude', cwd: T, title: 't', state: 'working', updatedAt: Date.now(), createdAt: Date.now(), items: [] }))
+  const listed = c.listChats().find(x => x.id === id)
+  assert.equal(listed.state, 'stopped')
+  assert.equal(c.readChat(id).items.at(-1).text, 'Cockpit stopped while this was running')
+})

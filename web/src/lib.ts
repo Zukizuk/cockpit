@@ -89,7 +89,7 @@ export const lastEvent = (name: string) => last.get(name)
 export function startEvents() {
   if (source) return
   source = new EventSource('/api/events')
-  for (const name of ['shown', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'snippets', 'hello', 'agent-call', 'comments', 'tables', 'questions', 'agent-listening']) {
+  for (const name of ['shown', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'snippets', 'hello', 'agent-call', 'comments', 'tables', 'questions', 'agent-listening', 'chat']) {
     source.addEventListener(name, e => {
       let data = {}
       try {

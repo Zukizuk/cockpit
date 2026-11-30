@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Not released yet
 
+**New**
+- Chat with Claude or Codex beside the board: the round chat button in the bottom-right corner opens a panel where you pick the agent and the folder it works in, and ask. It answers there as it works (the tools it uses show one line each), you can follow up, and Stop stops it. It sees and moves the cards you share, so "line up the tables in the cloud space" works. It reads files in its folder and changes them only with Can edit ticked. It runs the Claude or Codex you installed and signed in to, on your own plan; Cockpit never handles a key. Claude needs `claude auth login` once (the Claude app's sign-in is separate), and Codex needs Connect in Settings > Agents to use the board.
+
 **Fixed**
 - Pressing Allow (or any button on a message at the bottom, like Undo) closes the message at once and, for Allow, says Claude goes ahead. Before, the message stayed up until it timed out (up to a minute), so it looked as if the click hadn't worked.
 

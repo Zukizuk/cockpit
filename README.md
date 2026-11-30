@@ -204,6 +204,16 @@ the **Other agents** setting, and their changes on the board are named after the
 it is left alone, with what to add by hand. Outputs (what each turn made) and Claude's listening stay Claude Code's
 for now.
 
+### Chat with an agent from the board
+
+The round chat button in the bottom-right corner opens a chat with **Claude** or **Codex**: pick the agent and the
+folder it works in, then ask ("line up the tables in this space", "sum up what's shared"). It answers as it works,
+takes follow-ups, and stops with Stop. It sees and moves the cards you share; it reads files in its folder and changes
+them only with **Can edit** ticked. Cockpit runs the CLI you installed and signed in to, on your own plan, through the
+official SDKs (`@anthropic-ai/claude-agent-sdk`, `@openai/codex-sdk`), as T3 Code does; it never handles a key.
+Sign Claude's CLI in once with `claude auth login` (the Claude app's sign-in is separate); Codex uses `codex login`,
+and needs **Connect** in Settings → Agents to use the board. Chats are kept in `~\.cockpit\chats`.
+
 ## Where your things are
 
 | What | Where |

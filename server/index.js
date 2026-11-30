@@ -25,6 +25,7 @@ import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
 import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesses.js'
+import * as chats from './lib/agent-chats.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleDrawingHook, settleFence } from './lib/claude-link.js'
@@ -36,7 +37,7 @@ import * as telemetry from './lib/telemetry.js'
 import * as updates from './lib/updates.js'
 import * as runs from './lib/runs.js'
 import { changesFor } from './lib/changes.js'
-import { pickFiles } from './lib/pick.js'
+import { pickFiles, pickFolder } from './lib/pick.js'
 import { clearAgentLog, logAgentCall, readAgentLog } from './lib/agent-log.js'
 import { flashWindow } from './lib/attention.js'
 
@@ -1076,6 +1077,18 @@ async function api(req, res, url) {
   }
   // the connection to Claude Code (Settings > Claude Code): whether it's there, and making it
   // the other agents (Codex, Gemini CLI, Antigravity, Cursor…): Cockpit's board tools in each, connected from Settings
+  // chats with coding agents (the floating chat): only Cockpit's own page may start or steer one, never a tool an
+  // agent runs (an agent starting agents), so a change must come from the page itself (Sec-Fetch-Site: same-origin)
+  if (area === 'chats') {
+    if (method !== 'GET' && req.headers['sec-fetch-site'] !== 'same-origin') throw new UserError("Only Cockpit's own window can start or steer a chat", 403)
+    if (!a && method === 'GET') return json(res, 200, chats.listChats())
+    if (a === 'agents' && method === 'GET') return json(res, 200, await chats.agentStatus({ fresh: url.searchParams.has('fresh') }))
+    if (a === 'folder' && method === 'POST') return json(res, 200, await pickFolder({ at: String((await readBody(req)).at || '') }))
+    if (!a && method === 'POST') return json(res, 200, await chats.startChat(await readBody(req)))
+    if (a && !b && method === 'GET') return json(res, 200, chats.readChat(a))
+    if (a && b === 'send' && method === 'POST') return json(res, 200, await chats.sendToChat(a, await readBody(req)))
+    if (a && b === 'stop' && method === 'POST') return json(res, 200, chats.stopChat(a))
+  }
   if (area === 'harnesses') {
     if (!a && method === 'GET') return json(res, 200, harnessStatus())
     if (a && b === 'connect' && method === 'POST') return json(res, 200, connectHarness(a))
@@ -1221,6 +1234,7 @@ function isCockpitRunning() {
 }
 
 export function start() {
+  chats.onChatChange(c => broadcast('chat', c))
   rotateLog()
   settleJournalExtra()
   try {
