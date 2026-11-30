@@ -10,6 +10,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DATA_DIR, HOME, UserError, writeFileAtomic } from './config.js'
 import { harnessStatus } from './harnesses.js'
@@ -228,8 +229,11 @@ export function listChats(limit = 30) {
 
 const lastWords = items => [...items].reverse().find(i => i.kind === 'text' || i.kind === 'you')?.text.slice(0, 140) || ''
 
-/** Starts a chat with an agent in a folder, with its first message. */
-export async function startChat({ agent, cwd, text, edit = false, space = '' }) {
+/**
+ * Starts a chat in a folder, with its first message to an agent. A chat isn't tied to one agent: each message goes to
+ * the agent picked for it, Claude or Codex, and each keeps a session of its own in the chat.
+ */
+export async function startChat({ agent, model = '', cwd, text, edit = false, space = '' }) {
   if (!AGENTS.some(a => a.id === agent)) throw new UserError('Pick Claude or Codex')
   const folder = path.resolve(String(cwd || HOME))
   if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new UserError(`${folder} isn't a folder`)
@@ -238,25 +242,29 @@ export async function startChat({ agent, cwd, text, edit = false, space = '' }) 
   const chat = {
     id: crypto.randomBytes(6).toString('hex'),
     agent,
+    models: {},
     cwd: folder,
     edit: !!edit,
     title: String(text).trim().split('\n')[0].slice(0, 80),
-    session: '',
+    sessions: {},
     state: 'ready',
     createdAt: now,
     updatedAt: now,
     items: [],
+    turns: [],
   }
   fs.mkdirSync(dir(), { recursive: true })
-  return send(chat, text, { edit, space })
+  return send(chat, text, { agent, model, edit, space })
 }
 
-/** A follow-up in a chat (the agent carries on from where it was). */
-export async function sendToChat(id, { text, edit, space = '' }) {
+/** A follow-up in a chat, to the same agent or another one (who then gets the conversation so far). */
+export async function sendToChat(id, { text, edit, space = '', agent, model }) {
   const chat = readChat(id)
   if (live.has(id)) throw new UserError('It is still working: wait, or Stop it first')
   if (!String(text || '').trim()) throw new UserError('Type something first')
-  return send(chat, text, { edit: edit ?? chat.edit, space })
+  const who = agent ?? chat.agent
+  if (!AGENTS.some(a => a.id === who)) throw new UserError('Pick Claude or Codex')
+  return send(chat, text, { agent: who, model: model ?? chat.models?.[who] ?? '', edit: edit ?? chat.edit, space })
 }
 
 /** Stops the turn running now (what was said so far stays). */
@@ -266,61 +274,134 @@ export function stopChat(id) {
   return { stopped: !!ac }
 }
 
-function send(chat, text, { edit, space }) {
+const NAMES = Object.fromEntries(AGENTS.map(a => [a.id, a.name]))
+
+/**
+ * What an agent coming into a chat is told of it: the conversation since it last spoke (all of it, the first time),
+ * as "You: … / Codex: …" lines, the latest kept when it's long.
+ */
+export function handoff(items, agent, limit = 12_000) {
+  let from = 0
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].agent === agent && (items[i].kind === 'text' || items[i].kind === 'you')) {
+      from = i + 1
+      break
+    }
+  }
+  const lines = items
+    .slice(from)
+    .filter(i => (i.kind === 'you' || i.kind === 'text') && i.text?.trim())
+    .map(i => `${i.kind === 'you' ? 'User' : NAMES[i.agent] || 'Agent'}: ${i.text.trim()}`)
+  if (!lines.length) return ''
+  let text = lines.join('\n\n')
+  if (text.length > limit) text = '…' + text.slice(-limit)
+  return `Earlier in this chat (you're joining it; carry on from here):\n\n${text}`
+}
+
+// timings of each turn, for seeing where the time goes: one line a turn in ~/.cockpit/chats/timings.jsonl
+function logTiming(entry) {
+  try {
+    fs.appendFileSync(path.join(dir(), 'timings.jsonl'), JSON.stringify(entry) + '\n')
+  } catch {
+    // not worth failing a chat over
+  }
+}
+
+function send(chat, text, { agent, model, edit, space }) {
+  chat.sessions ||= chat.session ? { [chat.agent]: chat.session } : {}
+  chat.models ||= {}
+  chat.turns ||= []
+  const before = chat.items.filter(i => i.kind !== 'note' && i.kind !== 'error')
+  const brief = chat.agent !== agent || !chat.sessions[agent] ? handoff(before, agent) : ''
+  chat.agent = agent
+  chat.models[agent] = String(model || '')
   chat.edit = !!edit
   chat.state = 'working'
   chat.error = ''
   chat.updatedAt = Date.now()
-  chat.items.push({ kind: 'you', text: String(text).trim(), at: Date.now() })
+  chat.items.push({ kind: 'you', text: String(text).trim(), agent, at: Date.now() })
   save(chat)
   notify(chat)
   const ac = new AbortController()
   live.set(chat.id, ac)
+  const t0 = Date.now()
+  const at = { first: 0, text: 0, done: 0 }
+  const mark = k => (at[k] ||= Date.now() - t0)
   // what the agent says comes in as it's said; saved and sent a moment apart, not on every word
   let timer = null
+  let finished = false
   const changed = () => {
+    if (finished) return
+    mark('first')
     chat.updatedAt = Date.now()
     if (chat.items.length > MAX_ITEMS) chat.items = chat.items.slice(-MAX_ITEMS)
     if (timer) return
     timer = setTimeout(() => {
       timer = null
+      if (finished) return
       save(chat)
       notify(chat)
-    }, 120)
+    }, 100)
   }
   const emit = item => {
-    chat.items.push({ ...item, at: Date.now() })
+    if (finished) return null
+    if (item.kind === 'text') mark('text')
+    const it = { ...item, agent, at: Date.now() }
+    chat.items.push(it)
     changed()
+    return it
   }
   const setSession = s => {
-    if (s && s !== chat.session) {
-      chat.session = s
+    if (s && s !== chat.sessions[agent]) {
+      chat.sessions[agent] = s
       changed()
     }
   }
-  const driver = drivers[chat.agent]
-  const first = chat.items.filter(i => i.kind === 'you').length === 1
+  // the turn ends when the agent says it has (its last message), not when its process has closed (Codex takes many
+  // seconds over that): from then on the chat is ready, and the process finishes on its own, unwatched
+  const finish = (state, err) => {
+    if (finished) return
+    clearTimeout(timer)
+    mark('done')
+    if (state === 'failed') {
+      chat.error = String(err?.message || err).slice(0, 600)
+      chat.items.push({ kind: 'error', text: chat.error, agent, at: Date.now() })
+    }
+    if (state === 'stopped') chat.items.push({ kind: 'note', text: 'Stopped', agent, at: Date.now() })
+    // streamed text that came to nothing isn't kept
+    chat.items = chat.items.filter(i => i.kind !== 'text' || i.text.trim())
+    chat.state = state
+    chat.turns.push({ agent, model: chat.models[agent], at: t0, first: at.first, text: at.text, done: at.done })
+    if (chat.turns.length > 100) chat.turns = chat.turns.slice(-100)
+    chat.updatedAt = Date.now()
+    finished = true
+    live.delete(chat.id)
+    save(chat)
+    notify(chat)
+  }
+  const first = !chat.sessions[agent]
   Promise.resolve()
-    .then(() => driver({ chat, text: String(text).trim(), first, edit: chat.edit, space, signal: ac.signal, emit, setSession }))
-    .then(
-      () => (chat.state = ac.signal.aborted ? 'stopped' : 'ready'),
-      e => {
-        if (ac.signal.aborted) chat.state = 'stopped'
-        else {
-          chat.state = 'failed'
-          chat.error = String(e?.message || e).slice(0, 600)
-          chat.items.push({ kind: 'error', text: chat.error, at: Date.now() })
-        }
-      },
+    .then(() =>
+      drivers[agent]({
+        chat,
+        text: brief ? `${brief}\n\n---\n\n${String(text).trim()}` : String(text).trim(),
+        first,
+        session: chat.sessions[agent] || '',
+        model: chat.models[agent],
+        edit: chat.edit,
+        space,
+        signal: ac.signal,
+        emit,
+        changed,
+        setSession,
+        done: () => finish('ready'),
+      }),
     )
-    .finally(() => {
-      if (ac.signal.aborted) chat.items.push({ kind: 'note', text: 'Stopped', at: Date.now() })
-      live.delete(chat.id)
-      clearTimeout(timer)
-      chat.updatedAt = Date.now()
-      save(chat)
-      notify(chat)
-    })
+    .then(
+      () => finish(ac.signal.aborted ? 'stopped' : 'ready'),
+      e => finish(ac.signal.aborted ? 'stopped' : 'failed', e),
+    )
+    .finally(() => logTiming({ chat: chat.id, agent, model: chat.models[agent] || 'default', at: new Date(t0).toISOString(), ...at, exit: Date.now() - t0, state: chat.state }))
   return chat
 }
 
@@ -330,6 +411,7 @@ export function chatNote({ space, edit }) {
     "You're talking with the user through the chat in Cockpit, their board app, beside the board.",
     space ? `They're looking at the board's "${space}" space.` : '',
     "To see or change the board, use Cockpit's board tools (board_snapshot, board_query, board_act): you see the cards they share. Moving, making and arranging cards there is the point of most requests from this chat.",
+    "Ask the user anything, and get their go for a change, here in the chat: don't use the board's questions (ask, propose), whose answers don't reach this chat. When they've asked for a change, just make it.",
     edit ? '' : "You may read files in the folder but not change them: the user hasn't ticked Can edit.",
     'The chat is narrow: answer in a few short lines.',
   ]
@@ -353,7 +435,25 @@ export function toolLine(name, input = {}) {
 const READ_TOOLS = ['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'Task']
 const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash']
 
-async function claudeTurn({ chat, text, edit, space, signal, emit, setSession }) {
+/** The models the chat offers: Claude's by their names (the CLI takes them); Codex's from the list it keeps. */
+export function chatModels() {
+  const claude = [
+    { id: '', name: 'Default' },
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+    { id: 'haiku', name: 'Haiku' },
+  ]
+  let codex = [{ id: '', name: 'Default' }]
+  try {
+    const cache = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json'), 'utf8'))
+    codex = codex.concat((cache.models || []).filter(m => m.visibility === 'list' && m.slug).map(m => ({ id: m.slug, name: m.display_name || m.slug })))
+  } catch {
+    // no list yet: Codex's default
+  }
+  return { claude, codex }
+}
+
+async function claudeTurn({ chat, text, session, model, edit, space, signal, emit, changed, setSession, done }) {
   const exe = await pathOf('claude')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'claude').problem || "Claude isn't installed")
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -367,39 +467,57 @@ async function claudeTurn({ chat, text, edit, space, signal, emit, setSession })
       abortController,
       pathToClaudeCodeExecutable: exe,
       ...(exe.endsWith('.js') ? { executable: 'node' } : {}),
-      ...(chat.session ? { resume: chat.session } : {}),
+      ...(session ? { resume: session } : {}),
+      ...(model ? { model } : {}),
       permissionMode: edit ? 'acceptEdits' : 'default',
       // the board tools always (Cockpit asks the person itself before anything is removed); files only with Can edit
       allowedTools: ['mcp__cockpit', ...READ_TOOLS, ...(edit ? EDIT_TOOLS : [])],
       disallowedTools: edit ? [] : EDIT_TOOLS,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: chatNote({ space, edit }) },
+      // its words as they're written, not a whole message at a time
+      includePartialMessages: true,
       env: cleanEnv(),
       stderr: d => (errText = (errText + d).slice(-2000)),
     },
   })
   let failed = ''
+  let live = null // the text being written now
+  let streamed = false // this message's text came word by word already
   for await (const m of q) {
     if (m.session_id) setSession(m.session_id)
-    if (m.type === 'assistant') {
+    if (m.type === 'stream_event') {
+      const ev = m.event || {}
+      if (ev.type === 'content_block_start' && ev.content_block?.type === 'text') live = emit({ kind: 'text', text: '' })
+      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && live) {
+        live.text += ev.delta.text || ''
+        streamed = true
+        changed()
+      } else if (ev.type === 'content_block_stop') live = null
+    } else if (m.type === 'assistant') {
       for (const b of m.message?.content || []) {
-        if (b.type === 'text' && b.text?.trim()) emit({ kind: 'text', text: b.text })
+        if (b.type === 'text' && b.text?.trim() && !streamed) emit({ kind: 'text', text: b.text })
         else if (b.type === 'tool_use') emit({ kind: 'tool', text: toolLine(b.name, b.input) })
       }
-    } else if (m.type === 'result' && m.is_error) failed = String(m.result || m.subtype || 'It stopped with an error')
+      streamed = false
+    } else if (m.type === 'result') {
+      if (m.is_error) failed = String(m.result || m.subtype || 'It stopped with an error')
+      else done()
+    }
   }
   if (failed && !signal.aborted) throw new Error(failed + (errText ? ` (${errText.trim().split('\n').pop()})` : ''))
 }
 
-async function codexTurn({ chat, text, first, edit, space, signal, emit, setSession }) {
+async function codexTurn({ chat, text, first, session, model, edit, space, signal, emit, setSession, done }) {
   const exe = await pathOf('codex')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'codex').problem || "Codex isn't installed")
   const { Codex } = await import('@openai/codex-sdk')
   const codex = new Codex({ codexPathOverride: exe, env: cleanEnv() })
-  const options = { workingDirectory: chat.cwd, sandboxMode: edit ? 'workspace-write' : 'read-only', approvalPolicy: 'never', skipGitRepoCheck: true }
-  const thread = chat.session ? codex.resumeThread(chat.session, options) : codex.startThread(options)
+  const options = { workingDirectory: chat.cwd, sandboxMode: edit ? 'workspace-write' : 'read-only', approvalPolicy: 'never', skipGitRepoCheck: true, ...(model ? { model } : {}) }
+  const thread = session ? codex.resumeThread(session, options) : codex.startThread(options)
   const { events } = await thread.runStreamed(first ? `${chatNote({ space, edit })}\n\n${text}` : text, { signal })
   for await (const e of events) {
     if (e.type === 'thread.started') setSession(e.thread_id)
+    else if (e.type === 'turn.completed') done()
     else if (e.type === 'turn.failed') throw new Error(e.error?.message || 'Codex stopped with an error')
     else if (e.type === 'error') throw new Error(e.message || 'Codex stopped with an error')
     else if (e.type === 'item.completed') {
@@ -416,14 +534,16 @@ async function codexTurn({ chat, text, first, edit, space, signal, emit, setSess
 }
 
 /**
- * A stand-in agent (COCKPIT_FAKE_AGENTS, for the browser tests): says what it was asked, "uses" a board tool, and for
- * "slowly" keeps working until it's stopped.
+ * A stand-in agent (COCKPIT_FAKE_AGENTS, for the browser tests): says what it was asked (and which model, and what it
+ * was told of the chat when it joined), "uses" a board tool, and for "slowly" keeps working until it's stopped.
  */
-async function fakeTurn({ text, signal, emit, setSession }) {
+async function fakeTurn({ text, model, signal, emit, setSession, done }) {
   setSession('fake-session')
   emit({ kind: 'tool', text: toolLine('mcp__cockpit__board_snapshot', {}) })
-  if (/slowly/i.test(text)) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
-  else emit({ kind: 'text', text: `You said: **${text}**` })
+  if (/slowly/i.test(text)) return void (await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })))
+  const asked = text.split('\n\n---\n\n').pop()
+  emit({ kind: 'text', text: `You said: **${asked}**${model ? ` (on ${model})` : ''}${text.includes('Earlier in this chat') ? ' · I was told what came before' : ''}` })
+  done()
 }
 
 const drivers = process.env.COCKPIT_FAKE_AGENTS ? { claude: fakeTurn, codex: fakeTurn } : { claude: claudeTurn, codex: codexTurn }

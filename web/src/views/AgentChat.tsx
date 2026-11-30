@@ -11,14 +11,17 @@ import { Markdown } from '../components/Markdown'
 import { IconButton } from '../cards/CardShell'
 import { cn } from '@/lib/utils'
 
-type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; at: number }
-export type Chat = { id: string; agent: 'claude' | 'codex'; cwd: string; edit: boolean; title: string; state: 'working' | 'ready' | 'stopped' | 'failed'; error?: string; updatedAt: number; items: Item[] }
+type AgentId = 'claude' | 'codex'
+type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number }
+type Turn = { agent: AgentId; model?: string; at: number; first: number; text: number; done: number }
+export type Chat = { id: string; agent: AgentId; models?: Partial<Record<AgentId, string>>; cwd: string; edit: boolean; title: string; state: 'working' | 'ready' | 'stopped' | 'failed'; error?: string; updatedAt: number; items: Item[]; turns?: Turn[] }
+type ModelList = Record<AgentId, { id: string; name: string }[]>
 type ChatSummary = Omit<Chat, 'items'> & { last: string }
 type AgentInfo = { id: 'claude' | 'codex'; name: string; found: boolean; signedIn: boolean; boardTools: boolean; problem: string }
 
 const NAMES = { claude: 'Claude', codex: 'Codex' }
 const KEY = 'cockpit.chat'
-const remembered = (): { agent?: 'claude' | 'codex'; cwd?: string; open?: string } => {
+const remembered = (): { agent?: AgentId; cwd?: string; open?: string; models?: Partial<Record<AgentId, string>> } => {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}')
   } catch {
@@ -75,7 +78,10 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
   const [list, setList] = useState<ChatSummary[]>([])
   const [chat, setChat] = useState<Chat | null>(null)
-  const [agent, setAgent] = useState<'claude' | 'codex'>(remembered().agent || 'claude')
+  const [agent, setAgent] = useState<AgentId>(remembered().agent || 'claude')
+  // the model each agent gets (Default: its own setting); a chat remembers the ones it used
+  const [models, setModels] = useState<Partial<Record<AgentId, string>>>(remembered().models || {})
+  const [modelList, setModelList] = useState<ModelList | null>(null)
   const [cwd, setCwd] = useState(remembered().cwd || '')
   const [edit, setEdit] = useState(false)
   const [text, setText] = useState('')
@@ -87,10 +93,11 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => setAgents([]))
+    get<ModelList>('/api/chats/models').then(setModelList, () => {})
     get<ChatSummary[]>('/api/chats').then(l => {
       setList(l)
       const last = remembered().open
-      if (last && l.some(c => c.id === last)) get<Chat>(`/api/chats/${last}`).then(setChat, () => {})
+      if (last && l.some(c => c.id === last)) get<Chat>(`/api/chats/${last}`).then(show, () => {})
     }, () => {})
   }, [])
   // what the agent says, as it says it
@@ -115,7 +122,7 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
   }, [count, chat?.id])
   useEffect(() => box.current?.focus(), [chat?.id])
 
-  const info = agents?.find(a => a.id === (chat?.agent ?? agent))
+  const info = agents?.find(a => a.id === agent)
   const ready = !!info && info.found && info.signedIn
   const working = chat?.state === 'working'
 
@@ -128,12 +135,12 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
     setErr('')
     try {
       if (!chat) {
-        const c = await post<Chat>('/api/chats', { agent, cwd, text: t, edit, space })
+        const c = await post<Chat>('/api/chats', { agent, model: models[agent] || '', cwd, text: t, edit, space })
         setChat(cur => newer(cur, c, false))
         remember({ agent, cwd: c.cwd, open: c.id })
         catchUp(c.id)
       } else {
-        const c = await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, edit, space })
+        const c = await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, model: models[agent] || '', edit, space })
         setChat(cur => newer(cur, c, false))
         catchUp(c.id)
       }
@@ -151,12 +158,27 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
     setErr('')
     remember({ open: '' })
   }
+  // a chat opened: its agent and models picked again, as they were
+  function show(c: Chat) {
+    setChat(c)
+    setEdit(c.edit)
+    setAgent(c.agent)
+    setModels(m => ({ ...m, ...(c.models || {}) }))
+  }
   const openChat = (id: string) => {
     get<Chat>(`/api/chats/${id}`).then(c => {
-      setChat(c)
-      setEdit(c.edit)
+      show(c)
       remember({ open: c.id })
     }, (e: Error) => setErr(e.message))
+  }
+  const pickAgent = (a: AgentId) => {
+    setAgent(a)
+    remember({ agent: a })
+  }
+  const pickModel = (id: string) => {
+    const next = { ...models, [agent]: id }
+    setModels(next)
+    remember({ models: next })
   }
   const chooseFolder = async () => {
     setPicking(true)
@@ -185,27 +207,6 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
 
       {!chat && (
         <div className="chat-setup">
-          <div className="chat-agents" role="radiogroup" aria-label="Agent">
-            {(agents || [
-              { id: 'claude', name: 'Claude' },
-              { id: 'codex', name: 'Codex' },
-            ] as AgentInfo[]).map(a => (
-              <button
-                key={a.id}
-                type="button"
-                role="radio"
-                aria-checked={agent === a.id}
-                className={cn('chat-agent', agent === a.id && 'is-on')}
-                onClick={() => {
-                  setAgent(a.id)
-                  remember({ agent: a.id })
-                }}
-              >
-                {a.name}
-                {agents && (!a.found || !a.signedIn) && <span className="chat-agent-off"> · {!a.found ? 'not installed' : 'not signed in'}</span>}
-              </button>
-            ))}
-          </div>
           <button type="button" className="chat-folder" onClick={chooseFolder} title={cwd || 'Your home folder'}>
             <FolderOpen className="size-3.5 shrink-0" strokeWidth={1.75} />
             <span className="truncate">{cwd ? folderName(cwd) : 'Home folder'}</span>
@@ -229,8 +230,9 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
             )}
           </div>
         ) : (
-          chat.items.map((m, i) => <Message key={i} m={m} />)
+          chat.items.map((m, i) => <Message key={i} m={m} label={m.kind === 'text' && m.agent && whoBefore(chat.items, i) !== m.agent ? NAMES[m.agent] : ''} />)
         )}
+        {chat && !working && chat.turns?.length ? <TurnTime t={chat.turns[chat.turns.length - 1]} names={modelList} /> : null}
         {working && (
           <div className="chat-working">
             <span className="chat-dots" aria-hidden />
@@ -245,7 +247,7 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
           ref={box}
           rows={2}
           value={text}
-          placeholder={chat ? `Reply to ${NAMES[chat.agent]}` : `Ask ${NAMES[agent]}`}
+          placeholder={chat ? (agent === chat.agent ? `Reply to ${NAMES[agent]}` : `Ask ${NAMES[agent]} (it gets the chat so far)`) : `Ask ${NAMES[agent]}`}
           aria-label="Message"
           onChange={e => setText(e.target.value)}
           onKeyDown={e => {
@@ -266,9 +268,25 @@ function AgentChatPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <div className="chat-foot">
-        <span className="truncate" title={chat?.cwd || cwd}>
-          {chat ? `${NAMES[chat.agent]} · ${folderName(chat.cwd)}` : space ? `On the ${space} space` : ''}
-        </span>
+        <div className="chat-agents" role="radiogroup" aria-label="Agent">
+          {(['claude', 'codex'] as AgentId[]).map(a => {
+            const st = agents?.find(x => x.id === a)
+            return (
+              <button key={a} type="button" role="radio" aria-checked={agent === a} className={cn('chat-agent', agent === a && 'is-on')} title={st?.problem || `Send to ${NAMES[a]}`} onClick={() => pickAgent(a)}>
+                {NAMES[a]}
+                {st && (!st.found || !st.signedIn) && <span className="chat-agent-off"> · off</span>}
+              </button>
+            )
+          })}
+        </div>
+        <select className="chat-model" aria-label={`${NAMES[agent]}'s model`} value={models[agent] || ''} onChange={e => pickModel(e.target.value)}>
+          {(modelList?.[agent] || [{ id: '', name: 'Default' }]).map(m => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        <span className="flex-1" />
         <label className="chat-edit" title="Let it change files in the folder (off: it only reads them)">
           <input type="checkbox" checked={edit} onChange={e => setEdit(e.target.checked)} />
           Can edit
@@ -328,7 +346,24 @@ function ChatPicker({ chat, list, onOpen, onNew }: { chat: Chat | null; list: Ch
   )
 }
 
-function Message({ m }: { m: Item }) {
+/** Who said the last text before this one (a label shows when the speaker changes). */
+const whoBefore = (items: Item[], i: number) => {
+  for (let j = i - 1; j >= 0; j--) if (items[j].kind === 'text') return items[j].agent
+  return undefined
+}
+
+/** How long the last turn took, and with what (each turn is in the log too: ~/.cockpit/chats/timings.jsonl). */
+function TurnTime({ t, names }: { t: Turn; names: ModelList | null }) {
+  const model = t.model ? names?.[t.agent]?.find(m => m.id === t.model)?.name || t.model : 'default model'
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+  return (
+    <div className="chat-time" title={`First word after ${s(t.text || t.first)}, done after ${s(t.done)}`}>
+      {NAMES[t.agent]} · {model} · {s(t.done)}
+    </div>
+  )
+}
+
+function Message({ m, label }: { m: Item; label?: string }) {
   if (m.kind === 'you') return <div className="chat-you">{m.text}</div>
   if (m.kind === 'tool')
     return (
@@ -343,6 +378,7 @@ function Message({ m }: { m: Item }) {
   if (m.kind === 'error') return <div className="chat-error">{m.text}</div>
   return (
     <div className="chat-text">
+      {label && <div className="chat-who">{label}</div>}
       <Markdown text={m.text} />
     </div>
   )

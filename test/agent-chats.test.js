@@ -75,13 +75,16 @@ test('a chat: started in a folder, streamed and saved; a follow-up carries on; S
   const seen = []
   c.onChatChange(ch => seen.push(ch.state))
   const turns = []
-  c.setDriver('codex', async ({ chat, text, first, edit, signal, emit, setSession }) => {
-    turns.push({ text, first, edit, session: chat.session })
+  c.setDriver('codex', async ({ text, first, edit, session, signal, emit, setSession, done }) => {
+    turns.push({ text, first, edit, session })
     setSession('thread-1')
     emit({ kind: 'tool', text: 'board_snapshot' })
     if (text === 'wait') await new Promise(r => signal.addEventListener('abort', r, { once: true }))
     else if (text === 'break') throw new Error('it broke')
-    else emit({ kind: 'text', text: `done: ${text}` })
+    else {
+      emit({ kind: 'text', text: `done: ${text}` })
+      done()
+    }
   })
   await assert.rejects(c.startChat({ agent: 'nobody', text: 'x' }), /Claude or Codex/)
   await assert.rejects(c.startChat({ agent: 'codex', cwd: path.join(T, 'missing'), text: 'x' }), /isn't a folder/)
@@ -91,7 +94,9 @@ test('a chat: started in a folder, streamed and saved; a follow-up carries on; S
   assert.equal(chat.title, 'line up the notes')
   assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
   let saved = c.readChat(chat.id)
-  assert.equal(saved.session, 'thread-1')
+  assert.equal(saved.sessions.codex, 'thread-1')
+  assert.equal(saved.turns.length, 1, 'each turn timed')
+  assert.ok(saved.turns[0].done >= saved.turns[0].first, 'when it was done, after its first word')
   assert.deepEqual(saved.items.map(i => i.kind), ['you', 'tool', 'text'])
   assert.deepEqual(turns[0], { text: 'line up the notes', first: true, edit: false, session: '' })
   assert.ok(seen.includes('working') && seen.at(-1) === 'ready', 'the page is told as it goes')
@@ -123,4 +128,42 @@ test('a chat that was working when Cockpit stopped says so when listed', () => {
   const listed = c.listChats().find(x => x.id === id)
   assert.equal(listed.state, 'stopped')
   assert.equal(c.readChat(id).items.at(-1).text, 'Cockpit stopped while this was running')
+})
+
+test('one chat, either agent: each keeps its own session, and one joining is told the conversation so far', async () => {
+  const got = {}
+  for (const id of ['claude', 'codex'])
+    c.setDriver(id, async ({ text, session, model, setSession, emit, done }) => {
+      ;(got[id] ||= []).push({ text, session, model })
+      setSession(`${id}-session`)
+      emit({ kind: 'text', text: `${id} answers` })
+      done()
+    })
+  const chat = await c.startChat({ agent: 'claude', model: 'sonnet', cwd: T, text: 'plan the week' })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
+  assert.deepEqual(got.claude[0], { text: 'plan the week', session: '', model: 'sonnet' }, 'a new chat: no handoff, the model picked')
+
+  await c.sendToChat(chat.id, { text: 'Codex, check it', agent: 'codex' })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
+  assert.match(got.codex[0].text, /^Earlier in this chat[^]*User: plan the week[^]*Claude: claude answers[^]*---\n\nCodex, check it$/, 'Codex is told what came before')
+
+  await c.sendToChat(chat.id, { text: 'back to you', agent: 'claude' })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'))
+  const back = got.claude[1]
+  assert.equal(back.session, 'claude-session', "Claude carries on its own session")
+  assert.equal(back.model, 'sonnet', 'and keeps its model')
+  assert.match(back.text, /Codex, check it[^]*Codex: codex answers/, 'and hears only what it missed')
+  assert.doesNotMatch(back.text, /plan the week/)
+  const saved = c.readChat(chat.id)
+  assert.deepEqual(saved.sessions, { claude: 'claude-session', codex: 'codex-session' })
+  assert.deepEqual(saved.items.filter(i => i.kind === 'text').map(i => i.agent), ['claude', 'codex', 'claude'], 'who said what')
+})
+
+test('the handoff keeps the latest when the conversation is long', () => {
+  const items = Array.from({ length: 50 }, (_, i) => ({ kind: i % 2 ? 'text' : 'you', agent: 'codex', text: `line ${i} ${'x'.repeat(400)}` }))
+  const h = c.handoff(items, 'claude', 2000)
+  assert.ok(h.length < 2200)
+  assert.match(h, /line 49/)
+  assert.doesNotMatch(h, /line 0 /)
+  assert.equal(c.handoff([], 'claude'), '')
 })

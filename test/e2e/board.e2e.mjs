@@ -2503,6 +2503,16 @@ test('the floating chat: an agent asked from the corner answers there; a follow-
   await box.press('Enter')
   await panel.getByText('and tidy them', { exact: true }).last().waitFor()
   assert.ok(await until(async () => (await panel.getByText('You said:').count()) === 2), 'it answers the follow-up in the same chat')
+  assert.ok(await panel.getByText(/^Codex · default model · \d+\.\d s$/).isVisible(), 'how long the turn took, and with what')
+
+  // the same chat, now to Claude on Sonnet: it's told what came before
+  await panel.getByRole('radio', { name: 'Claude' }).click()
+  await panel.getByRole('combobox', { name: "Claude's model" }).selectOption('sonnet')
+  await box.fill('your view?')
+  await box.press('Enter')
+  await panel.getByText('(on sonnet) · I was told what came before').waitFor()
+  assert.ok(await panel.locator('.chat-who', { hasText: 'Claude' }).isVisible(), 'who is speaking, when it changes')
+  await panel.getByRole('radio', { name: 'Codex' }).click()
 
   // a long one: Stop ends it
   await box.fill('work slowly')

@@ -1083,6 +1083,7 @@ async function api(req, res, url) {
     if (method !== 'GET' && req.headers['sec-fetch-site'] !== 'same-origin') throw new UserError("Only Cockpit's own window can start or steer a chat", 403)
     if (!a && method === 'GET') return json(res, 200, chats.listChats())
     if (a === 'agents' && method === 'GET') return json(res, 200, await chats.agentStatus({ fresh: url.searchParams.has('fresh') }))
+    if (a === 'models' && method === 'GET') return json(res, 200, chats.chatModels())
     if (a === 'folder' && method === 'POST') return json(res, 200, await pickFolder({ at: String((await readBody(req)).at || '') }))
     if (!a && method === 'POST') return json(res, 200, await chats.startChat(await readBody(req)))
     if (a && !b && method === 'GET') return json(res, 200, chats.readChat(a))

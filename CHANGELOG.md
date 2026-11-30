@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Not released yet
+
+**Improved**
+- The chat: one chat, either agent. Pick Claude or Codex under the message box for each message; the one joining is told the conversation so far, and each keeps its own session. Pick the model too (Default is your own setting; Codex lists the models it offers).
+- The chat is done the moment the agent has answered: before, Codex showed "working" for many seconds more while it shut down (16 s in a test). Claude's words now come in as they're written.
+- Each answer says which agent and model gave it and how long it took; every turn is also logged, with when its first word came and when it was done, in `~\.cockpit\chats\timings.jsonl`.
+- An agent in the chat asks you there, and takes your go there, instead of with the board's questions (whose answers didn't reach the chat).
+
 ## 30 November 2026 (version 0.2.44)
 
 **New**
