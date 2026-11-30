@@ -182,7 +182,17 @@ function drop(data, payload) {
   return name
 }
 
+/** A drawing as it's made (the PostToolUse hook on show_widget): straight to Outputs, without waiting for the turn. */
+export function drawingNow(input, { data = cockpitData() } = {}) {
+  const code = input?.tool_input?.widget_code
+  if (!data || !/(^|__)show_widget$/.test(String(input?.tool_name || '')) || typeof code !== 'string' || !code.trim()) return null
+  const cwd = input.cwd || ''
+  const items = [{ kind: 'drawing', label: String(input.tool_input.title || ''), text: code }]
+  return drop(data, { outputs: { from: `Claude · ${baseName(cwd) || 'chat'}`, session: String(input.session_id || ''), cwd, project: baseName(cwd), items } })
+}
+
 export async function run(input, { data = cockpitData() } = {}) {
+  if (input?.hook_event_name === 'PostToolUse') return drawingNow(input, { data })
   if (!data || !input?.transcript_path) return null
   const cwd = input.cwd || ''
   const tracker = newTracker(cwd, data)

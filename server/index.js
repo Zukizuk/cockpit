@@ -27,7 +27,7 @@ import { clipboardFiles } from './lib/clipboard-files.js'
 import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesses.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
-import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleFence } from './lib/claude-link.js'
+import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleDrawingHook, settleFence } from './lib/claude-link.js'
 import * as folders from './lib/folders.js'
 import { readOffice } from './lib/office.js'
 import * as outputs from './lib/outputs.js'
@@ -1228,6 +1228,7 @@ export function start() {
   } catch (e) {
     log(`fence: ${e.message}`)
   }
+  settleDrawingHook().catch(e => log(`drawing hook: ${e.message}`))
   const cfg = loadConfig()
   notes.ensureNotes(cfg)
   startWatchers(cfg)

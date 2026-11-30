@@ -456,6 +456,9 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   // the latest: what the page last said, else what the entry came with
   const kept = useRef(state || {})
   const saved = useRef(false)
+  // until the page says hello (or its load ends), the frame says it's loading: a page waiting on the web looks blank
+  const [loading, setLoading] = useState(true)
+  useEffect(() => setLoading(true), [src])
   useEffect(() => {
     if (!saved.current) kept.current = state || {}
   }, [state])
@@ -463,7 +466,10 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
     const on = (m: MessageEvent) => {
       const win = frame.current?.contentWindow
       if (!win || m.source !== win || !m.data || typeof m.data !== 'object') return
-      if (m.data.cockpitPage === 'hello') win.postMessage({ cockpitPage: 'state', state: kept.current }, '*')
+      if (m.data.cockpitPage === 'hello') {
+        setLoading(false)
+        win.postMessage({ cockpitPage: 'state', state: kept.current }, '*')
+      }
       else if (m.data.cockpitPage === 'save' && m.data.state && typeof m.data.state === 'object') {
         kept.current = m.data.state
         saved.current = true
@@ -473,7 +479,7 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
     addEventListener('message', on)
     return () => removeEventListener('message', on)
   }, [id])
-  return <iframe ref={frame} className="frame white" src={src} title={title} />
+  return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }
 
 export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {

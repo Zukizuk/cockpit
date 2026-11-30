@@ -51,7 +51,7 @@ ${rampCss(false)}
 ${rampCss(true)}
 }`
 /** Changes when the page around a drawing changes, so drawings kept before are made again with it. */
-const PAGE_VERSION = 2
+const PAGE_VERSION = 3
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 /** A drawing's title ("sticky_note_fold_styles") as words ("Sticky note fold styles"). */
@@ -59,6 +59,11 @@ export const drawingTitle = t => {
   const w = String(t || '').replace(/[_-]+/g, ' ').trim()
   return w ? w[0].toUpperCase() + w.slice(1) : 'Drawing'
 }
+// The chat's icon font (Tabler) comes from the web, 1 MB: only for a drawing that uses it, and without holding the
+// drawing back (it loads as "print" and switches itself on), so the drawing shows at once and its icons follow.
+const ICONS = 'https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css'
+const iconLink = code => (/\bti ti-/.test(code) ? `<link rel="stylesheet" href="${ICONS}" media="print" onload="this.media='all'">\n` : '')
+
 export function drawingPage(title, code) {
   return `<!doctype html>
 <html lang="en">
@@ -66,8 +71,7 @@ export function drawingPage(title, code) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(drawingTitle(title))}</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<style>${DRAWING_STYLE}${RAMP_STYLE}
+${iconLink(code)}<style>${DRAWING_STYLE}${RAMP_STYLE}
 .drawing{max-width:680px;margin:0 auto}</style>
 <script>window.sendPrompt = function () {}; window.openLink = function (u) { window.open(u, '_blank') }</script>
 </head>

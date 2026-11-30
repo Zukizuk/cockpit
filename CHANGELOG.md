@@ -2,6 +2,13 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Not released yet
+
+**Improved**
+- Settings > Agents is shorter: only the agents on this computer, one row per settings file, each naming the apps that read it (Codex's is the ChatGPT desktop app's too, so one Connect covers both), Claude Code among them, and Connect all. The ones not installed fold away. What agents looked at has its own page, Activity, and Keep Claude Code out of Cockpit's files moved to the Claude Code page.
+- A drawing Claude shows in the chat reaches Outputs as it's drawn, not when Claude's reply ends (Cockpit adds this to Claude Code's settings by itself if you'd connected it before).
+- Drawings open at once: the icon font they use now loads after the drawing instead of holding it back, and only for drawings that use icons. Any page on the board says "Loading page…" until it shows, instead of staying blank.
+
 ## 30 November 2026 (version 0.2.42)
 
 **New**

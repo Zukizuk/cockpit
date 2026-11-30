@@ -98,4 +98,5 @@ test('harnesses: a board call names the agent it came from', () => {
   assert.equal(h.harnessLabel('cursor-vscode'), 'Cursor')
   assert.equal(h.harnessLabel(''), '')
   assert.equal(h.harnessLabel('some-new-agent'), 'some-new-agent')
+  assert.match(statusOf('codex').also, /ChatGPT desktop app/, 'one row for the settings file Codex and the ChatGPT app share')
 })

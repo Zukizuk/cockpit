@@ -29,7 +29,7 @@ const GAPS = [
   { value: 40, label: 'Roomy' },
 ]
 
-type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'extras' | 'updates' | 'privacy'
+type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'updates' | 'privacy'
 
 /** One setting: its name (and a short line under it) on the left, the control on the right. */
 function Row({ name, hint, children }: { name: string; hint?: string; children: React.ReactNode }) {
@@ -103,6 +103,7 @@ export function SettingsDialog() {
     { id: 'notes', label: 'Notes' },
     { id: 'claude', label: 'Claude Code' },
     { id: 'agents', label: 'Agents' },
+    { id: 'activity', label: 'Activity' },
     { id: 'extras', label: 'Extras' },
     { id: 'updates', label: 'Updates', dot: !!upd?.available },
     ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy' }] : []),
@@ -154,6 +155,8 @@ export function SettingsDialog() {
                 <ClaudeSection cfg={cfg} save={save} />
               ) : section === 'agents' ? (
                 <AgentsSection cfg={cfg} save={save} />
+              ) : section === 'activity' ? (
+                <ActivitySection />
               ) : section === 'extras' ? (
                 <ExtrasSection cfg={cfg} save={save} />
               ) : section === 'updates' ? (
@@ -488,6 +491,7 @@ function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
     <section className="grid gap-5">
       <Heading hint="What your Claude Code chats make shows up under Outputs by itself, and Claude can put things on your board.">Claude Code</Heading>
       <ClaudeConnection />
+      <FenceRow cfg={cfg} save={save} />
       <div className="grid gap-2">
         <h4 className="text-[13.5px] font-medium">Trackers</h4>
         <p className="text-[12.5px] text-muted-foreground">A tracker a chat works in (from the tracker mod) is added here by itself. Put one on the board from {shortcut('Ctrl+K')}.</p>
@@ -523,18 +527,27 @@ const ACCESS: { value: AgentAccess; label: string }[] = [
   { value: 'shared', label: 'What I share' },
   { value: 'all', label: 'Everything' },
 ]
-type Harness = { id: string; name: string; file: string; installed: boolean; connected: 'yes' | 'no' | 'other'; problem?: string }
+type Harness = { id: string; name: string; also?: string; file: string; installed: boolean; connected: 'yes' | 'no' | 'other'; problem?: string }
+
+const harnessState = (h: Harness) =>
+  h.problem ? h.problem : h.connected === 'yes' ? 'Connected' : h.connected === 'other' ? 'Connected to another copy of Cockpit' : h.installed ? 'Not connected' : 'Not on this ' + computer
 
 /**
- * The other agents people use (Codex, Gemini CLI, Antigravity, Cursor, VS Code, the Claude app, Grok…): Connect puts
- * Cockpit's board tools in each one's own MCP settings, as Claude Code has them. Agents that aren't installed are
- * listed quieter, at the end.
+ * The agents on this computer and Cockpit's board tools in each: Claude Code (set up under Claude Code), then one row
+ * per settings file the others keep (Codex's is read by the ChatGPT desktop app too, so it's one row naming both).
+ * Agents that aren't installed are folded away; Connect all does the installed ones in one go.
  */
 function ConnectAgents() {
   const board = useBoard()
   const [list, setList] = useState<Harness[] | null>(null)
+  // (undefined until it's asked; null if it couldn't be: the list waits for both, so nothing jumps in above it)
+  const [claude, setClaude] = useState<ClaudeLink | null | undefined>(undefined)
   const [busy, setBusy] = useState('')
-  useEffect(() => void get<Harness[]>('/api/harnesses').then(setList, () => setList([])), [])
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    get<Harness[]>('/api/harnesses').then(setList, () => setList([]))
+    get<ClaudeLink>('/api/claude-link').then(setClaude, () => setClaude(null))
+  }, [])
   const act = async (h: Harness, how: 'connect' | 'disconnect') => {
     setBusy(h.id)
     try {
@@ -547,36 +560,100 @@ function ConnectAgents() {
       setBusy('')
     }
   }
-  if (!list) return null
-  const sorted = [...list].sort((a, b) => Number(b.installed) - Number(a.installed))
+  const connectClaude = async () => {
+    setBusy('claude-code')
+    try {
+      const r = await post<ClaudeLink>('/api/claude-link/connect')
+      setClaude(r)
+      board.toast(r.problems?.length ? r.problems[0] : 'Connected. New Claude Code chats will use it (restart the ones open now).')
+    } catch (e: any) {
+      board.toast(e.message)
+    } finally {
+      setBusy('')
+    }
+  }
+  if (!list || claude === undefined) return null
+  const here = list.filter(h => h.installed)
+  const away = list.filter(h => !h.installed)
+  const todo = here.filter(h => h.connected !== 'yes' && !h.problem)
+  const connectAll = async () => {
+    setBusy('all')
+    const done: string[] = []
+    const failed: string[] = []
+    for (const h of todo) {
+      try {
+        const now = await post<Harness>(`/api/harnesses/${h.id}/connect`, {})
+        setList(l => (l || []).map(x => (x.id === h.id ? now : x)))
+        done.push(h.name)
+      } catch {
+        failed.push(h.name)
+      }
+    }
+    setBusy('')
+    board.toast(
+      `${done.length ? `Connected ${done.join(', ')}. Restart them (or start new chats) to use the board.` : ''}${failed.length ? ` ${failed.join(', ')} couldn't be changed: see its row.` : ''}`.trim(),
+    )
+    get<Harness[]>('/api/harnesses').then(setList, () => {})
+  }
+  const row = (h: Harness) => (
+    <li key={h.id} className="flex items-center gap-3 border-b border-ink/[0.06] py-2 last:border-0">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px]">{h.name}</span>
+        <span className={cn('block text-[12px] leading-snug', h.problem ? 'text-destructive' : 'text-muted-foreground')} title={h.file}>
+          {h.also ? `${h.also} · ` : ''}
+          {harnessState(h)}
+        </span>
+      </span>
+      {h.connected === 'yes' ? (
+        <Button size="sm" variant="ghost" disabled={busy === h.id || busy === 'all'} onClick={() => act(h, 'disconnect')}>
+          Disconnect
+        </Button>
+      ) : (
+        <Button size="sm" variant={h.installed ? 'secondary' : 'ghost'} disabled={busy === h.id || busy === 'all'} onClick={() => act(h, 'connect')}>
+          {h.connected === 'other' ? 'Connect again' : 'Connect'}
+        </Button>
+      )}
+    </li>
+  )
+  const claudeOn = claude?.tools === 'yes'
   return (
-    <div className="grid gap-2">
-      <h4 className="text-[13.5px] font-medium">Board tools in your other agents</h4>
-      <p className="text-[12.5px] text-muted-foreground">
-        Give the agents you use the same tools Claude Code has: show, snippet, and the board. Connect adds Cockpit to that agent's own MCP settings, leaving the rest of
-        them as they are. What each may see on the board is the Other agents setting above.
-      </p>
-      <ul className="grid gap-1">
-        {sorted.map(h => (
-          <li key={h.id} className={cn('flex items-center gap-3 rounded-md px-2 py-1.5', !h.installed && 'opacity-60')}>
+    <div className="grid grid-cols-1 gap-2">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h4 className="text-[13.5px] font-medium">Agents on this {computer}</h4>
+          <p className="text-[12.5px] text-muted-foreground">Connect gives an agent show, snippet and the board, in its own settings; the rest of them stay as they are.</p>
+        </div>
+        {todo.length > 1 && (
+          <Button size="sm" variant="secondary" disabled={!!busy} onClick={connectAll}>
+            Connect all
+          </Button>
+        )}
+      </div>
+      <ul className="grid grid-cols-1">
+        {claude && (
+          <li className="flex items-center gap-3 border-b border-ink/[0.06] py-2">
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px]">{h.name}</span>
-              <span className="block truncate text-[11.5px] text-muted-foreground" title={h.file}>
-                {h.problem ? h.problem : h.connected === 'yes' ? 'Connected' : h.connected === 'other' ? 'Connected to another copy of Cockpit' : h.installed ? 'Not connected' : 'Not installed'}
+              <span className="block text-[13.5px]">Claude Code</span>
+              <span className="block text-[12px] leading-snug text-muted-foreground">
+                Terminal, and the Claude desktop app's Code tab · {claudeOn ? 'Connected' : 'Not connected'}
               </span>
             </span>
-            {h.connected === 'yes' ? (
-              <Button size="sm" variant="ghost" disabled={busy === h.id} onClick={() => act(h, 'disconnect')}>
-                Disconnect
-              </Button>
-            ) : (
-              <Button size="sm" variant={h.installed ? 'secondary' : 'ghost'} disabled={busy === h.id} onClick={() => act(h, 'connect')}>
-                {h.connected === 'other' ? 'Connect again' : 'Connect'}
+            {!claudeOn && (
+              <Button size="sm" variant="secondary" disabled={!!busy} onClick={connectClaude}>
+                Connect
               </Button>
             )}
           </li>
-        ))}
+        )}
+        {here.map(row)}
+        {more && away.map(row)}
       </ul>
+      {away.length > 0 && (
+        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setMore(m => !m)}>
+          {more ? 'Show fewer' : `Not on this ${computer}: ${away.map(h => h.name).join(', ')}. Show`}
+        </button>
+      )}
+      {!mac && !linux && <p className="text-[12px] text-muted-foreground">Agents inside WSL aren't listed: they keep their settings in Linux's home folder.</p>}
     </div>
   )
 }
@@ -586,19 +663,8 @@ const AGENT_ROWS: { id: AgentName; name: string }[] = [
   { id: 'other', name: 'Other agents' },
 ]
 
-/**
- * Agents: what each may see on the board, the fence around Cockpit's files, and what they looked at. The limit is
- * said plainly: an agent that can run commands on this PC could still read files another way.
- */
+/** Agents: the agents on this computer, connected or not, and what each may see on the board. */
 function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const board = useBoard()
-  const [log, setLog] = useState<AgentLogEntry[] | null>(null)
-  const [fence, setFence] = useState<'yes' | 'no' | undefined>()
-  const load = () => {
-    get<AgentLogEntry[]>('/api/agent/log').then(setLog, () => setLog([]))
-    get<ClaudeLink>('/api/claude-link').then(l => setFence(l.fence), () => {})
-  }
-  useEffect(load, [])
   const access = cfg.agentAccess ?? { 'claude-code': 'shared', other: 'shared' }
   const said: Record<AgentAccess, string> = {
     off: "can't see or use the board.",
@@ -606,32 +672,44 @@ function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
     all: 'sees every card except private ones.',
   }
   return (
-    <section className="grid gap-4">
-      <Heading hint="What Claude and other agents can see on your board. Right-click a card, or open the space menu at the top left, to share it with agents or keep it private.">
-        Agents
-      </Heading>
-      {AGENT_ROWS.map(a => (
-        <Row key={a.id} name={a.name} hint={a.id === 'other' ? 'Any other agent connected to Cockpit' : undefined}>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            value={access[a.id]}
-            onValueChange={v => v && save({ agentAccess: { [a.id]: v } }, `${a.name} ${said[v as AgentAccess]}`)}
-          >
-            {ACCESS.map(x => (
-              <ToggleGroupItem key={x.value} value={x.value} className="px-3">
-                {x.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </Row>
-      ))}
-      <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[12.5px] text-muted-foreground">
-        What I share: the cards you select, cards you share (right-click: Share with agents), the cards in a shared space, and cards an agent made. A
-        private card or space is never shown, whatever is set here.
-      </p>
+    <section className="grid grid-cols-1 gap-5">
+      <Heading hint="Give your agents Cockpit's board, and choose what they can see on it.">Agents</Heading>
       <ConnectAgents />
+      <div className="grid grid-cols-1 gap-2">
+        <h4 className="text-[13.5px] font-medium">What they can see</h4>
+        {AGENT_ROWS.map(a => (
+          <Row key={a.id} name={a.name} hint={a.id === 'other' ? 'Every other agent connected to Cockpit' : undefined}>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={access[a.id]}
+              onValueChange={v => v && save({ agentAccess: { [a.id]: v } }, `${a.name} ${said[v as AgentAccess]}`)}
+            >
+              {ACCESS.map(x => (
+                <ToggleGroupItem key={x.value} value={x.value} className="px-3">
+                  {x.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Row>
+        ))}
+        <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[12.5px] text-muted-foreground">
+          What I share: the cards you select, cards you share (right-click: Share with agents), the cards in a shared space, and cards an agent made. A
+          private card or space is never shown, whatever is set here.
+        </p>
+      </div>
+    </section>
+  )
+}
+
+/** Claude Code's fence round Cockpit's files: rules in its settings, said plainly to be a fence and not a lock. */
+function FenceRow({ cfg, save }: { cfg: Config; save: Save }) {
+  const [fence, setFence] = useState<'yes' | 'no' | undefined>()
+  const load = () => void get<ClaudeLink>('/api/claude-link').then(l => setFence(l.fence), () => {})
+  useEffect(load, [])
+  return (
+    <div className="grid gap-1.5">
       <Row name="Keep Claude Code out of Cockpit's files" hint="Rules in Claude Code's settings for your notes folder and Cockpit's data">
         <OnOff
           on={cfg.agentFence !== false}
@@ -641,56 +719,67 @@ function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
         />
       </Row>
       <p className="text-[12px] text-muted-foreground">
-        {fence === 'yes' ? 'The rules are in place. ' : cfg.agentFence !== false ? "The rules aren't there yet: Connect (under Claude Code) adds them. " : ''}
+        {fence === 'yes' ? 'The rules are in place. ' : cfg.agentFence !== false ? "The rules aren't there yet: Connect (above) adds them. " : ''}
         They stop Claude Code's own file tools and the common shell commands.{' '}
         {mac || linux
           ? 'A command that reads files another way still could.'
           : "On Windows, Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could."}{' '}
         It's a fence, not a lock.
       </p>
-      <div className="grid gap-2">
-        <div className="flex items-center gap-3">
-          <h4 className="min-w-0 flex-1 text-[13.5px] font-medium">What agents looked at</h4>
-          {!!log?.length && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                post('/api/agent/log/clear').then(
-                  () => setLog([]),
-                  (e: Error) => board.toast(e.message),
-                )
-              }
-            >
-              Clear
-            </Button>
-          )}
+    </div>
+  )
+}
+
+/** Activity: what agents looked at and did on the board, newest first. */
+function ActivitySection() {
+  const board = useBoard()
+  const [log, setLog] = useState<AgentLogEntry[] | null>(null)
+  useEffect(() => void get<AgentLogEntry[]>('/api/agent/log').then(setLog, () => setLog([])), [])
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-start gap-3 pr-8">
+        <div className="min-w-0 flex-1">
+          <Heading hint="What your agents looked at and did on the board, newest first.">Activity</Heading>
         </div>
-        {log && log.length > 0 ? (
-          <ul className="grid max-h-56 overflow-y-auto">
-            {log.slice(0, 60).map((e, i) => (
-              <li key={`${e.at}-${i}`} className="border-b border-ink/[0.06] py-1.5 text-[12.5px] last:border-0">
-                <span className="text-muted-foreground">{ago(e.at)} · </span>
-                {/* (a ping is the person's Tell Claude: "You told Claude: …", nothing seen) */}
-                {e.agent}{' '}
-                {e.refused
-                  ? `was refused (${e.refused})`
-                  : e.tool === 'act'
-                  ? `did: ${e.what || 'something'}`
-                  : e.tool === 'query'
-                  ? e.what || 'looked'
-                  : e.tool === 'ping'
-                  ? e.what || 'told Claude'
-                  : 'looked at the board'}
-                {e.saw?.length ? <span className="text-muted-foreground"> · could see {e.saw.length === 1 ? e.saw[0] : `${e.saw.length} cards: ${e.saw.slice(0, 6).join(', ')}${e.saw.length > 6 ? '…' : ''}`}</span> : null}
-                {!e.refused && e.tool !== 'act' && e.tool !== 'ping' && !e.saw?.length ? <span className="text-muted-foreground"> · could see no cards</span> : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">Nothing yet.</p>
+        {!!log?.length && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              post('/api/agent/log/clear').then(
+                () => setLog([]),
+                (e: Error) => board.toast(e.message),
+              )
+            }
+          >
+            Clear
+          </Button>
         )}
       </div>
+      {log && log.length > 0 ? (
+        <ul className="grid">
+          {log.slice(0, 100).map((e, i) => (
+            <li key={`${e.at}-${i}`} className="border-b border-ink/[0.06] py-1.5 text-[12.5px] last:border-0">
+              <span className="text-muted-foreground">{ago(e.at)} · </span>
+              {/* (a ping is the person's Tell Claude: "You told Claude: …", nothing seen) */}
+              {e.agent}{' '}
+              {e.refused
+                ? `was refused (${e.refused})`
+                : e.tool === 'act'
+                ? `did: ${e.what || 'something'}`
+                : e.tool === 'query'
+                ? e.what || 'looked'
+                : e.tool === 'ping'
+                ? e.what || 'told Claude'
+                : 'looked at the board'}
+              {e.saw?.length ? <span className="text-muted-foreground"> · could see {e.saw.length === 1 ? e.saw[0] : `${e.saw.length} cards: ${e.saw.slice(0, 6).join(', ')}${e.saw.length > 6 ? '…' : ''}`}</span> : null}
+              {!e.refused && e.tool !== 'act' && e.tool !== 'ping' && !e.saw?.length ? <span className="text-muted-foreground"> · could see no cards</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : log ? (
+        <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">When an agent uses the board, it shows here.</p>
+      ) : null}
     </section>
   )
 }

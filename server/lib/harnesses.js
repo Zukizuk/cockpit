@@ -21,16 +21,17 @@ const appData = (...p) =>
 
 /**
  * The agents Cockpit can connect, each with its config file and the form of its entry: json (a "mcpServers" object,
- * or "servers" for VS Code, "mcp" for OpenCode) or toml (a [mcp_servers.cockpit] table). `seen` is the folder whose
- * presence says the agent is installed.
+ * or "servers" for VS Code, "mcp" for OpenCode) or toml (a [mcp_servers.cockpit] table). One entry per settings file:
+ * `also` names every app that reads that file (the ChatGPT desktop app runs Codex and shares its settings), so a
+ * person sees one row, not three that all change the same file. Installed = the file's folder is there.
  */
 export const HARNESSES = [
-  { id: 'codex', name: 'Codex', kind: 'toml', file: () => path.join(process.env.CODEX_HOME && !process.env.COCKPIT_HOME ? process.env.CODEX_HOME : path.join(HOME, '.codex'), 'config.toml') },
-  { id: 'gemini', name: 'Gemini CLI', kind: 'json', key: 'mcpServers', file: () => path.join(HOME, '.gemini', 'settings.json') },
+  { id: 'codex', name: 'Codex and ChatGPT', also: 'Codex CLI, the ChatGPT desktop app and the Codex IDE extension', kind: 'toml', file: () => path.join(process.env.CODEX_HOME && !process.env.COCKPIT_HOME ? process.env.CODEX_HOME : path.join(HOME, '.codex'), 'config.toml') },
+  { id: 'gemini', name: 'Gemini CLI', also: 'Gemini CLI and Gemini Code Assist', kind: 'json', key: 'mcpServers', file: () => path.join(HOME, '.gemini', 'settings.json') },
   { id: 'antigravity', name: 'Antigravity', kind: 'json', key: 'mcpServers', file: () => path.join(HOME, '.gemini', 'antigravity', 'mcp_config.json') },
   { id: 'cursor', name: 'Cursor', kind: 'json', key: 'mcpServers', file: () => path.join(HOME, '.cursor', 'mcp.json') },
-  { id: 'vscode', name: 'VS Code (Copilot)', kind: 'json', key: 'servers', stdioType: true, file: () => appData('Code', 'User', 'mcp.json') },
-  { id: 'claude-app', name: 'Claude app (chat)', kind: 'json', key: 'mcpServers', file: () => appData('Claude', 'claude_desktop_config.json') },
+  { id: 'vscode', name: 'VS Code', also: 'GitHub Copilot chat in VS Code', kind: 'json', key: 'servers', stdioType: true, file: () => appData('Code', 'User', 'mcp.json') },
+  { id: 'claude-app', name: 'Claude app chat', also: "The Claude desktop app's Chat tab (its Code tab is Claude Code)", kind: 'json', key: 'mcpServers', file: () => appData('Claude', 'claude_desktop_config.json') },
   { id: 'grok', name: 'Grok CLI', kind: 'toml', file: () => path.join(HOME, '.grok', 'config.toml') },
   { id: 'windsurf', name: 'Windsurf', kind: 'json', key: 'mcpServers', file: () => path.join(HOME, '.codeium', 'windsurf', 'mcp_config.json') },
   { id: 'opencode', name: 'OpenCode', kind: 'json', key: 'mcp', opencode: true, file: () => path.join(HOME, '.config', 'opencode', 'opencode.json') },
@@ -110,7 +111,7 @@ function statusOf(h) {
   } catch (e) {
     problem = e.message
   }
-  return { id: h.id, name: h.name, file, installed, connected, ...(problem ? { problem } : {}) }
+  return { id: h.id, name: h.name, ...(h.also ? { also: h.also } : {}), file, installed, connected, ...(problem ? { problem } : {}) }
 }
 
 export const harnessStatus = () => HARNESSES.map(statusOf)

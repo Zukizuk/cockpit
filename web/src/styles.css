@@ -2404,6 +2404,10 @@ button.space-switch:active {
 .frame.white {
   background: #fff;
 }
+/* a page still loading: its frame says so (the page paints over this as soon as it shows) */
+.frame.loading {
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='24'%3E%3Ctext x='70' y='16' text-anchor='middle' font-family='system-ui,sans-serif' font-size='13' fill='%23888'%3ELoading page%E2%80%A6%3Canimate attributeName='opacity' values='1;.35;1' dur='1.4s' repeatCount='indefinite'/%3E%3C/text%3E%3C/svg%3E") center / 140px 24px no-repeat;
+}
 
 .image-view {
   display: grid;

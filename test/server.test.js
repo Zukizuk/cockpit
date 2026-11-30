@@ -1477,7 +1477,10 @@ test('outputs: a drawing from the chat is kept as a page and listed as that file
   const page = fs.readFileSync(item.target, 'utf8')
   assert.ok(page.includes(code))
   assert.match(page, /--text-primary:/, "the chat's colours")
-  assert.match(page, /tabler-icons/, 'its icon font')
+  assert.doesNotMatch(page, /tabler-icons/, 'no icon font to wait for when it uses no icons')
+  const { drawingPage } = await import('../server/lib/drawings.js')
+  const withIcon = drawingPage('x', '<i class="ti ti-check"></i>')
+  assert.match(withIcon, /<link rel="stylesheet" href="[^"]*tabler-icons[^"]*" media="print" onload="this\.media='all'">/, "the icon font when it's used, loaded without holding the page back")
   // sent again (the same turn twice): the same file, so the chat's group lists it once
   const again = addOutputs({ from: 'Claude · cockpit', session: 'draw-1', items: [{ kind: 'drawing', label: 'card_menu_order', text: code }] })
   assert.equal(again.items.filter(i => i.label === 'Card menu order').length, 1)

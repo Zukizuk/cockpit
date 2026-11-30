@@ -2439,7 +2439,7 @@ test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the rea
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 })
 
-test("Settings > Agents: the other agents listed, installed ones first; Connect puts Cockpit's board tools in that agent's own config", async () => {
+test("Settings > Agents: the agents on this computer, the others folded away; Connect puts Cockpit's board tools in that agent's own config; Activity on its own page", async () => {
   // Cursor "installed" (its folder is there) in the test's home, with a server of its own already
   const cursor = path.join(home, '.cursor', 'mcp.json')
   fs.mkdirSync(path.dirname(cursor), { recursive: true })
@@ -2448,16 +2448,24 @@ test("Settings > Agents: the other agents listed, installed ones first; Connect 
   await page.getByRole('button', { name: /^Settings/ }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Agents', exact: true }).click()
-  await dialog.getByText('Board tools in your other agents').waitFor()
+  await dialog.getByText(/^Agents on this /).waitFor()
   const row = dialog.locator('li', { hasText: 'Cursor' })
-  await row.getByText('Not connected').waitFor()
-  assert.ok(await dialog.locator('li', { hasText: 'Codex' }).getByText('Not installed').isVisible(), 'Codex not installed here')
+  await row.getByText(/Not connected/).waitFor()
+  // Codex (and the ChatGPT app, which shares its settings) isn't installed here: folded away until asked for
+  const codex = dialog.locator('li', { hasText: 'Codex and ChatGPT' })
+  assert.equal(await codex.count(), 0, 'not-installed agents folded away')
+  await dialog.getByRole('button', { name: /^Not on this .*Codex and ChatGPT.*Show$/ }).click()
+  await codex.getByText(/ChatGPT desktop app .*Not on this/).waitFor()
+  await dialog.getByRole('button', { name: 'Show fewer' }).click()
   await row.getByRole('button', { name: 'Connect' }).click()
   await row.getByText('Connected', { exact: true }).waitFor()
   const j = JSON.parse(fs.readFileSync(cursor, 'utf8'))
   assert.ok(j.mcpServers.github && j.mcpServers.cockpit, 'Cockpit added, the other server kept')
   await row.getByRole('button', { name: 'Disconnect' }).click()
-  await row.getByText('Not connected').waitFor()
+  await row.getByText(/Not connected/).waitFor()
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(cursor, 'utf8')).mcpServers), ['github'])
+  // what agents looked at has a page of its own now
+  await dialog.getByRole('button', { name: 'Activity', exact: true }).click()
+  await dialog.getByText('What your agents looked at and did on the board, newest first.').waitFor()
   await page.keyboard.press('Escape')
 })

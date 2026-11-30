@@ -143,6 +143,22 @@ export function settleFence() {
   writeFileAtomic(marker, new Date().toISOString() + '\n')
 }
 
+/**
+ * Once, the first time a version with it starts (0.2.43): someone whose Outputs hook points at this copy also gets it
+ * run as each drawing is made (PostToolUse on show_widget), so a drawing reaches Cockpit at once, not when the turn ends.
+ */
+export async function settleDrawingHook() {
+  const marker = path.join(DATA_DIR, 'drawing-hook-settled')
+  if (fs.existsSync(marker)) return
+  const file = settingsFile()
+  if (fs.existsSync(file) && (await claudeLink()).hook === 'yes') {
+    const { readSettings, withHook, hasDrawingHook, write } = await import(new URL(`file:///${SETUP.replace(/\\/g, '/')}`).href)
+    const s = readSettings(file)
+    if (!hasDrawingHook(s)) write(file, withHook(s, process.execPath))
+  }
+  writeFileAtomic(marker, new Date().toISOString() + '\n')
+}
+
 /** Connects both parts to this copy of Cockpit (each replaces an older one); returns what's connected now. */
 export async function connectClaude() {
   const { readSettings, withHook, write } = await import(new URL(`file:///${SETUP.replace(/\\/g, '/')}`).href)

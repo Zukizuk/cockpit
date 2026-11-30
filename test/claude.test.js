@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { lastTurn, run, turnItems } from '../server/claude/outputs-hook.js'
-import { hasHook, withHook, withoutHook } from '../scripts/claude-setup.mjs'
+import { hasDrawingHook, hasHook, withHook, withoutHook } from '../scripts/claude-setup.mjs'
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-claude-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
@@ -94,4 +94,27 @@ test('a drawing shown in the chat (show_widget) goes to Outputs as its code', as
   const name = await run({ transcript_path: file, session_id: 's2', cwd: 'C:/work/acme' }, { data })
   const [item] = JSON.parse(fs.readFileSync(path.join(data, 'inbox', name), 'utf8')).outputs.items
   assert.deepEqual(item, { kind: 'drawing', label: 'sticky_note_fold_styles', text: code }, 'sent as its code: Cockpit keeps it as a page')
+})
+
+test('a drawing reaches Cockpit as it is made: the PostToolUse hook on show_widget, without waiting for the turn', async () => {
+  const data = path.join(T, '.cockpit-now')
+  fs.mkdirSync(data)
+  const code = '<div>Agents page</div>'
+  const input = { hook_event_name: 'PostToolUse', session_id: 's3', cwd: 'C:/work/acme', tool_name: 'mcp__visualize__show_widget', tool_input: { title: 'agents_page', widget_code: code } }
+  const name = await run(input, { data })
+  const req = JSON.parse(fs.readFileSync(path.join(data, 'inbox', name), 'utf8'))
+  assert.equal(req.outputs.session, 's3', 'the same chat group the turn adds to, so it is listed once')
+  assert.deepEqual(req.outputs.items, [{ kind: 'drawing', label: 'agents_page', text: code }])
+  assert.equal(await run({ ...input, tool_name: 'Write' }, { data }), null, 'another tool: nothing')
+})
+
+test('Claude Code settings: the drawing hook goes in and out with the Outputs hook', () => {
+  const once = withHook({ hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'lint' }] }] } }, 'C:/n/node.exe')
+  assert.ok(hasDrawingHook(once))
+  assert.equal(once.hooks.PostToolUse.length, 2, 'theirs and ours')
+  assert.equal(once.hooks.PostToolUse[1].matcher, '.*show_widget')
+  assert.ok(new RegExp(once.hooks.PostToolUse[1].matcher).test('mcp__visualize__show_widget'))
+  assert.equal(withHook(once, 'C:/n/node.exe').hooks.PostToolUse.length, 2, 'never doubled')
+  assert.deepEqual(withoutHook(once), { hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'lint' }] }] } })
+  assert.equal(hasDrawingHook({ hooks: { Stop: once.hooks.Stop } }), false)
 })

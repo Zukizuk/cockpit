@@ -36,17 +36,24 @@ export function write(file, settings) {
   fs.renameSync(tmp, file)
 }
 
-/** The settings without Cockpit's hook (other Stop hooks, and everything else, kept). */
+// the events Cockpit's hook runs on: Stop (what the turn made, when it ends) and PostToolUse for show_widget (a
+// drawing goes to Cockpit the moment it's drawn, not when the turn ends)
+const EVENTS = ['Stop', 'PostToolUse']
+export const DRAWING_MATCHER = '.*show_widget'
+
+/** The settings without Cockpit's hooks (other hooks, and everything else, kept). */
 export function withoutHook(settings, only = '') {
   const mine = cmd => ours(cmd) && (!only || fwd(String(cmd)).toLowerCase().includes(fwd(only).toLowerCase()))
   const s = structuredClone(settings)
-  const stop = s.hooks?.Stop
-  if (!Array.isArray(stop)) return s
-  const kept = stop
-    .map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !mine(h.command)) }))
-    .filter(g => g.hooks.length)
-  if (kept.length) s.hooks.Stop = kept
-  else delete s.hooks.Stop
+  for (const ev of EVENTS) {
+    const groups = s.hooks?.[ev]
+    if (!Array.isArray(groups)) continue
+    const kept = groups
+      .map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !mine(h.command)) }))
+      .filter(g => g.hooks.length)
+    if (kept.length) s.hooks[ev] = kept
+    else delete s.hooks[ev]
+  }
   if (s.hooks && !Object.keys(s.hooks).length) delete s.hooks
   return s
 }
@@ -56,11 +63,16 @@ export function withHook(settings, node) {
   const s = withoutHook(settings)
   s.hooks ||= {}
   s.hooks.Stop ||= []
-  s.hooks.Stop.push({ hooks: [{ type: 'command', command: `"${fwd(node)}" "${fwd(HOOK)}"`, timeout: 20 }] })
+  const command = `"${fwd(node)}" "${fwd(HOOK)}"`
+  s.hooks.Stop.push({ hooks: [{ type: 'command', command, timeout: 20 }] })
+  s.hooks.PostToolUse ||= []
+  s.hooks.PostToolUse.push({ matcher: DRAWING_MATCHER, hooks: [{ type: 'command', command, timeout: 10 }] })
   return s
 }
 
 export const hasHook = settings => (settings.hooks?.Stop || []).some(g => (g.hooks || []).some(h => ours(h.command)))
+/** Whether Cockpit's hook also runs as each drawing is made (added in 0.2.43; Connect, or the update, adds it). */
+export const hasDrawingHook = settings => (settings.hooks?.PostToolUse || []).some(g => (g.hooks || []).some(h => ours(h.command)))
 
 const isMain = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
