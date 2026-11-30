@@ -523,6 +523,64 @@ const ACCESS: { value: AgentAccess; label: string }[] = [
   { value: 'shared', label: 'What I share' },
   { value: 'all', label: 'Everything' },
 ]
+type Harness = { id: string; name: string; file: string; installed: boolean; connected: 'yes' | 'no' | 'other'; problem?: string }
+
+/**
+ * The other agents people use (Codex, Gemini CLI, Antigravity, Cursor, VS Code, the Claude app, Grok…): Connect puts
+ * Cockpit's board tools in each one's own MCP settings, as Claude Code has them. Agents that aren't installed are
+ * listed quieter, at the end.
+ */
+function ConnectAgents() {
+  const board = useBoard()
+  const [list, setList] = useState<Harness[] | null>(null)
+  const [busy, setBusy] = useState('')
+  useEffect(() => void get<Harness[]>('/api/harnesses').then(setList, () => setList([])), [])
+  const act = async (h: Harness, how: 'connect' | 'disconnect') => {
+    setBusy(h.id)
+    try {
+      const now = await post<Harness>(`/api/harnesses/${h.id}/${how}`, {})
+      setList(l => (l || []).map(x => (x.id === h.id ? now : x)))
+      board.toast(how === 'connect' ? `${h.name} has Cockpit's board tools. Restart it (or start a new chat) to use them.` : `Cockpit taken out of ${h.name}`)
+    } catch (e: any) {
+      board.toast(e.message)
+    } finally {
+      setBusy('')
+    }
+  }
+  if (!list) return null
+  const sorted = [...list].sort((a, b) => Number(b.installed) - Number(a.installed))
+  return (
+    <div className="grid gap-2">
+      <h4 className="text-[13.5px] font-medium">Board tools in your other agents</h4>
+      <p className="text-[12.5px] text-muted-foreground">
+        Give the agents you use the same tools Claude Code has: show, snippet, and the board. Connect adds Cockpit to that agent's own MCP settings, leaving the rest of
+        them as they are. What each may see on the board is the Other agents setting above.
+      </p>
+      <ul className="grid gap-1">
+        {sorted.map(h => (
+          <li key={h.id} className={cn('flex items-center gap-3 rounded-md px-2 py-1.5', !h.installed && 'opacity-60')}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px]">{h.name}</span>
+              <span className="block truncate text-[11.5px] text-muted-foreground" title={h.file}>
+                {h.problem ? h.problem : h.connected === 'yes' ? 'Connected' : h.connected === 'other' ? 'Connected to another copy of Cockpit' : h.installed ? 'Not connected' : 'Not installed'}
+              </span>
+            </span>
+            {h.connected === 'yes' ? (
+              <Button size="sm" variant="ghost" disabled={busy === h.id} onClick={() => act(h, 'disconnect')}>
+                Disconnect
+              </Button>
+            ) : (
+              <Button size="sm" variant={h.installed ? 'secondary' : 'ghost'} disabled={busy === h.id} onClick={() => act(h, 'connect')}>
+                {h.connected === 'other' ? 'Connect again' : 'Connect'}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 const AGENT_ROWS: { id: AgentName; name: string }[] = [
   { id: 'claude-code', name: 'Claude Code' },
   { id: 'other', name: 'Other agents' },
@@ -573,6 +631,7 @@ function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
         What I share: the cards you select, cards you share (right-click: Share with agents), the cards in a shared space, and cards an agent made. A
         private card or space is never shown, whatever is set here.
       </p>
+      <ConnectAgents />
       <Row name="Keep Claude Code out of Cockpit's files" hint="Rules in Claude Code's settings for your notes folder and Cockpit's data">
         <OnOff
           on={cfg.agentFence !== false}

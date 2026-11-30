@@ -24,6 +24,7 @@ import * as tables from './lib/tables.js'
 import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
+import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesses.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleFence } from './lib/claude-link.js'
@@ -1074,6 +1075,13 @@ async function api(req, res, url) {
     }
   }
   // the connection to Claude Code (Settings > Claude Code): whether it's there, and making it
+  // the other agents (Codex, Gemini CLI, Antigravity, Cursor…): Cockpit's board tools in each, connected from Settings
+  if (area === 'harnesses') {
+    if (!a && method === 'GET') return json(res, 200, harnessStatus())
+    if (a && b === 'connect' && method === 'POST') return json(res, 200, connectHarness(a))
+    if (a && b === 'disconnect' && method === 'POST') return json(res, 200, disconnectHarness(a))
+  }
+
   if (area === 'claude-link') {
     if (!a && method === 'GET') return json(res, 200, await claudeLink())
     if (a === 'connect' && method === 'POST') return json(res, 200, await connectClaude())

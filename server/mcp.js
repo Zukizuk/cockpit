@@ -14,6 +14,7 @@ import { HOST, PORT, VERSION } from './lib/config.js'
 import { FORMATS, addCompare, addLink, addShown } from './lib/shown.js'
 import { addSnippetSync } from './lib/snippets.js'
 import * as telemetry from './lib/telemetry.js'
+import { harnessLabel } from './lib/harnesses.js'
 import { agentTools } from '@ui-sdk/core/agent'
 
 const here = appPath('server')
@@ -285,9 +286,13 @@ export async function ensureServer() {
   return false
 }
 
+// the agent this server was started by, as it named itself when it connected (Codex, Gemini, Cursor…)
+let client = ''
+
 function fromLabel() {
   const where = path.basename(process.cwd()) || process.cwd()
-  return process.env.CLAUDECODE ? `Claude · ${where}` : where
+  if (process.env.CLAUDECODE) return `Claude · ${where}`
+  return client ? `${client} · ${where}` : where
 }
 
 /**
@@ -362,6 +367,7 @@ async function handle(msg) {
   const { id, method, params } = msg
   try {
     if (method === 'initialize') {
+      client = harnessLabel(params?.clientInfo?.name)
       return write({
         jsonrpc: '2.0',
         id,

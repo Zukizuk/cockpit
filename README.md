@@ -193,6 +193,16 @@ writing a JSON file to `%USERPROFILE%\.cockpit\inbox\`:
 `kind` is one of `file`, `link`, `draft`, `command` or `prompt`. The same folder takes `{ "path": "…" }`,
 `{ "url": "…" }` or `{ "left": "…", "right": "…" }` to open one thing straight away.
 
+## With your other agents
+
+The same board tools (show, snippet and the board) work in the other agents you use. **Settings → Agents → Board
+tools in your other agents** lists Codex, Gemini CLI, Antigravity, Cursor, VS Code (Copilot), the Claude app, Grok,
+Windsurf and OpenCode, installed ones first; **Connect** adds Cockpit to that agent's own MCP settings and leaves the
+rest of them as they are. Restart the agent, or start a new chat, to use the tools. What each may see on the board is
+the **Other agents** setting, and their changes on the board are named after them. A settings file with comments in
+it is left alone, with what to add by hand. Outputs (what each turn made) and Claude's listening stay Claude Code's
+for now.
+
 ## Where your things are
 
 | What | Where |
