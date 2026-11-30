@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Not released yet
+## 30 November 2026 (version 0.2.43)
 
 **Improved**
 - Settings > Agents is shorter: only the agents on this computer, one row per settings file, each naming the apps that read it (Codex's is the ChatGPT desktop app's too, so one Connect covers both), Claude Code among them, and Connect all. The ones not installed fold away. What agents looked at has its own page, Activity, and Keep Claude Code out of Cockpit's files moved to the Claude Code page.
