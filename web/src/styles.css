@@ -4990,6 +4990,12 @@ body.col-resizing .reader-divider::after {
 
 /* ---- the floating chat (views/AgentChat.tsx) ------------------------------------------------------------------ */
 .chat-btn { position: relative; }
+/* the chat open: Questions sits beside it, to its left (its tab too), rather than over it; a narrow window keeps them
+   where they are, the one opened last on top */
+@media (min-width: 900px) {
+  body:has(.chat-panel) .qpanel { right: calc(16px + min(420px, 100vw - 32px) + 12px); width: min(380px, 100vw - 480px); }
+  body:has(.chat-panel) .qpanel-tab { right: calc(16px + min(420px, 100vw - 32px) + 6px); border-radius: 10px; }
+}
 .chat-btn.is-on { background: oklch(var(--contrast) / 0.1); color: var(--foreground); }
 .chat-btn-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary, #3b82f6); box-shadow: 0 0 0 2px var(--background); animation: chat-pulse 1.4s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: 0.4; } }

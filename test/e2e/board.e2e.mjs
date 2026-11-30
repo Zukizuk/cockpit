@@ -2491,6 +2491,17 @@ test('the floating chat: an agent asked from the corner answers there; a follow-
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Chat with an agent' }).click()
   const panel = page.getByRole('complementary', { name: 'Chat with an agent' })
+  // Questions slides in beside the chat, not over it
+  await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Side by side with the chat?'] }] })
+  const qtab = page.locator('.qpanel-tab')
+  await page.locator('.qpanel, .qpanel-tab').first().waitFor()
+  if (!(await page.locator('.qpanel').count())) await qtab.click()
+  {
+    const q = await page.locator('.qpanel').boundingBox()
+    const c = await panel.boundingBox()
+    assert.ok(q && c && q.x + q.width <= c.x + 1, `Questions beside the chat (${q?.x}+${q?.width} vs ${c?.x})`)
+    await page.getByRole('button', { name: 'Slide the questions away (Esc)' }).click()
+  }
   await panel.getByRole('radio', { name: 'Codex' }).click()
   const box = panel.getByRole('textbox', { name: 'Message' })
   await box.fill('line up the notes')

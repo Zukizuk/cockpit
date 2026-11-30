@@ -9,6 +9,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - The chat is done the moment the agent has answered: before, Codex showed "working" for many seconds more while it shut down (16 s in a test). Claude's words now come in as they're written.
 - Each answer says which agent and model gave it and how long it took; every turn is also logged, with when its first word came and when it was done, in `~\.cockpit\chats\timings.jsonl`.
 - An agent in the chat asks you there, and takes your go there, instead of with the board's questions (whose answers didn't reach the chat).
+- With the chat open, the Questions panel slides in beside it, to its left, instead of over it (in a narrow window they still overlap, the one opened last on top).
 
 ## 30 November 2026 (version 0.2.44)
 
