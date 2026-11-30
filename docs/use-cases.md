@@ -1,73 +1,242 @@
-# Where Cockpit shines: use cases first, features second
+# Cockpit: use cases worth a video
 
-Draft, 30 Nov 2026. For Marzuk to react to; nothing here is decided.
+Draft 2, 30 Nov 2026. Draft 1 listed roles; this one shows **what people would actually do**, step by step, so each
+one can become a 60 to 90 second video. Anything marked **(new)** isn't built yet; everything else works today.
 
-## The problem
+## The line under every video
 
-People install Cockpit and don't come back. It isn't missing features: they don't know what to *do* with it. A blank
-board with sticky notes looks like another whiteboard. The answer isn't more features. It's showing, for the work
-people already do, one flow where Cockpit makes it effortless, with a sample they can open and try in two minutes.
+Pick one:
 
-## What only Cockpit does (the pitch underneath every sample)
+- **"A board Claude can see, use, and ask you on."**
+- "Stop reading chat. Claude puts its work where you can see it, steer it and keep it."
+- "Your desk and Claude's. Same board."
 
-1. **Your real files, on your PC.** A note is a `.md` file, a table is a `.csv`, a card is the actual file in Explorer.
-   Nothing is uploaded; it all opens in Excel, VS Code and PowerPoint too.
-2. **Claude works on the board with you, and only on what you share.** It sees the cards you select or share, adds
-   notes and tables, lights up cells and walks you through them, and asks for Allow before changing your things.
-3. **Claude doesn't stop to wait for you.** It asks a question with its best guess and carries on; you answer when you
-   like, and your answer (or a comment on a card) reaches it at once.
-4. **Every chat's output lands in one place.** Outputs collects what each Claude Code chat made, across projects.
-5. **Work that continues while you're away.** The cloud space lets Claude or Mira on the VPS put results on your
-   board overnight; you open it in the morning.
+## What every video shows off
 
-## Samples, by who does the work
+1. **Your real files.** A note is a `.md`, a table a `.csv`, a deck shows its real slides. Nothing is uploaded.
+2. **Claude works on the board**: notes, tables, charts, arrows, marks on your screenshots, step-by-step walk-throughs.
+3. **Claude asks instead of stopping**: a question with its guess in grey, and it carries on. Your answer reaches it
+   at once.
+4. **You steer with clicks**: tick a plan, Do it / Don't, one Allow for many changes, a comment on a card.
+5. **It keeps going without you**: Mira or Claude on the VPS fill the cloud space while you sleep.
+6. **Made for screens**: H blurs private cards when you share your screen; Focus; a space per project.
 
-Each sample is a ready-made space (made-up data), with a note at the top: what it's for, and the exact things to say to
-Claude. Three to start with; the others later.
+---
 
-| # | Who | Sample | The effortless part | Cockpit pieces it uses |
-|---|-----|--------|--------------------|------------------------|
-| 1 | Data engineer / analyst | **Meeting prep in ten minutes**: tracker export in, agenda by team, "ask the teams about" table, questions to settle | Claude turns a messy export into the tables you walk through on the call; you tick and it updates | Tables (types, highlights), questions with guesses, sections, Focus, shelf until the meeting day |
-| 2 | Front-end developer | **Design review**: screenshots of the feature, before/after, Claude's marks on what's off, a fix list | Paste screenshots; Claude circles problems on them and makes the checklist; Compare shows before/after | Pasted images, Claude's mark-up, Compare, checklist table, Outputs (what each fix chat made) |
-| 3 | Back-end / platform | **Bug hunt overnight**: logs via Send to, a hypotheses table, the VPS agent continuing at night | Hand Claude the logs, go home; in the morning the cloud space has what it tried and what it found | Send to, notes, table with a checkbox column, cloud space, comments that wake Claude |
-| 4 | Team lead / PM | **Plan with Claude**: a plan as a table, a walk-through of it, you tick what to do | A plan you can see, change and approve in one place, kept in step with the repo | Tables, walk-through, Approve on the board, Today tasks |
-| 5 | Presenter | **Talk prep**: the real deck beside your notes and the questions you expect | Slides as they look, notes beside them, H hides private cards while sharing the screen | Real slides, notes, hide (H), full screen side by side |
-| 6 | Learner | **Study a topic**: Claude makes a table of concepts, walks you through it, quizzes you with questions | Learning by walking through, not reading a wall of text | Walk-through, charts, questions as a quiz |
+## The top 11, ranked for videos
 
-## Ideas from Claude's own "Make something new"
+### 1. One sentence, a whole board
 
-Claude's Docs, Slides, Sheets, Design, Data, Whiteboard and Motion each answer "what can I make here?" in one word.
-Cockpit should answer the same question on its + box, and borrow where it fits, without copying them:
+**Who:** anyone planning anything: an offsite, a launch, a move, a wedding.
+**The pain:** planning starts as a blank document and fifteen tabs.
 
-| Claude has | Cockpit today | Worth borrowing |
-|-----------|---------------|-----------------|
-| Docs | Notes (Markdown files) | A note that is a real document: headings, a table of contents, made by Claude from a request |
-| Slides | Real slides of your decks (new) | **Present the board**: Claude puts the cards of a section in order and you step through them, like slides |
-| Sheets | Tables (types, formulas, charts, highlights) | Enough for now (Sheets extras set to Not now) |
-| Design | Image mark-up, Compare | A sample to show it, not new features |
-| Data | Charts from table cells | A small "numbers" card: a few headline figures Claude keeps up to date |
-| Whiteboard | Drawings, arrows, sections | Already there; the samples should show it |
-| Motion | (none) | Not a feature: use it for the sample videos |
+1. New space. Tell Claude: *"Plan a 3-day team offsite in Kumasi for 14 people, budget GH₵ 25,000."*
+2. The board fills while you watch (the frame shows which card Claude is on):
+   - sections Day 1, Day 2, Day 3, each with a sticky of what happens;
+   - a budget table in GH₵ with a total, where any line over budget turns red;
+   - a checklist with owners (a dropdown) and due dates, where anything late shows in orange.
+3. What it doesn't know, it asks in the Questions panel with its guess: *"Hotel or guesthouse? I'll go with hotel."*
+   It keeps going on the guess; you change it with one click.
+4. Paste three venue links: each becomes a clean, readable card. Claude puts them in a comparison table and draws an
+   arrow from the winner to Day 1.
+5. Select the budget, then Make a chart. "Walk me through the total": Claude lights up the cells one step at a time.
+6. Put "Book the bus" on the shelf until Friday: it comes back to the board on Friday.
 
-The strongest one to borrow is the **"what do you want to make?" start**: a + box (and a first-run screen) that offers
-the samples by name ("Prep a meeting", "Review a design", "Hunt a bug overnight") instead of a blank board.
+**The wow:** thirty seconds from a sentence to a plan you can click on.
+**Video:** blank board → the sentence → cards appear one after another → answer a question → chart → *"Plan anything."*
+**(new)** "Set up a space for…" in the + box, so this starts without opening a chat.
 
-## The plan
+### 2. Stop babysitting the terminal
 
-1. **Pick three samples together** (suggestion: 1, 2 and 3: your own work, a front-end friend, a back-end friend).
-2. **Look at real work first.** Ask two or three people (Ann-Vanessa, Gracia, one front-end person) to show what they
-   did yesterday; write down where they switched windows, copied things around, or waited on Claude. Each sample must
-   fix one of those moments, or it goes.
-3. **Build each sample as a space you can add**: "New space from a sample" in the space menu, with made-up data and its
-   "say this to Claude" note. Only the features a sample needs get built.
-4. **A 60 to 90 second video per sample** (the video skill, made-up data): the before (five windows), the after (one
-   board).
-5. **Put them where people look**: the + box and first run, the README, #side-projects, and a post.
-6. **Check it worked**: ask the testers who installed (W1 to W3) which sample they opened and whether they kept using
-   it; Cockpit's own counts show which samples get added.
+**Who:** developers giving Claude Code real work.
+**The pain:** you either watch a terminal for an hour, or come back to find Claude stopped at a question twenty
+minutes ago. And what each chat made is scattered.
 
-## Questions for you
+1. Start the task in Claude Code. Claude puts its plan on the board as a table with a *Do it* column. You untick
+   step 4 and add a row; it follows the table.
+2. You go into a meeting. Claude hits a decision, asks in the Questions panel with its guess, and **doesn't stop**.
+3. Back after the meeting: the panel slides in with two questions. Enter keeps the guess, or type over it; your
+   answer reaches Claude at once.
+4. Claude shows a before/after of the file it changed, side by side. You comment on the card *"call it retryAfter"*;
+   the comment wakes Claude and it renames it.
+5. It wants to delete eight old files: the Allow box lists them, one Allow.
+6. Outputs shows what every chat made today, across projects. The commands it wants you to run are in Snippets, ready
+   to copy (any secret hidden).
 
-- Which three samples first? Are there kinds of work you see around you that this list misses?
-- Whose work could we watch for an hour (step 2)?
-- Should "New space from a sample" be the first thing a new install shows?
+**The wow:** you came back to decisions and results, not scrollback.
+**Video:** terminal + board side by side → plan table → clock jumps ahead → questions slide in → answer → comment →
+Claude fixes it → *"Claude doesn't wait for you."*
+**(new)** Claude lanes (see the feature ideas below) would let the plan table itself hand out the work.
+
+### 3. The night shift
+
+**Who:** anyone with an agent on a server (Mira, Claude on the VPS).
+**The pain:** your AI only works while you're watching it.
+
+1. 11 pm, to Mira: *"Compare the three CRMs we shortlisted: price per seat, limits, what people complain about. Put it
+   on the board."*
+2. Go to bed.
+3. 7 am: open the cloud space. A comparison table (cheapest highlighted), a summary note, the sources as cards, and a
+   note headed *"Questions for you"*.
+4. Answer by editing the note or a cell; it syncs back, and Mira picks it up next time.
+
+**The wow:** the board filled itself overnight.
+**Video:** dark room, message to Mira → time-lapse of the night → morning, open the space → the cards are there →
+*"I went to bed. My AI didn't."*
+**(new)** Questions and comments both ways in the cloud space (this evening's work) make the morning reply native.
+
+### 4. Twelve tabs into one briefing
+
+**Who:** analysts, students, product people, anyone researching.
+
+1. Paste twelve links on the board: each becomes a clean article card, without ads or pop-ups. (Ctrl+Shift+V sends one
+   to Later instead.)
+2. Select them all: *"Group these, and tell me where they agree and where they don't."*
+3. Claude makes a section per theme and moves the cards into them. It draws arrows between the cards labelled
+   *contradicts* and *builds on*, and writes a synthesis note.
+4. Fold the sections you're done with. Later keeps the ones worth a proper read (To check, Reading, Done).
+
+**The wow:** the arrows. You see the argument, not a list.
+**Video:** a browser with twelve tabs → paste → cards land → Claude sorts them → arrows draw → *"Read the argument, not
+the tabs."*
+
+### 5. The incident war room
+
+**Who:** back-end, platform and data engineers on call (a failed pipeline counts).
+
+1. The alert fires. Copy the log files in Explorer, paste them into a new space called *"Incident 30 Nov"*.
+2. Claude reads them and builds a timeline table (time, what happened, where) and a hypotheses table with a
+   *ruled out* checkbox.
+3. For each hypothesis it leaves the command to check it in Snippets. You run them and paste the output back.
+4. It draws arrows from each piece of evidence to the hypothesis it supports, and ticks off the ones the evidence kills.
+5. Fixed: Claude writes the post-mortem from the board. The space **is** the record.
+
+**The wow:** the post-mortem writes itself from what's on the board.
+**Video:** red alert → logs pasted → timeline fills → hypotheses ruled out one by one → *"Debug on a board, not in
+your head."*
+
+### 6. Design review, with marks
+
+**Who:** front-end developers and designers.
+
+1. Screenshot the build (Win+Shift+S) and paste it; paste the design export too. Select both, press Space: side by
+   side.
+2. *"What's off?"* Claude draws boxes and arrows on your screenshot (the spacing, the colour, the cut-off label) and
+   makes a fix list with a severity dropdown.
+3. Tick the fixes to do. Claude Code fixes them; the new screenshot goes next to the old one.
+
+**The wow:** Claude circling the bug on your own screenshot.
+**Video:** design vs build → marks appear on the screenshot → fixes ticked → after shot → *"Review with your eyes."*
+
+### 7. The meeting cockpit
+
+**Who:** whoever runs the meeting.
+
+1. Before: Claude turns the tracker export into an agenda table by team and a *"to settle"* list. The space goes on the
+   shelf until the meeting day and comes back that morning.
+2. During: share your screen and press H on your private cards (they blur). Focus on the agenda. Jot decisions on a
+   sticky as people talk.
+3. After: Claude turns the jots into an action table (owner, due date, status) and leaves the follow-up message in
+   Snippets, ready to paste into Slack.
+
+**The wow:** the follow-up is ready before the call ends, and nobody saw your private notes.
+**Video:** the screen share with blurred cards → ticks during the call → action table → *"Leave the meeting with the
+follow-up done."*
+**(new)** The meeting's transcript comes in by itself (from Granola or Claude's meeting notes) and becomes the decisions
+table.
+
+### 8. "What is this file asking of me?"
+
+**Who:** anyone handed a contract, a 40-slide deck or a 12-sheet workbook.
+
+1. Right-click the file > Send to > Cockpit (or copy it and paste). Decks show their real slides, workbooks their
+   sheets, and Word documents render as pages.
+2. *"What do I have to do, and by when?"* Claude makes a table of what's asked of you with due dates (late ones in
+   orange), a short summary sticky, and a note on the clauses to look at twice.
+3. Put each item on the shelf until a week before its date.
+
+**The wow:** a scary file becomes a to-do list with dates.
+
+### 9. Learn anything
+
+**Who:** students, and anyone learning on the job.
+
+1. *"Teach me how DNS works"* (or IFRS 16, or the Spanish past tense).
+2. Claude builds a concept table and walks you through it one step at a time, and draws the idea as cards and arrows.
+3. Quiz time: it asks in the Questions panel with choices. Your answers go into a score table, and the weak spots get
+   highlighted.
+4. Ctrl+D on any word for its meaning (Dictionary); J for today's journal page: what you learned.
+
+**The wow:** the walk-through lighting up one step at a time.
+
+### 10. Your day in one keystroke
+
+**Who:** everyone, once they're hooked.
+
+1. Ctrl+Alt+K from anywhere: Cockpit is up.
+2. Morning: Today's tasks (Todoist or Cockpit's own), the cards whose shelf day is today, Later's *to check*.
+3. All day: Send to any file, paste any link, keep what you paste often in Snippets, Q then 1 to 9 for your pinned
+   things.
+4. Evening: J for the journal; Claude can add a line from what your chats made today.
+
+### 11. Claude draws your codebase
+
+**Who:** new joiners, and anyone inheriting a project.
+
+1. *"Explain this repo."* Claude builds a map: the folder as a card, a section per module with a note on what it does,
+   arrows for how data flows, and a table of what to read first.
+2. Ask about any card; comment on one to have it explain more.
+3. The space is the onboarding: share it instead of a wiki page.
+
+**The wow:** a diagram of your own code, drawn in front of you.
+**(new)** A tour mode to step through it (see below).
+
+---
+
+## Outside the box: quick, fun, shareable
+
+| Idea | How | Why it works on video |
+|------|-----|-----------------------|
+| Tabletop game night | The map as a picture you draw on, characters as stickies; Claude is the game master and asks *"fight or talk?"* in the Questions panel | Nobody expects it; the panel becomes the game |
+| Trip planner | Places to stay as link cards, two side by side, a section per day, the visa reminder on the shelf | Pretty, and everyone travels |
+| Job hunt | Applications table (status dropdown, interview dates going orange), a CV tailored per job, cover-letter paragraphs in Snippets | Very relatable |
+| Interview practice | Claude interviews you through the Questions panel and scores you in a table | Interactive |
+| Wedding or event | Budget in GH₵ with a chart, guest table, seating drawn as boxes | Local and warm |
+| Home admin | Bills on the shelf until they're due, receipts pasted as pictures, a monthly chart | Everyday pain |
+| Video planning | A storyboard of screenshots joined by arrows, a shot list with ticks, script notes | We'd use it for these very videos |
+| Phone to board | Tell Mira *"put this on my board"* wherever you talk to her; it's there when you sit down | Feels like magic |
+| Fitness log | Workouts with dates, a progress chart, Claude adjusting next week | Simple and visual |
+
+---
+
+## Features these reveal (ranked by how many videos they unlock)
+
+| # | Feature | What it is | Unlocks |
+|---|---------|------------|---------|
+| 1 | **Set up a space** | "Set up a space for…" in the + box, plus ready-made sample spaces | 1, every sample, first run |
+| 2 | **Tour mode** | Step through cards in the order the arrows give, full screen, with Claude's notes as captions | 4, 7, 9, 11, onboarding, our own videos |
+| 3 | **Claude lanes** | Sections that hand cards to a listening Claude: drop a card in *"Claude: do this"* and it comes back in *"Review"* with the result | 2, 5: a to-do board that does the work |
+| 4 | **Cloud both ways** | Comments and questions between you and the VPS agents (tonight) | 3 |
+| 5 | **Share a space** | A read-only link or PDF of a space, so others see your board without installing | Every video can end with "here's the board" |
+| 6 | **Morning briefing** | A card saying what changed since yesterday: new cards, what chats made, what came from the cloud | 3, 10 |
+| 7 | **Meeting in** | A meeting transcript becomes the decisions and actions table | 7 |
+| 8 | **Timer card** | For talks, focus sprints and quizzes | 7, 9 |
+| 9 | **Live cards** | A pull request or CI status, or a number Claude keeps current | 2, 5 |
+
+---
+
+## How we'd make the videos
+
+- 60 to 90 seconds each, **made-up data only**.
+- One hook line; the "before" in five seconds (tabs, terminal, Excel); the board doing it; one wow moment; an end card
+  with the install line.
+- Recorded with the video skill: clean footage, then captions and titles.
+- **First three:** 1, *One sentence, a whole board* (broadest appeal, an instant wow); 2, *Stop babysitting the
+  terminal* (developers; only Cockpit does it); 4, *Twelve tabs into one briefing* (everyone researches). Then 3, *The
+  night shift*, once the cloud space talks both ways.
+
+## For you
+
+- Which of these do you already do? Those make the most honest videos.
+- Pick three to record first, and I'll write each one shot by shot, with the exact things to say to Claude.
+- Which feature idea excites you most?
