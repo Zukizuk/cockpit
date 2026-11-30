@@ -489,7 +489,7 @@ function ItemPage({ id }: { id: string }) {
           <IconButton key={a.label} icon={a.icon} label={a.label} onClick={a.run} />
         ))}
       </Bar>
-      <div className={cn('reader-body', ['pdf', 'html'].includes(e.format) && 'tall')}>
+      <div className={cn('reader-body', ['pdf', 'html', 'slides'].includes(e.format) && 'tall')}>
         {e.kind === 'link' && e.format === 'article' && (
           <>
             <h1 className="reader-title">{e.title}</h1>

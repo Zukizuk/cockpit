@@ -979,6 +979,17 @@ test('office: Word, Excel and PowerPoint previews', async () => {
   assert.match((await readOffice(shown.addShown({ path: path.join(dir, 'broken.docx') }))).previewError, /Couldn't preview/)
 })
 
+test('slides as they look: with neither PowerPoint nor LibreOffice there is no PDF, and the reason says Text has it', async () => {
+  const { slidesPdf, keptPdf } = await import('../server/lib/slides-pdf.js')
+  const JSZip = (await import('jszip')).default
+  const deck = path.join(T, 'deck.pptx')
+  const zip = new JSZip()
+  zip.file('ppt/slides/slide1.xml', '<p:sld><a:p><a:r><a:t>Only text</a:t></a:r></a:p></p:sld>')
+  fs.writeFileSync(deck, await zip.generateAsync({ type: 'nodebuffer' }))
+  assert.equal(keptPdf(deck), null, 'nothing kept yet')
+  await assert.rejects(slidesPdf(deck, { use: [] }), /needs PowerPoint or LibreOffice.*under Text/)
+})
+
 test('shown: the same file shown again is the same item, brought back if removed', () => {
   const f = path.join(T, 'again.md')
   fs.writeFileSync(f, '# Again\n')

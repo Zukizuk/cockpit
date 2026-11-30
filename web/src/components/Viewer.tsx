@@ -350,7 +350,7 @@ const SheetTable = memo(function SheetTable({
   )
 })
 
-function SlidesView({ slides }: { slides: NonNullable<ShownRead['slides']> }) {
+function SlidesText({ slides }: { slides: NonNullable<ShownRead['slides']> }) {
   if (!slides.length) return <p className="text-muted-foreground">No slides with text.</p>
   return (
     <div className="grid gap-3">
@@ -371,7 +371,54 @@ function SlidesView({ slides }: { slides: NonNullable<ShownRead['slides']> }) {
           )}
         </section>
       ))}
-      <p className="text-[12.5px] text-muted-foreground">The text of each slide. Open it in PowerPoint for the design.</p>
+      <p className="text-[12.5px] text-muted-foreground">The text of each slide.</p>
+    </div>
+  )
+}
+
+/**
+ * A deck as it looks (its PDF, made by PowerPoint or LibreOffice the first time and kept), with its text a click away.
+ * Without either program, or if making it fails, it stays on the text and says why.
+ */
+function SlidesView({ id, v, slides }: { id: string; v: number; slides: NonNullable<ShownRead['slides']> }) {
+  const [mode, setMode] = useState<'slides' | 'text'>('slides')
+  const [state, setState] = useState<{ busy?: boolean; ready?: boolean; error?: string }>({ busy: true })
+  useEffect(() => {
+    let live = true
+    setState({ busy: true })
+    post(`/api/shown/${id}/slides`, {}).then(
+      () => live && setState({ ready: true }),
+      (e: Error) => {
+        if (!live) return
+        setState({ error: e.message })
+        setMode('text')
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [id, v])
+  return (
+    <div className="slides-view">
+      <div className="slides-switch" role="tablist" aria-label="Show the deck">
+        {(['slides', 'text'] as const).map(m => (
+          <button key={m} type="button" role="tab" aria-selected={mode === m} className={cn(mode === m && 'on')} onClick={() => setMode(m)}>
+            {m === 'slides' ? 'Slides' : 'Text'}
+          </button>
+        ))}
+      </div>
+      {mode === 'text' ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {state.error && <p className="mb-3 text-[12.5px] text-muted-foreground">{state.error}</p>}
+          <SlidesText slides={slides} />
+        </div>
+      ) : state.ready ? (
+        <iframe className="frame" src={`/api/shown/${id}/slides.pdf?v=${Math.round(v)}#navpanes=0&view=FitH`} title="Slides" />
+      ) : state.error ? (
+        <p className="text-[13px] text-muted-foreground">{state.error}</p>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">Making the slides… a few seconds the first time.</p>
+      )}
     </div>
   )
 }
@@ -483,7 +530,7 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
     case 'sheet':
       return <SheetView read={read} />
     case 'slides':
-      return <SlidesView slides={read.slides || []} />
+      return <SlidesView id={e.id} v={read.mtime || 0} slides={read.slides || []} />
     case 'compare':
       return <CompareView before={text} after={read.text2 ?? ''} leftName={basename(e.path)} rightName={basename(e.path2 || '')} />
     case 'markdown':

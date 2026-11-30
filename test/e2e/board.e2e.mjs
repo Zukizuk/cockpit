@@ -75,7 +75,8 @@ before(async () => {
   if (!fs.existsSync(path.join(root, 'web', 'dist', 'index.html'))) throw new Error('Build the web app first: npm run build')
   seed()
   server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
-    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port) },
+    // (no PowerPoint or LibreOffice for decks: the same on every computer; a deck shows its text)
+    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none' },
     stdio: 'ignore',
   })
   // (30 s: a busy PC, or one just done building, can take a while to start it)
@@ -2391,4 +2392,26 @@ test('the cloud space: a note Mira made there comes in unselected, with no curso
   assert.deepEqual([now.text, now.by, now.rev], ['Mira test, 30 Nov', 'Mira', 1], 'as she wrote it')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
+})
+
+test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its slides, it says why and shows the text', async () => {
+  const JSZip = (await import('jszip')).default
+  const zip = new JSZip()
+  zip.file('ppt/slides/slide1.xml', '<p:sld><a:p><a:r><a:t>Quarter review</a:t></a:r></a:p><a:p><a:r><a:t>Revenue up</a:t></a:r></a:p></p:sld>')
+  const deck = path.join(T, 'Quarter review.pptx')
+  fs.writeFileSync(deck, await zip.generateAsync({ type: 'nodebuffer' }))
+  await clearSelection()
+  const shown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [deck] }] })
+  assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
+  const card = page.locator('.react-flow__node', { hasText: 'Quarter review.pptx' }).first()
+  await card.getByRole('tab', { name: 'Slides' }).waitFor({ timeout: 10000 })
+  await card.getByText('needs PowerPoint or LibreOffice').waitFor({ timeout: 10000 })
+  assert.equal(await card.getByRole('tab', { name: 'Text' }).getAttribute('aria-selected'), 'true', 'on the text')
+  await card.getByText('Revenue up').waitFor()
+  // Slides again: still the reason, not an empty frame
+  await card.getByRole('tab', { name: 'Slides' }).click()
+  await card.getByText('needs PowerPoint or LibreOffice').waitFor()
+  assert.equal(await card.locator('iframe').count(), 0)
+  await card.click({ button: 'right', position: { x: 60, y: 14 } })
+  await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 })

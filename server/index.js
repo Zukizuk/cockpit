@@ -22,6 +22,7 @@ import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
 import * as cloud from './lib/cloud.js'
+import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleFence } from './lib/claude-link.js'
@@ -518,7 +519,7 @@ async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1) // after "api"
   const [area, a, b, ...rest] = parts
   const method = req.method || 'GET'
-  const looseRead = area === 'shown' && b === 'files' && (method === 'GET' || method === 'HEAD')
+  const looseRead = area === 'shown' && (b === 'files' || b === 'slides.pdf') && (method === 'GET' || method === 'HEAD')
   const refused = checkApiRequest(req, PORT, { looseRead })
   if (refused) return json(res, 403, { error: `Refused (${refused})` })
   const cfg = loadConfig()
@@ -710,6 +711,19 @@ async function api(req, res, url) {
       return json(res, 200, e)
     }
     if (a && b === 'meta' && method === 'GET') return json(res, 200, shown.entryState(shown.getShown(a)))
+    // a deck as it looks: POST makes its PDF (seconds, the first time), GET serves the kept one (in the viewer's frame)
+    if (a && b === 'slides' && method === 'POST') {
+      const entry = shown.getShown(a)
+      if (entry?.format !== 'slides' || !entry.path) throw new UserError('Not a PowerPoint deck')
+      await slidesPdf(entry.path)
+      return json(res, 200, { ok: true })
+    }
+    if (a && b === 'slides.pdf') {
+      const entry = shown.getShown(a)
+      const kept = entry?.format === 'slides' && entry.path ? keptPdf(entry.path) : null
+      if (!kept) return json(res, 404, { error: 'Not made yet' })
+      return sendFile(req, res, kept, { 'Content-Type': 'application/pdf' })
+    }
     if (a && b === 'files') {
       const entry = shown.getShown(a)
       const file = shown.resolveShownFile(entry, rest.join('/'))
