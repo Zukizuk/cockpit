@@ -1023,7 +1023,7 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
   // Esc leaves the note, which stays selected
   await page.keyboard.press('Escape')
   await until(() => page.evaluate(id => document.querySelector(`.react-flow__node[data-id="${id}"]`)?.classList.contains('selected') && document.activeElement === document.body, sticky.id))
-  await page.keyboard.press('x')
+  await page.keyboard.press('Backspace')
   const gone = async () => !(await api('/api/board')).cards.some(c => c.id === sticky.id)
   if (process.platform === 'darwin') assert.ok(await until(gone), 'Backspace took it off')
   else {
