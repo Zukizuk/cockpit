@@ -2370,3 +2370,25 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test('the cloud space: a note Mira made there comes in unselected, with no cursor in it, and stays as she wrote it', async () => {
+  const file = path.join(data, 'cloud', 'standin', 'space.json')
+  const db = JSON.parse(fs.readFileSync(file, 'utf8'))
+  db.notes.nmira = { id: 'nmira', rev: 1, updated: new Date().toISOString(), by: 'Mira', text: 'Mira test, 30 Nov' }
+  fs.writeFileSync(file, JSON.stringify(db))
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
+  const card = page.locator('.react-flow__node-note', { hasText: 'Mira test, 30 Nov' })
+  assert.ok(await until(async () => (await card.count()) === 1, 15000), 'it came in')
+  await page.waitForTimeout(500)
+  assert.ok(!(await card.evaluate(el => el.classList.contains('selected') || el.contains(document.activeElement))), 'not selected, no cursor in it')
+  // a key pressed meanwhile (here a Backspace) goes nowhere near it
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(3500)
+  await page.locator('.space-switch').click()
+  await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
+  await page.waitForTimeout(2500)
+  const now = JSON.parse(fs.readFileSync(file, 'utf8')).notes.nmira
+  assert.deepEqual([now.text, now.by, now.rev], ['Mira test, 30 Nov', 'Mira', 1], 'as she wrote it')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

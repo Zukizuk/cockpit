@@ -111,3 +111,16 @@ test('cloud: where cards lie goes up when moved here, and comes down when moved 
   await cloud.sync(cfg, r.cards.map(c => node(c.id ?? `x-${c.cloud}`, c.type, c.ref, c.x, c.y)))
   assert.equal(there().layout.rev, rev, 'an unchanged board sends nothing')
 })
+
+test('cloud: a note emptied here never blanks it there; its text comes back', async () => {
+  const words = 'Keep me\n\nwords from the VPS\n'
+  write('stickies/keep.md', words)
+  await cloud.sync(cfg, [node('k1', 'note', 'stickies/keep.md')])
+  const id = there().notes.find(n => n.text.startsWith('Keep me')).id
+  write('stickies/keep.md', '')
+  await cloud.sync(cfg, [node('k1', 'note', 'stickies/keep.md')])
+  const n = there().notes.find(x => x.id === id)
+  assert.equal(n.text, words, 'still whole there')
+  assert.equal(n.rev, 1, 'never saved blank')
+  assert.equal(read('stickies/keep.md'), words, 'and back here')
+})

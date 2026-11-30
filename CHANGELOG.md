@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- The cloud space: a card that comes in from the VPS arrives quietly, not selected and without the cursor in it, so a key pressed at that moment can't empty it. And a note emptied here never blanks it on the VPS: its text there is put back here.
+
 ## 30 November 2026 (version 0.2.36)
 
 **Improved**

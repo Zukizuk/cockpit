@@ -105,7 +105,7 @@ export function CloudSync() {
         changed = true
       } else if (c.ref && !rf.getNodes().some(n => n.type === c.type && n.data.ref === c.ref)) {
         // (at: the card's top middle)
-        b.addCard(c.type, c.ref, { at: { x: c.x + c.w / 2, y: c.y + 20 }, size: { w: c.w, h: c.h }, quiet: true })
+        b.addCard(c.type, c.ref, { at: { x: c.x + c.w / 2, y: c.y + 20 }, size: { w: c.w, h: c.h }, quiet: true, background: true })
         changed = true
       }
     }

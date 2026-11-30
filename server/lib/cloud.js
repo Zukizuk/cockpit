@@ -259,6 +259,13 @@ async function syncWith(cfg, s, nodes, call) {
       const id = byPath.get(n.ref)
       const was = id && items[id]
       if (was && rNotes.has(id) && hash(text) === was.hash) continue
+      // emptied here while it has words there: never sent up blank (a stray key, a card not loaded yet); theirs is put back
+      if (was && !text.trim() && rNotes.get(id)?.text?.trim()) {
+        const theirs = rNotes.get(id)
+        writeNoteHere(cfg, n.ref, theirs.text)
+        items[id] = { ...was, rev: theirs.rev, hash: hash(theirs.text) }
+        continue
+      }
       const [r] = await save([{ kind: 'note', ...(was ? { id, rev: was.rev } : {}), text, ...(n.color ? { color: n.color } : {}) }])
       if (r?.status === 200) {
         items[r.item.id] = { kind: 'note', path: n.ref, rev: r.item.rev, hash: hash(text) }
