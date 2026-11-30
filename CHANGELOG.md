@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Not released yet
+## 30 November 2026 (version 0.2.46)
 
 **Improved**
 - An Allow from an agent has a second button, Allow for a minute: an agent changing cards one at a time asks once, not once a card. Agents are also told to send several changes in one go, for one Allow all.
