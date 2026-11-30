@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Tables: a highlight can colour the whole row, not only the cell (tick Whole row in Format this column), so a Status column can colour each row by its status. Claude can set it too.
+
 ## 30 November 2026 (version 0.2.40)
 
 **New**

@@ -11,6 +11,7 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
   const [when, setWhen] = useState<When>(type === 'date' ? 'overdue' : type === 'checkbox' ? 'ticked' : type === 'number' || type === 'currency' ? 'above' : 'equals')
   const [value, setValue] = useState('')
   const [shade, setShade] = useState<Shade>('red')
+  const [wholeRow, setWholeRow] = useState(false)
   const needsValue = !!WHENS.find(w => w.when === when)?.value
   const setType = (t: ColumnType) => {
     const next: ColumnSetting = { ...s, type: t }
@@ -24,7 +25,7 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
   }
   const add = () => {
     if (needsValue && !value.trim()) return
-    onChange({ ...s, rules: [...(s.rules ?? []), { when, ...(needsValue ? { value: value.trim() } : {}), color: shade }] })
+    onChange({ ...s, rules: [...(s.rules ?? []), { when, ...(needsValue ? { value: value.trim() } : {}), color: shade, ...(wholeRow ? { row: true } : {}) }] })
     setValue('')
   }
   return (
@@ -71,7 +72,7 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
         </label>
       )}
 
-      <div className="col-panel-label">Highlight cells that…</div>
+      <div className="col-panel-label">Highlight cells (or their rows) that…</div>
       {!!s.rules?.length && (
         <ul className="col-rules">
           {s.rules.map((r, i) => (
@@ -105,6 +106,10 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
             <button key={c} type="button" role="radio" aria-checked={shade === c} aria-label={c} title={c} className={cn('col-swatch', `shade-${c}`, shade === c && 'is-on')} onClick={() => setShade(c)} />
           ))}
         </div>
+        <label className="col-row" title="Colour the whole row, not only this cell">
+          <input type="checkbox" checked={wholeRow} onChange={e => setWholeRow(e.target.checked)} />
+          Whole row
+        </label>
         <button type="submit" className="col-add" disabled={needsValue && !value.trim()}>
           <Plus className="size-3.5" strokeWidth={2} /> Add
         </button>

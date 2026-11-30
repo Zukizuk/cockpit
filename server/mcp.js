@@ -105,8 +105,9 @@ const BOARD_NOTE =
   "A table card's value has selection (\"B2:C4\") when the user has selected cells in it: when they say \"this\" or " +
   '"these", read() gives them under selected. setColumnType(column, type, options?) sets how a column shows (text, ' +
   'number, currency with options its sign "€" "$" "£" "GH₵", date, choice with options its choices, checkbox); the ' +
-  'cells stay plain for Excel. highlight(column, when, value?, color?) tints the cells that meet a rule (above, below, ' +
-  'equals, contains with a value; empty, overdue, ticked; red, orange, yellow, green or blue), clearHighlights(column?) ' +
+  'cells stay plain for Excel. highlight(column, when, value?, color?, row?) tints the cells that meet a rule (above, below, ' +
+  'equals, contains with a value; empty, overdue, ticked; red, orange, yellow, green or blue); row true tints the whole row ' +
+  'instead (a status column colouring each row by its status), clearHighlights(column?) ' +
   'takes them off; read() lists them under columns. walkThrough(steps) teaches: it lights cells on the board step by ' +
   'step, each step { cells: "B2" | ["B2", "C2"] | "B2:B7", say: "one or two sentences" }, the user pressing Next; ' +
   'each block in a step has its own colour, and a cell named in say ("B2 times C2 gives D2") is written in that ' +

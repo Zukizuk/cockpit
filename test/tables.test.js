@@ -66,3 +66,13 @@ test("tables: a column's settings move with it when columns go in or out", () =>
   assert.deepEqual(f.withSetting({ columns: [] }, 2, { type: 'checkbox' }).columns, [null, null, { type: 'checkbox' }])
   assert.deepEqual(f.withSetting(meta, 0, {}).columns[0], null, 'nothing set is nothing kept')
 })
+
+test('a whole-row rule colours the row its cell is in; a cell rule only the cell; the rule says so in words', () => {
+  const meta = { columns: [null, { rules: [{ when: 'equals', value: 'Picked', color: 'yellow', row: true }] }] }
+  const rows = [['Name', 'Status'], ['One', 'Picked'], ['Two', 'Idea']]
+  const today = '2026-11-30'
+  assert.equal(f.rowShadeFor(meta, c => rows[1][c], today), 'yellow')
+  assert.equal(f.rowShadeFor(meta, c => rows[2][c], today), undefined)
+  assert.equal(f.rowShadeFor({ columns: [null, { rules: [{ when: 'equals', value: 'Picked', color: 'yellow' }] }] }, c => rows[1][c], today), undefined, 'a cell rule leaves the row')
+  assert.equal(f.ruleText(meta.columns[1].rules[0]), 'is Picked (whole row)'.replace('is Picked', f.ruleText({ when: 'equals', value: 'Picked', color: 'yellow' })))
+})

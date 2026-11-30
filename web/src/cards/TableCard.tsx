@@ -17,7 +17,7 @@ import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
-import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
 import { newChart } from './ChartCard'
@@ -665,7 +665,9 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                         {row.map((v, c) => {
                           const setting = settingOf(meta, c)
                           // (a total row, =SUM over the column, is no item: the rules leave it out)
-                          const shade = r > 0 && !isTotalRow(row) ? shadeFor(setting, values ? values[r][c].value : v, today) : undefined
+                          const item = r > 0 && !isTotalRow(row)
+                          // its own rule first, else a whole-row rule the row meets in another column
+                          const shade = item ? (shadeFor(setting, values ? values[r][c].value : v, today) ?? rowShadeFor(meta, k => (values ? values[r][k].value : row[k]) ?? '', today)) : undefined
                           const g = guideAt(r, c)
                           const Icon = r === 0 && setting?.type && setting.type !== 'text' ? TYPE_ICON[setting.type] : null
                           return (

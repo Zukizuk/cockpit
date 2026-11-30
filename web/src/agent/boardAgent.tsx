@@ -320,7 +320,7 @@ export type TableChange = {
   removeRow?: unknown
   sortBy?: [column: unknown, desc: boolean]
   setType?: [column: unknown, type: unknown, options?: unknown]
-  highlight?: [column: unknown, when: unknown, value?: unknown, color?: unknown]
+  highlight?: [column: unknown, when: unknown, value?: unknown, color?: unknown, row?: unknown]
   clearHighlights?: [column?: unknown]
   guide?: unknown
   chart?: [range: unknown, kind?: unknown]
@@ -386,7 +386,7 @@ const cardPrimitive = definePrimitive({
       // a column's type: text, number, currency (options: the sign), date, choice (options: the choices), checkbox
       setColumnType: (column: unknown, type: unknown, options?: unknown) => track(call('onTable')({ setType: [column, type, options] })),
       // tint the cells of a column that meet a rule: above, below, equals, contains (with a value), empty, overdue, ticked
-      highlight: (column: unknown, when: unknown, value?: unknown, color?: unknown) => track(call('onTable')({ highlight: [column, when, value, color] })),
+      highlight: (column: unknown, when: unknown, value?: unknown, color?: unknown, row?: unknown) => track(call('onTable')({ highlight: [column, when, value, color, row] })),
       clearHighlights: (column?: unknown) => track(call('onTable')({ clearHighlights: [column] })),
       // walk the user through cells, step by step: [{ cells: "B2" | ["B2", "C2"] | "B2:B7", say: "…" }]
       walkThrough: (steps: unknown) => track(call('onTable')({ guide: steps })),
@@ -1177,10 +1177,13 @@ export function BoardAgent() {
       if (!when) throw new Error('A rule is above, below, equals or contains (with a value), or empty, overdue (a date before today) or ticked.')
       const value = words(ch.highlight[2])
       if (['above', 'below', 'equals', 'contains'].includes(when) && !value) throw new Error(`"${when}" needs a value to compare with.`)
-      const color = (SHADES as string[]).includes(words(ch.highlight[3]).toLowerCase()) ? (words(ch.highlight[3]).toLowerCase() as Shade) : 'red'
+      // the colour, and whether the whole row takes it ("row", true, or "yellow row")
+      const shadeWord = words(ch.highlight[3]).toLowerCase().replace(/(whole )?row/, '').trim()
+      const color = (SHADES as string[]).includes(shadeWord) ? (shadeWord as Shade) : 'red'
+      const wholeRow = ch.highlight[4] === true || /row/i.test(words(ch.highlight[4])) || /row/i.test(words(ch.highlight[3]))
       const was = settingOf(t.meta, c) ?? {}
-      meta = withSetting(t.meta, c, { ...was, rules: [...(was.rules ?? []), { when, ...(['above', 'below', 'equals', 'contains'].includes(when) ? { value } : {}), color }] })
-      done = `Claude highlighted cells in ${head[c]?.trim() || `column ${c + 1}`}`
+      meta = withSetting(t.meta, c, { ...was, rules: [...(was.rules ?? []), { when, ...(['above', 'below', 'equals', 'contains'].includes(when) ? { value } : {}), color, ...(wholeRow ? { row: true } : {}) }] })
+      done = `Claude highlighted ${wholeRow ? 'rows' : 'cells'} by ${head[c]?.trim() || `column ${c + 1}`}`
     } else if (ch.clearHighlights) {
       const given = ch.clearHighlights[0]
       const which = given === undefined || words(given) === '' ? head.map((_, i) => i) : [col(given)]

@@ -100,7 +100,7 @@ export function tidyMeta(meta) {
       const rules = (Array.isArray(c.rules) ? c.rules : [])
         .filter(r => r && WHEN.includes(r.when))
         .slice(0, 8)
-        .map(r => ({ when: r.when, ...(['above', 'below', 'equals', 'contains'].includes(r.when) ? { value: text(r.value) } : {}), color: SHADES.includes(r.color) ? r.color : 'red' }))
+        .map(r => ({ when: r.when, ...(['above', 'below', 'equals', 'contains'].includes(r.when) ? { value: text(r.value) } : {}), color: SHADES.includes(r.color) ? r.color : 'red', ...(r.row === true ? { row: true } : {}) }))
       if (rules.length) out.rules = rules
       return Object.keys(out).length ? out : null
     }),

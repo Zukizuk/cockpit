@@ -5,7 +5,8 @@
 export type ColumnType = 'text' | 'number' | 'currency' | 'date' | 'choice' | 'checkbox'
 export type When = 'above' | 'below' | 'equals' | 'contains' | 'empty' | 'overdue' | 'ticked'
 export type Shade = 'red' | 'orange' | 'yellow' | 'green' | 'blue'
-export type Rule = { when: When; value?: string; color: Shade }
+/** row: the whole row takes the colour when this column's cell meets the rule (not only the cell) */
+export type Rule = { when: When; value?: string; color: Shade; row?: boolean }
 export type ColumnSetting = { type?: ColumnType; symbol?: string; options?: string[]; rules?: Rule[] }
 export type TableMeta = { columns: (ColumnSetting | null)[] }
 
@@ -166,7 +167,17 @@ export function meets(rule: Rule, value: string, today: string): boolean {
 export const shadeFor = (set: ColumnSetting | null | undefined, value: string, today: string): Shade | undefined => set?.rules?.find(r => meets(r, value, today))?.color
 
 /** A rule in words, for the panel and for Claude: "above 100, red". */
-export const ruleText = (r: Rule) => `${WHENS.find(w => w.when === r.when)?.label ?? r.when}${r.value !== undefined && WHENS.find(w => w.when === r.when)?.value ? ` ${r.value}` : ''}`
+export const ruleText = (r: Rule) => `${WHENS.find(w => w.when === r.when)?.label ?? r.when}${r.value !== undefined && WHENS.find(w => w.when === r.when)?.value ? ` ${r.value}` : ''}${r.row ? ' (whole row)' : ''}`
+
+/** The colour a whole row takes: the first whole-row rule, in any column, that the row's cell there meets. */
+export function rowShadeFor(m: TableMeta | null | undefined, cellAt: (c: number) => string, today: string): Shade | undefined {
+  const columns = m?.columns ?? []
+  for (let c = 0; c < columns.length; c++) {
+    const hit = columns[c]?.rules?.find(r => r.row && meets(r, cellAt(c), today))
+    if (hit) return hit.color
+  }
+  return undefined
+}
 
 // ---- keeping the settings in step with the columns ------------------------------------------------------------
 
