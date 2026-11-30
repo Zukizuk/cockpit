@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Copy files in Explorer (Ctrl+C) or Finder (⌘C) and paste them on the board (Ctrl+V): each becomes a card of the real file, as if you'd pasted its path, and stays tied to it. Several at once work too. A file copied out of an app (an email attachment) has no place on disk, so Cockpit says so; a screenshot is kept as a picture, as before.
+
 ## 30 November 2026 (version 0.2.39)
 
 **New**

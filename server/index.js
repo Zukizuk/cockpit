@@ -23,6 +23,7 @@ import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
 import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
+import { clipboardFiles } from './lib/clipboard-files.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleFence } from './lib/claude-link.js'
@@ -528,6 +529,9 @@ async function api(req, res, url) {
   if (area === 'health') return json(res, 200, { ok: true, app: 'cockpit', version: VERSION, pid: process.pid, startedAt, windows: clients.size })
 
   // the + box's "Choose files…": the system Open dialog, for files with their real paths
+  // files copied in Explorer or Finder: where they are (the page pasting them only gets their names)
+  if (area === 'clipboard' && a === 'files' && method === 'GET') return json(res, 200, { paths: await clipboardFiles() })
+
   if (area === 'pick' && method === 'POST') {
     const r = await pickFiles()
     if (r.paths.length) counted('add.pick')

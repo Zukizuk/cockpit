@@ -323,10 +323,23 @@ function Canvas({ initial }: { initial: Board }) {
       // where the mouse is on the board (else the middle of the screen)
       const p = pointer.current
       const at = p && document.elementFromPoint(p.x, p.y)?.closest('.react-flow') ? rf.screenToFlowPosition(p) : undefined
-      const image = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile()
-      if (image) {
+      // files (copied in Explorer or Finder, or a screenshot): the page gets their bytes but not where they are, so the
+      // server reads the clipboard for their paths and each becomes a card of the real file, as a pasted path does.
+      // No paths: a screenshot or a copied image is kept as a picture; anything else can't be linked to a file
+      const items = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file')
+      if (items.length) {
         e.preventDefault()
-        board.showImage(image, at ? { at } : {})
+        const image = items.find(i => i.type.startsWith('image/'))?.getAsFile()
+        const asPicture = (): void =>
+          void (image ? board.showImage(image, at ? { at } : {}) : board.toast("That file came from an app, not a folder, so it can't be linked: save it somewhere, then copy it again"))
+        void get<{ paths: string[] }>('/api/clipboard/files').then(
+          async ({ paths }): Promise<void> => {
+            if (!paths.length) return asPicture()
+            for (const [i, path] of paths.entries()) await board.showItem({ path }, at ? { at: { x: at.x + i * 32, y: at.y + i * 32 } } : {})
+            if (paths.length > 1) board.toast(`${paths.length} files on the board`)
+          },
+          asPicture,
+        )
         return
       }
       const text = raw.trim().replace(/^"(.*)"$/, '$1')
