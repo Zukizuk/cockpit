@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 November 2026 (version 0.2.39)
 
 **New**
 - PowerPoint decks show their real slides, as they look in PowerPoint, with Text a click away (what Claude reads). The first time a deck is opened, PowerPoint (or LibreOffice, if there's no PowerPoint) quietly saves it as a PDF in the background, which takes a few seconds; after that it opens at once until the deck changes. A PowerPoint you already have open is left as it is. Without either, the deck shows its text and says why.
