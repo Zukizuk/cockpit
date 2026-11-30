@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Not released yet
+## 30 November 2026 (version 0.2.45)
 
 **Improved**
 - The chat: one chat, either agent. Pick Claude or Codex under the message box for each message; the one joining is told the conversation so far, and each keeps its own session. Pick the model too (Default is your own setting; Codex lists the models it offers).
