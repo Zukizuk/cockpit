@@ -48,7 +48,8 @@ test("claude: the native binary as it is; npm's launcher looked through to its c
   const prefix = path.join(T, 'npm2')
   const cmd = write(path.join(prefix, 'claude.cmd'), '@echo off')
   const js = write(path.join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'), '')
-  assert.equal(c.claudeExecutable([cmd]), path.join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'))
+  // (a Mac's temp folder is a link, /var to /private/var: the launcher is followed to where it really is)
+  assert.equal(c.claudeExecutable([cmd]), path.join(fs.realpathSync(prefix), 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'))
   assert.ok(fs.existsSync(js))
 })
 
