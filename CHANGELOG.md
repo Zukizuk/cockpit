@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 November 2026 (version 0.2.36)
 
 **Improved**
 - The cloud space syncs only when something is happening: when you open it, when you come back to Cockpit's window (if the last sync is over 5 minutes old), a moment after you change something there, and every 5 minutes for half an hour after a change, here or on the VPS. Left alone, it makes no calls. **Sync now with the VPS** is in the space menu.
