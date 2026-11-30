@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Cockpit for Mac, without cloning it: each release has a download for Apple silicon and one for Intel, with Cockpit's own Node inside. Paste one line in Terminal (`curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash`), or unzip the download and double-click Install.command. It puts Cockpit.app in your Applications folder, starts the server at login and offers to connect Claude Code.
+
 ## 30 November 2026 (version 0.2.37)
 
 **Fixed**

@@ -813,7 +813,14 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
             </Button>
           )}
         </div>
-        {!st.installed && (
+        {!st.installed && st.macApp && (
+          <p className="text-[12.5px] text-muted-foreground">
+            To update Cockpit on this Mac, paste the install line in Terminal again:{' '}
+            <code className="break-all">curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code>. Your notes
+            and board stay as they are.
+          </p>
+        )}
+        {!st.installed && !st.macApp && (
           <p className="text-[12.5px] text-muted-foreground">
             This copy runs from its code folder (a git clone), so it can't install updates itself. To update it, run <code>git pull</code> and{' '}
             <code>npm run build</code> there. A copy installed with Install.cmd installs them with one click.
