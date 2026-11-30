@@ -1023,7 +1023,7 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
   // Esc leaves the note, which stays selected
   await page.keyboard.press('Escape')
   await until(() => page.evaluate(id => document.querySelector(`.react-flow__node[data-id="${id}"]`)?.classList.contains('selected') && document.activeElement === document.body, sticky.id))
-  await page.keyboard.press('Backspace')
+  await page.keyboard.press('x')
   const gone = async () => !(await api('/api/board')).cards.some(c => c.id === sticky.id)
   if (process.platform === 'darwin') assert.ok(await until(gone), 'Backspace took it off')
   else {
@@ -2381,8 +2381,8 @@ test('the cloud space: a note Mira made there comes in unselected, with no curso
   assert.ok(await until(async () => (await card.count()) === 1, 15000), 'it came in')
   await page.waitForTimeout(500)
   assert.ok(!(await card.evaluate(el => el.classList.contains('selected') || el.contains(document.activeElement))), 'not selected, no cursor in it')
-  // a key pressed meanwhile (here a Backspace) goes nowhere near it
-  await page.keyboard.press('Backspace')
+  // a key pressed meanwhile (a letter: it would have gone into the note) goes nowhere near it
+  await page.keyboard.press('x')
   await page.waitForTimeout(3500)
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
