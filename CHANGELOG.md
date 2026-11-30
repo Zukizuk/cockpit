@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 November 2026 (version 0.2.41)
 
 **New**
 - Cockpit for Linux: the same one line as on a Mac (`curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash`) installs it for you alone, no sudo, with its own Node: in your app menu, a `cockpit` command, its server at login, and Send to Cockpit in Files. Each release has a download for x64 and arm64. On Linux, Choose files uses your desktop's file dialog, a command opens in your terminal, a file is shown in your file manager, and files copied in your file manager paste onto the board.
