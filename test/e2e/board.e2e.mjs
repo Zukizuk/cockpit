@@ -82,7 +82,8 @@ before(async () => {
   // (30 s: a busy PC, or one just done building, can take a while to start it)
   const up = await until(() => fetch(`${base}/api/health`).then(r => r.ok, () => false), 30000)
   assert.ok(up, 'the server started')
-  browser = inWebKit ? await webkit.launch() : await chromium.launch({ channel: 'msedge' })
+  // Edge on Windows and macOS; on Linux, Chrome (what GitHub's Ubuntu machines have); COCKPIT_E2E_CHANNEL picks another
+  browser = inWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.COCKPIT_E2E_CHANNEL || (process.platform === 'linux' ? 'chrome' : 'msedge') })
   page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
   // WebKit lets a page read the clipboard only after a click in it: there, what the board writes is kept to check
   if (inWebKit)

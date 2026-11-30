@@ -714,7 +714,7 @@ test('pinned: files, folders, links and notes; opened and counted; groups; never
   fs.writeFileSync(xlsx, 'x')
   const f = pinned.addPin({ path: `"${xlsx}"` })
   assert.deepEqual([f.kind, f.title, f.missing], ['file', 'Daily report.xlsx', false])
-  assert.equal(pinned.addPin({ path: xlsx.toUpperCase() }).already, true, 'file names ignore case, as on Windows and macOS')
+  assert.equal(pinned.addPin({ path: process.platform === 'linux' ? xlsx : xlsx.toUpperCase() }).already, true, 'file names ignore case, as on Windows and macOS')
   const d = pinned.addPin({ path: dir, group: 'Work' })
   assert.equal(d.kind, 'folder')
   const l = pinned.addPin({ url: 'https://example.com/forms/daily-check' })
@@ -995,7 +995,8 @@ test('shown: the same file shown again is the same item, brought back if removed
   fs.writeFileSync(f, '# Again\n')
   const first = shown.addShown({ path: f })
   shown.updateShown(first.id, { hidden: true, seen: true })
-  const second = shown.addShown({ path: f.toUpperCase(), from: 'Claude · hub' })
+  // (written in capitals where file names ignore case: Windows and macOS)
+  const second = shown.addShown({ path: process.platform === 'linux' ? f : f.toUpperCase(), from: 'Claude · hub' })
   assert.equal(second.id, first.id)
   assert.equal(second.hidden, false)
   assert.equal(second.seen, false)
@@ -1082,12 +1083,19 @@ test('runs off Windows: the login shell, Stop ends the whole tree, Terminal open
 
   // Terminal: a script that goes to the folder and runs it, then leaves a shell open; nothing to quote for AppleScript
   let launched = null
-  const r = runs.openInTerminal({ groupId: g.id, index: quoted }, { launch: (exe, args) => (launched = { exe, args }) })
+  const r = runs.openInTerminal({ groupId: g.id, index: quoted }, { launch: (exe, args) => (launched = { exe, args }), has: cmd => cmd === 'gnome-terminal' })
   assert.equal(r.ok, true)
-  assert.equal(launched.exe, '/usr/bin/open')
   const script = launched.args.at(-1)
-  assert.deepEqual(launched.args.slice(0, -1), ['-a', 'Terminal'])
-  assert.match(script, /\.command$/)
+  if (process.platform === 'darwin') {
+    assert.equal(launched.exe, '/usr/bin/open')
+    assert.deepEqual(launched.args.slice(0, -1), ['-a', 'Terminal'])
+    assert.match(script, /\.command$/)
+  } else {
+    // Linux: the desktop's terminal (here GNOME's) runs the script
+    assert.equal(launched.exe, 'gnome-terminal')
+    assert.deepEqual(launched.args.slice(0, -1), ['--'])
+    assert.match(script, /\.sh$/)
+  }
   assert.equal((fs.statSync(script).mode & 0o777).toString(8), '700')
   // run as Terminal would, less the shell it leaves open at the end: the command whole, in its folder
   // run as Terminal would, with nothing to type: the shell it leaves open ends at once. No rc files of the person
@@ -1100,7 +1108,7 @@ test('runs off Windows: the login shell, Stop ends the whole tree, Terminal open
 
   // Terminal not there: the script doesn't stay behind
   let failed
-  runs.openInTerminal({ groupId: g.id, index: quoted }, { launch: (exe, args, onError) => ((failed = args.at(-1)), onError()) })
+  runs.openInTerminal({ groupId: g.id, index: quoted }, { launch: (exe, args, onError) => ((failed = args.at(-1)), onError()), has: () => true })
   assert.equal(fs.existsSync(failed), false)
   fs.rmSync(script, { force: true })
 })
@@ -1791,9 +1799,25 @@ test('file picker: macOS opens osascript, parses paths with spaces/quotes/non-AS
   assert.equal(winCmd.opts.timeout, 30 * 60_000)
   assert.deepEqual(winRes, { paths: ['C:\\Users\\me\\file.txt'] })
 
-  // unsupported platform: clear error message
+  // Linux: GNOME's dialog (zenity), one path a line; Cancel is no paths
+  let linCmd = null
+  const linRes = await pickFiles({
+    platform: 'linux',
+    has: cmd => cmd === 'zenity',
+    run(cmd, args, opts, cb) {
+      linCmd = { cmd, args }
+      cb(null, '/home/me/a file.txt\n/home/me/b.md\n', '')
+    },
+  })
+  assert.equal(linCmd.cmd, 'zenity')
+  assert.ok(linCmd.args.includes('--multiple'))
+  assert.deepEqual(linRes, { paths: ['/home/me/a file.txt', '/home/me/b.md'] })
+  const linCancel = await pickFiles({ platform: 'linux', has: () => true, run: (cmd, args, opts, cb) => cb(Object.assign(new Error('cancel'), { code: 1 }), '', '') })
+  assert.deepEqual(linCancel, { paths: [] })
+
+  // no dialog to open (Linux with neither): clear error message
   await assert.rejects(
-    pickFiles({ platform: 'linux', run() {} }),
+    pickFiles({ platform: 'linux', has: () => false, run() {} }),
     /not available here; paste a path instead/,
   )
 })

@@ -1178,9 +1178,9 @@ export function BoardAgent() {
       const value = words(ch.highlight[2])
       if (['above', 'below', 'equals', 'contains'].includes(when) && !value) throw new Error(`"${when}" needs a value to compare with.`)
       // the colour, and whether the whole row takes it ("row", true, or "yellow row")
-      const shadeWord = words(ch.highlight[3]).toLowerCase().replace(/(whole )?row/, '').trim()
+      const shadeWord = words(ch.highlight[3]).toLowerCase().replace(/\b(whole )?row\b/, '').trim()
       const color = (SHADES as string[]).includes(shadeWord) ? (shadeWord as Shade) : 'red'
-      const wholeRow = ch.highlight[4] === true || /row/i.test(words(ch.highlight[4])) || /row/i.test(words(ch.highlight[3]))
+      const wholeRow = ch.highlight[4] === true || /row/i.test(words(ch.highlight[4])) || /\brow\b/i.test(words(ch.highlight[3]))
       const was = settingOf(t.meta, c) ?? {}
       meta = withSetting(t.meta, c, { ...was, rules: [...(was.rules ?? []), { when, ...(['above', 'below', 'equals', 'contains'].includes(when) ? { value } : {}), color, ...(wholeRow ? { row: true } : {}) }] })
       done = `Claude highlighted ${wholeRow ? 'rows' : 'cells'} by ${head[c]?.trim() || `column ${c + 1}`}`

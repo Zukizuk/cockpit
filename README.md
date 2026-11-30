@@ -71,6 +71,29 @@ the installer again with `--dir <folder>`). Closing Cockpit's window keeps the b
 <kbd>⌘</kbd> <kbd>Q</kbd> quits it. To update, run the same line again (Settings can't install updates on a Mac yet). To remove Cockpit, run
 `~/Applications/Cockpit.app/Contents/Resources/uninstall.sh` in Terminal; your notes and board are kept.
 
+### On Linux
+
+Open a terminal, paste the same line and press Enter.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash
+```
+
+It downloads the latest release for your computer (x64 or arm64), checks it against the checksum GitHub publishes,
+and installs Cockpit for you alone, no sudo needed, in `~/.local/share/cockpit`, with its own Node. It needs `curl`
+and `python3`, which most Linux systems have.
+
+Or by hand: download `Cockpit-<version>-linux-x64.tar.gz` (or `-linux-arm64`) from the
+[latest release](../../releases/latest), unpack it and run `Cockpit/install.sh`.
+
+Either way adds Cockpit to your app menu and a `cockpit` command, starts its server at login (a systemd user
+service, or your desktop's autostart), adds **Send to Cockpit** to the right-click menu in Files (under Scripts),
+and (if you use Claude Code) offers to connect the two. Cockpit opens in a window of its own when Edge, Chrome,
+Chromium or Brave is installed, otherwise in your default browser. Choose files uses your desktop's file dialog
+(zenity or kdialog), and pasting files copied in your file manager needs `wl-paste` (Wayland) or `xclip` (X11). To
+update, run the same line again. To remove Cockpit, run `~/.local/share/cockpit/uninstall.sh`; your notes and board
+are kept. There's no Ctrl+Alt+K on Linux yet: set a keyboard shortcut to `cockpit` in your desktop's settings.
+
 ## What it does
 
 - **Paste anything.** It lands where your mouse is: a link or an image becomes a card, a file path opens as one

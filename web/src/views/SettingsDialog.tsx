@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
-import { computer, mac, mod, shortcut, system } from '../platform'
+import { computer, linux, mac, mod, shortcut, system } from '../platform'
 
 const THEMES = [
   { value: 'system', label: `Like ${system}` },
@@ -584,7 +584,7 @@ function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
       <p className="text-[12px] text-muted-foreground">
         {fence === 'yes' ? 'The rules are in place. ' : cfg.agentFence !== false ? "The rules aren't there yet: Connect (under Claude Code) adds them. " : ''}
         They stop Claude Code's own file tools and the common shell commands.{' '}
-        {mac
+        {mac || linux
           ? 'A command that reads files another way still could.'
           : "On Windows, Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could."}{' '}
         It's a fence, not a lock.
@@ -813,14 +813,14 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
             </Button>
           )}
         </div>
-        {!st.installed && st.macApp && (
+        {!st.installed && (st.macApp || st.linuxApp) && (
           <p className="text-[12.5px] text-muted-foreground">
-            To update Cockpit on this Mac, paste the install line in Terminal again:{' '}
+            To update Cockpit on this {st.macApp ? 'Mac' : 'computer'}, paste the install line in Terminal again:{' '}
             <code className="break-all">curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code>. Your notes
             and board stay as they are.
           </p>
         )}
-        {!st.installed && !st.macApp && (
+        {!st.installed && !st.macApp && !st.linuxApp && (
           <p className="text-[12.5px] text-muted-foreground">
             This copy runs from its code folder (a git clone), so it can't install updates itself. To update it, run <code>git pull</code> and{' '}
             <code>npm run build</code> there. A copy installed with Install.cmd installs them with one click.

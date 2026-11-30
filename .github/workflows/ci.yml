@@ -21,6 +21,31 @@ jobs:
       - run: npm run build
       # the board in Edge (on every Windows runner): pasting, agents, sticky notes, menus
       - run: npm run test:e2e
+  # Linux (Ubuntu): the same, in the Chrome on every Ubuntu runner
+  check-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # built first: the Linux release test (test/linux-release.test.js) packages and installs the built app
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:e2e
+        env:
+          COCKPIT_E2E_SHOTS: e2e-shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-e2e-shots
+          path: e2e-shots/
+          if-no-files-found: ignore
+          retention-days: 7
   # macOS: the same, in the Edge on every macOS runner, then in WebKit
   check-macos:
     runs-on: macos-latest

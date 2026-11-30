@@ -1,5 +1,5 @@
 import type { Theme } from './theme'
-import { mac } from './platform'
+import { linux, mac } from './platform'
 // Talking to Cockpit's local server. Every change carries X-Cockpit: 1, which the server requires.
 
 export class ApiError extends Error {
@@ -330,6 +330,8 @@ export interface UpdateStatus {
   installed: boolean
   /** a Mac copy installed from a release: updated by running the install line again */
   macApp?: boolean
+  /** a Linux copy installed from a release: updated with the install line, like a Mac's */
+  linuxApp?: boolean
   enabled: boolean
   current: string
   latest: { version: string; page: string; zip: string; size: number; sha256: string } | null
@@ -345,12 +347,12 @@ export interface UpdateStatus {
 export type Editor = 'notepad' | 'vscode' | 'default'
 export const EDITORS: { value: Editor; label: string }[] = [
   // 'notepad' is TextEdit on a Mac
-  { value: 'notepad', label: mac ? 'TextEdit' : 'Notepad' },
+  { value: 'notepad', label: mac ? 'TextEdit' : linux ? 'Text Editor' : 'Notepad' },
   { value: 'vscode', label: 'VS Code' },
   { value: 'default', label: 'Default app' },
 ]
 /** The menu line for opening in the chosen editor. */
-export const editorLabel = (e: Editor) => (e === 'notepad' ? (mac ? 'Open in TextEdit' : 'Open in Notepad') : e === 'vscode' ? 'Open in VS Code' : 'Open in its own program')
+export const editorLabel = (e: Editor) => (e === 'notepad' ? (mac ? 'Open in TextEdit' : linux ? 'Open in Text Editor' : 'Open in Notepad') : e === 'vscode' ? 'Open in VS Code' : 'Open in its own program')
 
 export const openOutside = (body: { kind: 'shown' | 'note' | 'table' | 'project' | 'notes-folder' | 'output' | 'path'; id?: string; path?: string; index?: number | string; side?: 'left' | 'right'; how?: 'default' | 'reveal' | 'vscode' | 'notepad' | 'editor' }) =>
   post<{ ok: true }>('/api/open', body)

@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { HOME, UserError } from './config.js'
 import { getOutputs, outputItem } from './outputs.js'
 
@@ -157,6 +157,35 @@ function openInMacTerminal(sh, command, dir, launch) {
   launch('/usr/bin/open', ['-a', 'Terminal', file], () => fs.rmSync(file, { force: true }))
 }
 
+/** Whether a command is on the PATH (which terminal a Linux desktop has). */
+const onPath = cmd => spawnSync('sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0
+
+/** The terminals a Linux desktop may have, the system's default first, and how each is told to run a script. */
+const LINUX_TERMINALS = [
+  ['x-terminal-emulator', ['-e']],
+  ['gnome-terminal', ['--']],
+  ['konsole', ['-e']],
+  ['xfce4-terminal', ['-x']],
+  ['kitty', []],
+  ['alacritty', ['-e']],
+  ['xterm', ['-e']],
+]
+
+/**
+ * Linux: the same script as on a Mac (go to the folder, run the command in one interactive shell that stays open,
+ * remove itself), opened in the desktop's terminal.
+ */
+function openInLinuxTerminal(sh, command, dir, launch, has) {
+  if (sh === 'pwsh' && !PWSH) throw new UserError('PowerShell is not installed')
+  const term = LINUX_TERMINALS.find(([cmd]) => has(cmd))
+  if (!term) throw new UserError('No terminal found (gnome-terminal, konsole, xterm…); use Run instead')
+  const inner = sh === 'bash' ? [BASH, '-lic', `${command}; exec ${quote(BASH)} -l`] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
+  const file = path.join(os.tmpdir(), `cockpit-${crypto.randomBytes(6).toString('hex')}.sh`)
+  const lines = ['#!/bin/sh', 'rm -f -- "$0"', `cd ${quote(dir)} || exit 1`, `exec ${inner.map(quote).join(' ')}`, '']
+  fs.writeFileSync(file, lines.join('\n'), { mode: 0o700, flag: 'wx' })
+  launch(term[0], [...term[1], file], () => fs.rmSync(file, { force: true }))
+}
+
 const detachedLaunch = (exe, args, onError) => {
   const child = spawn(exe, args, { detached: true, stdio: 'ignore' })
   child.on('error', () => onError?.())
@@ -164,15 +193,18 @@ const detachedLaunch = (exe, args, onError) => {
   child.unref()
 }
 
-/** Opens the command in a Windows Terminal tab (Terminal on a Mac) in its folder, ready to run and to answer prompts. */
-export function openInTerminal({ groupId, index, shell, cwd }, { launch = detachedLaunch } = {}) {
+/** Opens the command in a Windows Terminal tab (Terminal on a Mac, the desktop's terminal on Linux) in its folder, ready to run and to answer prompts. */
+export function openInTerminal({ groupId, index, shell, cwd }, { launch = detachedLaunch, has = onPath } = {}) {
   const { command, cwd: dir } = commandFor(groupId, index, cwd)
   const sh = shell === 'bash' || shell === 'pwsh' ? shell : guessShell(command)
   if (mac) {
     openInMacTerminal(sh, command, dir, launch)
     return { ok: true, shell: sh }
   }
-  if (!win) throw new UserError('Opening a terminal works on Windows and macOS; use Run instead')
+  if (!win) {
+    openInLinuxTerminal(sh, command, dir, launch, has)
+    return { ok: true, shell: sh }
+  }
   const wt = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'wt.exe')
   const inner = sh === 'bash' ? [BASH, '-lc', `${command}; exec bash`] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
   // Windows Terminal splits its own command line at ';': escape them so the command arrives whole

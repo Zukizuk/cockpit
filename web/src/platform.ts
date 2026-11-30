@@ -3,15 +3,17 @@
 // platform is the computer's. Every shortcut already takes ⌘ wherever it takes Ctrl; only the words change here.
 
 export const mac = /^Mac/.test(navigator.platform)
+/** Linux (a Linux desktop, or WSL): its file manager is Files, its shortcuts are Windows' (Ctrl), and it has no Ctrl+Alt+K. */
+export const linux = !mac && /Linux/.test(navigator.platform)
 
 /** What shows a file in its folder. */
-export const fileManager = mac ? 'Finder' : 'Explorer'
+export const fileManager = mac ? 'Finder' : linux ? 'Files' : 'Explorer'
 /** The computer, as in "kept on this PC". */
-export const computer = mac ? 'Mac' : 'PC'
+export const computer = mac ? 'Mac' : linux ? 'computer' : 'PC'
 /** The system, as in the theme "Like Windows". */
-export const system = mac ? 'macOS' : 'Windows'
+export const system = mac ? 'macOS' : linux ? 'Linux' : 'Windows'
 /** Where "Open in a terminal" opens a command. */
-export const terminalApp = mac ? 'Terminal' : 'Windows Terminal'
+export const terminalApp = mac || linux ? 'Terminal' : 'Windows Terminal'
 /** The key held for shortcuts, as in "the Ctrl ones". */
 export const mod = mac ? '⌘' : 'Ctrl'
 

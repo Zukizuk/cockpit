@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
-import { mac, terminalApp } from '../platform'
+import { linux, mac, terminalApp } from '../platform'
 import { CardShell } from './CardShell'
 
 const secs = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`)
@@ -163,7 +163,7 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
               {run.truncated && '\n… output cut at 1 MB'}
             </pre>
           )}
-          {!run && <p className="text-[12px] text-muted-foreground">Runs in {tidyPath(cwd)} with {shell === 'pwsh' ? 'PowerShell' : mac ? 'your shell' : 'Git Bash'}. Nothing runs until you press Run.</p>}
+          {!run && <p className="text-[12px] text-muted-foreground">Runs in {tidyPath(cwd)} with {shell === 'pwsh' ? 'PowerShell' : mac || linux ? 'your shell' : 'Git Bash'}. Nothing runs until you press Run.</p>}
         </>
       )}
       {error && <p className="text-[13px] text-destructive">{error}</p>}

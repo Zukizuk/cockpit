@@ -48,7 +48,7 @@ function sofficePath() {
       ? [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'LibreOffice', 'program', 'soffice.exe'), path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'LibreOffice', 'program', 'soffice.exe')]
       : process.platform === 'darwin'
         ? ['/Applications/LibreOffice.app/Contents/MacOS/soffice']
-        : ['/usr/bin/soffice', '/usr/local/bin/soffice', '/snap/bin/libreoffice']
+        : ['/usr/bin/soffice', '/usr/local/bin/soffice', '/usr/bin/libreoffice', '/snap/bin/libreoffice', '/var/lib/flatpak/exports/bin/org.libreoffice.LibreOffice']
   return tries.find(exists) || null
 }
 

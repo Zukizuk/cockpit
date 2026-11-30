@@ -21,6 +21,11 @@ export const isInstalled = () => process.platform === 'win32' && fs.existsSync(p
 export const isMacApp = () =>
   process.platform === 'darwin' && APP_ROOT.endsWith(path.join('Contents', 'Resources', 'app')) && fs.existsSync(path.join(installDir(), 'runtime', 'node'))
 
+/** A Linux copy installed from a release (~/.local/share/cockpit: app, runtime/node, uninstall.sh). Updated by running
+ * the install line again, as on a Mac. */
+export const isLinuxApp = () =>
+  process.platform === 'linux' && fs.existsSync(path.join(installDir(), 'runtime', 'node')) && fs.existsSync(path.join(installDir(), 'uninstall.sh'))
+
 const CHECK_EVERY = 20 * 3600_000
 /** The one-off Task Scheduler task that runs an update's installer (install.ps1 -Update removes it). */
 export const UPDATE_TASK = 'Cockpit update'
@@ -72,6 +77,7 @@ export function status(cfg) {
   return {
     installed: isInstalled(),
     macApp: isMacApp(),
+    linuxApp: isLinuxApp(),
     enabled: cfg.updates !== false,
     current: VERSION,
     latest,

@@ -1,7 +1,10 @@
 // "Choose files…" in the + box: the system's own Open dialog, so a file chosen keeps its real path (a browser's file
 // picker only ever hands over the file's contents). The server is on the same machine, so it opens the dialog through
-// PowerShell on Windows or AppleScript on macOS and returns the paths picked. One dialog at a time.
-import { execFile } from 'node:child_process'
+// PowerShell on Windows, AppleScript on macOS, or zenity / kdialog on Linux, and returns the paths picked. One dialog at a time.
+import { execFile, spawnSync } from 'node:child_process'
+
+/** Whether a command is on the PATH (Linux: which dialog the desktop has). */
+const onPath = cmd => spawnSync('sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0
 
 const SCRIPT = String.raw`
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -45,13 +48,26 @@ export function isMacCancel(err, stderr) {
 let busy = false
 
 /** Opens the dialog and waits for it: { paths } (empty when it was cancelled), or { busy } if one is already open. */
-export function pickFiles({ platform = process.platform, run = execFile } = {}) {
-  if (platform !== 'win32' && platform !== 'darwin') {
+export function pickFiles({ platform = process.platform, run = execFile, has = onPath } = {}) {
+  // Linux: the desktop's own dialog, GNOME's (zenity) or KDE's (kdialog); one path a line
+  const linuxDialog = platform === 'linux' ? (has('zenity') ? 'zenity' : has('kdialog') ? 'kdialog' : null) : null
+  if (platform !== 'win32' && platform !== 'darwin' && !linuxDialog) {
     return Promise.reject(new Error('Choosing files is not available here; paste a path instead'))
   }
   if (busy) return Promise.resolve({ paths: [], busy: true })
   busy = true
   return new Promise((resolve, reject) => {
+    if (linuxDialog) {
+      const args = linuxDialog === 'zenity' ? ['--file-selection', '--multiple', '--separator=\n', '--title=Put on the board'] : ['--getopenfilename', process.env.HOME || '/', '--multiple', '--separate-output', '--title', 'Put on the board']
+      run(linuxDialog, args, EXEC_OPTS, (err, stdout) => {
+        busy = false
+        // Cancel closes it with 1 and nothing picked
+        if (err && err.code === 1) return resolve({ paths: [] })
+        if (err) return reject(new Error("Couldn't open the file picker"))
+        resolve({ paths: String(stdout || '').split('\n').map(s => s.trim()).filter(Boolean) })
+      })
+      return
+    }
     if (platform === 'darwin') {
       run('/usr/bin/osascript', ['-e', MAC_SCRIPT], EXEC_OPTS, (err, stdout, stderr) => {
         busy = false

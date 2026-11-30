@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { useBoard } from '../board'
 import { Kbd } from '@/components/ui/kbd'
-import { keyList, mac, mod, shortcut } from '../platform'
+import { keyList, linux, mac, mod, shortcut } from '../platform'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 type Key = { keys: string[]; what: string }
@@ -94,8 +94,8 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['Esc'], what: 'Close, leave a note, or deselect' },
       { keys: [','], what: 'Settings' },
       { keys: ['?'], what: 'This list' },
-      // Windows only so far: the Mac app has no such key yet
-      ...(mac ? [] : [{ keys: ['Ctrl', 'Alt', 'K'], what: 'Bring Cockpit up from anywhere in Windows' }]),
+      // Windows only so far: the Mac app and Linux have no such key yet
+      ...(mac || linux ? [] : [{ keys: ['Ctrl', 'Alt', 'K'], what: 'Bring Cockpit up from anywhere in Windows' }]),
     ],
   },
 ]

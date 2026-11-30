@@ -10,7 +10,7 @@ import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { get, post, put, track, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
-import { fileManager, mac } from './platform'
+import { fileManager, linux, mac } from './platform'
 import { useData, useEvent } from './lib'
 
 export const SIZES: Record<CardType, { w: number; h: number }> = {
@@ -1890,7 +1890,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const c = config.data
     if (!c?.repository) return toast('No project address to send feedback to')
     track('feedback.open')
-    const q = new URLSearchParams({ template: 'feedback.yml', version: c.version, windows: mac ? `macOS (Darwin ${c.windows})` : c.windows })
+    const q = new URLSearchParams({ template: 'feedback.yml', version: c.version, windows: mac ? `macOS (Darwin ${c.windows})` : linux ? `Linux ${c.windows}` : c.windows })
     openLink(`${c.repository}/issues/new?${q}`)
   }, [config.data, toast, openLink])
 

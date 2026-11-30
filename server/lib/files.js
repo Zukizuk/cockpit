@@ -149,7 +149,12 @@ export function openOutside(file, how) {
   } else if (process.platform === 'darwin') child = spawn('open', macOpenArgs(file, how), opts)
   else {
     if (how === 'vscode') child = spawn('code', [file], opts)
-    else child = spawn('xdg-open', [how === 'reveal' ? path.dirname(file) : file], opts)
+    // shown selected in the file manager (Files, Dolphin, Nemo… answer FileManager1 on the session bus); its folder if none does
+    else if (how === 'reveal') {
+      const uri = 'file://' + path.resolve(file).split('/').map(encodeURIComponent).join('/')
+      child = spawn('gdbus', ['call', '--session', '--dest', 'org.freedesktop.FileManager1', '--object-path', '/org/freedesktop/FileManager1', '--method', 'org.freedesktop.FileManager1.ShowItems', `['${uri}']`, ''], { stdio: 'ignore' })
+      child.on('exit', code => code && spawn('xdg-open', [path.dirname(file)], opts).on('error', () => {}).unref())
+    } else child = spawn('xdg-open', [file], opts)
   }
   child.on('error', () => {})
   child.unref()
