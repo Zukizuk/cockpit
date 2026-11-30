@@ -131,11 +131,13 @@ function Canvas({ initial }: { initial: Board }) {
       if (board.pickedDrawings.length && changes.some(c => c.type === 'select' && c.selected)) board.pickDrawings([])
       // a box dragged out on the board picks cards, not the sections they're in (a section is picked by its title)
       if (store.getState().userSelectionActive) changes = changes.filter(c => !(c.type === 'select' && c.selected && rf.getNode(c.id)?.type === 'section'))
-      // a card that got bigger (a table's new rows, a resize let go; not its first measuring): its section grows to hold it
+      // a card that got bigger (a table's new rows, a resize let go), or a card as tall as its content measured for the
+      // first time (made at a guess, drawn taller): its section grows to hold it, if it doesn't already
       const bigger = changes.flatMap(c => {
         if (c.type !== 'dimensions' || !c.dimensions || c.resizing) return []
-        const was = rf.getNode(c.id)?.measured
-        if (!was?.width || !was.height) return []
+        const n = rf.getNode(c.id)
+        const was = n?.measured
+        if (!was?.width || !was.height) return n && n.height === undefined && !n.hidden ? [c.id] : []
         return c.dimensions.width > was.width + 1 || c.dimensions.height > was.height + 1 ? [c.id] : []
       })
       onNodesChange(changes)

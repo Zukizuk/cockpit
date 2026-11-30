@@ -2304,6 +2304,20 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await page.waitForTimeout(400)
 })
 
+// the stand-in's file written whole, as the VPS gate writes it (a half-written one read by the stand-in mid-sync
+// would be another test)
+const writeWhole = (file, text) => {
+  fs.writeFileSync(file + '.test.tmp', text)
+  for (let i = 0; ; i++) {
+    try {
+      return fs.renameSync(file + '.test.tmp', file)
+    } catch (e) {
+      if (i > 20) throw e
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
+    }
+  }
+}
+
 test('the cloud space (an extra): connected, made from the space menu; a note made in it goes up, a table made there comes down, a move goes up', async () => {
   const standin = () => {
     try {
@@ -2331,7 +2345,7 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   const db = standin()
   db.tables.tvps = { id: 'tvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', title: 'From the VPS', rows: [['Item', 'Cost'], ['Venue', '1200']], meta: { columns: [] } }
   db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards, { id: 'tvps', type: 'table', x: 600, y: 80, w: 520, h: 320 }] }
-  fs.writeFileSync(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db))
+  writeWhole(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db))
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
@@ -2356,7 +2370,7 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   // made there while the space is open and idle: Sync now (the space menu) brings it
   const db2 = standin()
   db2.notes.nvps = { id: 'nvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', text: 'From Claude on the VPS\n\nhello' }
-  fs.writeFileSync(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db2))
+  writeWhole(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db2))
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
   assert.ok(await until(async () => (await page.locator('.react-flow__node-note', { hasText: 'From Claude on the VPS' }).count()) === 1, 10000), 'Sync now brings it')
@@ -2377,7 +2391,7 @@ test('the cloud space: a note Mira made there comes in unselected, with no curso
   const file = path.join(data, 'cloud', 'standin', 'space.json')
   const db = JSON.parse(fs.readFileSync(file, 'utf8'))
   db.notes.nmira = { id: 'nmira', rev: 1, updated: new Date().toISOString(), by: 'Mira', text: 'Mira test, 30 Nov' }
-  fs.writeFileSync(file, JSON.stringify(db))
+  writeWhole(file, JSON.stringify(db))
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
   const card = page.locator('.react-flow__node-note', { hasText: 'Mira test, 30 Nov' })
   assert.ok(await until(async () => (await card.count()) === 1, 15000), 'it came in')

@@ -978,13 +978,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
    * cards, then the section fitted round it. Nothing is resized; a locked card stays where it is. Undo puts it back.
    * False when it holds nothing.
    */
+  const tidyAgain = useRef<(id: string, tries: number) => boolean>(() => false)
   const tidySection = useCallback(
-    (id: string) => {
+    (id: string, tries = 0) => {
       const s = rf.getNode(id)
       if (!s) return false
       const all = rf.getNodes()
       const cs = contentsOf(s, all).filter(n => !isSection(n) && !n.data.locked)
       if (!cs.length) return false
+      // a card just made isn't drawn yet, so its height isn't known: laid out at a guess, it would stick out of the
+      // section once drawn. Wait for it (a second at most), then lay out
+      if (tries < 20 && cs.some(n => !n.hidden && !n.measured?.height)) {
+        setTimeout(() => tidyAgain.current(id, tries + 1), 50)
+        return true
+      }
       const PAD = 40
       const GAP = 28
       // reading order: rows (cards whose tops are within half a card of each other), then left to right
@@ -1044,6 +1051,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
    * half out, or one that got bigger (a table's new rows, a resize). A section never shrinks by itself (Fit does
    * that), and a locked one stays as it is. A section that grows may make the one it's in grow too.
    */
+  tidyAgain.current = tidySection
+
   const growAround = useCallback(
     (ids: string[], into?: string, at?: Record<string, XYPosition>) => {
       const PAD = 40

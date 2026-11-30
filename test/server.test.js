@@ -1881,3 +1881,31 @@ test('drawings: a text is kept with its words and place; one with no words, no p
   assert.equal(got[1].text.length, 2000, 'a text is cut to 2,000 characters')
   assert.equal(got[2].madeBy, undefined, 'only Claude is a maker')
 })
+
+test('a file written whole: a rename that Windows refuses for a moment (a scan has it open) is tried again', async () => {
+  const { writeFileAtomic } = await import('../server/lib/config.js')
+  const file = path.join(process.env.COCKPIT_DATA, 'retry.json')
+  const real = fs.renameSync
+  let tries = 0
+  fs.renameSync = (a, b) => {
+    if (++tries < 3) throw Object.assign(new Error('busy'), { code: 'EPERM' })
+    return real(a, b)
+  }
+  try {
+    writeFileAtomic(file, 'ok')
+  } finally {
+    fs.renameSync = real
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), 'ok')
+  assert.equal(tries, 3)
+  // another error isn't retried, and leaves no temp file behind
+  fs.renameSync = () => {
+    throw Object.assign(new Error('nope'), { code: 'ENOENT' })
+  }
+  try {
+    assert.throws(() => writeFileAtomic(file, 'x'), /nope/)
+  } finally {
+    fs.renameSync = real
+  }
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter(n => n.startsWith('retry.json.') && n.endsWith('.tmp')), [])
+})

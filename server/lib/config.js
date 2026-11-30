@@ -212,7 +212,19 @@ export function writeFileAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
   fs.writeFileSync(tmp, data)
-  fs.renameSync(tmp, file)
+  // On Windows, a rename over a file something else has open for a moment (a virus scan, the search indexer, another
+  // reader) fails with EPERM, EACCES or EBUSY: try again a few times, a little later each time, before giving up
+  for (let i = 0; ; i++) {
+    try {
+      return fs.renameSync(tmp, file)
+    } catch (e) {
+      if (i >= 8 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) {
+        fs.rmSync(tmp, { force: true })
+        throw e
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (i + 1))
+    }
+  }
 }
 
 /** True when target is root or inside it (case-insensitive on Windows, as path.relative is there). */

@@ -9,6 +9,10 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A drawing Claude shows in the chat reaches Outputs as it's drawn, not when Claude's reply ends (Cockpit adds this to Claude Code's settings by itself if you'd connected it before).
 - Drawings open at once: the icon font they use now loads after the drawing instead of holding it back, and only for drawings that use icons. Any page on the board says "Loading page…" until it shows, instead of staying blank.
 
+**Fixed**
+- Tidy (and a section Claude makes) no longer leaves cards sticking out of the section: it waits until new cards are drawn and their size is known, and a section grows round a card that turns out taller than guessed.
+- A file Cockpit saves (settings, the board, counts) is tried again when Windows briefly refuses it because another program has it open for a moment, instead of failing.
+
 ## 30 November 2026 (version 0.2.42)
 
 **New**

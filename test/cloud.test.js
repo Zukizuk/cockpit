@@ -124,3 +124,14 @@ test('cloud: a note emptied here never blanks it there; its text comes back', as
   assert.equal(n.rev, 1, 'never saved blank')
   assert.equal(read('stickies/keep.md'), words, 'and back here')
 })
+
+test('the stand-in never takes a half-written space for an empty one (its next save would wipe the space)', async () => {
+  const file = path.join(process.env.COCKPIT_DATA, 'cloud', 'standin', 'space.json')
+  const whole = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, whole.slice(0, 20))
+  const r = cloud.standinGate({ op: 'save', items: [{ kind: 'note', text: 'should not land' }] })
+  assert.match(r.error, /can't be read/)
+  assert.equal(fs.readFileSync(file, 'utf8'), whole.slice(0, 20), 'nothing written over it')
+  fs.writeFileSync(file, whole)
+  assert.ok(cloud.standinGate({ op: 'list' }).notes, 'read again once whole')
+})

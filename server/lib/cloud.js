@@ -106,11 +106,17 @@ function sshGate(host, request) {
  */
 export function standinGate(request, dir = STANDIN()) {
   const file = path.join(dir, 'space.json')
+  // only a missing file is a new space: one caught half-written (written by something else as it was read) is read
+  // again, never taken for an empty space, whose next save would wipe what's there
   let db
-  try {
-    db = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {
-    db = { layout: { rev: 0, cards: [] }, notes: {}, tables: {}, threads: {}, questions: [], archive: [] }
+  for (let i = 0; !db; i++) {
+    try {
+      db = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch (e) {
+      if (e.code === 'ENOENT') db = { layout: { rev: 0, cards: [] }, notes: {}, tables: {}, threads: {}, questions: [], archive: [] }
+      else if (i >= 10) return { error: `the space can't be read (${e.message})` }
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+    }
   }
   const save = () => (fs.mkdirSync(dir, { recursive: true }), writeFileAtomic(file, JSON.stringify(db, null, 1)))
   const now = () => new Date().toISOString()
@@ -168,7 +174,15 @@ export function standinGate(request, dir = STANDIN()) {
   return { results }
 }
 
-const gateFor = host => (host === 'standin' ? req => Promise.resolve(standinGate(req)) : req => sshGate(host, req))
+// (an answer with an error fails the call, as the VPS gate's does: never read as an empty space)
+const gateFor = host =>
+  host === 'standin'
+    ? async req => {
+        const got = standinGate(req)
+        if (got?.error) throw new Error(`The cloud: ${got.error}`)
+        return got
+      }
+    : req => sshGate(host, req)
 
 /**
  * Connect's test: one list through the gate. Says whether the VPS let Cockpit in, how many cards the cloud space has
