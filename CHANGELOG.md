@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 November 2026 (version 0.2.42)
 
 **New**
 - Cockpit's board tools in your other agents, not only Claude Code: Settings > Agents lists Codex, Gemini CLI, Antigravity, Cursor, VS Code (Copilot), the Claude app, Grok, Windsurf and OpenCode, and Connect gives the one you pick the same tools (show, snippet, the board), written into that agent's own settings with the rest left as it was. What each may see is the Other agents setting. On the board, their changes are named after them (Codex, Gemini…).
