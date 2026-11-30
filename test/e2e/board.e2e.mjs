@@ -1010,6 +1010,8 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
   await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('zzzz')
   await list.getByText('No shortcut for').waitFor()
   await page.keyboard.press('Escape')
+  // (closed for good before a key goes to the board: while it's still fading, N is the dialog's)
+  await list.waitFor({ state: 'hidden' })
 
   // a Mac's delete key (Backspace) takes a selected card off the board; elsewhere only Delete does
   await clearSelection()
