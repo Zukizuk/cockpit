@@ -2,11 +2,14 @@ name: Release
 on:
   push:
     tags: ['v*']
+# read-only unless a job says otherwise: only the jobs that publish can change the release
 permissions:
-  contents: write
+  contents: read
 jobs:
   release:
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       # a classic token of the Zukizuk account with public_repo: it opens winget's update pull request from the
       # Zukizuk/winget-pkgs fork. Without it, that step is skipped.
@@ -43,3 +46,46 @@ jobs:
           release-tag: ${{ github.ref_name }}
           fork-user: Zukizuk
           token: ${{ secrets.WINGET_TOKEN }}
+  # the Mac downloads: a zip for Apple silicon and one for Intel, each with Cockpit.app and its own Node
+  # (scripts/package-mac.mjs). Built on a Mac (the app needs Swift) beside the Windows job, read-only; mac-publish adds
+  # them to the release once both are done.
+  mac-build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-release
+          path: release/Cockpit-*-mac-*.zip
+          if-no-files-found: error
+          retention-days: 3
+  mac-publish:
+    needs: [release, mac-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-release
+          path: mac
+      - name: Add the Mac downloads to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" mac/Cockpit-*-mac-arm64.zip mac/Cockpit-*-mac-x64.zip --clobber
+          notes="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
+          # (once: a re-run doesn't add it again)
+          case "$notes" in *get.sh*) exit 0 ;; esac
+          mac='On a Mac, paste this in Terminal: `curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash`. Or download the zip for your Mac (mac-arm64 for Apple silicon, mac-x64 for Intel), unzip it and double-click Install.command (the first time, macOS asks: System Settings > Privacy & Security > Open Anyway).'
+          gh release edit "$GITHUB_REF_NAME" --notes "$notes
+
+          $mac"

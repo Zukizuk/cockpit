@@ -328,6 +328,8 @@ export interface ClaudeLink {
 
 export interface UpdateStatus {
   installed: boolean
+  /** a Mac copy installed from a release: updated by running the install line again */
+  macApp?: boolean
   enabled: boolean
   current: string
   latest: { version: string; page: string; zip: string; size: number; sha256: string } | null

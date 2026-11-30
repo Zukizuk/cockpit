@@ -16,6 +16,10 @@ import { DATA_DIR, REPOSITORY, VERSION, writeFileAtomic } from './config.js'
 /** The installed layout: <dir>\app (APP_ROOT, where the server is) and <dir>\runtime\node.exe. */
 export const installDir = () => path.dirname(APP_ROOT)
 export const isInstalled = () => process.platform === 'win32' && fs.existsSync(path.join(installDir(), 'runtime', 'node.exe')) && fs.existsSync(path.join(installDir(), 'uninstall.ps1'))
+/** A Mac copy installed from a release: Cockpit.app/Contents/Resources/app, its runtime/node beside it. It's updated
+ * by installing again (Settings doesn't install updates on a Mac yet). */
+export const isMacApp = () =>
+  process.platform === 'darwin' && APP_ROOT.endsWith(path.join('Contents', 'Resources', 'app')) && fs.existsSync(path.join(installDir(), 'runtime', 'node'))
 
 const CHECK_EVERY = 20 * 3600_000
 /** The one-off Task Scheduler task that runs an update's installer (install.ps1 -Update removes it). */
@@ -67,6 +71,7 @@ export function status(cfg) {
   const latest = s.latest || null
   return {
     installed: isInstalled(),
+    macApp: isMacApp(),
     enabled: cfg.updates !== false,
     current: VERSION,
     latest,

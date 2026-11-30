@@ -4,8 +4,8 @@ A calm, free-form board for the things you want in front of you: links to read l
 snippets to copy, and what your AI agents make. Paste a link or a file path anywhere and it becomes
 a card you can read, move, resize and put beside anything else.
 
-It runs on your PC only (a small local server on `127.0.0.1`) and opens in its own window. Windows 10 and 11; on a
-Mac it runs from a clone for now (see [Develop](#develop)).
+It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. Windows 10 and 11,
+and macOS 13 or later (Apple silicon or Intel).
 
 ![Cockpit's board](docs/screenshot.png)
 
@@ -43,6 +43,33 @@ and installs it. Your notes and board stay as they are. You can turn the daily c
 
 Windows may warn that the installer is from an unknown publisher: the release isn't code-signed yet. Choose
 **More info → Run anyway**, or build it yourself (see [Develop](#develop)).
+
+### On a Mac
+
+Open Terminal (Spotlight: Terminal), paste this line and press Return.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash
+```
+
+It downloads the latest release for your Mac, checks it against the checksum GitHub publishes, and runs the installer.
+Cockpit isn't notarised by Apple, so the installer takes off the mark macOS puts on downloads, rather than macOS asking
+about it when Cockpit opens.
+
+Or by hand:
+
+1. Download the zip for your Mac from the [latest release](../../releases/latest): `Cockpit-<version>-mac-arm64.zip`
+   for Apple silicon (M1 and later), `Cockpit-<version>-mac-x64.zip` for Intel.
+2. Unzip it and double-click **Install.command**. It isn't signed, so the first time macOS says it can't check it:
+   open **System Settings → Privacy & Security** and click **Open Anyway**. No admin rights needed, and Cockpit
+   brings its own Node.
+3. Open **Cockpit** from Launchpad or Spotlight, or keep it in the Dock.
+
+Either way puts Cockpit.app in `~/Applications`, starts its server at login, and (if you use Claude Code) offers to
+connect the two. Keep Cockpit.app where it is, since its login start points there (to put it somewhere else, run
+the installer again with `--dir <folder>`). Closing Cockpit's window keeps the board running for Claude;
+<kbd>⌘</kbd> <kbd>Q</kbd> quits it. To update, run the same line again (Settings can't install updates on a Mac yet). To remove Cockpit, run
+`~/Applications/Cockpit.app/Contents/Resources/uninstall.sh` in Terminal; your notes and board are kept.
 
 ## What it does
 
@@ -226,7 +253,8 @@ $env:COCKPIT_PORT=4799; $env:COCKPIT_HOME="$env:TEMP\cockpit-test"; $env:COCKPIT
 - `web/`: React, Vite, Tailwind, shadcn/ui and React Flow (the board).
 - `scripts/`: the launcher, the login start, the <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> helper (C#, built
   with Windows' own compiler), and the installer. `scripts/mac/` has the Mac app (`Cockpit.swift`, built by
-  `make-app.sh`) and the login start.
+  `make-app.sh`) and the login start; `scripts/package-mac.mjs` (`npm run package:mac`) builds the Mac release, with
+  the installer from `scripts/package/`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
