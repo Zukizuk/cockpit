@@ -2497,9 +2497,14 @@ test('the floating chat: an agent asked from the corner answers there; a follow-
   await page.locator('.qpanel, .qpanel-tab').first().waitFor()
   if (!(await page.locator('.qpanel').count())) await qtab.click()
   {
-    const q = await page.locator('.qpanel').boundingBox()
-    const c = await panel.boundingBox()
-    assert.ok(q && c && q.x + q.width <= c.x + 1, `Questions beside the chat (${q?.x}+${q?.width} vs ${c?.x})`)
+    // (both slide in, by 24 and 12 px: measured once they've settled)
+    let q, c
+    const beside = async () => {
+      q = await page.locator('.qpanel').boundingBox()
+      c = await panel.boundingBox()
+      return q && c && q.x + q.width <= c.x + 1
+    }
+    assert.ok(await until(beside, 3000), `Questions beside the chat (${q?.x}+${q?.width} vs ${c?.x})`)
     await page.getByRole('button', { name: 'Slide the questions away (Esc)' }).click()
   }
   await panel.getByRole('radio', { name: 'Codex' }).click()
