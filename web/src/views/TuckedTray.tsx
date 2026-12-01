@@ -3,7 +3,8 @@
 // show; the rest are under "N more", a list to search and bring back from, so none is ever out of reach.
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@xyflow/react'
-import { useBoard, spaceOf, type CardNode } from '../board'
+import { useBoard, spaceOf } from '../board'
+import { memoNodes } from '../flowMemo'
 import { ChevronDown, SquareDashed, StickyNote } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -27,16 +28,19 @@ export function tuckedTitle(board: ReturnType<typeof useBoard>, type: string, re
   return { tasks: 'Today', later: 'Later', snippets: 'Snippets', outputs: 'Outputs', tracker: `Tracker: ${ref}`, command: 'Command' }[type] || 'Card'
 }
 
+// what is tucked in a space, worked out once for each change of the cards (not on every frame of a pan)
+const tuckedIn = memoNodes<string, string>((nodes, space) =>
+  JSON.stringify(
+    nodes
+      .filter(n => n.data.tucked && !n.data.shelf && spaceOf(n) === space)
+      // a section by its title (what's in it went with it)
+      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Section' : n.data.ref, n.data.color || '']),
+  ),
+)
+
 export function TuckedTray() {
   const board = useBoard()
-  const key = useStore(s =>
-    JSON.stringify(
-      s.nodes
-        .filter(n => (n.data as CardNode['data']).tucked && !(n.data as CardNode['data']).shelf && spaceOf(n as CardNode) === board.space)
-        // a section by its title (what's in it went with it)
-        .map(n => [n.id, n.type, n.type === 'section' ? (n.data as CardNode['data']).title || 'Section' : (n.data as CardNode['data']).ref, (n.data as CardNode['data']).color || '']),
-    ),
-  )
+  const key = useStore(s => tuckedIn(s.nodes, board.space))
   const tucked = JSON.parse(key) as [string, string, string, string][]
   const tray = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState(tucked.length)

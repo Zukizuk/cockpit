@@ -13,13 +13,28 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
+// GETs of one address asked for at once (the board, Settings and the orb all asking for the config as the page
+// starts) share one request; each caller still gets its own copy of the answer
+const inFlight = new Map<string, Promise<{ ok: boolean; status: number; text: string }>>()
+const send = (method: string, url: string, body?: unknown) =>
+  fetch(url, {
     method,
     headers: method === 'GET' ? {} : { 'X-Cockpit': '1', 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const text = await res.text()
+  }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let got = method === 'GET' ? inFlight.get(url) : undefined
+  if (!got) {
+    got = send(method, url, body)
+    if (method === 'GET') {
+      inFlight.set(url, got)
+      const done = () => inFlight.get(url) === got && inFlight.delete(url)
+      got.then(done, done)
+    }
+  }
+  const res = await got
+  const text = res.text
   let data: any = null
   try {
     data = text ? JSON.parse(text) : null

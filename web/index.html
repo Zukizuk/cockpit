@@ -7,6 +7,14 @@
     <meta name="description" content="My notes, what my agents show me, my to-dos, trackers, projects and sessions in one place." />
     <meta name="theme-color" content="#121212" />
     <script src="/theme.js"></script>
+    <script>
+      // Ask for the board now, while the bundle downloads and runs (App.tsx picks this up; if it failed it asks again)
+      window.__cockpitBoard = fetch('/api/board').then(function (r) {
+        if (!r.ok) throw new Error('board ' + r.status)
+        return r.json()
+      })
+      window.__cockpitBoard.catch(function () {})
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- PNGs first: a window's taskbar icon drawn from the SVG comes out blurry -->
     <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32" />

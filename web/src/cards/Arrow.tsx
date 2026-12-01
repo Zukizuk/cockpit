@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EdgeLabelRenderer, getSmoothStepPath, Position, useInternalNode, useStore, type EdgeProps, type InternalNode } from '@xyflow/react'
 import type { Side } from '../api'
-import { useBoard, type LinkData, type LinkEdge } from '../board'
+import { useBoardActions, type LinkData, type LinkEdge } from '../board'
 import { onEvent } from '../lib'
 import { cn } from '@/lib/utils'
 
@@ -40,33 +40,59 @@ function point(b: Box, side: Side, at = 0, of = 1, mid = (of - 1) / 2) {
   return { x: b.x + b.w, y: b.cy + d }
 }
 
-type Store = { edges: LinkEdge[]; nodeLookup: Map<string, InternalNode> }
+type Store = { nodes: unknown; edges: LinkEdge[]; nodeLookup: Map<string, InternalNode> }
 
-/** The arrows that meet this card on this side, ordered along it by where their other card is, and this one's place
- * among them: so two arrows on one side don't start from the same point and run on top of each other. And which
- * place is at the middle: the arrow to a card in line with this one (their middles level), so that arrow runs
- * straight; with none, the middle of them all. */
-function placeOnSide(s: Store, self: string, card: string, side: Side): [number, number, number] {
-  const here = s.nodeLookup.get(card)
-  if (!here) return [0, 1, 0]
-  const H = box(here)
-  const mine = side === 'top' || side === 'bottom' ? H.cx : H.cy
-  const on: { id: string; key: number }[] = []
-  for (const e of s.edges) {
-    if (e.source !== card && e.target !== card) continue
-    const other = s.nodeLookup.get(e.source === card ? e.target : e.source)
-    if (!other || other.hidden || here.hidden) continue
-    const O = box(other)
-    const d = (e.data || {}) as LinkData
-    const pinned = e.source === card ? d.fromSide : d.toSide
-    if ((pinned ?? facing(H, O)) !== side) continue
-    on.push({ id: e.id, key: side === 'top' || side === 'bottom' ? O.cx : O.cy })
+type End = { id: string; key: number }
+let placed: { s: unknown; places: Map<string, string> } | null = null
+
+/** Where every arrow sits on its sides, worked out once for all of them (not once by each arrow: that is every arrow
+ * looking at every arrow, on every frame of a pan). The arrows that meet a card on one side are ordered along it by
+ * where their other card is, and each one's place among them: so two arrows on one side don't start from the same
+ * point and run on top of each other. The place that sits at the middle is the arrow to a card in line with this one
+ * (their middles level), so that arrow runs straight; with none, the middle of them all.
+ * Done once per change of the board's store, for all the arrows (each asks with the same store); not kept longer: a
+ * card's measured size changes in React Flow's lookup without a new list of cards. The answer for an arrow is
+ * "from-place,of,mid,to-place,of,mid". */
+function placements(s: Store) {
+  if (placed && placed.s === s) return placed.places
+  const groups = new Map<string, { mine: number; on: End[] }>()
+  const ends = new Map<string, [string, string]>()
+  const add = (e: LinkEdge, card: string, other: string, pinned: Side | undefined, which: 0 | 1) => {
+    const here = s.nodeLookup.get(card)
+    const there = s.nodeLookup.get(other)
+    if (!here || !there || here.hidden || there.hidden) return
+    const H = box(here)
+    const O = box(there)
+    const side = pinned ?? facing(H, O)
+    const across = side === 'top' || side === 'bottom'
+    const k = `${card}|${side}`
+    let g = groups.get(k)
+    if (!g) groups.set(k, (g = { mine: across ? H.cx : H.cy, on: [] }))
+    g.on.push({ id: e.id, key: across ? O.cx : O.cy })
+    const was = ends.get(e.id) || ['', '']
+    was[which] = k
+    ends.set(e.id, was)
   }
-  on.sort((a, b) => a.key - b.key || a.id.localeCompare(b.id))
-  const i = on.findIndex(x => x.id === self)
-  if (i < 0) return [0, 1, 0]
-  const level = on.findIndex(x => Math.abs(x.key - mine) < 1.5)
-  return [i, on.length, level >= 0 ? level : (on.length - 1) / 2]
+  for (const e of s.edges) {
+    const d = (e.data || {}) as LinkData
+    add(e, e.source, e.target, d.fromSide, 0)
+    add(e, e.target, e.source, d.toSide, 1)
+  }
+  for (const g of groups.values()) g.on.sort((a, b) => a.key - b.key || a.id.localeCompare(b.id))
+  const at = (k: string, id: string) => {
+    const g = k && groups.get(k)
+    const i = g ? g.on.findIndex(x => x.id === id) : -1
+    if (!g || i < 0) return '0,1,0'
+    const level = g.on.findIndex(x => Math.abs(x.key - g.mine) < 1.5)
+    return `${i},${g.on.length},${level >= 0 ? level : (g.on.length - 1) / 2}`
+  }
+  const places = new Map<string, string>()
+  for (const e of s.edges) {
+    const [f = '', t = ''] = ends.get(e.id) || []
+    places.set(e.id, `${at(f, e.id)},${at(t, e.id)}`)
+  }
+  placed = { s, places }
+  return places
 }
 
 /** An arrowhead whose tip is at p, pointing into a card through its side. */
@@ -82,15 +108,15 @@ function head(p: { x: number; y: number }, side: Side) {
 export function Arrow({ id, source, target, data, selected }: EdgeProps<LinkEdge>) {
   const a = useInternalNode(source)
   const b = useInternalNode(target)
-  const board = useBoard()
+  const board = useBoardActions()
   const [editing, setEditing] = useState(false)
   useEffect(() => onEvent('arrow-label', (d: { id?: string }) => d.id === id && setEditing(true)), [id])
   const A = a && box(a)
   const B = b && box(b)
   const fromSide = A && B ? (data?.fromSide ?? facing(A, B)) : 'right'
   const toSide = A && B ? (data?.toSide ?? facing(B, A)) : 'left'
-  // a string, so the arrow draws again only when its place on a side changes
-  const places = useStore(s => [...placeOnSide(s as unknown as Store, id, source, fromSide), ...placeOnSide(s as unknown as Store, id, target, toSide)].join(','))
+  // a string, so the arrow draws again only when its place on a side changes (all of them are worked out together)
+  const places = useStore(s => placements(s as unknown as Store).get(id) || '0,1,0,0,1,0')
   if (!A || !B) return null
   const [fi, fn, fm, ti, tn, tm] = places.split(',').map(Number)
   const s = point(A, fromSide, fi, fn, fm)

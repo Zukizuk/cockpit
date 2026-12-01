@@ -1,11 +1,13 @@
 // A note (journal page, thought or note) that saves as you type and never overwrites a change made elsewhere.
 // The same pane sits in a card on the board and full screen.
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { NotebookPen } from 'lucide-react'
 import { get, post, put, type NoteRead, type NoteSaved } from '../api'
 import { clock, onEvent } from '../lib'
-import { Editor, type NoteChoice } from './Editor'
-import { useBoard } from '../board'
+import type { NoteChoice } from './Editor'
+import { NoteLite } from './NoteLite'
+import { useBoardActions, useBoardData } from '../board'
 import { refsIn } from '../noteRefs'
 import { Markdown } from './Markdown'
 import { Button } from '@/components/ui/button'
@@ -93,8 +95,10 @@ class NoteStore {
     this.subs.add(fn)
     if (this.subs.size === 1) {
       stores.set(this.path, this)
-      this.stopEvents = onEvent('notes', (d: { path?: string }) => {
-        if (!d.path || d.path.replace(/\\/g, '/') === this.path) this.fromDisk()
+      // (one event names all that changed together; one naming nothing is about the whole folder)
+      this.stopEvents = onEvent('notes', (d: { path?: string; paths?: string[] }) => {
+        const named = d.paths ?? (d.path ? [d.path] : [])
+        if (!named.length || named.some(p => p.replace(/\\/g, '/') === this.path)) this.fromDisk()
       })
       if (this.snap.status === 'loading' || this.snap.status === 'error') this.load()
       else this.fromDisk()
@@ -267,6 +271,15 @@ export function useNote(path: string) {
   return { text, status, statusText, error, disk, change: store.change, save: store.save, settle: store.settle, takeDisk: () => store.takeDisk(), archive: () => post('/api/notes/archive', { path }) }
 }
 
+// CodeMirror is its own file: a note shows plain text (NoteLite) until it's written in. The file is fetched once the
+// board has painted, so by the time anyone clicks a note it's already here.
+const importEditor = () => import('./Editor')
+const Editor = lazy(() => importEditor().then(m => ({ default: m.Editor })))
+if (typeof window !== 'undefined') {
+  if ('requestIdleCallback' in window) requestIdleCallback(() => void importEditor(), { timeout: 1500 })
+  else setTimeout(() => void importEditor(), 600)
+}
+
 interface PaneProps {
   path: string
   mode: NoteMode
@@ -280,10 +293,11 @@ interface PaneProps {
 }
 
 export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeholder }: PaneProps) {
-  const board = useBoard()
+  // (only what it uses: the list of notes only for a journal page, so a note card isn't drawn again when any note changes)
+  const board = useBoardActions()
   const journal = path.startsWith('journal/')
   // a journal page can refer to other notes: [[ lists them (sticky notes first), a click on one opens it
-  const allNotes = board.notes?.notes
+  const allNotes = useBoardData(d => (journal ? d.notes?.notes : undefined))
   const choices = useCallback(
     (): NoteChoice[] =>
       (allNotes || [])
@@ -294,6 +308,24 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   )
   const openNote = useCallback((p: string) => board.expand({ type: 'note', ref: p }), [board])
   const refs = journal ? refsIn(note.text) : []
+  // The editor comes up when the note is first written in (a click, Tab, typing on the selected card), is open in
+  // full screen, or was just made; then it stays for this card.
+  const [wake, setWake] = useState<{ at?: number; typed?: string } | null>(null)
+  const live = !!wake || !compact || !!autoFocus
+  const liveRef = useRef(live)
+  liveRef.current = live
+  useEffect(() => {
+    if (!focusId) return
+    // Typing on the selected card: the key that did it (the board let it go) is put in the note for it
+    return onEvent('note-focus', (d: { id?: string }) => {
+      if (d.id !== focusId || liveRef.current) return
+      const ev = window.event as KeyboardEvent | undefined
+      const typed = ev && ev.type === 'keydown' && ev.key.length === 1 ? ev.key : ''
+      if (typed) ev!.preventDefault()
+      flushSync(() => setWake({ typed }))
+    })
+  }, [focusId])
+  const hint = placeholder || (journal ? 'Start writing… Type [[ to refer to a note' : 'Start writing…')
   if (note.status === 'loading') return <p className="text-muted-foreground">Loading…</p>
   return (
     <div className="note-pane flex min-h-0 flex-col gap-3">
@@ -312,17 +344,25 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
       <div className={cn('note-body', `mode-${mode}`)}>
         {mode !== 'read' && (
           <div className="note-edit nokey">
-            <Editor
-              docKey={path}
-              value={note.text}
-              onChange={note.change}
-              onSave={() => note.save()}
-              placeholder={placeholder || (journal ? 'Start writing… Type [[ to refer to a note' : 'Start writing…')}
-              autoFocus={autoFocus}
-              focusId={focusId}
-              notes={journal ? choices : undefined}
-              onOpenNote={journal ? openNote : undefined}
-            />
+            {live ? (
+              <Suspense fallback={<NoteLite text={note.text} placeholder={hint} onWake={() => {}} />}>
+                <Editor
+                  docKey={path}
+                  value={note.text}
+                  onChange={note.change}
+                  onSave={() => note.save()}
+                  placeholder={hint}
+                  autoFocus={autoFocus}
+                  at={wake?.at}
+                  typed={wake?.typed}
+                  focusId={focusId}
+                  notes={journal ? choices : undefined}
+                  onOpenNote={journal ? openNote : undefined}
+                />
+              </Suspense>
+            ) : (
+              <NoteLite text={note.text} placeholder={hint} onWake={at => flushSync(() => setWake(w => w ?? { at }))} />
+            )}
           </div>
         )}
         {mode !== 'write' && (

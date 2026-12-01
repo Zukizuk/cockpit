@@ -3,8 +3,9 @@
 // (Claude's outputs, the library, notes, trackers). React Flow owns the cards' positions and sizes; they are
 // saved to the server a moment after they stop changing. Every change to the layout (a move, a resize, Tidy, a
 // card added or taken off) can be undone with Ctrl+Z.
+import { memoNodes } from './flowMemo'
 import { startAgentBridge } from './agent/bridge'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
@@ -209,6 +210,8 @@ export const unsettled = (ns: CardNode[]) => {
     return !s || !(s.data.folded || s.data.tucked || s.data.inside)
   })
 }
+
+const unsettledNow = memoNodes<null, boolean>(ns => unsettled(ns))
 
 /** The space a card is in. */
 export const spaceOf = (n: { data: CardData }) => n.data.space || 'main'
@@ -475,12 +478,58 @@ interface Ctx {
   sectionCards: (id: string) => CardNode[]
 }
 
-const BoardCtx = createContext<Ctx | null>(null)
+/** What changes while the board is used: read through useBoardData with a selector, so a card hears only of its own. */
+type DataKey =
+  | 'keysOpen' | 'focusing' | 'expanded' | 'toastText' | 'toastAction' | 'palette' | 'paletteSeed' | 'outputsOpen' | 'settingsOpen' | 'prefs'
+  | 'pinnedOpen' | 'quickKept' | 'pinned' | 'outputs' | 'unseenOutputs' | 'items' | 'notes' | 'trackers' | 'versions' | 'spaces' | 'space'
+  | 'drawings' | 'drawing' | 'pickedDrawings' | 'comments'
+export type BoardData = Pick<Ctx, DataKey>
+/** Everything that can be done: the same functions for the life of the board, so using them never re-renders a card. */
+export type BoardActions = Omit<Ctx, DataKey>
 
+// one empty value each, so "nothing yet" is the same thing every time (a selector must give the same answer twice)
+const NO_LIST: never[] = []
+const NO_PINNED: PinnedList = { items: [], groups: [], often: [] }
+const NO_COMMENTS: Record<string, CardComment[]> = {}
+
+type DataStore = { get: () => BoardData; set: (d: BoardData) => void; subscribe: (f: () => void) => () => void }
+function makeStore(first: BoardData): DataStore {
+  let state = first
+  const subs = new Set<() => void>()
+  return {
+    get: () => state,
+    set: d => {
+      if (d === state) return
+      state = d
+      subs.forEach(f => f())
+    },
+    subscribe: f => (subs.add(f), () => void subs.delete(f)),
+  }
+}
+
+const BoardCtx = createContext<Ctx | null>(null)
+const ActionsCtx = createContext<BoardActions | null>(null)
+const StoreCtx = createContext<DataStore | null>(null)
+
+/** The whole board state: it re-renders on every change, so only for views that show much of it (not cards). */
 export function useBoard() {
   const c = useContext(BoardCtx)
   if (!c) throw new Error('useBoard outside BoardProvider')
   return c
+}
+
+/** The board's actions; never changes, so a component using only these is not drawn again for the board's changes. */
+export function useBoardActions() {
+  const c = useContext(ActionsCtx)
+  if (!c) throw new Error('useBoardActions outside BoardProvider')
+  return c
+}
+
+/** One piece of the board's data: the component is drawn again only when what the selector gives changes. */
+export function useBoardData<T>(select: (d: BoardData) => T): T {
+  const s = useContext(StoreCtx)
+  if (!s) throw new Error('useBoardData outside BoardProvider')
+  return useSyncExternalStore(s.subscribe, () => select(s.get()))
 }
 
 export function BoardProvider({ children, initial }: { children: ReactNode; initial: Board }) {
@@ -1403,7 +1452,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
   // a section taken off (Delete, Undo, a removal) lets go of what it held
-  const isUnsettled = useStore(st => unsettled(st.nodes as CardNode[]))
+  const isUnsettled = useStore(st => unsettledNow(st.nodes, null))
   useEffect(() => {
     if (isUnsettled) rf.setNodes(ns => settle(ns, spaceRef.current))
   }, [isUnsettled, rf])
@@ -2103,14 +2152,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     toast(d.added.length === 1 ? `Claude left "${d.added[0].title}" in Snippets` : `Claude left ${d.added.length} things in Snippets`)
   })
 
-  // Files on the board refresh as they change on disk: one check for all of them.
+  // Files on the board refresh as they change on disk: one check for all of them. Only while the window is shown and
+  // has the focus (when it comes back, a check at once); every 2.5 s, and every 10 s once nothing has changed for a
+  // minute. (The server has no watcher for these files yet.)
   useEffect(() => {
-    const t = setInterval(async () => {
-      if (document.visibilityState !== 'visible') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastChange = Date.now()
+    let lastSeen = ''
+    let gone = false
+    const active = () => document.visibilityState === 'visible' && document.hasFocus()
+    const check = async () => {
       const ids = [...new Set(rf.getNodes().filter(n => n.type === 'item').map(n => n.data.ref))]
       if (!ids.length) return
       try {
         const m = await get<Record<string, number>>(`/api/shown/meta?ids=${ids.join(',')}`)
+        const seen = JSON.stringify(m)
+        if (seen !== lastSeen) {
+          lastSeen = seen
+          lastChange = Date.now()
+        }
         setVersions(v => {
           const changed = Object.entries(m).some(([k, t]) => v[k] !== undefined && v[k] !== t) || Object.keys(m).some(k => v[k] === undefined)
           return changed ? { ...v, ...m } : v
@@ -2118,8 +2178,30 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       } catch {
         // server away
       }
-    }, 2500)
-    return () => clearInterval(t)
+    }
+    const next = () => {
+      if (gone) return
+      clearTimeout(timer)
+      timer = setTimeout(async () => {
+        if (active()) await check()
+        next()
+      }, Date.now() - lastChange > 60_000 ? 10_000 : 2500)
+    }
+    const wake = () => {
+      if (!active()) return
+      lastChange = Date.now()
+      clearTimeout(timer)
+      check().finally(next)
+    }
+    next()
+    window.addEventListener('focus', wake)
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      gone = true
+      clearTimeout(timer)
+      window.removeEventListener('focus', wake)
+      document.removeEventListener('visibilitychange', wake)
+    }
   }, [rf])
 
   const pin = useCallback(
@@ -2235,19 +2317,50 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     openLink(`${c.repository}/issues/new?${q}`)
   }, [config.data, toast, openLink])
 
-  const value = useMemo<Ctx>(
-    () => ({
-      addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-      keysOpen, setKeysOpen, focusing, toggleFocus, enterFocus, exitFocus, compareCards, tidy, expand, expanded, toast, toastText: toastState.text, toastAction: toastState.action, copy, openLink, palette, setPalette, paletteSeed,
-      outputsOpen, setOutputsOpen, settingsOpen, setSettingsOpen, prefs, reloadPrefs: config.reload, openChangelog, sendFeedback,
-      pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned: pinned.data || { items: [], groups: [], often: [] }, pin, openPin, openOften, readPin, putOnBoard,
-      outputs: outputs.data || [], unseenOutputs: (outputs.data || []).filter(g => !g.seen).length, reloadOutputs: outputs.reload,
-      showImage, items: items.data || [], notes: notes.data, trackers: trackers.data || [], versions, persist,
-      spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-      comments: commentsData.data?.cards || {}, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram,
-    }),
-    [addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack, keysOpen, focusing, toggleFocus, enterFocus, exitFocus, compareCards, tidy, expanded, toast, toastState, copy, openLink, palette, setPalette, paletteSeed, outputsOpen, settingsOpen, prefs, config.reload, openChangelog, sendFeedback, pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned.data, pin, openPin, openOften, readPin, putOnBoard, expand, outputs.data, outputs.reload, items.data, notes.data, trackers.data, versions, persist, showImage, spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings, commentsData.data, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram],
-  )
+  // The board's shared state is split so a card re-renders only for what it reads. The actions never change identity
+  // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
+  // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
+  const latest: BoardActions = {
+    addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, expand, toast, copy, openLink, setPalette,
+    setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
+    setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
+    reloadOutputs: outputs.reload,
+    showImage, persist,
+    switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
+    addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram,
+  }
+  const latestRef = useRef(latest)
+  latestRef.current = latest
+  const stable = useRef<BoardActions | null>(null)
+  if (!stable.current)
+    stable.current = Object.fromEntries(
+      Object.keys(latest).map(k => [k, (...a: unknown[]) => (latestRef.current as any)[k](...a)]),
+    ) as unknown as BoardActions
+  const actions = stable.current
 
-  return <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>
+  const data = useMemo<BoardData>(
+    () => ({
+      keysOpen, focusing, expanded, toastText: toastState.text, toastAction: toastState.action, palette, paletteSeed,
+      outputsOpen, settingsOpen, prefs, pinnedOpen, quickKept, pinned: pinned.data || NO_PINNED,
+      outputs: outputs.data || NO_LIST, unseenOutputs: (outputs.data || NO_LIST).filter(g => !g.seen).length,
+      items: items.data || NO_LIST, notes: notes.data, trackers: trackers.data || NO_LIST, versions,
+      spaces, space, drawings, drawing, pickedDrawings, comments: commentsData.data?.cards || NO_COMMENTS,
+    }),
+    [keysOpen, focusing, expanded, toastState, palette, paletteSeed, outputsOpen, settingsOpen, prefs, pinnedOpen, quickKept, pinned.data, outputs.data, items.data, notes.data, trackers.data, versions, spaces, space, drawings, drawing, pickedDrawings, commentsData.data],
+  )
+  const value = useMemo<Ctx>(() => ({ ...actions, ...data }), [actions, data])
+
+  // cards that read through a selector hear of a change once it is committed
+  const store = useRef<DataStore | null>(null)
+  if (!store.current) store.current = makeStore(data)
+  useLayoutEffect(() => store.current!.set(data), [data])
+
+  return (
+    <ActionsCtx.Provider value={actions}>
+      <StoreCtx.Provider value={store.current}>
+        <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>
+      </StoreCtx.Provider>
+    </ActionsCtx.Provider>
+  )
 }

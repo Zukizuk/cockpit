@@ -8,7 +8,7 @@ import type { NodeProps } from '@xyflow/react'
 import { Check, ExternalLink, ListTodo, RefreshCw, Trash2, X } from 'lucide-react'
 import { get, post, type LocalTask, type Task, type TodoState } from '../api'
 import { clock, useData } from '../lib'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type CardNode } from '../board'
 import { CardShell, IconButton } from './CardShell'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -109,7 +109,7 @@ function TaskRow({ row, onToggle, onRename, onRemove }: { row: Row; onToggle: ()
 }
 
 export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   // (a forced look, from Refresh or after a failure, goes through the same guarded reload as every other load,
   // so a slow older answer can never land on top of a newer one)
   const force = useRef(false)

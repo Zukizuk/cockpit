@@ -1,11 +1,12 @@
 // The frame every card on the board shares: a header to drag it by (double-click to expand), a body that scrolls
 // and selects text without moving the card, resize handles, and the same actions on right-click and in "⋯".
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
 import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
-import { foldNode, isSticky, minSize, resizingRef, useBoard, type CardNode } from '../board'
+import { foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
+import { pickedOf } from '../flowMemo'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { CardComments } from './CardComments'
 import { emit } from '../lib'
@@ -33,7 +34,7 @@ export function inGroups(groups: CardAction[][]): CardAction[] {
 
 /** Sharing with agents, and moving to another space: the same in a card's menu and full screen. `ids` are the cards
  * it acts on (several, when several are picked). */
-export function agentAndSpaceActions(board: ReturnType<typeof useBoard>, ids: () => string[], nodeId: string | null | undefined, mark: CardNode['data']['agents']): CardAction[][] {
+export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' | 'toast' | 'moveToSpace' | 'newSpace' | 'switchSpace'> & Pick<BoardData, 'spaces' | 'space'>, ids: () => string[], nodeId: string | null | undefined, mark: CardNode['data']['agents']): CardAction[][] {
   const setMark = (m: 'shared' | 'private' | null, said: string) => {
     board.setCardAgents(ids(), m)
     board.toast(said)
@@ -138,7 +139,11 @@ interface Props {
 export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, quick, actions, onExpand, bodyClassName, autoHeight, hug, bare, onContext, onMenuButton, sticky, stripText, children }: Props) {
   const nodeId = useNodeId()
   const rf = useReactFlow<CardNode>()
-  const board = useBoard()
+  const actionsOnly = useBoardActions()
+  const spaces = useBoardData(d => d.spaces)
+  const space = useBoardData(d => d.space)
+  // (the actions never change, so this changes only with the spaces)
+  const board = useMemo(() => ({ ...actionsOnly, spaces, space }), [actionsOnly, spaces, space])
   const node = useNodesData<CardNode>(nodeId || '')
   const folded = !!node?.data.folded
   const locked = !!node?.data.locked
@@ -152,10 +157,10 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     return () => clearTimeout(t)
   }, [folded])
   // several cards picked (a drag on the board): their outline says so; resize corners only for one
-  const pickedCount = useStore(s => s.nodes.reduce((k, n) => k + (n.selected ? 1 : 0), 0))
+  const pickedCount = useStore(s => pickedOf(s.nodes).count)
   const manyPicked = pickedCount > 1
   // (a section picked along with cards has its own menu, on its title: it isn't one of "these")
-  const cardsPicked = useStore(s => s.nodes.reduce((k, n) => k + (n.selected && n.type !== 'section' ? 1 : 0), 0))
+  const cardsPicked = useStore(s => pickedOf(s.nodes).cards)
   const toggleVeil = () => nodeId && board.setVeiled([nodeId], !veiled)
   // agents: this card shared with them, or private (never shown to them); several picked: all of them
   const mark = node?.data.agents
@@ -217,19 +222,13 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
   // several (no opening, renaming or copying one card)
   const many = manyPicked && !!selected && cardsPicked > 1
   // how many cards are picked, and what is true of all of them (a section picked along with them doesn't count)
-  const pickedState = useStore(s => {
-    if (!many) return ''
-    const p = s.nodes.filter(n => n.selected && n.type !== 'section') as CardNode[]
-    const all = (f: (n: CardNode) => boolean) => (p.every(f) ? '1' : '0')
-    const flags = [all(n => !!n.data.folded), all(n => !!n.data.locked), all(n => !!n.data.veiled), all(n => isSticky(n.type, n.data.ref)), all(n => n.type === 'note'), all(n => !n.data.locked), all(n => n.type === 'item' || n.type === 'note'), all(n => n.data.agents === 'shared'), all(n => n.data.agents === 'private')]
-    return `${p.length}:${flags.join('')}`
-  })
+  const pickedState = useStore(s => (many ? pickedOf(s.nodes).state : ''))
   const [pickedN = '0', pickedFlags = ''] = pickedState.split(':')
   const [allFolded, allLocked, allVeiled, allSticky, allNotes, noneLocked, allComparable, allShared, allPrivate] = pickedFlags.split('').map(c => c === '1')
   // (a section picked along with them is left out: it has its own menu, on its title)
   const pickedIds = () => rf.getNodes().filter(n => n.selected && n.type !== 'section').map(n => n.id)
   // Focus has its own bar to come back from; while it's on, nothing that moves cards out of it is offered
-  const focusing = board.focusing
+  const focusing = useBoardData(d => d.focusing)
   const manyGroups = (): CardAction[][] => {
     const n = Number(pickedN)
     return [

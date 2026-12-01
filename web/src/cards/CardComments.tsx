@@ -2,14 +2,17 @@
 // thread. The user and Claude both write here; Claude reads them through Cockpit's board tools.
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Sparkles, X } from 'lucide-react'
-import { useBoard } from '../board'
+import { useBoardActions, useBoardData } from '../board'
 import { ago, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
+// (one empty list, so a card with no comments gives the same answer every time)
+const NONE: never[] = []
+
 export function CardComments({ nodeId }: { nodeId: string }) {
-  const board = useBoard()
-  const list = board.comments[nodeId] || []
+  const board = useBoardActions()
+  const list = useBoardData(d => d.comments[nodeId]) || NONE
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)

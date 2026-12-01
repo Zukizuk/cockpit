@@ -8,7 +8,8 @@
 // Notes are files: a card gives the path, so an agent reads and edits the note where it is, and the board follows.
 // Removing anything waits for the person (the bridge's allow). Experimental (spike/ui-sdk-today).
 import { useEffect, useMemo, useRef } from 'react'
-import { useReactFlow, useStore } from '@xyflow/react'
+import { useReactFlow } from '@xyflow/react'
+import { useThrottledStore } from '../flowMemo'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
@@ -610,23 +611,39 @@ type Built = { id: string; type: string; ref: string; title: string; value: Card
 export function BoardAgent() {
   const board = useBoard()
   const rf = useReactFlow<CardNode>()
-  // the cards, as a string, so this only redraws when one is added, taken off, moved, folded, selected, or comes into
-  // or goes out of view
-  const cardsKey = useStore(s => {
-    const [tx, ty, z] = s.transform
-    const view = { x0: -tx / z, y0: -ty / z, x1: (s.width - tx) / z, y1: (s.height - ty) / z }
+  // the cards, as a string, so this only redraws when one is added, taken off, folded or selected (looked at a few
+  // times a second, and never on a pan: whether a card is in view is kept apart, just below)
+  const cardsKey = useThrottledStore(s => {
     const all = s.nodes as CardNode[]
     return JSON.stringify(
       // a section isn't a card: each card says which section it's in
       all.filter(n => !isSection(n)).map(n => {
         const d = n.data as CardNode['data']
-        const w = n.measured?.width ?? n.width ?? 0
-        const h = n.measured?.height ?? n.height ?? 0
-        const seen = !n.hidden && n.position.x < view.x1 && n.position.x + w > view.x0 && n.position.y < view.y1 && n.position.y + h > view.y0
-        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, seen, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : ''] as Row
+        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, false, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : ''] as Row
       }),
     )
   })
+  // the cards in view, by id: this moves with every pan, so it is a short list worked out a few times a second
+  const seenKey = useThrottledStore(
+    s => {
+      const [tx, ty, z] = s.transform
+      const x0 = -tx / z
+      const y0 = -ty / z
+      const x1 = (s.width - tx) / z
+      const y1 = (s.height - ty) / z
+      let out = ''
+      for (const n of s.nodes as CardNode[]) {
+        if (n.hidden || isSection(n)) continue
+        const w = n.measured?.width ?? n.width ?? 0
+        const h = n.measured?.height ?? n.height ?? 0
+        if (n.position.x < x1 && n.position.x + w > x0 && n.position.y < y1 && n.position.y + h > y0) out += (out ? ',' : '') + n.id
+      }
+      return out
+    },
+    // (what's in view changes on every frame of a pan: looked at a few times a second, which is enough for an agent)
+    { onlyCards: false, ms: 150 },
+  )
+  const inView = useMemo(() => new Set(seenKey ? seenKey.split(',') : []), [seenKey])
   const snippets = useData(() => get<Snippet[]>('/api/snippets'), [], { refreshOn: ['snippets'] })
   // the tables on the board, read so an agent sees their rows
   const tableRefs = useMemo(() => [...new Set((JSON.parse(cardsKey) as Row[]).filter(r => r[1] === 'table').map(r => r[2]))].sort(), [cardsKey])
@@ -645,7 +662,7 @@ export function BoardAgent() {
 
   const cards: Built[] = useMemo(() => {
     const spaceOfId = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
-    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, inView, color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson]) => {
+    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, , color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson]) => {
       const shape = shapeJson ? (JSON.parse(shapeJson) as ShapeData) : null
       let title = KIND[type] ?? type
       let file: string | undefined
@@ -705,7 +722,7 @@ export function BoardAgent() {
         kind: sticky ? 'sticky note' : KIND[type] ?? type,
         space: spaceOfId(space),
         ...(selected ? { selected: true } : {}),
-        ...(inView ? { inView: true } : {}),
+        ...(inView.has(id) ? { inView: true } : {}),
         ...(folded ? { folded: true } : {}),
         ...(tucked || held === 'tucked' ? { tucked: true } : {}),
         ...(held === 'folded' ? { inFoldedSection: true } : {}),
@@ -764,7 +781,7 @@ export function BoardAgent() {
       seen.set(c.title, k)
       return { ...c, title: `${c.title} (${k})`, content: { ...c.content, title: `${c.title} (${k})` } }
     })
-  }, [cardsKey, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, live])
+  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, live])
 
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
@@ -811,8 +828,20 @@ export function BoardAgent() {
   const noteTexts = useData(
     () => Promise.all(noteRefs.map(p => get<{ path: string; text: string }>(`/api/notes/file?p=${encodeURIComponent(p)}`).catch(() => null))),
     [noteRefs.join('|')],
-    { refreshOn: ['notes'] },
   )
+  // read again when one of them changed (a sync writing other notes leaves these alone)
+  const noteRefsRef = useRef(noteRefs)
+  noteRefsRef.current = noteRefs
+  useEffect(() => {
+    let t = 0
+    return onEvent('notes', (d: { path?: string; paths?: string[] }) => {
+      const named = d.paths ?? (d.path ? [d.path] : [])
+      if (named.length && !named.some(p => noteRefsRef.current.includes(p))) return
+      window.clearTimeout(t)
+      t = window.setTimeout(() => void noteTexts.reload(), 0)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const textOf = (ref: string) => {
     const t = noteTexts.data?.find(n => n?.path === ref)?.text
     return t === undefined ? undefined : t.length > 20_000 ? `${t.slice(0, 20_000)}…` : t
@@ -846,7 +875,7 @@ export function BoardAgent() {
   }
 
   // the sections in the spaces it may see, by title ("Section" for one with none; a second of one name "… (2)")
-  const sectionsKey = useStore(s => {
+  const sectionsKey = useThrottledStore(s => {
     const all = s.nodes as CardNode[]
     return JSON.stringify(all.filter(isSection).map(n => [n.id, n.data.title || 'Section', spaceOf(n), n.data.folded ? 'folded' : n.data.tucked || n.data.inside ? 'tucked' : '', shelfOf(n, all)]))
   })
@@ -863,7 +892,7 @@ export function BoardAgent() {
   }, [sectionsKey, openSpaces])
   // Where things lie on the space shown, so an agent can tell what the user sees: cards on top of each other, and cards
   // sticking out of their section. (Boxes rounded, so this only changes when something really moves.)
-  const boxesKey = useStore(s =>
+  const boxesKey = useThrottledStore(s =>
     JSON.stringify(
       (s.nodes as CardNode[])
         .filter(n => !n.hidden)
@@ -988,7 +1017,7 @@ export function BoardAgent() {
     [visible, openSpaces, sectionList, board.space, board.focusing, drawingList, access, layout],
   )
   // the arrows between the cards it can see, on each card's value: "→ Title" it points to, "← Title" from
-  const edgesKey = useStore(s => s.edges.map(e => [e.id, e.source, e.target, (e.data as LinkData | undefined)?.label || ''].join('|')).join(';'))
+  const edgesKey = useThrottledStore(s => s.edges.map(e => [e.id, e.source, e.target, (e.data as LinkData | undefined)?.label || ''].join('|')).join(';'))
   const values = useMemo(() => {
     const titleOf = new Map(visible.map(c => [c.id, c.title]))
     const arrows = new Map<string, string[]>()
@@ -1250,19 +1279,26 @@ export function BoardAgent() {
     await put('/api/tables', { path: ref, rows, baseMtime: t.mtime, by: 'Claude', ...(meta ? { meta } : {}) })
     // what Claude reads next is the table as it is now, not as it was before this change (read again, then drawn)
     await tables.reload()
-    await new Promise(r => requestAnimationFrame(() => r(null)))
+    await frame()
     said(done)
   }
 
   // a card just made is there for an agent once its part is drawn and open to agents: the next step of the same call
   // can use it (up to 3 s; after that the step says what it can't find, as before)
+  /** The next frame drawn, or 50 ms, whichever comes first: a window that isn't drawing (covered, or in a pane out of
+   * sight) never holds a step up. */
+  const frame = () =>
+    new Promise<void>(r => {
+      const t = setTimeout(r, 50)
+      requestAnimationFrame(() => (clearTimeout(t), r()))
+    })
   const ready = async (id?: string) => {
     if (!id) return
     for (let i = 0; i < 60; i++) {
       const el = document.querySelector(`[data-card="${id}"]`)
       if (el && !el.hasAttribute('data-agent-hidden')) {
         // (a moment more: the agent layer lists a part after it's drawn and its effects have run)
-        for (let f = 0; f < 3; f++) await new Promise(r => requestAnimationFrame(() => r(null)))
+        for (let f = 0; f < 3; f++) await frame()
         await new Promise(r => setTimeout(r, 60))
         return
       }

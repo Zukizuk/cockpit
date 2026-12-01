@@ -7,6 +7,7 @@ import { Archive, ArrowLeftRight, BookOpen, BookOpenText, Code2, Columns2, Copy,
 import { editorLabel, get, openOutside, post, type ShownRead } from '../api'
 import { ago, emit, useEvent } from '../lib'
 import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
+import { memoNodes } from '../flowMemo'
 import { useItemActions } from '../cards/ItemCard'
 import { agentAndSpaceActions, IconButton, inGroups, type CardAction } from '../cards/CardShell'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -262,6 +263,11 @@ function Differences({ left, right, onClose }: { left: Shown; right: Shown; onCl
   )
 }
 
+// the files and notes on the board in a space, once for each change of the cards (not on every frame of a pan)
+const filesOnBoard = memoNodes<string, string>((nodes, space) =>
+  JSON.stringify(nodes.filter(n => (n.type === 'item' || n.type === 'note') && spaceOf(n) === space).map(n => [n.type, n.data.ref])),
+)
+
 /** Picks what goes on the other side: a card on this board, anything kept, a note, or a pasted path or link. */
 function ComparePicker({ open, onClose, exclude, onPick, replacing }: { open: boolean; onClose: () => void; exclude: Shown; onPick: (t: Shown) => void; replacing?: boolean }) {
   const board = useBoard()
@@ -269,13 +275,8 @@ function ComparePicker({ open, onClose, exclude, onPick, replacing }: { open: bo
   useEffect(() => {
     if (open) setQ('')
   }, [open])
-  const key = useStore(s =>
-    JSON.stringify(
-      s.nodes
-        .filter(n => (n.type === 'item' || n.type === 'note') && spaceOf(n as CardNode) === board.space)
-        .map(n => [n.type, (n.data as CardNode['data']).ref]),
-    ),
-  )
+  // (only while it is open: a closed one looks at no cards)
+  const key = useStore(s => (open ? filesOnBoard(s.nodes, board.space) : '[]'))
   const onBoard = useMemo(() => (JSON.parse(key) as [Shown['type'], string][]).map(([type, ref]) => ({ type, ref })).filter(t => !same(t, exclude)), [key, exclude])
   const titleOf = (t: Shown) => {
     if (t.type === 'item') return board.items.find(e => e.id === t.ref)?.title || 'File'

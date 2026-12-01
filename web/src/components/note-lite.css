@@ -1,0 +1,61 @@
+/* The stand-in for a note's editor (NoteLite): the same boxes, fonts and spacing as CodeMirror's, so the note
+   doesn't jump when the real editor takes its place. It reuses CodeMirror's class names on purpose: the card CSS
+   in styles.css that sizes the editor sizes this too. */
+.editor.is-lite .cm-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  font-size: var(--ed-size, 16.5px);
+  color: var(--ed-text);
+  cursor: text;
+}
+.editor.is-lite .cm-scroller {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  overflow: auto;
+  font-family: var(--ed-font);
+  line-height: var(--ed-leading, 1.75);
+}
+.editor.is-lite .cm-content {
+  display: block;
+  flex-grow: 2;
+  flex-shrink: 1;
+  min-width: 0;
+  margin: 0;
+  box-sizing: border-box;
+  min-height: 50vh;
+  padding: 8px 0 30vh;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  cursor: text;
+  outline: none;
+}
+.editor.is-lite .cm-line {
+  display: block;
+  padding: 0;
+}
+.editor.is-lite .cm-line.h1 {
+  font-size: var(--ed-h1, 1.9em);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.editor.is-lite .cm-line.h2 {
+  font-size: var(--ed-h2, 1.28em);
+  font-weight: 700;
+}
+.editor.is-lite .cm-line.h3 {
+  font-size: var(--ed-h3, 1.12em);
+  font-weight: 700;
+}
+.editor.is-lite .cm-line.h4 {
+  font-weight: 700;
+}
+.editor.is-lite .cm-placeholder {
+  display: inline-block;
+  vertical-align: top;
+  color: var(--ed-faint);
+  pointer-events: none;
+}

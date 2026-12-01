@@ -9,7 +9,7 @@ import { BookOpen, Bookmark, Check, Copy, ExternalLink, Globe, LayoutGrid, MoreH
 import { get, openOutside, type LaterState, type ShownEntry, type ShownRead } from '../api'
 import { iconFor, placeOf } from '../components/Viewer'
 import { ago } from '../lib'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, useBoardData, type CardNode } from '../board'
 import { dragToBoard } from '../drag'
 import { CardShell } from './CardShell'
 import { Input } from '@/components/ui/input'
@@ -84,7 +84,7 @@ function MiniButton({ a }: { a: RowAction }) {
 
 /** A note's words, edited in the row: Enter keeps them (Shift+Enter for a new line), Esc leaves them as they were. */
 function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [text, setText] = useState<string | null>(null)
   const [was, setWas] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
@@ -146,7 +146,7 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
 }
 
 function LaterRow({ e }: { e: ShownEntry }) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [mode, setMode] = useState<'' | 'naming' | 'editing'>('')
   const [menuOpen, setMenuOpen] = useState(false)
   const isLink = e.kind === 'link'
@@ -287,10 +287,10 @@ function LaterRow({ e }: { e: ShownEntry }) {
 }
 
 export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [tab, setTab] = useState<LaterState>('todo')
   const [text, setText] = useState('')
-  const kept = board.items.filter(e => e.later)
+  const kept = useBoardData(d => d.items).filter(e => e.later)
   const counts = laterCounts(kept)
   const rows = kept
     .filter(e => laterState(e) === tab)

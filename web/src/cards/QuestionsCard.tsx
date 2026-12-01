@@ -8,19 +8,20 @@ import { useEffect, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
 import { ArrowUp, Check, ChevronRight, MessageCircleQuestion, Pencil, Sparkles, X } from 'lucide-react'
 import { get, post, type Question } from '../api'
-import { spaceOf, useBoard, type CardNode } from '../board'
+import { spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ago, onEvent, useData } from '../lib'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
 
 /** The questions of one space: what waits (newest first), what was answered a moment ago, and older answers. */
 export function useSpaceQuestions(space: string) {
-  const board = useBoard()
+  const board = useBoardActions()
+  const firstSpace = useBoardData(d => d.spaces[0]?.id)
   const qs = useData(() => get<Question[]>('/api/questions'), [], { refreshOn: ['questions'] })
   const list = qs.data || []
   const newest = (a: Question, b: Question) => (b.answeredAt || b.at).localeCompare(a.answeredAt || a.at)
   // only this space's questions (one asked before Cockpit kept the space belongs to the first space)
-  const spaceOfQ = (q: Question) => q.space || board.spaces[0]?.id || 'main'
+  const spaceOfQ = (q: Question) => q.space || firstSpace || 'main'
   const mine = list.filter(q => spaceOfQ(q) === space)
   // answered a moment ago: still in view, saying Claude has it; older answers fold away
   const RECENT = 10 * 60_000
@@ -69,10 +70,11 @@ export function QuestionsList({ q: s }: { q: ReturnType<typeof useSpaceQuestions
 export const questionsSubtitle = (s: ReturnType<typeof useSpaceQuestions>) => (!s.mine.length ? 'From Claude, when it needs you' : s.open.length ? `${s.open.length} waiting for you` : 'All answered')
 
 export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
+  const space = useBoardData(d => d.space)
   const rf = useReactFlow()
   const node = rf.getNode(id) as CardNode | undefined
-  const s = useSpaceQuestions(node ? spaceOf(node) : board.space)
+  const s = useSpaceQuestions(node ? spaceOf(node) : space)
   const actions: CardAction[] = [{ label: 'Remove from board', icon: X, run: () => board.removeCard(id), gap: true }]
   return (
     <CardShell selected={!!selected} pulse={data.pulse} born={data.born} icon={MessageCircleQuestion} title="Questions" subtitle={questionsSubtitle(s)} actions={actions}>
@@ -86,8 +88,8 @@ export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
  * the panel in. A new question in the space shown slides it in by itself.
  */
 export function QuestionsPanel() {
-  const board = useBoard()
-  const s = useSpaceQuestions(board.space)
+  const space = useBoardData(d => d.space)
+  const s = useSpaceQuestions(space)
   const [open, setOpen] = useState(false)
   // a question just asked here (or a plan to approve) brings the panel out; one seen already doesn't again
   // (kept by space: another space's questions showing up after a switch are not new ones)
@@ -95,9 +97,9 @@ export function QuestionsPanel() {
   useEffect(() => {
     const ids = new Set(s.open.map(q => q.id))
     const was = seen.current
-    if (was && was.space === board.space && [...ids].some(id => !was.ids.has(id))) setOpen(true)
-    seen.current = { space: board.space, ids }
-  }, [s.open, board.space])
+    if (was && was.space === space && [...ids].some(id => !was.ids.has(id))) setOpen(true)
+    seen.current = { space, ids }
+  }, [s.open, space])
   useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
   // Esc, or a click anywhere else, slides it away (what was typed in it stays)
   useEffect(() => {

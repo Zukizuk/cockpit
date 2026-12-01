@@ -88,11 +88,20 @@ export function defaults() {
 
 const PATH_KEYS = ['notesDir', 'hubDir', 'claudeProjectsDir', 'trackerConfig']
 
+// The settings file is read for nearly every request: it's kept, and read again only when its size or time changed.
+let rawKept = null // { stamp, raw }
 export function readRawConfig() {
   try {
-    const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
-    return raw && typeof raw === 'object' ? raw : {}
+    const st = fs.statSync(CONFIG_FILE)
+    const stamp = `${st.mtimeMs}:${st.size}`
+    if (rawKept?.stamp !== stamp) {
+      const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
+      rawKept = { stamp, raw: raw && typeof raw === 'object' ? raw : {} }
+    }
+    // (a copy: saveConfig changes what it's given)
+    return structuredClone(rawKept.raw)
   } catch {
+    rawKept = null
     return {}
   }
 }

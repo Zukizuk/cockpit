@@ -41,7 +41,26 @@ function fileExcerpt(file, format) {
 
 function save(entry) {
   writeFileAtomic(path.join(shownDir(), `${entry.id}.json`), JSON.stringify(entry, null, 2) + '\n')
+  shownChanged()
   return entry
+}
+
+// Every entry, kept: reading all of them was a few hundred ms with a few hundred, the server doing nothing else, and the
+// list is asked for often (the page, each new item, each check for one already there). Read again after a save here,
+// when the folder's watcher says something changed there, and at most every five minutes in any case.
+// (another process writing an entry, the board tools adding one, is seen by the folder's time: a save renames a file
+// into it, which changes that)
+let entries = null // { dir, at, stamp, list }
+const dirStamp = dir => {
+  try {
+    return fs.statSync(dir).mtimeMs
+  } catch {
+    return 0
+  }
+}
+/** Something in the entries folder changed: the list is read again the next time. */
+export function shownChanged() {
+  entries = null
 }
 
 /** A web link, kept as a readable article. If the page can't be read, the link is kept with the reason. */
@@ -228,24 +247,30 @@ export function getShown(id) {
 }
 
 export function listShown({ includeHidden = false } = {}) {
-  let names = []
-  try {
-    names = fs.readdirSync(shownDir()).filter(n => n.endsWith('.json'))
-  } catch {
-    return []
-  }
-  const out = []
-  for (const n of names) {
+  const dir = shownDir()
+  const stamp = dirStamp(dir)
+  if (!entries || entries.dir !== dir || entries.stamp !== stamp || Date.now() - entries.at > 5 * 60_000) {
+    let names = []
     try {
-      const e = JSON.parse(fs.readFileSync(path.join(shownDir(), n), 'utf8'))
-      if (!validId(e.id) || (e.hidden && !includeHidden)) continue
-      out.push(e)
+      names = fs.readdirSync(dir).filter(n => n.endsWith('.json'))
     } catch {
-      // a half-written or broken entry: skip it
+      return []
     }
+    const out = []
+    for (const n of names) {
+      try {
+        const e = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))
+        if (!validId(e.id)) continue
+        out.push(e)
+      } catch {
+        // a half-written or broken entry: skip it
+      }
+    }
+    out.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt)))
+    entries = { dir, at: Date.now(), stamp, list: out }
   }
-  out.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt)))
-  return out
+  // (copies: what a caller changes in one isn't in the list until it's saved)
+  return structuredClone(includeHidden ? entries.list : entries.list.filter(e => !e.hidden))
 }
 
 export function updateShown(id, patch) {
@@ -296,6 +321,7 @@ const usedElsewhere = (file, id) => listShown({ includeHidden: true }).some(e =>
 const removeFile = file => {
   try {
     fs.unlinkSync(file)
+    shownChanged()
   } catch {
     // gone already
   }

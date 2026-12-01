@@ -132,6 +132,10 @@ interface Props {
   placeholder?: string
   /** Put the cursor in it as soon as it's there (full screen; a note just made). */
   autoFocus?: boolean
+  /** Put the cursor here (a character offset) as soon as it's there: a click on the note's stand-in before the editor was up. */
+  at?: number
+  /** Text typed on the stand-in before the editor was up: goes in at the cursor. */
+  typed?: string
   /** A "note-focus" event with this id puts the cursor at the end (typing on a selected note card). */
   focusId?: string
   /** Notes to refer to: [[ lists them, and Ctrl+click on a link to one opens it. */
@@ -139,7 +143,7 @@ interface Props {
   onOpenNote?: (path: string) => void
 }
 
-export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, focusId, notes, onOpenNote }: Props) {
+export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, typed, focusId, notes, onOpenNote }: Props) {
   const notesRef = useRef(notes)
   const openRef = useRef(onOpenNote)
   notesRef.current = notes
@@ -200,9 +204,13 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
     })
     const v = new EditorView({ state, parent: host.current })
     view.current = v
-    if (autoFocus) {
-      v.dispatch({ selection: { anchor: v.state.doc.length } })
+    if (autoFocus || at !== undefined || typed !== undefined) {
+      const pos = Math.min(at ?? v.state.doc.length, v.state.doc.length)
+      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length } } : { selection: { anchor: pos } })
       v.focus()
+      // (woken by a click on the plain text: the board gives its card the focus as that click ends, after this; the
+      // cursor goes back in, so Esc and typing are the note's, as when the editor was there before the click)
+      if (at !== undefined) setTimeout(() => !v.hasFocus && view.current === v && v.focus(), 0)
     }
     return () => {
       v.destroy()

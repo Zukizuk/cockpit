@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookA, BookOpenText, Bookmark, ChevronDown, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
-import { useBoard } from '../board'
+import { useBoard, useBoardActions, useBoardData } from '../board'
 import { summary } from '../cards/OutputsCard'
 import { basename, iconFor, kindLabel } from '../components/Viewer'
 import { isPath, isUrl, unquote } from './paste'
@@ -44,12 +44,21 @@ function ShowMore({ group, more, onMore }: { group: string; more: number; onMore
   )
 }
 
+/** The box that adds to the board. Its contents are there only while it is open (a closed one searches nothing). */
 export function Palette() {
+  const open = useBoardData(d => d.palette)
+  const { setPalette } = useBoardActions()
+  return (
+    <CommandDialog open={open} onOpenChange={o => setPalette(o)} title="Add to the board" description="Paste a link or a path, jot a thought, or find something kept" className="palette" showCloseButton={false}>
+      <PaletteBody />
+    </CommandDialog>
+  )
+}
+
+function PaletteBody() {
   const board = useBoard()
-  const [q, setQ] = useState('')
-  useEffect(() => {
-    if (board.palette) setQ(board.paletteSeed)
-  }, [board.palette, board.paletteSeed])
+  const [q, setQ] = useState(board.paletteSeed)
+  useEffect(() => setQ(board.paletteSeed), [board.paletteSeed])
 
   const value = q.trim()
   const kind = !value ? '' : isUrl(value) ? 'link' : isPath(value) ? 'path' : 'text'
@@ -65,7 +74,7 @@ export function Palette() {
 
   // how far each group is opened up; back to a few each time the box opens or the words change
   const [limits, setLimits] = useState({ items: 0, notes: 0, tables: 0 })
-  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0 }), [board.palette, value])
+  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0 }), [value])
   const words = kind === 'text' ? value.toLowerCase().split(/\s+/).filter(Boolean) : []
   const base = words.length ? SEARCHED : FEW
   const more = (g: keyof typeof limits) => {
@@ -98,7 +107,7 @@ export function Palette() {
   }
 
   return (
-    <CommandDialog open={board.palette} onOpenChange={o => board.setPalette(o)} title="Add to the board" description="Paste a link or a path, jot a thought, or find something kept" className="palette" showCloseButton={false}>
+    <>
       <CommandInput value={q} onValueChange={setQ} placeholder="Paste a link or a path, jot a thought, or search…" />
       <CommandList>
         {/* with a link, a path or words typed there's always something to do with them: no "nothing matches" */}
@@ -355,6 +364,6 @@ export function Palette() {
           </>
         )}
       </CommandList>
-    </CommandDialog>
+    </>
   )
 }

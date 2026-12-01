@@ -4,7 +4,7 @@ import type { NodeProps } from '@xyflow/react'
 import { ListChecks, X } from 'lucide-react'
 import { get, type Tracker, type TrackerItem } from '../api'
 import { useData } from '../lib'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type CardNode } from '../board'
 import { CardShell } from './CardShell'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 const TYPE_LABEL: Record<TrackerItem['type'], string> = { todo: 'To do', waiting: 'Waiting on others', check: 'To check', decided: 'Decided' }
 
 export function TrackerCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const list = useData(() => get<Tracker[]>('/api/trackers'), [], { refreshEvery: 120_000 })
   const [mine, setMine] = useState<'all' | 'mine'>('all')
   const trackers = (list.data || []).filter(t => t.ok)

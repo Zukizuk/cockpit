@@ -68,6 +68,23 @@ function SafeHtml({ html, className }: { html: string; className?: string }) {
   return <article ref={ref} className={cn('md', className)} dangerouslySetInnerHTML={{ __html: clean }} />
 }
 
+/**
+ * Shows its children once it is near the screen (a board of web pages and PDFs would load them all at once), and keeps
+ * them for good after that: a page's state matters more than the memory. Until then, a box of the same size stands in.
+ */
+function Near({ className, children }: { className: string; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = box.current
+    if (near || !el) return
+    const io = new IntersectionObserver(rs => rs.some(r => r.isIntersecting) && setNear(true), { rootMargin: '600px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [near])
+  return near ? <>{children}</> : <div ref={box} className={className} aria-hidden="true" />
+}
+
 /** Rows drawn at first; the rest of a sheet's first 500 on request (a wide sheet is thousands of cells). */
 const FIRST_ROWS = 150
 
@@ -413,7 +430,9 @@ function SlidesView({ id, v, slides }: { id: string; v: number; slides: NonNulla
           <SlidesText slides={slides} />
         </div>
       ) : state.ready ? (
-        <iframe className="frame" src={`/api/shown/${id}/slides.pdf?v=${Math.round(v)}#navpanes=0&view=FitH`} title="Slides" />
+        <Near className="frame">
+          <iframe className="frame" src={`/api/shown/${id}/slides.pdf?v=${Math.round(v)}#navpanes=0&view=FitH`} title="Slides" />
+        </Near>
       ) : state.error ? (
         <p className="text-[13px] text-muted-foreground">{state.error}</p>
       ) : (
@@ -562,18 +581,26 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
     case 'image':
       return (
         <div className={cn('image-view', fit && 'fit')} onClick={() => setFit(!fit)} title={fit ? 'Actual size' : 'Fit'}>
-          <img src={fileUrl} alt={e.title} onLoad={ev => onImageLoad?.(ev.currentTarget)} />
+          <img src={fileUrl} alt={e.title} loading="lazy" decoding="async" onLoad={ev => onImageLoad?.(ev.currentTarget)} />
         </div>
       )
     case 'pdf':
-      return <iframe className="frame" src={fileUrl} title={e.title} />
+      return (
+        <Near className="frame">
+          <iframe className="frame" src={fileUrl} title={e.title} />
+        </Near>
+      )
     case 'html':
       // sandboxed by the server's CSP header: scripts run, Cockpit stays out of reach; what's typed is kept
-      return <PageFrame id={e.id} src={fileUrl} title={e.title} state={e.pageState} />
+      return (
+        <Near className="frame white">
+          <PageFrame id={e.id} src={fileUrl} title={e.title} state={e.pageState} />
+        </Near>
+      )
     case 'video':
-      return <video className="media" src={fileUrl} controls />
+      return <video className="media" src={fileUrl} controls preload="metadata" />
     case 'audio':
-      return <audio className="media" src={fileUrl} controls />
+      return <audio className="media" src={fileUrl} controls preload="metadata" />
     default:
       return <OpenNatively what="kind of file" onOpen={onOpenNative} />
   }

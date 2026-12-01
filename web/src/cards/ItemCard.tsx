@@ -4,9 +4,9 @@ import { useReactFlow, type NodeProps } from '@xyflow/react'
 import { Bookmark, Brush, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
 import { get, openOutside, post, type ShownEntry, type ShownRead } from '../api'
 import { ago, emit, onEvent } from '../lib'
-import { editImage } from '../views/ImageEditor'
+import { editImage } from '../imageEdit'
 import { copyImage, imageUrl } from '../lib/markup'
-import { SIZES, useBoard, type CardNode } from '../board'
+import { SIZES, useBoardActions, useBoardData, type CardNode } from '../board'
 import { Viewer, basename, iconFor, kindLabel, placeOf } from '../components/Viewer'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CardShell, IconButton, type CardAction } from './CardShell'
@@ -15,7 +15,8 @@ import { editorLabel } from '../api'
 
 /** Open, show-in-folder and copy for one item: used by the card and by the full-screen reader. */
 export function useItemActions(read: ShownRead | null, reload: () => void) {
-  const board = useBoard()
+  const board = useBoardActions()
+  const editor = useBoardData(d => d.prefs.editor)
   const e = read?.entry
   const native = useCallback(
     async (how: 'default' | 'reveal' | 'editor' = 'default') => {
@@ -26,12 +27,12 @@ export function useItemActions(read: ShownRead | null, reload: () => void) {
       }
       try {
         await openOutside({ kind: 'shown', id: e.id, how })
-        board.toast(how === 'editor' ? `${editorLabel(board.prefs.editor).replace('Open', 'Opening')}…` : how === 'reveal' ? 'Showing it in its folder…' : `Opening ${basename(e.path)}…`)
+        board.toast(how === 'editor' ? `${editorLabel(editor).replace('Open', 'Opening')}…` : how === 'reveal' ? 'Showing it in its folder…' : `Opening ${basename(e.path)}…`)
       } catch (err: any) {
         board.toast(err.message)
       }
     },
-    [e, board],
+    [e, board, editor],
   )
   const readAgain = useCallback(async () => {
     if (!e) return
@@ -76,10 +77,10 @@ export function useItemActions(read: ShownRead | null, reload: () => void) {
         { label: 'Back to the original', icon: Undo2, run: backToOriginal, hidden: e.format !== 'image' || !e.original },
         { label: 'Show in folder', icon: FolderOpen, run: () => native('reveal'), hidden: e.kind === 'link' },
         {
-          label: editorLabel(board.prefs.editor),
-          icon: board.prefs.editor === 'vscode' ? Code2 : PenLine,
+          label: editorLabel(editor),
+          icon: editor === 'vscode' ? Code2 : PenLine,
           run: () => native('editor'),
-          hidden: !textual || e.kind !== 'file' || board.prefs.editor === 'default',
+          hidden: !textual || e.kind !== 'file' || editor === 'default',
           more: true,
         },
         { label: 'Read the page again', icon: RefreshCw, run: readAgain, hidden: e.kind !== 'link', more: true },
@@ -101,7 +102,7 @@ export function useItemActions(read: ShownRead | null, reload: () => void) {
 }
 
 export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const rf = useReactFlow<CardNode>()
   const [read, setRead] = useState<ShownRead | null>(null)
   const [error, setError] = useState('')
@@ -109,7 +110,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   // the selected card, F2, or the menu. The file itself keeps its name.
   const [naming, setNaming] = useState(false)
   useEffect(() => onEvent('note-rename', (d: { id?: string }) => d.id === id && setNaming(true)), [id])
-  const version = board.versions[data.ref]
+  const version = useBoardData(d => d.versions[data.ref])
   const lastVersion = useRef<number | undefined>(undefined)
 
   const load = useCallback(async () => {

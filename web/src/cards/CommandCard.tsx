@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Copy, Play, Square, SquareTerminal, TerminalSquare, X } from 'lucide-react'
 import { get, post, type RunInfo, type RunView, type Shell } from '../api'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, useBoardData, type CardNode } from '../board'
 import { tidyPath } from '../components/Viewer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,9 +16,9 @@ import { CardShell } from './CardShell'
 const secs = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`)
 
 export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [groupId, index] = data.ref.split(':')
-  const group = board.outputs.find(g => g.id === groupId)
+  const group = useBoardData(d => d.outputs.find(g => g.id === groupId))
   const [info, setInfo] = useState<RunInfo | null>(null)
   const [error, setError] = useState('')
   const [cwd, setCwd] = useState('')

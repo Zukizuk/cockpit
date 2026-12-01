@@ -2,6 +2,19 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 1 December 2026 (version 0.2.49)
+
+**Improved**
+- Cockpit opens much faster: the board is ready in a fraction of the time, with about half the requests and half the code to load. Settings, the reader, search, Pinned, the chat orb and the picture editor load just after the board is up, ready before you open them.
+- A note shows its text at once and brings up the editor when you click into it or type on it, so a board full of notes opens quickly.
+- Pages, PDFs and slides on the board load as they come near the screen, and pictures as they're scrolled to.
+- Smoother on a big board: a message, a refresh or a note changing elsewhere no longer redraws every card, and panning and dragging no longer get slower as the board grows.
+- The server no longer stalls: checking which agents are installed, listing many notes and reading an article no longer hold up everything else.
+
+**Fixed**
+- On Windows, merely opening notes made Cockpit think they had changed, so the board read them all again, several times over, each time it opened.
+- An agent working on the board while Cockpit's window was covered could wait seconds on each step.
+
 ## 1 December 2026 (version 0.2.48)
 
 **Improved**

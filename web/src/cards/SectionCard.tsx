@@ -9,19 +9,29 @@ import { emit, onEvent } from '../lib'
 import { Handle, NodeResizer, Position, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
 import { ArrowUpToLine, Package, BoxSelect, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
 import { track, type StickyColor } from '../api'
-import { contentsOf, heldBy, useBoard, type CardNode } from '../board'
+import { contentsOf, heldBy, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { STICKY_COLORS } from './CardShell'
 import { TitleInput } from './NoteCard'
 import { askPutAway } from '../views/Shelf'
 import { cn } from '@/lib/utils'
 
-/** How many cards are in a section, held ones too (for the menu's words and the folded bar). */
-export const useSectionCount = (id: string) =>
+let counted: { nodes: unknown; byId: Map<string, number> } | null = null
+
+/** How many cards are in a section, held ones too (for the menu's words and the folded bar). Worked out only when
+ * asked for (a folded bar, an open menu), and once for as long as the cards stay as they are, so panning
+ * doesn't walk every card for every section. */
+export const useSectionCount = (id: string, on = true) =>
   useStore(s => {
+    if (!on) return 0
+    if (!counted || counted.nodes !== s.nodes) counted = { nodes: s.nodes, byId: new Map() }
+    const known = counted.byId.get(id)
+    if (known !== undefined) return known
     const me = s.nodeLookup.get(id) as unknown as CardNode | undefined
     const all = [...s.nodeLookup.values()] as unknown as CardNode[]
-    return me ? contentsOf(me, all).length + heldBy(id, all).filter(n => n.data.inside === id).length : 0
+    const n = me ? contentsOf(me, all).length + heldBy(id, all).filter(n => n.data.inside === id).length : 0
+    counted.byId.set(id, n)
+    return n
   })
 
 type ItemProps = { children?: ReactNode; onSelect?: () => void; disabled?: boolean; variant?: 'default' | 'destructive'; className?: string; title?: string; 'aria-label'?: string }
@@ -31,7 +41,9 @@ type ItemProps = { children?: ReactNode; onSelect?: () => void; disabled?: boole
  * board): pass that menu's Item and Separator.
  */
 export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: ComponentType<ItemProps>; Separator: ComponentType }) {
-  const board = useBoard()
+  const board = useBoardActions()
+  const spaces = useBoardData(d => d.spaces)
+  const space = useBoardData(d => d.space)
   const rf = useReactFlow<CardNode>()
   const count = useSectionCount(id)
   const data = useStore(s => (s.nodeLookup.get(id) as unknown as CardNode | undefined)?.data)
@@ -111,8 +123,8 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
         {locked ? <LockOpen strokeWidth={1.75} /> : <Lock strokeWidth={1.75} />}
         {locked ? 'Unlock' : 'Lock in place'}
       </Item>
-      {board.spaces
-        .filter(x => x.id !== board.space)
+      {spaces
+        .filter(x => x.id !== space)
         .slice(0, 8)
         .map(x => (
           <Item key={x.id} onSelect={() => board.moveToSpace([id, ...inside().filter(n => !n.data.inside).map(n => n.id)], x.id)}>
@@ -146,7 +158,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
 }
 
 export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   // a section just made, with no title yet, opens with its title ready to type
   const [naming, setNaming] = useState(() => !!data.born && Date.now() - data.born < 2500 && !data.title)
   // F2 on the board, with it selected; Rename in its menu
@@ -157,7 +169,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
   const locked = !!data.locked
   // folded: just a bar under its title, what's in it held out of sight where it was
   const folded = !!data.folded
-  const count = useSectionCount(id)
+  const count = useSectionCount(id, folded)
   const fold = (f: boolean) => board.foldSection(id, f)
   // zoomed out, its title stays readable (up to 2.5 times bigger on the board), as a map keeps its place names
   const titleScale = useStore(s => Math.min(2.5, Math.max(1, 1 / s.transform[2])))

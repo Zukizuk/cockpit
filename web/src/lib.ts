@@ -117,25 +117,65 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], { refreshEve
   const loadRef = useRef(load)
   loadRef.current = load
   const seq = useRef(0)
+  // one load at a time: asked again while one runs, it runs once more after (never a pile of the same request)
+  const running = useRef(false)
+  const again = useRef(false)
+  const waiters = useRef<(() => void)[]>([])
+  // what was last given, as text: the same answer again changes nothing (no redraw of what shows it)
+  const shown = useRef('')
+  const [, bump] = useState(0)
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<void> => {
+    if (running.current) {
+      // (whoever asks now waits for that next load: an answer from before their change isn't theirs)
+      again.current = true
+      return new Promise<void>(r => waiters.current.push(r))
+    }
+    running.current = true
     const mine = ++seq.current
     setLoading(true)
     try {
       const d = await loadRef.current()
       if (mine === seq.current) {
-        setData(d)
+        let text = ''
+        try {
+          text = JSON.stringify(d)
+        } catch {
+          text = ''
+        }
+        if (!text || text !== shown.current) {
+          shown.current = text
+          setData(d)
+        }
         setError('')
       }
     } catch (e: any) {
       if (mine === seq.current) setError(e?.message || String(e))
     } finally {
       if (mine === seq.current) setLoading(false)
+      running.current = false
+      if (again.current) {
+        again.current = false
+        const told = waiters.current.splice(0)
+        void reload().finally(() => told.forEach(f => f()))
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // (data set by hand, an optimistic change: what's shown is that now)
+  const setDataKept = useCallback((v: T | null | ((x: T | null) => T | null)) => {
+    shown.current = ''
+    setData(v as T | null)
+    bump(n => n + 1)
   }, [])
 
   useEffect(() => {
     setData(null)
+    shown.current = ''
+    // (another thing to load: what's running for the last one is left to finish, and ignored)
+    running.current = false
+    again.current = false
+    waiters.current.splice(0).forEach(f => f())
     reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
@@ -148,15 +188,25 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], { refreshEve
     return () => clearInterval(t)
   }, [refreshEvery, reload])
 
-  // reload on each event named in refreshOn (whatever it is: shown, notes, pinned…)
+  // reload on the events named in refreshOn (whatever they are: shown, notes, pinned…): several arriving together are
+  // one reload (on the next turn, so what an agent reads next is already fresh), and one asked while a reload runs
+  // waits for it and runs once more
   const on = refreshOn.join(',')
   useEffect(() => {
     if (!on) return
-    const stops = on.split(',').map(name => onEvent(name, () => reload()))
-    return () => stops.forEach(stop => stop())
+    let t = 0
+    const soon = () => {
+      window.clearTimeout(t)
+      t = window.setTimeout(() => void reload(), 0)
+    }
+    const stops = on.split(',').map(name => onEvent(name, soon))
+    return () => {
+      window.clearTimeout(t)
+      stops.forEach(stop => stop())
+    }
   }, [on, reload])
 
-  return { data, error, loading, reload, setData }
+  return { data, error, loading, reload, setData: setDataKept }
 }
 
 // ---- time ---------------------------------------------------------------------------------------------------

@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { get, post, type Snippet, type SnippetKeep } from '../api'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type CardNode } from '../board'
 import { ago, emit, onEvent, useData } from '../lib'
 import { Markdown } from '../components/Markdown'
 import { CardShell, IconButton } from './CardShell'
@@ -101,7 +101,7 @@ function MenuItems({ actions, Item, Sep }: { actions: Action[]; Item: typeof Con
 }
 
 function SnippetRow({ s }: { s: Snippet }) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [copied, setCopied] = useState(false)
   const [revealed, setRevealed] = useState<string | null>(null) // a secret shown (hides itself after 30 s)
   const [full, setFull] = useState<string | null>(null) // the whole of a long plain snippet
@@ -253,7 +253,7 @@ function SnippetRow({ s }: { s: Snippet }) {
 
 /** The box at the top: paste (or type), then name it, lock it or not, choose how long, keep. */
 function NewSnippet({ onKept }: { onKept: () => void }) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [text, setText] = useState('')
   const [title, setTitle] = useState('')
   const [secret, setSecret] = useState<boolean | null>(null) // null: guessed from the text
@@ -354,7 +354,7 @@ function NewSnippet({ onKept }: { onKept: () => void }) {
 }
 
 export function SnippetsCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const list = useData(() => get<Snippet[]>('/api/snippets'), [], { refreshOn: ['snippets'], refreshEvery: 300_000 })
   const items = list.data || []
   const secrets = items.filter(s => s.secret).length

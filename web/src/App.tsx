@@ -1,16 +1,14 @@
 // Cockpit: a free-form board. Paste a link or path anywhere (or press +) and it lands as a card you can read,
 // move, resize and put beside anything else. A small dock is the only chrome.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
 import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
-import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { KeysDialog } from './views/KeysDialog'
-import { AgentHud } from './views/AgentHud'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
 import { ItemCard } from './cards/ItemCard'
@@ -22,11 +20,8 @@ import { CommandCard } from './cards/CommandCard'
 import { LaterCard, laterCounts } from './cards/LaterCard'
 import { dayOf } from './journal'
 import { SnippetsCard } from './cards/SnippetsCard'
-import { Palette } from './views/Palette'
-import { PinnedSheet, QUICK_DRAG } from './views/PinnedSheet'
+import { QUICK_DRAG } from './views/PinnedSheet'
 import { FolderCard } from './cards/FolderCard'
-import { Reader } from './views/Reader'
-import { SettingsDialog } from './views/SettingsDialog'
 import { UpdateWatcher } from './views/UpdateWatcher'
 import { isPath, isUrl } from './views/paste'
 import { ago, emit, useData } from './lib'
@@ -38,9 +33,7 @@ import { cn } from '@/lib/utils'
 import { SpaceSwitcher } from './views/SpaceSwitcher'
 import { TuckedTray } from './views/TuckedTray'
 import { PutAwayDialog, ShelfClock, ShelfCorner } from './views/Shelf'
-import { ImageEditor } from './views/ImageEditor'
 import { looksSecret } from './cards/SnippetsCard'
-import { BoardAgent } from './agent/boardAgent'
 import { AgentFrames, AgentPill } from './agent/presence'
 import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
@@ -72,6 +65,32 @@ function agentHost() {
   return el
 }
 
+// Parts the first paint of the board doesn't need load as their own files. Each shows only from a state the board holds,
+// so mounting it a moment late misses nothing; they load once the board has painted, ready before anyone opens them.
+const importPalette = () => import('./views/Palette')
+const importPinned = () => import('./views/PinnedSheet')
+const importReader = () => import('./views/Reader')
+const importSettings = () => import('./views/SettingsDialog')
+const importKeys = () => import('./views/KeysDialog')
+const importHud = () => import('./views/AgentHud')
+const importAgent = () => import('./agent/boardAgent')
+const importImageEditor = () => import('./views/ImageEditor')
+const ImageEditor = lazy(() => importImageEditor().then(m => ({ default: m.ImageEditor })))
+const Palette = lazy(() => importPalette().then(m => ({ default: m.Palette })))
+const PinnedSheet = lazy(() => importPinned().then(m => ({ default: m.PinnedSheet })))
+const Reader = lazy(() => importReader().then(m => ({ default: m.Reader })))
+const SettingsDialog = lazy(() => importSettings().then(m => ({ default: m.SettingsDialog })))
+const KeysDialog = lazy(() => importKeys().then(m => ({ default: m.KeysDialog })))
+const AgentHud = lazy(() => importHud().then(m => ({ default: m.AgentHud })))
+const BoardAgent = lazy(() => importAgent().then(m => ({ default: m.BoardAgent })))
+// the agent's parts answer calls from the first moment, so they start loading at once
+void importAgent()
+void importHud()
+const whenIdle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 800))
+whenIdle(() => {
+  for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
+})
+
 const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
 
@@ -79,7 +98,11 @@ export function App() {
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
-    get<Board>('/api/board').then(setBoard, e => setError(e.message))
+    // index.html started this fetch before the bundle loaded; it's used once, then (or if it failed) a normal get
+    const w = window as unknown as { __cockpitBoard?: Promise<Board> }
+    const early = w.__cockpitBoard
+    delete w.__cockpitBoard
+    ;(early || Promise.reject<Board>()).catch(() => get<Board>('/api/board')).then(setBoard, e => setError(e.message))
   }, [])
   if (error) return <div className="grid h-full place-items-center text-muted-foreground">{error}</div>
   if (!board) return null
@@ -89,13 +112,19 @@ export function App() {
         <BoardProvider initial={board}>
           <Canvas initial={board} />
           <Dock />
-          <Palette />
+          <Suspense fallback={null}>
+            <Palette />
+          </Suspense>
           <OutputsSheet />
-          <PinnedSheet />
-          <Reader />
-          <SettingsDialog />
+          <Suspense fallback={null}>
+            <PinnedSheet />
+            <Reader />
+            <SettingsDialog />
+          </Suspense>
           <UpdateWatcher />
-          <KeysDialog />
+          <Suspense fallback={null}>
+            <KeysDialog />
+          </Suspense>
           <FocusBar />
           <UsageAsk />
           <CornerTools />
@@ -107,10 +136,17 @@ export function App() {
           <SpaceSwitcher />
           <TuckedTray />
           <PutAwayDialog />
-          <ImageEditor />
+          <Suspense fallback={null}>
+            <ImageEditor />
+          </Suspense>
           <ShelfClock />
           <ShelfCorner />
-          {createPortal(<BoardAgent />, agentHost())}
+          {createPortal(
+            <Suspense fallback={null}>
+              <BoardAgent />
+            </Suspense>,
+            agentHost(),
+          )}
           <AgentPill />
           <DictionaryExtra />
           <Toast />
@@ -123,7 +159,22 @@ export function App() {
 }
 
 function Canvas({ initial }: { initial: Board }) {
-  const board = useBoard()
+  // (what the board's canvas reads, and nothing else: a toast, a poll or a note list refreshing doesn't draw it again)
+  const actions = useBoardActions()
+  const spaces = useBoardData(d => d.spaces)
+  const space = useBoardData(d => d.space)
+  const drawings = useBoardData(d => d.drawings)
+  const prefs = useBoardData(d => d.prefs)
+  const pickedDrawings = useBoardData(d => d.pickedDrawings)
+  const focusing = useBoardData(d => d.focusing)
+  const drawing = useBoardData(d => d.drawing)
+  const pinnedOpen = useBoardData(d => d.pinnedOpen)
+  const palette = useBoardData(d => d.palette)
+  const expanded = useBoardData(d => d.expanded)
+  const board = useMemo(
+    () => ({ ...actions, spaces, space, drawings, prefs, pickedDrawings, focusing, drawing, pinnedOpen, palette, expanded }),
+    [actions, spaces, space, drawings, prefs, pickedDrawings, focusing, drawing, pinnedOpen, palette, expanded],
+  )
   const rf = useReactFlow<CardNode>()
   // cards of other spaces are there, hidden
   const [nodes, , onNodesChange] = useNodesState<CardNode>(
@@ -1089,7 +1140,9 @@ function CornerTools() {
   )
   return (
     <div className="corner-tools">
-      <AgentHud />
+      <Suspense fallback={null}>
+        <AgentHud />
+      </Suspense>
       <LinkMenu />
       <div className="corner-pill glass" role="group" aria-label={`Zoom, ${zoom}%`}>
         {tool(`Zoom out (${zoom}%)`, shortcut('Ctrl −'), () => rf.zoomOut({ duration: 200 }), <Minus className="size-[16px]" strokeWidth={1.75} />)}

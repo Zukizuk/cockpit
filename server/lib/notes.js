@@ -106,11 +106,24 @@ export function setTitle(cfg, rel, title) {
   if (t) all[rel] = t
   else delete all[rel]
   writeFileAtomic(titlesFile(), JSON.stringify(all, null, 2) + '\n')
+  notesChanged()
   return { path: rel, title: t }
+}
+
+// The list of notes is kept: building it read every note twice (its title, its first words), the server doing nothing
+// else meanwhile (most of a second with a few hundred notes). It's built again when a note changes (the notes watcher
+// says so, and so does every write here), and at most every five minutes in any case; a note whose size and time are
+// as before keeps its title and words without being read.
+let listed = null // { root, at, list }
+const known = new Map() // abs path -> { mtime, size, title, excerpt }
+/** A note was written, added, moved or taken away: the list is built again the next time it's asked for. */
+export function notesChanged() {
+  listed = null
 }
 
 export function listNotes(cfg) {
   const root = notesRoot(cfg)
+  if (listed && listed.root === root && Date.now() - listed.at < 5 * 60_000) return listed.list
   const given = readTitles()
   const out = []
   const walk = (dir, depth) => {
@@ -126,15 +139,26 @@ export function listNotes(cfg) {
       if (e.isDirectory()) {
         if (depth < MAX_DEPTH) walk(abs, depth + 1)
       } else if (e.isFile() && NOTE_EXT.has(path.extname(e.name).toLowerCase())) {
-        const st = fs.statSync(abs)
+        let st
+        try {
+          st = fs.statSync(abs)
+        } catch {
+          continue // gone meanwhile
+        }
         const rel = path.relative(root, abs).split(path.sep).join('/')
         const top = rel.includes('/') ? rel.split('/')[0] : ''
-        out.push({ path: rel, name: e.name, folder: top, title: given[rel] || titleOf(abs), given: given[rel] || '', mtime: st.mtimeMs, size: st.size, excerpt: excerptOfNote(abs) })
+        let k = known.get(abs)
+        if (!k || k.mtime !== st.mtimeMs || k.size !== st.size) {
+          k = { mtime: st.mtimeMs, size: st.size, title: titleOf(abs), excerpt: excerptOfNote(abs) }
+          known.set(abs, k)
+        }
+        out.push({ path: rel, name: e.name, folder: top, title: given[rel] || k.title, given: given[rel] || '', mtime: st.mtimeMs, size: st.size, excerpt: k.excerpt })
       }
     }
   }
   walk(root, 0)
   out.sort((a, b) => b.mtime - a.mtime)
+  listed = { root, at: Date.now(), list: out }
   return out
 }
 
@@ -162,6 +186,7 @@ export function writeNote(cfg, rel, text, baseMtime) {
     }
   }
   writeFileAtomic(abs, text)
+  notesChanged()
   return { path: rel, mtime: fs.statSync(abs).mtimeMs }
 }
 
@@ -198,6 +223,7 @@ export function newNote(cfg, kind, title, now = new Date(), text = '') {
   if (kind === 'sticky') {
     const rel = unique(cfg, `stickies/${dayStamp(now)}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.md`)
     writeFileAtomic(resolveNote(cfg, rel), String(text || '').slice(0, 200_000))
+    notesChanged()
     return rel
   }
   if (kind === 'journal') {
@@ -206,6 +232,7 @@ export function newNote(cfg, kind, title, now = new Date(), text = '') {
     if (!fs.existsSync(abs)) {
       const heading = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
       writeFileAtomic(abs, `# ${heading}\n\n`)
+      notesChanged()
     }
     return rel
   }
@@ -214,6 +241,7 @@ export function newNote(cfg, kind, title, now = new Date(), text = '') {
     ? unique(cfg, `drafts/${dayStamp(now)}-${pad(now.getHours())}${pad(now.getMinutes())}${name ? `-${name}` : ''}.md`)
     : unique(cfg, `${name || 'note'}.md`)
   writeFileAtomic(resolveNote(cfg, rel), `# ${title?.trim() || (kind === 'draft' ? 'Draft' : 'Note')}\n\n`)
+  notesChanged()
   return rel
 }
 
@@ -227,6 +255,7 @@ export function appendJournal(cfg, text, now = new Date()) {
   const sep = body.endsWith('\n') ? '' : '\n'
   const entry = line.includes('\n') ? `\n**${pad(now.getHours())}:${pad(now.getMinutes())}**\n\n${line}\n` : `- ${pad(now.getHours())}:${pad(now.getMinutes())} ${line}\n`
   fs.appendFileSync(abs, sep + entry)
+  notesChanged()
   return { path: rel, mtime: fs.statSync(abs).mtimeMs }
 }
 
@@ -240,6 +269,7 @@ export function discardEmpty(cfg, rel) {
   if (!fs.existsSync(abs)) return { discarded: false }
   if (fs.readFileSync(abs, 'utf8').trim()) throw new UserError('That sticky note has writing in it, so it was kept', 409)
   fs.unlinkSync(abs)
+  notesChanged()
   return { discarded: true }
 }
 
@@ -252,5 +282,6 @@ export function archiveNote(cfg, rel) {
   if (fs.existsSync(target)) target = target.replace(/(\.\w+)$/, `-${Date.now()}$1`)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.renameSync(abs, target)
+  notesChanged()
   return { archivedTo: path.relative(root, target).split(path.sep).join('/') }
 }

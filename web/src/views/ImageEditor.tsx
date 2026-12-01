@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Circle, Crop, Highlighter, Pencil, Redo2, Square, Type, Undo2, X, EyeOff, Check } from 'lucide-react'
 import { get, post, type ShownRead } from '../api'
 import { emit, onEvent } from '../lib'
+import { takeWaitingEdit } from '../imageEdit'
 import { useBoard } from '../board'
 import { COLORS, baseSize, drawMark, exportPng, imageUrl, loadImage, norm, render, type ColorName, type Mark, type Pt, type Rect } from '../lib/markup'
 import { cn } from '@/lib/utils'
@@ -25,7 +26,7 @@ const TOOLS: { tool: Tool; label: string; icon: typeof Pencil; key: string }[] =
 type State = { marks: Mark[]; crop: Rect | null }
 
 /** Opens the editor for an image card's entry. */
-export const editImage = (id: string) => emit('image-edit', { id })
+export { editImage } from '../imageEdit'
 
 export function ImageEditor() {
   const board = useBoard()
@@ -81,6 +82,7 @@ export function ImageEditor() {
     () =>
       onEvent('image-edit', async (d: { id?: string }) => {
         if (!d.id) return
+        takeWaitingEdit() // (heard: not to be opened again when the editor next comes up)
         // one already open with marks on it: it stays (they'd be lost), and the other waits to be asked again
         if (openNow.current.id && openNow.current.dirty) {
           if (openNow.current.id !== d.id) board.toast('Save or close the picture you are drawing on first')
@@ -103,6 +105,11 @@ export function ImageEditor() {
       }),
     [board, resetEdit],
   )
+  // a picture asked for before this had loaded (it loads a moment after the board): opened now
+  useEffect(() => {
+    const waiting = takeWaitingEdit()
+    if (waiting) emit('image-edit', { id: waiting })
+  }, [])
 
   const size = img ? baseSize(img.naturalWidth, img.naturalHeight) : 4
   const close = useCallback(() => {

@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/context-menu'
 import { get, post, type ChatSettings } from '../api'
 import { useBoard, type AgentAsk } from '../board'
+import { pickedOf } from '../flowMemo'
 import { selectedTitles } from '../agent/bridge'
 import { viewJump } from './Navigator'
 import { ago, onEvent } from '../lib'
@@ -181,7 +182,7 @@ export function AgentHud() {
   const touched = useRef(Date.now())
   const [seenAt, setSeenAt] = useState(Date.now())
   const box = useRef<HTMLTextAreaElement>(null)
-  const anySelected = useStore(st => st.nodes.some(n => n.selected))
+  const anySelected = useStore(st => pickedOf(st.nodes).count > 0)
   const touch = () => (touched.current = Date.now())
 
   // who answers comes from Settings > Agents (read again each time the line opens, so a change there shows at once)

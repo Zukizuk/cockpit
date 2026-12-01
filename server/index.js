@@ -435,27 +435,82 @@ async function drainInbox() {
 function startWatchers(cfg) {
   noteNewEntries(false)
   watch('shown', shown.shownDir(), false, () => {
+    shown.shownChanged()
     noteNewEntries(true)
     broadcast('shown')
   })
   watch('inbox', inboxDir(), false, () => drainInbox())
-  watch('outputs', outputs.outputsDir(), false, () => broadcast('outputs'))
+  watch('outputs', outputs.outputsDir(), false, () => {
+    outputs.outputsChanged()
+    broadcast('outputs')
+  })
   drainInbox()
   // Each note that changed is announced, so its open card reads it again. A save writes a temporary file and renames it
   // over the note, and Windows reports the folder last: only the last name, once the 250 ms settle, was announced, and
   // a note changed by an agent (or a sync) stayed as it was on screen until a reload.
+  //
+  // Only a real change is announced: Windows tells the watcher when a file is merely READ (its last-access time), so
+  // listing the notes used to announce every note as changed, and the page read them all again (and again). Each
+  // file's size and time are kept; an event whose file is the same as before is let go. All that changed in one
+  // settle go in one event ({ paths }; path too when it's one, as older pages read it).
   const changedNotes = new Set()
+  const root = notes.notesRoot(cfg)
+  const seen = new Map() // note path (a/b.md) -> "mtime:size"
+  const stamp = rel => {
+    try {
+      const st = fs.statSync(path.join(root, rel))
+      return st.isFile() ? `${st.mtimeMs}:${st.size}` : ''
+    } catch {
+      return null // gone
+    }
+  }
+  const scan = (dir, rel = '') => {
+    let list = []
+    try {
+      list = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const d of list) {
+      const r = rel ? `${rel}/${d.name}` : d.name
+      if (d.isDirectory()) scan(path.join(dir, d.name), r)
+      else if (d.isFile() && /\.[a-z0-9]+$/i.test(d.name)) seen.set(r, stamp(r))
+    }
+  }
+  scan(root)
   watch(
     'notes',
-    notes.notesRoot(cfg),
+    root,
     true,
     () => {
-      const paths = [...changedNotes]
-        .map(n => String(n).split(path.sep).join('/').replace(/\.\d+\.\d+\.tmp$/, ''))
-        .filter(p => /\.[a-z0-9]+$/i.test(p))
+      const names = [...new Set([...changedNotes].map(n => String(n).split(path.sep).join('/').replace(/\.\d+\.\d+\.tmp$/, '')))]
       changedNotes.clear()
-      if (!paths.length) return broadcast('notes', { path: '' })
-      for (const p of new Set(paths)) broadcast('notes', { path: p })
+      const paths = []
+      // a folder named (Windows names the folder too): what was added to it or taken out is found by looking in it
+      for (const d of names.filter(p => !/\.[a-z0-9]+$/i.test(p))) {
+        let here = []
+        try {
+          here = fs.readdirSync(path.join(root, d), { withFileTypes: true }).filter(x => x.isFile() && /\.[a-z0-9]+$/i.test(x.name)).map(x => `${d}/${x.name}`)
+        } catch {
+          continue
+        }
+        const inIt = new Set(here)
+        for (const k of seen.keys()) if (k.startsWith(`${d}/`) && !k.slice(d.length + 1).includes('/') && !inIt.has(k)) names.push(k)
+        for (const k of here) if (!seen.has(k)) names.push(k)
+      }
+      for (const p of new Set(names)) {
+        if (!/\.[a-z0-9]+$/i.test(p)) continue
+        const now = stamp(p)
+        if (now === '' || seen.get(p) === now) continue // a folder, or the same file as before (only read)
+        if (now === null) {
+          if (!seen.has(p)) continue
+          seen.delete(p)
+        } else seen.set(p, now)
+        paths.push(p)
+      }
+      if (!paths.length) return
+      notes.notesChanged()
+      broadcast('notes', { path: paths.length === 1 ? paths[0] : '', paths })
     },
     (_evt, name) => name && changedNotes.add(name),
   )
@@ -1346,7 +1401,11 @@ export function start() {
     log(`server error: ${err.stack || err}`)
     process.exit(1)
   })
-  server.listen(PORT, HOST, () => log(`Cockpit ${VERSION} on http://${HOST}:${PORT} (pid ${process.pid})`))
+  server.listen(PORT, HOST, () => {
+    log(`Cockpit ${VERSION} on http://${HOST}:${PORT} (pid ${process.pid})`)
+    // which agents are installed and signed in, looked up now, behind the scenes: the orb asks as the page opens
+    setTimeout(() => void chats.agentStatus().catch(() => {}), 500).unref()
+  })
   return server
 }
 

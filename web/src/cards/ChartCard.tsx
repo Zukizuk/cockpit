@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { ChartColumn, ChartLine, ChartPie, Table2, X } from 'lucide-react'
 import { get, type TableData } from '../api'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { evaluate, hasFormulas } from '../lib/formula'
@@ -26,7 +26,7 @@ export function parseChartRef(ref: string): { path: string; range: Range | null;
 }
 
 /** A chart card beside the table, of the block given. */
-export function newChart(board: ReturnType<typeof useBoard>, nearId: string, path: string, g: Range, kind: ChartKind = 'bar') {
+export function newChart(board: Pick<BoardActions, 'addCard'>, nearId: string, path: string, g: Range, kind: ChartKind = 'bar') {
   return board.addCard('chart', chartRef(path, g, kind), { near: nearId })
 }
 
@@ -194,7 +194,7 @@ function Pie({ data, tip }: { data: Data; tip: (t: Tip) => void }) {
 }
 
 export function ChartCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const { path, range, kind } = parseChartRef(data.ref)
   const [t, setT] = useState<TableData | null>(null)
   const [err, setErr] = useState('')

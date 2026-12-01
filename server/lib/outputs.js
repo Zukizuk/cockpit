@@ -21,26 +21,47 @@ const sig = i => `${i.kind}|${(i.target || i.text || '').toLowerCase()}`
 
 function save(g) {
   writeFileAtomic(fileOf(g.id), JSON.stringify(g, null, 2) + '\n')
+  outputsChanged()
   return g
 }
 
-function readAll() {
-  let names = []
+// Every group, kept: read again after a write here, when the folder's watcher says something changed, and at most
+// every five minutes (the page asks every minute).
+// (another process writing a group is seen by the folder's time: a save renames a file into it)
+let groups = null // { dir, at, stamp, list }
+const dirStamp = dir => {
   try {
-    names = fs.readdirSync(outputsDir()).filter(n => n.endsWith('.json'))
+    return fs.statSync(dir).mtimeMs
   } catch {
-    return []
+    return 0
   }
-  const out = []
-  for (const n of names) {
+}
+/** Something in the outputs folder changed: read again the next time. */
+export function outputsChanged() {
+  groups = null
+}
+function readAll() {
+  const dir = outputsDir()
+  const stamp = dirStamp(dir)
+  if (!groups || groups.dir !== dir || groups.stamp !== stamp || Date.now() - groups.at > 5 * 60_000) {
+    let names = []
     try {
-      const g = JSON.parse(fs.readFileSync(path.join(outputsDir(), n), 'utf8'))
-      if (validId(g.id)) out.push(g)
+      names = fs.readdirSync(dir).filter(n => n.endsWith('.json'))
     } catch {
-      // half-written
+      return []
     }
+    const out = []
+    for (const n of names) {
+      try {
+        const g = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))
+        if (validId(g.id)) out.push(g)
+      } catch {
+        // half-written
+      }
+    }
+    groups = { dir, at: Date.now(), stamp, list: out }
   }
-  return out
+  return structuredClone(groups.list)
 }
 
 export function addOutputs(req, now = new Date()) {

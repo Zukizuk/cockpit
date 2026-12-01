@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNodeId, type NodeProps } from '@xyflow/react'
 import { Archive, BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Code2, Copy, ExternalLink, Heading, Lock, LockOpen, Maximize2, NotebookPen, Pencil, Pin, RefreshCw, StickyNote, X } from 'lucide-react'
 import { editorLabel, openOutside, track } from '../api'
-import { isSticky, useBoard, type CardNode } from '../board'
+import { isSticky, useBoardActions, useBoardData, type CardNode } from '../board'
 import { NotePane, noteKind, noteTitle, useNote } from '../components/NotePane'
 import { post } from '../api'
 import { onEvent } from '../lib'
@@ -16,14 +16,16 @@ import { dayLabel, dayOf, journalPages, openToday, useJournalSync, useTodayPage 
 import { cn } from '@/lib/utils'
 
 export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const note = useNote(data.ref)
   const sticky = isSticky('note', data.ref)
   const journal = useJournalSync(data.ref.startsWith('journal/'))
   const [reading, setReading] = useState(false)
   // only a note put on the board just now takes the cursor (not every note card when the board loads)
   const [fresh] = useState(() => !!data.born && Date.now() - data.born < 2500)
-  const listed = board.notes?.notes.find(n => n.path === data.ref)?.given ?? ''
+  const listed = useBoardData(d => d.notes?.notes.find(n => n.path === data.ref)?.given) ?? ''
+  const editor = useBoardData(d => d.prefs.editor)
+  const stickyColor = useBoardData(d => d.prefs.stickyColor)
   // the title just typed, until the notes list catches up
   const [typed, setTyped] = useState<string | null>(null)
   useEffect(() => setTyped(null), [listed])
@@ -39,7 +41,8 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const [unlocked, setUnlocked] = useState(false)
   useEffect(() => setUnlocked(false), [data.ref])
   const locked = past && !unlocked
-  const pages = day ? journalPages((board.notes?.notes || []).map(n => n.path), today) : []
+  const notesList = useBoardData(d => (day ? d.notes : null))
+  const pages = day ? journalPages((notesList?.notes || []).map(n => n.path), today) : []
   const at = pages.indexOf(data.ref)
   const goTo = async (ref: string) => {
     try {
@@ -108,8 +111,8 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: 'Copy the text', icon: Copy, run: () => board.copy(note.text.trim(), 'Copied'), hidden: !note.text.trim() },
     { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ note: data.ref, title }) },
     {
-      label: editorLabel(board.prefs.editor),
-      icon: board.prefs.editor === 'vscode' ? Code2 : ExternalLink,
+      label: editorLabel(editor),
+      icon: editor === 'vscode' ? Code2 : ExternalLink,
       run: () => note.save().then(() => openOutside({ kind: 'note', path: data.ref, how: 'editor' })).catch(e => board.toast(e.message)),
       more: true,
     },
@@ -125,7 +128,7 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
         born={data.born}
         icon={StickyNote}
         title={title}
-        sticky={data.color || board.prefs.stickyColor}
+        sticky={data.color || stickyColor}
         stripText={
           note.status === 'conflict' || note.status === 'error' ? (
             note.statusText

@@ -12,7 +12,7 @@ import { build } from 'rolldown'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export async function bundleServer(outDir) {
-  const entries = ['server/index.js', 'server/mcp.js', 'server/claude/outputs-hook.js', 'server/lib/office-worker.js']
+  const entries = ['server/index.js', 'server/mcp.js', 'server/claude/outputs-hook.js', 'server/lib/office-worker.js', 'server/lib/reader-worker.js']
   await build({
     cwd: root,
     input: Object.fromEntries(entries.map(e => [e.replace(/\.js$/, ''), path.join(root, e)])),

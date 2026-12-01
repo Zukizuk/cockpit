@@ -6,7 +6,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { SHAPE_COLORS, SHAPE_KINDS, type ShapeData, type ShapeKind } from '../api'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type CardNode } from '../board'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { cn } from '@/lib/utils'
 
@@ -110,7 +110,7 @@ export function ShapeWords({ text }: { text: string }) {
 }
 
 export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const shape: ShapeData = data.shape ?? { kind: 'rounded', text: '' }
   // a shape just made by hand, still empty, opens ready to type
   const [editing, setEditing] = useState(() => !shape.text && !!data.born && Date.now() - data.born < 2500 && !data.madeBy)

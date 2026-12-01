@@ -10,7 +10,7 @@ import type { NodeProps } from '@xyflow/react'
 import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
 import { ApiError, get, openOutside, post, put, type TableData } from '../api'
 import { mergeCells } from '../boardMerge'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, useBoardData, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
@@ -23,7 +23,7 @@ import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/ta
 import { useListening } from '../agent/presence'
 import { newChart } from './ChartCard'
 
-type Board = ReturnType<typeof useBoard>
+type Board = Pick<BoardActions, 'addCard' | 'toast'>
 
 /** Text that is a table: lines with tabs (copied from Excel), or several lines of commas or pipes. */
 export function looksTabular(text: string) {
@@ -132,7 +132,8 @@ function GuideLine({ step }: { step: GuideStep }) {
 const TYPE_ICON = { number: Hash, currency: Coins, date: CalendarDays, choice: ChevronDown, checkbox: SquareCheck } as const
 
 export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
+  const focusing = useBoardData(d => d.focusing)
   const listening = useListening()
   const [t, setT] = useState<TableData | null>(null)
   const [err, setErr] = useState('')
@@ -407,12 +408,12 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   // on already is left as it was)
   const guideFocused = useRef(false)
   useEffect(() => {
-    if (guide && !board.focusing) {
+    if (guide && !focusing) {
       guideFocused.current = true
       board.toggleFocus(id)
     } else if (!guide && guideFocused.current) {
       guideFocused.current = false
-      if (board.focusing) board.toggleFocus()
+      if (focusing) board.toggleFocus()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!guide])

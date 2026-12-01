@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { get, openOutside, type FolderEntry, type FolderList } from '../api'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, type CardNode } from '../board'
 import { dragToBoard } from '../drag'
 import { placeOf } from '../components/Viewer'
 import { CardShell, IconButton } from './CardShell'
@@ -71,7 +71,7 @@ function RowButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: st
 }
 
 export function FolderCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
+  const board = useBoardActions()
   const root = data.ref
   // what each opened folder holds (the card's own folder is always open)
   const [lists, setLists] = useState<Record<string, FolderList | { error: string }>>({})

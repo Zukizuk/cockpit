@@ -5,14 +5,32 @@ import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { isLight } from '../theme'
 import { notePathOf } from '../noteRefs'
-import hljs from 'highlight.js/lib/common'
+// Only the languages people paste are bundled (the full "common" set is 150 KB more); the rest show as plain code
+import hljs from 'highlight.js/lib/core'
+import javascript from 'highlight.js/lib/languages/javascript'
+import typescript from 'highlight.js/lib/languages/typescript'
+import json from 'highlight.js/lib/languages/json'
+import python from 'highlight.js/lib/languages/python'
+import bash from 'highlight.js/lib/languages/bash'
 import powershell from 'highlight.js/lib/languages/powershell'
 import dos from 'highlight.js/lib/languages/dos'
 import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import sql from 'highlight.js/lib/languages/sql'
+import xml from 'highlight.js/lib/languages/xml'
+import css from 'highlight.js/lib/languages/css'
+import markdown from 'highlight.js/lib/languages/markdown'
+import yaml from 'highlight.js/lib/languages/yaml'
+import java from 'highlight.js/lib/languages/java'
+import csharp from 'highlight.js/lib/languages/csharp'
+import go from 'highlight.js/lib/languages/go'
+import rust from 'highlight.js/lib/languages/rust'
+import diff from 'highlight.js/lib/languages/diff'
+import ini from 'highlight.js/lib/languages/ini'
+import c from 'highlight.js/lib/languages/c'
+import cpp from 'highlight.js/lib/languages/cpp'
+import plaintext from 'highlight.js/lib/languages/plaintext'
 
-hljs.registerLanguage('powershell', powershell)
-hljs.registerLanguage('dos', dos)
-hljs.registerLanguage('dockerfile', dockerfile)
+for (const [name, lang] of Object.entries({ javascript, typescript, json, python, bash, powershell, dos, dockerfile, sql, xml, css, markdown, yaml, java, csharp, go, rust, diff, ini, c, cpp, plaintext })) hljs.registerLanguage(name, lang)
 hljs.configure({ ignoreUnescapedHTML: true })
 
 export { hljs }

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { get, openOutside, post, type Changes, type OutputGroup, type OutputItem, type RunView } from '../api'
 import { ago, clock } from '../lib'
-import { useBoard, type CardNode } from '../board'
+import { useBoardActions, useBoardData, type CardNode } from '../board'
 import { basename, tidyPath } from '../components/Viewer'
 import { dragToBoard } from '../drag'
 import { CardShell, type CardAction } from './CardShell'
@@ -177,7 +177,7 @@ function InlineRun({ group, item, index, onClose }: { group: OutputGroup; item: 
 
 /** One output row, with its actions. `near` places what it opens beside that card. */
 export function OutputRow({ group, item, index, near, onView, counts }: { group: OutputGroup; item: OutputItem; index: number; near?: string; onView?: () => void; counts?: Changes | null }) {
-  const board = useBoard()
+  const board = useBoardActions()
   const [running, setRunning] = useState(false)
   const Icon = rowIcon(item)
   const ref = refOf(item, index)
@@ -323,8 +323,8 @@ export function OutputsList({ group, near, onView, newSince, filter = 'all' }: {
 }
 
 export function OutputsCard({ id, data, selected }: NodeProps<CardNode>) {
-  const board = useBoard()
-  const group = board.outputs.find(g => g.id === data.ref)
+  const board = useBoardActions()
+  const group = useBoardData(d => d.outputs.find(g => g.id === data.ref))
   // what counted as new when the card was drawn (marking it seen must not take the badges away at once)
   const [since] = useState(() => newSinceOf(group))
   const unseen = group && !group.seen

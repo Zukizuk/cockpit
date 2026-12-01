@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { post } from './api'
+import { memoNodes } from './flowMemo'
 import { SECTION_Z, spaceOf, useBoard, type CardNode } from './board'
 import { onEvent } from './lib'
 
@@ -17,6 +18,14 @@ const EVERY = 5 * 60_000
 const LIVELY = 30 * 60_000
 /** coming back to the window looks again only if the last look is older than this */
 const STALE = 5 * 60_000
+
+// the synced cards' places and folds in a space, once for each change of the cards (not on every frame of a pan)
+const syncShape = memoNodes<string, string>((nodes, space) =>
+  nodes
+    .filter(n => SYNCED.has(String(n.type)) && spaceOf(n) === space)
+    .map(n => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)},${n.data.folded ? 1 : 0}`)
+    .join('|'),
+)
 
 export function CloudSync() {
   const board = useBoard()
@@ -164,14 +173,7 @@ export function CloudSync() {
   }), [run])
 
   // a moment after a card in it moves, comes or goes
-  const shape = useStore(s =>
-    on
-      ? s.nodes
-          .filter(n => SYNCED.has(String(n.type)) && spaceOf(n as CardNode) === spaceId)
-          .map(n => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)},${(n.data as CardNode['data']).folded ? 1 : 0}`)
-          .join('|')
-      : '',
-  )
+  const shape = useStore(s => (on ? syncShape(s.nodes, spaceId) : ''))
   const first = useRef(true)
   useEffect(() => {
     if (!on) return
@@ -187,8 +189,9 @@ export function CloudSync() {
   useEffect(() => {
     if (!on) return
     let t = 0
-    const edited = (d: { path?: string }) => {
-      if (!d.path || !rf.getNodes().some(n => spaceOf(n) === live.current.spaceId && n.data.ref === d.path)) return
+    const edited = (d: { path?: string; paths?: string[] }) => {
+      const named = new Set(d.paths ?? (d.path ? [d.path] : []))
+      if (!named.size || !rf.getNodes().some(n => spaceOf(n) === live.current.spaceId && named.has(n.data.ref))) return
       lastChange.current = Date.now()
       window.clearTimeout(t)
       t = window.setTimeout(run, 2500)

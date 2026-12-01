@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@xyflow/react'
 import { CalendarDays, Package, SquareDashed } from 'lucide-react'
-import { useBoard, spaceOf, type CardNode } from '../board'
+import { useBoard, spaceOf } from '../board'
+import { memoNodes } from '../flowMemo'
 import { emit, onEvent } from '../lib'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -89,19 +90,25 @@ export function PutAwayDialog() {
 
 type Row = { id: string; type: string; ref: string; color: string; at: number; until?: number }
 
+// what is on the shelf in a space, and the days that are due: once for each change of the cards (not each pan frame)
+const shelvedIn = memoNodes<string, string>((nodes, space) =>
+  JSON.stringify(
+    nodes
+      .filter(n => n.data.tucked && n.data.shelf && spaceOf(n) === space)
+      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Section' : n.data.ref, n.data.color || '', n.data.shelf!.at, n.data.shelf!.until ?? 0]),
+  ),
+)
+const dueIn = memoNodes<null, string>(nodes =>
+  nodes
+    .filter(n => n.data.shelf?.until)
+    .map(n => `${n.id}:${n.data.shelf!.until}`)
+    .join(','),
+)
+
 /** What's on the shelf in this space (for the tab and its list). */
 export function useShelf() {
   const board = useBoard()
-  const key = useStore(s =>
-    JSON.stringify(
-      s.nodes
-        .filter(n => (n.data as CardNode['data']).tucked && (n.data as CardNode['data']).shelf && spaceOf(n as CardNode) === board.space)
-        .map(n => {
-          const d = n.data as CardNode['data']
-          return [n.id, n.type, n.type === 'section' ? d.title || 'Section' : d.ref, d.color || '', d.shelf!.at, d.shelf!.until ?? 0]
-        }),
-    ),
-  )
+  const key = useStore(s => shelvedIn(s.nodes, board.space))
   return (JSON.parse(key) as [string, string, string, string, number, number][])
     .map(([id, type, ref, color, at, until]): Row => ({ id, type, ref, color, at, ...(until ? { until } : {}) }))
     .sort((a, b) => b.at - a.at)
@@ -110,12 +117,7 @@ export function useShelf() {
 /** Brings back into the tray what's due, now and every minute after (on any space: it waits in its own tray). */
 export function ShelfClock() {
   const board = useBoard()
-  const due = useStore(s =>
-    s.nodes
-      .filter(n => (n.data as CardNode['data']).shelf?.until)
-      .map(n => `${n.id}:${(n.data as CardNode['data']).shelf!.until}`)
-      .join(','),
-  )
+  const due = useStore(s => dueIn(s.nodes, null))
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     // every minute, and as soon as the window is back (after the PC slept, say)

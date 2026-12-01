@@ -6,7 +6,7 @@
 // A chat works in one folder; it reads there by default and changes files only when Can edit is ticked. Cockpit's
 // board tools are allowed, so the agent can see and move what the person shares on the board. Each turn's progress
 // (what it says, the tools it uses) is kept in ~/.cockpit/chats and sent to the page as it comes.
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -34,17 +34,22 @@ const validId = id => /^[a-z0-9]{8,32}$/.test(String(id || ''))
 
 // ---- finding the CLIs ------------------------------------------------------------------------------------------
 
-/** Where a command is on PATH (where.exe on Windows lists .exe before .cmd). */
+/** Where a command is on PATH (where.exe on Windows lists .exe before .cmd). Asked without waiting: a lookup takes a
+ * second or more on Windows, and the server answers everything else meanwhile. */
 function onPath(cmd) {
-  const r =
-    process.platform === 'win32'
-      ? spawnSync('where.exe', [cmd], { encoding: 'utf8', windowsHide: true, timeout: 5000 })
-      : spawnSync('sh', ['-c', `command -v ${cmd}`], { encoding: 'utf8', timeout: 5000 })
-  if (r.status !== 0) return []
-  return String(r.stdout || '')
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
+  const [file, args] = process.platform === 'win32' ? ['where.exe', [cmd]] : ['sh', ['-c', `command -v ${cmd}`]]
+  return new Promise(resolve =>
+    execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 5000 }, (err, out) =>
+      resolve(
+        err
+          ? []
+          : String(out || '')
+              .split(/\r?\n/)
+              .map(s => s.trim())
+              .filter(Boolean),
+      ),
+    ),
+  )
 }
 
 const CODEX_TRIPLES = {
@@ -136,27 +141,53 @@ export function cleanEnv(env = process.env) {
 }
 
 let agentsCache = { at: 0, list: null }
-/** The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools. */
+let looking = null // the look running now: everyone asking meanwhile shares it
+/**
+ * The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools.
+ * Kept a minute; asked after that, the last answer comes at once and a fresh look runs behind it (unless fresh).
+ */
 export async function agentStatus({ fresh = false } = {}) {
   if (process.env.COCKPIT_FAKE_AGENTS) return AGENTS.map(a => ({ ...a, found: true, signedIn: true, boardTools: true, problem: '' }))
-  if (!fresh && agentsCache.list && Date.now() - agentsCache.at < 60_000) return agentsCache.list
+  if (!fresh && agentsCache.list) {
+    if (Date.now() - agentsCache.at >= 60_000 && !looking) void lookForAgents().catch(() => {})
+    return agentsCache.list
+  }
+  return lookForAgents()
+}
+function lookForAgents() {
+  looking ??= findAgents().finally(() => (looking = null))
+  return looking
+}
+async function findAgents() {
   const env = cleanEnv()
   const status = (file, args) =>
     new Promise(resolve => execFile(file, args, { env, windowsHide: true, timeout: 15_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) => resolve({ ok: !err, out: String(out || '') })))
-  const claudeFound = onPath('claude')
-  const claude = claudeExecutable(claudeFound)
-  let claudeIn = false
-  if (claudeFound[0]) {
-    const r = await status(claudeFound[0], ['auth', 'status'])
-    try {
-      claudeIn = !!JSON.parse(r.out).loggedIn
-    } catch {
-      claudeIn = r.ok && /logged in/i.test(r.out)
+  // (both at once: each takes a second or two)
+  const lookClaude = async () => {
+    const found = await onPath('claude')
+    let signedIn = false
+    if (found[0]) {
+      const r = await status(found[0], ['auth', 'status'])
+      try {
+        signedIn = !!JSON.parse(r.out).loggedIn
+      } catch {
+        signedIn = r.ok && /logged in/i.test(r.out)
+      }
     }
+    return { found, signedIn }
   }
-  const codexFound = onPath('codex')
+  const lookCodex = async () => {
+    const found = await onPath('codex')
+    const exe = codexBinary(found)
+    return { found, signedIn: exe ? (await status(exe, ['login', 'status'])).ok : false }
+  }
+  const [c1, c2] = await Promise.all([lookClaude(), lookCodex()])
+  const claudeFound = c1.found
+  const claude = claudeExecutable(claudeFound)
+  const claudeIn = c1.signedIn
+  const codexFound = c2.found
   const codex = codexBinary(codexFound)
-  const codexIn = codex ? (await status(codex, ['login', 'status'])).ok : false
+  const codexIn = c2.signedIn
   const one = async (id, exe, found, signedIn, login) => ({
     id,
     name: AGENTS.find(a => a.id === id).name,
@@ -347,6 +378,7 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
   const mark = k => (at[k] ||= Date.now() - t0)
   // what the agent says comes in as it's said; saved and sent a moment apart, not on every word
   let timer = null
+  let savedAt = 0
   let finished = false
   const changed = () => {
     if (finished) return
@@ -357,7 +389,12 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
     timer = setTimeout(() => {
       timer = null
       if (finished) return
-      save(chat)
+      // (the window hears it as it comes; the file is written at most each second, and when the turn ends: writing a
+      // long chat ten times a second kept the server busy)
+      if (Date.now() - savedAt >= 1000) {
+        savedAt = Date.now()
+        save(chat)
+      }
       notify(chat)
     }, 100)
   }

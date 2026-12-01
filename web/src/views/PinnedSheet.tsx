@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { post, type Often, type Pin } from '../api'
-import { useBoard } from '../board'
+import { useBoard, useBoardActions, useBoardData } from '../board'
 import { RowButton } from '../cards/OutputsCard'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -244,7 +244,28 @@ function OftenRow({ o, n }: { o: Often; n: number }) {
 }
 
 export function PinnedSheet() {
+  const board = useBoardActions()
+  const open = useBoardData(d => d.pinnedOpen)
+  const kept = useBoardData(d => d.quickKept)
+  return (
+    <Sheet open={open} onOpenChange={board.setPinnedOpen} modal={false}>
+      <SheetContent
+        side="left"
+        className="glass-panel w-[min(400px,calc(100vw-24px))] gap-0 sm:max-w-none"
+        // kept open: working on the board leaves it where it is; only the close button (or Q) closes it
+        onInteractOutside={e => kept && e.preventDefault()}
+        onEscapeKeyDown={e => kept && e.preventDefault()}
+      >
+        {/* (its contents are only there while it is open: a closed sheet works out nothing) */}
+        <PinnedBody />
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function PinnedBody() {
   const board = useBoard()
+  const kept = board.quickKept
   const [text, setText] = useState('')
   const rf = useReactFlow()
   const { items, groups } = board.pinned
@@ -281,28 +302,21 @@ export function PinnedSheet() {
   }
 
   return (
-    <Sheet open={board.pinnedOpen} onOpenChange={board.setPinnedOpen} modal={false}>
-      <SheetContent
-        side="left"
-        className="glass-panel w-[min(400px,calc(100vw-24px))] gap-0 sm:max-w-none"
-        // kept open: working on the board leaves it where it is; only the close button (or Q) closes it
-        onInteractOutside={e => board.quickKept && e.preventDefault()}
-        onEscapeKeyDown={e => board.quickKept && e.preventDefault()}
-      >
+    <>
         <SheetHeader className="pb-2">
           <SheetTitle>Quick access</SheetTitle>
           <SheetDescription className="sr-only">Pinned things and what you open often. Drag one onto the board to make it a card.</SheetDescription>
           <button
             type="button"
-            aria-pressed={board.quickKept}
-            title={board.quickKept ? 'Kept open: click to let it close by itself again' : 'Keep open beside the board'}
-            onClick={() => board.setQuickKept(!board.quickKept)}
+            aria-pressed={kept}
+            title={kept ? 'Kept open: click to let it close by itself again' : 'Keep open beside the board'}
+            onClick={() => board.setQuickKept(!kept)}
             className={cn(
               'absolute top-[10px] right-10 grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 hover:bg-ink/[0.08] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              board.quickKept && 'bg-ink/10 text-foreground',
+              kept && 'bg-ink/10 text-foreground',
             )}
           >
-            <PinIcon className={cn('size-[15px]', board.quickKept && 'fill-current')} strokeWidth={1.75} />
+            <PinIcon className={cn('size-[15px]', kept && 'fill-current')} strokeWidth={1.75} />
             <span className="sr-only">Keep open</span>
           </button>
         </SheetHeader>
@@ -350,7 +364,6 @@ export function PinnedSheet() {
             </section>
           )}
         </div>
-      </SheetContent>
-    </Sheet>
+    </>
   )
 }

@@ -1,7 +1,7 @@
 // Turns a web link into a clean, readable article (Mozilla's Readability, the engine behind Firefox's Reader
 // View) and keeps a copy, so a saved link stays readable if the page changes or disappears.
-import { Readability } from '@mozilla/readability'
-import { parseHTML } from 'linkedom'
+import { Worker } from 'node:worker_threads'
+import { appPath } from './app-root.js'
 import { UserError } from './config.js'
 
 const MAX_BYTES = 6 * 1024 * 1024
@@ -77,10 +77,60 @@ export async function readArticle(raw, fetchImpl = fetch) {
   const buf = Buffer.from(await res.arrayBuffer())
   if (buf.length > MAX_BYTES) throw new UserError('That page is too large to read here', 413)
   const finalUrl = res.url || url.href
-  const { document } = parseHTML(buf.toString('utf8'))
+  return inWorker(buf.toString('utf8'), finalUrl, url.host)
+}
+
+// Making the article out of the page takes from a tenth of a second to over a second for a big one, and nothing else
+// runs meanwhile: it's done in a worker, kept for a couple of minutes for the next link. Where a worker can't start, it's
+// done here as before.
+let worker = null
+let idle = null
+let seq = 0
+const pending = new Map()
+function inWorker(html, url, host) {
+  return new Promise((resolve, reject) => {
+    try {
+      if (!worker) {
+        worker = new Worker(appPath('server', 'lib', 'reader-worker.js'))
+        worker.on('message', ({ id, ok, out, error, status }) => {
+          const p = pending.get(id)
+          pending.delete(id)
+          if (!pending.size) worker?.unref()
+          if (!p) return
+          if (ok) p.resolve(out)
+          else p.reject(new UserError(error, status || 422))
+        })
+        const fail = e => {
+          for (const p of pending.values()) p.fallback()
+          pending.clear()
+          worker = null
+          void e
+        }
+        worker.on('error', fail)
+        worker.on('exit', () => fail())
+        // (it holds the process only while a page is being read: after its listeners, which would hold it again)
+        worker.unref()
+      }
+      clearTimeout(idle)
+      idle = setTimeout(() => (worker?.terminate(), (worker = null)), 120_000)
+      idle.unref?.()
+      const id = ++seq
+      pending.set(id, { resolve, reject, fallback: () => parseArticle(html, url, host).then(resolve, reject) })
+      worker.ref()
+      worker.postMessage({ id, html, url, host })
+    } catch {
+      parseArticle(html, url, host).then(resolve, reject)
+    }
+  })
+}
+
+/** The article in a page's HTML (in the worker, or here): { url, title, byline, siteName, excerpt, image, html, words }. */
+export async function parseArticle(text, finalUrl, host) {
+  const [{ parseHTML }, { Readability }] = await Promise.all([import('linkedom'), import('@mozilla/readability')])
+  const { document } = parseHTML(text)
   absolutize(document, finalUrl)
-  const pageTitle = document.querySelector('title')?.textContent?.trim() || url.host
-  const site = document.querySelector('meta[property="og:site_name"]')?.getAttribute('content') || url.host.replace(/^www\./, '')
+  const pageTitle = document.querySelector('title')?.textContent?.trim() || host
+  const site = document.querySelector('meta[property="og:site_name"]')?.getAttribute('content') || host.replace(/^www\./, '')
   const image = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
   const article = new Readability(document, { charThreshold: 300 }).parse()
   if (!article || !article.content || (article.textContent || '').trim().length < 200) {
