@@ -363,7 +363,8 @@ export function AgentHud() {
   const mood: Mood = agents && !ready ? 'off' : asking || waitsOnYou ? 'attention' : waking ? 'waking' : speaking ? 'speaking' : stepNow ? 'working' : working ? 'thinking' : open && focused ? 'listening' : 'idle'
 
   // the answer, once given: slides in beside the orb, stays its reading time (or until seen, if it waits on you), goes
-  const answer = !working && said && said.at > (you?.at ?? 0) ? said : null
+  // (what it said after your last message: by place, not by time, as an answer can come in the same millisecond)
+  const answer = !working && said ? said : null
   const answerLeft = answer ? answer.at + readingTime(answer.text) - now : 0
   // the pointer on it holds it (to reach Show me or Undo), and a moment after it leaves
   const left = Math.max(answerLeft, holdUntil - now)
