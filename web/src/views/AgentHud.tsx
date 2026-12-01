@@ -1,0 +1,667 @@
+// The agent lives under the space switcher: a small orb with eyes, always there, breathing. Click it, or press Enter on
+// the board, and the line to type in opens under it (the conversation below, newest first). Send, and it all folds
+// back into the orb at once: beside it you see only what the agent is doing, in plain words with an icon that pops for
+// each kind of work (looking at the board, arranging cards, writing, reading files…), then its whole answer slides in
+// at once (its words never stream in there: only the open conversation shows them as they come), stays long enough to
+// read, and goes. Right-click the orb for who answers, each one's model and the folder (the same as Settings > Agents);
+// the folder icon in the line picks the folder too. Tab sends one message to the other agent. No boxes: words carry a halo of the board's colour, and a light frosted haze,
+// feathered at its edges, keeps them off the cards behind.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useReactFlow, useStore } from '@xyflow/react'
+import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, PenLine, Plus, Sparkles, Square, Terminal, type LucideIcon } from 'lucide-react'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
+import { get, post, type ChatSettings } from '../api'
+import { useBoard, type AgentAsk } from '../board'
+import { selectedTitles } from '../agent/bridge'
+import { viewJump } from './Navigator'
+import { ago, onEvent } from '../lib'
+import { cn } from '@/lib/utils'
+
+type AgentId = 'claude' | 'codex'
+type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
+type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string }
+type Turn = { agent: AgentId; model?: string; at: number; first: number; text: number; done: number }
+type Chat = {
+  id: string
+  agent: AgentId
+  cwd: string
+  edit: boolean
+  title: string
+  state: 'working' | 'ready' | 'stopped' | 'failed'
+  awake?: number
+  sessions?: Partial<Record<AgentId, string>>
+  updatedAt: number
+  items: Item[]
+  turns?: Turn[]
+}
+type AgentInfo = { id: AgentId; name: string; found: boolean; signedIn: boolean; problem: string }
+type Mood = 'idle' | 'listening' | 'waking' | 'thinking' | 'working' | 'speaking' | 'attention' | 'off'
+
+const NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
+const ORDER: AgentId[] = ['claude', 'codex']
+/** How long a step's words stay beside the orb before "thinking" comes back. */
+const STEP_STAYS = 4_000
+const KEY = 'cockpit.hud'
+const remembered = (): { open?: string; draft?: string } => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+const remember = (patch: Record<string, unknown>) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...remembered(), ...patch }))
+  } catch {
+    // only for now
+  }
+}
+const newer = (cur: Chat | null, c: Chat, fromEvent: boolean) => (!cur || cur.id !== c.id || (fromEvent ? c.updatedAt >= cur.updatedAt : c.updatedAt > cur.updatedAt) ? c : cur)
+
+/** Markdown as plain words: no stars, hashes, backticks or list marks, links as their text. */
+export const plain = (md: string) =>
+  md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/gm, '')
+    .replace(/(\*\*|__|\*|_|~~)(.+?)\1/g, '$2')
+    .replace(/\s+\n/g, '\n')
+    .trim()
+
+/** The last sentences of what's being said, as much as fits two short lines (about 180 characters). */
+export function subtitle(text: string, max = 180) {
+  const words = plain(text).replace(/\n+/g, ' ')
+  if (words.length <= max) return words
+  const tail = words.slice(-max)
+  const s = tail.search(/[.!?…]\s+[A-Z“"(]/)
+  return s >= 0 && s < max - 40 ? tail.slice(s + 2) : '…' + tail.slice(tail.indexOf(' ') + 1)
+}
+
+const MAKE = new Set(['addSticky', 'addTable', 'addPage', 'addSection', 'addRows', 'jot', 'show', 'draw', 'makeChart', 'newSpace', 'ask', 'propose', 'addLink'])
+const ARRANGE = new Set([
+  'tidy',
+  'placeNextTo',
+  'moveToSection',
+  'moveToSpace',
+  'fitSection',
+  'connectTo',
+  'focusOn',
+  'fold',
+  'unfold',
+  'tuck',
+  'putOnShelf',
+  'foldSection',
+  'tuckSection',
+  'sortBy',
+  'compare',
+  'bringBack',
+  'switchSpace',
+  'putSectionOnShelf',
+])
+const WRITE = new Set(['setText', 'append', 'setCell', 'setRows', 'rename', 'renameSpace', 'setColor', 'highlight', 'setColumnType', 'walkThrough', 'comment', 'setSectionTitle'])
+const REMOVE = new Set(['remove', 'removeSection', 'removeRow', 'eraseDrawing', 'disconnect', 'clearHighlights'])
+
+/**
+ * What a step is, in plain words with an icon, from its one line ("board_act: tidy c3, addSticky",
+ * "Read: C:/x/plan.md", "run: npm test"): the kind of work, not the tool's name.
+ */
+export function activity(line: string): { icon: LucideIcon; words: string } {
+  const [tool, rest = ''] = line.split(/:\s(.*)/s)
+  const t = tool.toLowerCase()
+  if (t === 'board_snapshot' || t === 'board_query') return { icon: Eye, words: 'looking at the board' }
+  if (t === 'board_act') {
+    const actions = rest.split(',').map(s => s.trim().split(' ')[0])
+    if (actions.some(a => REMOVE.has(a))) return { icon: Eraser, words: 'taking cards off' }
+    if (actions.some(a => MAKE.has(a))) return { icon: Sparkles, words: 'making cards' }
+    if (actions.some(a => WRITE.has(a))) return { icon: PenLine, words: 'writing on the board' }
+    if (actions.some(a => ARRANGE.has(a))) return { icon: Move, words: 'arranging cards' }
+    if (actions.every(a => a === 'read')) return { icon: Eye, words: 'reading cards' }
+    return { icon: Move, words: 'working on the board' }
+  }
+  if (/^(read|grep|glob|ls|notebookread)$/.test(t)) return { icon: FileText, words: 'reading files' }
+  if (/^(edit|write|multiedit|notebookedit)$/.test(t) || t.startsWith('changed')) return { icon: FilePen, words: 'editing files' }
+  if (/^(websearch|webfetch|web search)$/.test(t)) return { icon: Globe, words: 'searching the web' }
+  if (/^(bash|run|powershell)$/.test(t)) return { icon: Terminal, words: 'running a command' }
+  if (/^(todowrite|task)$/.test(t)) return { icon: ListTodo, words: 'planning' }
+  return { icon: Brain, words: 'working' }
+}
+
+/** How long an answer takes to read, at a relaxed pace (and a glance away): 10 s to 45 s. */
+export const readingTime = (text: string) => Math.min(45_000, Math.max(10_000, 4_000 + plain(text).split(/\s+/).length * 330))
+
+/** Whether an answer waits on the person: it ends with a question. */
+export const asks = (text: string) => /\?\s*$/.test(plain(text))
+
+export function AgentHud() {
+  const board = useBoard()
+  const space = board.spaces.find(s => s.id === board.space)?.name || ''
+  const [open, setOpen] = useState(false)
+  const [hover, setHover] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [chat, setChat] = useState<Chat | null>(null)
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null)
+  const [settings, setSettings] = useState<ChatSettings | null>(null)
+  const [models, setModels] = useState<Record<AgentId, { id: string; name: string }[]> | null>(null)
+  const [homeFolder, setHomeFolder] = useState('')
+  // a folder picked while a chat is open: the next message starts a new chat there (a session stays in its folder)
+  const [newChatNext, setNewChatNext] = useState(false)
+  // a change of its agent's waiting for your Allow: asked here, beside the orb, not in a toast at the bottom
+  const [asking, setAsking] = useState<AgentAsk | null>(null)
+  const workingNow = useRef(false)
+  const rf = useReactFlow()
+  // the cards a message is about: the ones selected when the line opened (× drops them)
+  const [about, setAbout] = useState<string[]>([])
+  const [holdUntil, setHoldUntil] = useState(0)
+  const [pastChats, setPastChats] = useState<ChatSummary[] | null>(null)
+  // the turn just done: the cards it touched (Show me) and where the board's undo stood before and after it (Undo)
+  const [lastTurn, setLastTurn] = useState<{ id: string; touched: string[]; from: number; to: number } | null>(null)
+  const turnNow = useRef<{ id: string; touched: Set<string>; from: number } | null>(null)
+  const [agent, setAgent] = useState<AgentId>('claude')
+  const [text, setText] = useState(remembered().draft || '')
+  const [err, setErr] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const touched = useRef(Date.now())
+  const [seenAt, setSeenAt] = useState(Date.now())
+  const box = useRef<HTMLTextAreaElement>(null)
+  const anySelected = useStore(st => st.nodes.some(n => n.selected))
+  const touch = () => (touched.current = Date.now())
+
+  // who answers comes from Settings > Agents (read again each time the line opens, so a change there shows at once)
+  const loadSettings = () =>
+    get<{ chat?: ChatSettings }>('/api/config').then(
+      c => {
+        if (!c.chat) return
+        setSettings(c.chat)
+        setAgent(c.chat.agent)
+      },
+      () => {},
+    )
+  useEffect(() => {
+    get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => setAgents([]))
+    get<Record<AgentId, { id: string; name: string }[]>>('/api/chats/models').then(setModels, () => {})
+    get<{ default: string }>('/api/chats/folder').then(
+      r => setHomeFolder(r.default),
+      () => {},
+    )
+    void loadSettings()
+    // the newest chat, whichever window it was in (so every window shows the same one)
+    get<ChatSummary[]>('/api/chats').then(
+      list => {
+        const last = list[0]?.id || remembered().open
+        if (last)
+          get<Chat>(`/api/chats/${last}`).then(
+            c => setChat(cur => cur ?? c),
+            () => {},
+          )
+      },
+      () => {},
+    )
+  }, [])
+  // a chat changed; one started or working in another window is followed here too
+  useEffect(() => onEvent('chat', (c: Chat) => setChat(cur => (cur && cur.id === c.id ? newer(cur, c, true) : c.state === 'working' && (!cur || cur.state !== 'working') ? c : cur))), [])
+
+  const show = () => {
+    // cards selected on the board: the message is about them
+    if (!open) setAbout(anySelected ? selectedTitles() : [])
+    setOpen(true)
+    setSeenAt(Date.now())
+    touch()
+    void loadSettings()
+    requestAnimationFrame(() => box.current?.focus())
+  }
+  const fold = () => {
+    setOpen(false)
+    setSeenAt(Date.now())
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      const inField = el?.closest?.('input, textarea, [contenteditable=true], [role=dialog]')
+      if (e.key === 'Enter' && !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !anySelected) {
+        e.preventDefault()
+        show()
+      } else if (e.key === 'Escape' && open) fold()
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
+  // back to the board (a click or drag anywhere else): it folds away, keeping what's half typed
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      const el = e.target as HTMLElement
+      if (!el.closest?.('.orb, .orb-panel, .orb-whisper, .toast, [role=menu]')) fold()
+    }
+    addEventListener('pointerdown', away, true)
+    return () => removeEventListener('pointerdown', away, true)
+  }, [open])
+
+  const items = chat?.items || []
+  const working = chat?.state === 'working'
+  workingNow.current = working
+  useEffect(() => {
+    const on = (e: Event) => {
+      const ask = (e as CustomEvent<AgentAsk>).detail
+      if (!workingNow.current) return
+      ask.claimed = true
+      setAsking(ask)
+      setOpen(false)
+    }
+    const off = (e: Event) => setAsking(cur => (cur === (e as CustomEvent<AgentAsk>).detail ? null : cur))
+    addEventListener('cockpit:agent-ask', on)
+    addEventListener('cockpit:agent-ask-done', off)
+    return () => {
+      removeEventListener('cockpit:agent-ask', on)
+      removeEventListener('cockpit:agent-ask-done', off)
+    }
+  }, [])
+  // the turn ended (stopped, failed): nothing is waiting any more
+  useEffect(() => {
+    if (!working && asking) asking.deny()
+  }, [working, asking])
+  // a turn: what it touched on the board (not what it only read), and the undo history before and after it
+  useEffect(() => onEvent('agent-touch', (d: { id: string; verb: string }) => void (d.verb !== 'reading' && turnNow.current?.touched.add(d.id))), [])
+  const wasWorking = useRef(false)
+  useEffect(() => {
+    if (working && !wasWorking.current && chat) {
+      turnNow.current = { id: chat.id, touched: new Set(), from: board.undoDepth() }
+      setLastTurn(null)
+    }
+    if (!working && wasWorking.current) {
+      const t = turnNow.current
+      if (t) setLastTurn({ id: t.id, touched: [...t.touched], from: t.from, to: board.undoDepth() })
+      turnNow.current = null
+      // done while Cockpit was out of sight: its taskbar button flashes
+      if (document.hidden) post('/api/agent/attention').catch(() => {})
+    }
+    wasWorking.current = working
+  }, [working]) // eslint-disable-line react-hooks/exhaustive-deps
+  const showMe = () => {
+    if (!lastTurn?.touched.length) return
+    const ids = lastTurn.touched.filter(id => rf.getNode(id) && !rf.getNode(id)!.hidden)
+    if (!ids.length) return
+    viewJump()
+    void rf.fitView({ nodes: ids.map(id => ({ id })), duration: 450, padding: 0.25, maxZoom: 1 })
+  }
+  const undoTurn = () => {
+    if (!lastTurn) return
+    if (board.undoDepth() !== lastTurn.to) return board.toast("The board has changed since: Ctrl+Z takes back one change at a time")
+    if (board.undoBack(lastTurn.from)) {
+      board.toast(`Took back what ${NAMES[chat?.agent ?? agent]} added, moved or took off (text it wrote stays)`)
+      setLastTurn(null)
+    }
+  }
+  const loadPast = () =>
+    void get<ChatSummary[]>('/api/chats').then(
+      l => setPastChats(l.slice(0, 12)),
+      () => setPastChats([]),
+    )
+  const openChat = (id: string) =>
+    void get<Chat>(`/api/chats/${id}`).then(
+      c => {
+        setChat(c)
+        setNewChatNext(false)
+        setLastTurn(null)
+        remember({ open: c.id })
+        show()
+      },
+      (e: Error) => setErr(e.message),
+    )
+  const lastYouIdx = items.map(i => i.kind).lastIndexOf('you')
+  const you = items[lastYouIdx]
+  const turnItems = items.slice(lastYouIdx + 1)
+  const said = [...turnItems].reverse().find(i => i.kind === 'text')
+  const failed = [...turnItems].reverse().find(i => i.kind === 'error')
+  const step = [...turnItems].reverse().find(i => i.kind === 'tool')
+  const who = working ? chat!.agent : agent
+  const info = agents?.find(a => a.id === agent)
+  const ready = !agents || (!!info && info.found && info.signedIn)
+  const lastWordsAt = Math.max(said?.at ?? 0, failed?.at ?? 0)
+  const waitsOnYou = !working && !!(failed || (said && asks(said.text))) && lastWordsAt > seenAt
+
+  // speaking: its words are still coming in (they grew a moment ago)
+  const saidLen = useRef({ len: 0, at: 0 })
+  if (said && said.text.length !== saidLen.current.len) saidLen.current = { len: said.text.length, at: Date.now() }
+  const speaking = working && now - saidLen.current.at < 1200
+
+  const lastAt = items.length ? items[items.length - 1].at : 0
+  const alive = working || open || now - lastAt < 45_000 || waitsOnYou
+  useEffect(() => {
+    if (!alive) return
+    const t = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(t)
+  }, [alive])
+  useEffect(() => setNow(Date.now()), [lastAt])
+  useEffect(() => {
+    if (open) touch()
+  }, [lastAt, open])
+  // open with nothing going on and nobody in it: folds after a while by itself
+  const busyHere = hover || (focused && !!text.trim())
+  useEffect(() => {
+    if (open && !working && !waitsOnYou && !busyHere && now - touched.current > 12_000) fold()
+  }, [now, open, working, waitsOnYou, busyHere])
+
+  // what it's doing, in plain words: waking up (nothing back yet), a step, replying, thinking
+  const waking = working && !chat?.awake && turnItems.length === 0 && !chat?.sessions?.[chat.agent]
+  const stepNow = working && step && now - step.at < STEP_STAYS ? activity(step.text) : null
+  // a long turn says how long it's been, so it doesn't look stuck
+  const took = working && you ? Math.floor((now - you.at) / 1000) : 0
+  const doing = waking ? { icon: Brain, words: 'waking up' } : speaking ? { icon: PenLine, words: 'replying' } : (stepNow ?? (working ? { icon: Brain, words: 'thinking' } : null))
+  const mood: Mood = agents && !ready ? 'off' : asking || waitsOnYou ? 'attention' : waking ? 'waking' : speaking ? 'speaking' : stepNow ? 'working' : working ? 'thinking' : open && focused ? 'listening' : 'idle'
+
+  // the answer, once given: slides in beside the orb, stays its reading time (or until seen, if it waits on you), goes
+  const answer = !working && said && said.at > (you?.at ?? 0) ? said : null
+  const answerLeft = answer ? answer.at + readingTime(answer.text) - now : 0
+  // the pointer on it holds it (to reach Show me or Undo), and a moment after it leaves
+  const left = Math.max(answerLeft, holdUntil - now)
+  const showAnswer = !open && answer && (waitsOnYou || (lastWordsAt > seenAt - 1 && left > 0))
+  const answerFade = waitsOnYou ? 1 : Math.max(0, Math.min(1, left / 1200))
+  const showError = !open && failed && waitsOnYou
+  // the orb wears the colour of whoever is speaking: the one working, or the one whose answer is showing
+  const face: AgentId = working ? chat!.agent : (showAnswer || showError) && chat ? (answer?.agent ?? failed?.agent ?? chat.agent) : agent
+
+  const catchUp = (id: string) =>
+    void get<Chat>(`/api/chats/${id}`).then(
+      c => setChat(cur => newer(cur, c, true)),
+      () => {},
+    )
+  const send = async () => {
+    const t = text.trim()
+    if (!t) return
+    if (working) return setErr(`${NAMES[chat!.agent]} is still working: stop it first (■ beside the orb)`)
+    setErr('')
+    setText('')
+    remember({ draft: '' })
+    // sent: it all folds back into the orb, which shows what happens next
+    fold()
+    try {
+      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, about })
+      setAbout([])
+      setNewChatNext(false)
+      setChat(cur => newer(cur, c, false))
+      remember({ open: c.id })
+      catchUp(c.id)
+    } catch (e: any) {
+      setErr(e.message)
+      setText(t)
+      show()
+    }
+    // the next message goes to the one set in Settings again (Tab was for this one)
+    if (settings) setAgent(settings.agent)
+  }
+  const stop = () => chat && post(`/api/chats/${chat.id}/stop`).catch((e: Error) => setErr(e.message))
+  const newChat = () => {
+    setChat(null)
+    setNewChatNext(false)
+    remember({ open: '' })
+    box.current?.focus()
+  }
+
+  // the same settings as Settings > Agents, from the orb's menu and the line
+  const saveChat = async (patch: Partial<Omit<ChatSettings, 'models'>> & { models?: Partial<ChatSettings['models']> }) => {
+    try {
+      const c = await post<{ chat?: ChatSettings }>('/api/config', { chat: patch })
+      if (c.chat) {
+        setSettings(c.chat)
+        setAgent(c.chat.agent)
+      }
+      return c.chat
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
+  const folderNow = chat && !newChatNext ? chat.cwd : settings?.cwd || homeFolder
+  const useFolder = async (cwd: string) => {
+    const saved = await saveChat({ cwd })
+    if (saved && chat) setNewChatNext((saved.cwd || homeFolder) !== chat.cwd)
+  }
+  const chooseFolder = async () => {
+    try {
+      const r = await post<{ path?: string }>('/api/chats/folder', { at: folderNow })
+      if (r.path) await useFolder(r.path)
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
+  const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p
+
+  // the conversation, newest turn first; within a turn, in the order it happened (you, what it did, what it said)
+  const turns = useMemo(() => {
+    const out: { you?: Item; did: string[]; said: Item[]; at: number }[] = []
+    for (const m of items) {
+      if (m.kind === 'you' || !out.length) out.push({ you: m.kind === 'you' ? m : undefined, did: [], said: [], at: m.at })
+      const t = out[out.length - 1]
+      if (m.kind === 'tool') t.did.push(activity(m.text).words)
+      else if (m.kind === 'text' || m.kind === 'error' || m.kind === 'note') t.said.push(m)
+    }
+    return out.reverse()
+  }, [items])
+  const DoingIcon = doing?.icon
+
+  return (
+    <>
+      <ContextMenu onOpenChange={o => o && loadPast()}>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn('orb', `is-${mood}`, `is-${face}`, open && 'is-open')}
+            aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : ''}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
+            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter)`}
+            onClick={() => (open ? fold() : show())}
+          >
+            <span className="orb-glow" />
+            <span className="orb-body" />
+            <span className="orb-eyes">
+              <i />
+              <i />
+            </span>
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="min-w-56" aria-label="The chat">
+          <ContextMenuLabel>Answers</ContextMenuLabel>
+          <ContextMenuRadioGroup value={settings?.agent ?? agent} onValueChange={v => void saveChat({ agent: v as AgentId })}>
+            {ORDER.map(a => (
+              <ContextMenuRadioItem key={a} value={a}>
+                {NAMES[a]}
+              </ContextMenuRadioItem>
+            ))}
+          </ContextMenuRadioGroup>
+          <ContextMenuSeparator />
+          {ORDER.map(a => (
+            <ContextMenuSub key={a}>
+              <ContextMenuSubTrigger>
+                {NAMES[a]}'s model
+                <span className="ml-auto pl-3 text-xs text-muted-foreground">{models?.[a]?.find(m => m.id === (settings?.models[a] || ''))?.name || 'Default'}</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                <ContextMenuRadioGroup value={settings?.models[a] || ''} onValueChange={v => void saveChat({ models: { [a]: v } })}>
+                  {(models?.[a] || [{ id: '', name: 'Default' }]).map(m => (
+                    <ContextMenuRadioItem key={m.id} value={m.id}>
+                      {m.name}
+                    </ContextMenuRadioItem>
+                  ))}
+                </ContextMenuRadioGroup>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          ))}
+          <ContextMenuSeparator />
+          <ContextMenuLabel className="truncate font-normal text-muted-foreground" title={folderNow}>
+            Works in {folderName(folderNow) || 'Cockpit'}
+          </ContextMenuLabel>
+          <ContextMenuItem onSelect={() => void chooseFolder()}>Choose a folder…</ContextMenuItem>
+          {!!settings?.cwd && <ContextMenuItem onSelect={() => void useFolder('')}>Back to the Cockpit folder</ContextMenuItem>}
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={!chat} onSelect={newChat}>
+            New chat
+          </ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger disabled={!pastChats?.length}>Past chats</ContextMenuSubTrigger>
+          <ContextMenuSubContent className="max-w-80">
+            {(pastChats || []).map(p => (
+              <ContextMenuItem key={p.id} onSelect={() => openChat(p.id)} className={cn(p.id === chat?.id && 'font-medium')}>
+                <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
+                <span className="pl-3 text-xs text-muted-foreground">{ago(p.updatedAt)}</span>
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>
+
+      {!open && (asking || doing || showAnswer || showError) && (
+        <div className={cn('orb-whisper', `is-${face}`)} onClick={show} onMouseEnter={() => setHoldUntil(Infinity)} onMouseLeave={() => setHoldUntil(Date.now() + 2500)} role="status" aria-live="polite">
+          {asking && (
+            <span className="orb-ask" onClick={e => e.stopPropagation()}>
+              <span className="orb-words is-ask">{asking.text.replace(/^Claude wants/, `${NAMES[who]} wants`)}</span>
+              <span className="orb-ask-buttons">
+                <button type="button" className="orb-allow" onClick={asking.allow}>
+                  {asking.button}
+                </button>
+                <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
+                  For a minute
+                </button>
+                <button type="button" onClick={asking.deny}>
+                  No
+                </button>
+              </span>
+            </span>
+          )}
+          {!asking && doing && DoingIcon && (
+            <span className="orb-doing">
+              <span key={`icon:${step?.at ?? doing.words}`} className="orb-doing-icon">
+                <DoingIcon className="size-3.5" strokeWidth={2} />
+              </span>
+              <span key={`words:${doing.words}`} className="orb-doing-words">
+                {NAMES[who]} is {doing.words}
+              </span>
+              {took >= 10 && <span className="orb-took">{took} s</span>}
+              <button
+                type="button"
+                className="orb-stop"
+                aria-label="Stop"
+                title="Stop"
+                onClick={e => {
+                  e.stopPropagation()
+                  void stop()
+                }}
+              >
+                <Square className="size-2.5" fill="currentColor" />
+              </button>
+            </span>
+          )}
+          {showAnswer && (
+            <span key={answer!.at} className="orb-words is-answer" style={{ opacity: answerFade }}>
+              {subtitle(answer!.text, 240)}
+            </span>
+          )}
+          {showAnswer && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (
+            <span className="orb-ask-buttons" style={{ opacity: answerFade }} onClick={e => e.stopPropagation()}>
+              {lastTurn.touched.length > 0 && (
+                <button type="button" onClick={showMe} title="Brings the cards it changed into view">
+                  Show me
+                </button>
+              )}
+              {lastTurn.to > lastTurn.from && (
+                <button type="button" onClick={undoTurn} title="Takes back the cards it added, moved or took off (text it wrote stays)">
+                  Undo
+                </button>
+              )}
+            </span>
+          )}
+          {showError && <span className="orb-words is-error">{plain(failed!.text).slice(0, 180)}</span>}
+        </div>
+      )}
+
+      {open && (
+        <div className={cn('orb-panel', `is-${agent}`)} onMouseEnter={() => (setHover(true), touch())} onMouseLeave={() => (setHover(false), touch())}>
+          <div className="orb-input">
+            <span className="orb-who" title="Who answers is set in Settings > Agents; Tab sends this message to the other one">
+              {NAMES[agent]}
+            </span>
+            <textarea
+              ref={box}
+              rows={1}
+              value={text}
+              spellCheck={false}
+              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about the board`}
+              aria-label={`Message to ${NAMES[agent]}`}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onChange={e => {
+                setText(e.target.value)
+                remember({ draft: e.target.value })
+                touch()
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Tab') {
+                  e.preventDefault()
+                  setAgent(ORDER[(ORDER.indexOf(agent) + 1) % ORDER.length])
+                } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void send()
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="orb-new"
+              onClick={() => void chooseFolder()}
+              aria-label="Choose the folder it works in"
+              title={`Works in ${folderNow || 'the Cockpit folder'}${newChatNext ? ' (your next message starts a new chat there)' : ''}. Click to choose another.`}
+            >
+              <Folder className="size-3.5" />
+            </button>
+            {chat && (
+              <button type="button" className="orb-new" onClick={newChat} aria-label="New chat" title="New chat">
+                <Plus className="size-3.5" />
+              </button>
+            )}
+          </div>
+          {about.length > 0 && (
+            <p className="orb-about">
+              About {about.length === 1 ? `"${about[0]}"` : `${about.length} cards: ${about.map(t => `"${t}"`).join(', ')}`}
+              <button type="button" onClick={() => setAbout([])} aria-label="Not about these cards" title="Not about these cards">
+                ×
+              </button>
+            </p>
+          )}
+          {err && <p className="orb-err">{err}</p>}
+          {newChatNext && <p className="orb-hint">Your next message starts a new chat in {folderName(folderNow)}.</p>}
+          <div className="orb-log" role="log" aria-label="The conversation">
+            {turns.length === 0 && <p className="orb-hint">Enter sends, and this folds away while it works. Tab: this message to {NAMES[ORDER[(ORDER.indexOf(agent) + 1) % 2]]}.</p>}
+            {turns.map((t, i) => (
+              <div key={t.at + ':' + i} className="orb-turn">
+                {t.you && (
+                  <p className="orb-you">
+                    {t.you.about?.length ? <span className="orb-you-about">About {t.you.about.map(a => `"${a}"`).join(', ')}: </span> : null}
+                    {t.you.text}
+                  </p>
+                )}
+                {t.did.length > 0 && <p className="orb-steps">{[...new Set(t.did)].slice(0, 5).join(' · ')}</p>}
+                {t.said.map((m, j) => (
+                  <p key={j} className={cn('orb-said', m.kind === 'error' && 'is-error', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
+                    {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
+                    {plain(m.text)}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

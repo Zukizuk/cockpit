@@ -13,7 +13,8 @@ import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
-import type { DrawColor, Drawing } from '../api'
+import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
+import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
 import { get, post, put, type Question, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
@@ -43,6 +44,26 @@ function pick<T>(list: T[], which: unknown, id: (t: T) => string, name: (t: T) =
 }
 
 // ---- the board -----------------------------------------------------------------------------------------------
+
+/** Whether a shape's words run past its edges, judged as ShapeCard draws them (no screen needed). */
+export function wordsOverflow(text: string, w: number, h: number, kind: string): boolean {
+  const inset = kind === 'diamond' ? 0.56 : kind === 'ellipse' || kind === 'cloud' ? 0.7 : kind === 'hexagon' || kind === 'parallelogram' ? 0.64 : 1
+  const across = Math.max(20, w * inset - 28)
+  const per = Math.max(4, Math.floor(across / 6.8))
+  const lines = text.split('\n').reduce((n, l) => {
+    const bullet = /^\s*([-*•]|\d+[.)])\s+/.test(l)
+    const len = l.replace(/^\s*([-*•]|\d+[.)])\s+/, '').replace(/[*`]/g, '').length
+    return n + Math.max(1, Math.ceil(len / (bullet ? per - 2 : per)))
+  }, 0)
+  const pad = kind === 'diamond' ? h * 0.36 : kind === 'database' ? 40 : kind === 'document' ? h * 0.18 + 10 : 24
+  return lines * 17.5 + pad > h + 1
+}
+
+/** Whether a comment calls an agent: @Claude, @Codex or @agent anywhere in it. */
+export const mentionsAgent = (text: string) => /(^|[^\w@])@(claude|codex|agent)\b/i.test(text)
+
+/** What drawDiagram says back: what it drew and where, and anything to fix. */
+type DiagramResult = { drawn: { sections: number; shapes: number; arrows: number }; at: { x: number; y: number; w: number; h: number }; cutOff?: string[]; fixCutOff?: string; overlaps?: string[]; crosses?: string[]; fixCrosses?: string; skipped?: string[] }
 
 /** A drawing on the board, as an agent reads it. */
 type DrawingValue = {
@@ -106,6 +127,8 @@ type BoardOptions = {
   onFoldSection?: (section: string, fold: boolean) => void
   onTuckSection?: (section: string, tuck: boolean) => void
   onDraw?: (spec: Record<string, unknown>) => string
+  /** a whole diagram in the Claude whiteboard's format: sections, shapes, words and the arrows between them */
+  onDiagram?: (elements: unknown, at?: unknown) => DiagramResult
   onEraseDrawing?: (ref: string) => void
   onDrawingToSection?: (ref: string, title: string) => void
   /** the sections in the space shown (for fitSection) */
@@ -121,7 +144,7 @@ function rowsOf(rows: unknown): string[][] {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -199,6 +222,12 @@ const boardPrimitive = definePrimitive({
         if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Say what to draw: { shape: "box", around: [cards] }, { shape: "line", from: card, to: card } or { shape: "text", text, at: card, side? }.')
         return call('onDraw')(spec as Record<string, unknown>)
       },
+      // a diagram drawn as cards: the Claude whiteboard's elements (shape, container, text, arrow), placed in open
+      // ground (or beside a card named in at), in one Undo; it says what overlaps, what's cut off and what an arrow crosses
+      drawDiagram: (elements: unknown, at?: unknown) => {
+        if (!elements || typeof elements !== 'object') throw new Error('Give the elements: an array of { type: "shape" | "container" | "text" | "arrow", … } as on the Claude whiteboard.')
+        return call('onDiagram')(elements, at)
+      },
       // a drawing taken off (it waits for the user's Allow)
       eraseDrawing: (ref: string) => call('onEraseDrawing')(pick(v().drawings || [], ref, d => d.ref, d => d.ref, 'drawing').ref),
       // a section round the cards a loop or box holds, and the drawing gone
@@ -218,7 +247,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -226,6 +255,9 @@ const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
 export type CardValue = {
   kind: string
+  /** a diagram shape: its outline (rounded, diamond, database…) and fill */
+  shape?: string
+  fill?: string
   space: string
   selected?: boolean
   inView?: boolean
@@ -292,6 +324,8 @@ type CardOptions = {
   onMoveToSpace?: (space: string) => void
   onRename?: (title: string) => void
   onColor?: (color: StickyColor) => void
+  /** a diagram shape: its fill (white, yellow, peach, pink, green, blue, purple) */
+  onFill?: (color: string) => void
   onRemove?: () => void
   onTuck?: (tuck: boolean) => void
   /** put away on the shelf, for that many days (none: until the user brings it back) */
@@ -329,7 +363,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -363,6 +397,11 @@ const cardPrimitive = definePrimitive({
       moveToSpace: (space: string) => call('onMoveToSpace')(pick(context.options().spaces || [], space, s => s, s => s, 'space')),
       rename: (title: string) => call('onRename')(words(title)),
       setColor: (color: string) => {
+        if (context.options().onFill) {
+          const f = words(color).toLowerCase()
+          if (!(SHAPE_COLORS as string[]).includes(f)) throw new Error(`A shape's fill is ${SHAPE_COLORS.join(', ')}.`)
+          return call('onFill')(f)
+        }
         const c = COLORS[words(color).toLowerCase()]
         if (!c) throw new Error('A sticky note is yellow, green, pink, orange or charcoal.')
         call('onColor')(c)
@@ -415,7 +454,7 @@ const cardPrimitive = definePrimitive({
     const only: [boolean, (keyof typeof api)[]][] = [
       [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
       [!!o.onWrite, ['append', 'setText']],
-      [!!o.onColor, ['setColor']],
+      [!!o.onColor || !!o.onFill, ['setColor']],
       [!!o.onRename, ['rename']],
       [!!o.onMarkUp, ['markUp']],
     ]
@@ -538,7 +577,7 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 // ---- on the page -------------------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', questions: 'questions', chart: 'chart' }
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', questions: 'questions', chart: 'chart' }
 /** The title of the section a card is in ("Section" for one with no title), or '' for none. */
 const sectionTitle = (n: CardNode, all: CardNode[]) => {
   // held by a folded or tucked section: that one
@@ -565,7 +604,7 @@ const shelfOf = (n: CardNode, all: CardNode[]): number => {
 /** When a shelved card comes back, in words. */
 const backWhen = (until: number) =>
   until > 0 ? `until ${new Date(until).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : 'until the user brings it back'
-type Row = [id: string, type: string, ref: string, space: string, folded: boolean, selected: boolean, inView: boolean, color: string, tucked: boolean, veiled: boolean, mark: string, section: string, held: '' | 'folded' | 'tucked', shelf: number, madeBy: string]
+type Row = [id: string, type: string, ref: string, space: string, folded: boolean, selected: boolean, inView: boolean, color: string, tucked: boolean, veiled: boolean, mark: string, section: string, held: '' | 'folded' | 'tucked', shelf: number, madeBy: string, shape: string]
 type Built = { id: string; type: string; ref: string; title: string; value: CardValue; content: Omit<CardContent, 'text'> & { peek?: string }; mark: string; spaceId: string }
 
 export function BoardAgent() {
@@ -584,7 +623,7 @@ export function BoardAgent() {
         const w = n.measured?.width ?? n.width ?? 0
         const h = n.measured?.height ?? n.height ?? 0
         const seen = !n.hidden && n.position.x < view.x1 && n.position.x + w > view.x0 && n.position.y < view.y1 && n.position.y + h > view.y0
-        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, seen, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || ''] as Row
+        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, seen, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : ''] as Row
       }),
     )
   })
@@ -606,7 +645,8 @@ export function BoardAgent() {
 
   const cards: Built[] = useMemo(() => {
     const spaceOfId = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
-    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, inView, color, tucked, veiled, mark, section, held, shelf, madeBy]) => {
+    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, inView, color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson]) => {
+      const shape = shapeJson ? (JSON.parse(shapeJson) as ShapeData) : null
       let title = KIND[type] ?? type
       let file: string | undefined
       let url: string | undefined
@@ -653,6 +693,12 @@ export function BoardAgent() {
       else if (type === 'later') title = 'Later card'
       else if (type === 'snippets') title = 'Snippets card'
       else if (type === 'questions') title = 'Questions card'
+      else if (type === 'shape' && shape) {
+        // named by its first words (its bold title, if it has one)
+        const first = shape.text.split('\n').map(l => l.replace(/^\s*([-*•]|\d+[.)])\s+/, '').replace(/[*`]/g, '').trim()).find(Boolean)
+        title = first ? (first.length > 60 ? `${first.slice(0, 59)}…` : first) : `Empty ${shape.kind} shape`
+        peek = shape.text
+      }
       const thread = board.comments[id]
       const sticky = isSticky(type, ref)
       const value: CardValue = {
@@ -670,6 +716,7 @@ export function BoardAgent() {
         ...(picture === 'drawn' ? { drawnOn: true } : {}),
         ...(veiled ? { hidden: true } : {}),
         ...(sticky ? { color: color === 'ink' || !color ? 'charcoal' : color } : {}),
+        ...(shape ? { shape: shape.kind, ...(shape.kind !== 'text' ? { fill: shape.hollow ? 'none' : (shape.color ?? 'white') } : {}) } : {}),
         ...(mark === 'shared' ? { shared: true } : {}),
         ...(section ? { section } : {}),
         ...(thread?.length ? { comments: thread.length } : {}),
@@ -731,16 +778,25 @@ export function BoardAgent() {
   const visible = useMemo(() => cards.filter(sees), [cards, access, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   useEffect(() => setVisible(visibleIds, visible.map(c => c.title)), [visibleIds, visible])
-  // the user's comment on a card Claude may see goes straight to a chat listening (as an answer does); a card it may
-  // not see keeps its comments to itself
+  // A comment that names Claude (@Claude, or @Codex, @agent) goes straight to a chat listening (as an answer does), with
+  // the user's other comments on that card since Claude last spoke there: notes left as they go wait for the one that
+  // calls it. A card it may not see keeps its comments to itself.
   const seenNow = useRef(visible)
   seenNow.current = visible
+  const threads = useRef(board.comments)
+  threads.current = board.comments
   useEffect(
     () =>
       onEvent('comments', (d: { card?: string; by?: string; text?: string }) => {
-        if (d.by !== 'you' || !d.card || !d.text) return
+        if (d.by !== 'you' || !d.card || !d.text || !mentionsAgent(d.text)) return
         const c = seenNow.current.find(x => x.id === d.card)
-        if (c) void post('/api/agent/ping', { text: `On the board, the user commented on the card "${c.title}": ${d.text}`, about: c.title }).catch(() => {})
+        if (!c) return
+        const thread = threads.current[d.card] ?? []
+        const lastAgent = thread.map(m => m.by).lastIndexOf('Claude')
+        const since = thread.slice(lastAgent + 1).filter(m => m.by === 'you').map(m => m.text)
+        const said = since.length > 1 && since[since.length - 1] === d.text ? since : [...since.filter(t => t !== d.text), d.text]
+        const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}": ${d.text}`
+        void post('/api/agent/ping', { text, about: c.title }).catch(() => {})
       }),
     [],
   )
@@ -773,6 +829,7 @@ export function BoardAgent() {
   const readCard = (c: Built): CardContent => {
     if (!visibleIds.has(c.id)) throw new Error("That card isn't shared with you.")
     const { peek, ...rest } = c.content
+    if (c.type === 'shape') return { ...rest, text: c.content.peek ?? '' }
     if (c.type === 'note') {
       const text = textOf(c.ref)
       if (text === undefined) throw new Error('The note is still loading: read it again in a moment.')
@@ -1322,6 +1379,178 @@ export function BoardAgent() {
     said(`Claude drew ${what}`)
     return ref
   }
+  /**
+   * A diagram as cards, from the Claude whiteboard's element format: a container becomes a section, a shape a shape
+   * card, a text a shape of words only, an arrow one of the board's arrows (by element id; an end at a bare point is
+   * left out). Coordinates are the elements' own, moved as one to open ground in the space shown (or to the right of
+   * the card named in at). One Undo. Then the view goes to it, and it says what overlaps, what's cut off and what an
+   * arrow runs through, for the agent to fix.
+   */
+  const diagram = (input: unknown, at?: unknown): DiagramResult => {
+    type El = Record<string, unknown> & { id: string }
+    const list: El[] = (Array.isArray(input) ? input : Object.entries(input as Record<string, unknown>).map(([id, e]) => ({ id, ...(e as object) })))
+      .map((e, i) => {
+        const raw = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>
+        // (as read from a whiteboard's store: { id, data: { … } })
+        const body = raw.data && typeof raw.data === 'object' && !raw.type ? { ...(raw.data as object), id: raw.id } : raw
+        return { ...(body as Record<string, unknown>), id: String((body as Record<string, unknown>).id ?? `e${i + 1}`) } as El
+      })
+    const num = (v: unknown, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d)
+    const PX: Record<string, number> = { small: 14, body: 16, large: 28, title: 48, huge: 96 }
+    const SIZE_OF: Record<string, TextSize> = { small: 'small', body: 'body', large: 'large', title: 'title', huge: 'huge' }
+    const FILL: Record<string, ShapeColor> = { white: 'white', grey: 'white', gray: 'white', yellow: 'yellow', peach: 'peach', orange: 'peach', pink: 'pink', red: 'pink', green: 'green', blue: 'blue', purple: 'purple' }
+    const INK: Record<string, InkColor> = { ink: 'ink', black: 'ink', terracotta: 'orange', orange: 'orange', blue: 'blue', green: 'green', purple: 'purple', red: 'red' }
+    const KINDS = new Set<string>(SHAPE_KINDS)
+    const skipped: string[] = []
+    // each element's box in its own coordinates (a text has none: judged from its words, as the whiteboard says)
+    const boxes = new Map<string, { x: number; y: number; w: number; h: number }>()
+    for (const e of list) {
+      const t = words(e.type)
+      if (t === 'shape' || t === 'container') boxes.set(e.id, { x: num(e.x), y: num(e.y), w: Math.max(24, num(e.w, 240)), h: Math.max(20, num(e.h, 120)) })
+      else if (t === 'text') {
+        const px = PX[words(e.size)] ?? 16
+        const lines = String(e.text ?? '').split('\n')
+        const wrap = num(e.wrap, 0)
+        const longest = Math.max(1, ...lines.map(l => l.length))
+        const w = wrap || Math.ceil(longest * px * 0.55) + 8
+        const rows = lines.reduce((n, l) => n + (wrap ? Math.max(1, Math.ceil((l.length * px * 0.55) / wrap)) : 1), 0)
+        boxes.set(e.id, { x: num(e.x), y: num(e.y), w, h: Math.ceil(rows * px * 1.4) + 4 })
+      } else if (t !== 'arrow') skipped.push(`${e.id} (${t || 'no type'}: only shape, container, text and arrow are drawn)`)
+    }
+    if (!boxes.size) throw new Error('Nothing to draw: give shape, container or text elements (arrows join them by id).')
+    const all = [...boxes.values()]
+    const x0 = Math.min(...all.map(b => b.x))
+    const y0 = Math.min(...all.map(b => b.y))
+    const W = Math.max(...all.map(b => b.x + b.w)) - x0
+    const H = Math.max(...all.map(b => b.y + b.h)) - y0
+    // where it goes: beside a card named in at, else the middle of the view; then the nearest open ground
+    const nodes = rf.getNodes().filter(n => !n.hidden) as CardNode[]
+    let want: { x: number; y: number }
+    const near = words(at) && visible.find(c => c.title.toLowerCase() === words(at).toLowerCase() || c.id === words(at))
+    const nearNode = near ? rf.getNode(near.id) : undefined
+    if (nearNode) {
+      const b = boxOf(nearNode as CardNode)
+      want = { x: b.x + b.w + 144, y: b.y }
+    } else {
+      const c = rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
+      want = { x: c.x - W / 2, y: c.y - H / 2 }
+    }
+    // (sections' titles stand 34 above them: room kept for those too)
+    const spot = freeSpot({ x: want.x, y: want.y - 40 }, { w: W, h: H + 40 }, nodes)
+    const dx = Math.round(spot.x - x0)
+    const dy = Math.round(spot.y + 40 - y0)
+    const stamp = Date.now().toString(36)
+    const ids = new Map<string, string>()
+    const cards: BoardCard[] = []
+    // sections first, so they lie under what they hold
+    for (const e of [...list].sort((a, b) => Number(words(b.type) === 'container') - Number(words(a.type) === 'container'))) {
+      const t = words(e.type)
+      const b = boxes.get(e.id)
+      if (!b) continue
+      const id = `${t === 'container' ? 'section' : 'shape'}-${stamp}-${cards.length}`
+      ids.set(e.id, id)
+      const at = { x: b.x + dx, y: b.y + dy, w: Math.round(b.w), h: Math.round(b.h) }
+      if (t === 'container') {
+        // (a section's title is plain: marks would show as typed)
+        const title = String(e.text ?? '').split('\n')[0].replace(/\*\*|__|[*`]/g, '').trim().slice(0, 120)
+        cards.push({ id, type: 'section', ref: id, ...at, ...(title ? { title } : {}), madeBy: 'Claude', agents: 'shared' } as BoardCard)
+        continue
+      }
+      const kind = (t === 'text' ? 'text' : KINDS.has(words(e.kind)) ? words(e.kind) : 'rounded') as ShapeKind
+      const fill = FILL[words(e.color).toLowerCase()]
+      const ink = INK[words(t === 'text' ? e.color : e.stroke).toLowerCase()]
+      const align = ['left', 'center', 'right'].includes(words(e.textAlign)) ? (words(e.textAlign) as 'left' | 'center' | 'right') : undefined
+      const shape: ShapeData = {
+        kind,
+        text: String(e.text ?? '').slice(0, 4000),
+        ...(kind !== 'text' ? { color: fill ?? (words(e.color) ? 'white' : 'green') } : {}),
+        ...(e.hollow === true ? { hollow: true } : {}),
+        ...(kind !== 'text' && ink ? { outline: ink } : {}),
+        ...(kind === 'text' && ink && ink !== 'ink' ? { ink } : {}),
+        ...(align ? { align } : {}),
+        ...(SIZE_OF[words(e.size)] && words(e.size) !== 'body' ? { size: SIZE_OF[words(e.size)] } : {}),
+      }
+      cards.push({ id, type: 'shape', ref: id, ...at, sized: true, shape, madeBy: 'Claude', agents: 'shared' } as BoardCard)
+    }
+    const SIDE = new Set(['top', 'right', 'bottom', 'left'])
+    const links: BoardLink[] = []
+    for (const e of list) {
+      if (words(e.type) !== 'arrow') continue
+      const from = ids.get(words(e.from))
+      const to = ids.get(words(e.to))
+      if (!from || !to || from === to) {
+        skipped.push(`${e.id} (an arrow joins two elements of this diagram by id; an end at a point isn't drawn)`)
+        continue
+      }
+      const head = words(e.head)
+      const heads = Array.isArray(e.heads) ? (e.heads.every(h => words(h) === 'none') ? 'none' : e.heads.every(h => words(h) !== 'none') ? 'both' : undefined) : head === 'both' ? 'both' : head === 'none' ? 'none' : undefined
+      const color = INK[words(e.color).toLowerCase()]
+      links.push({
+        id: `a${stamp}${links.length}`,
+        from,
+        to,
+        ...(SIDE.has(words(e.fromSide)) ? { fromSide: words(e.fromSide) as LinkSide } : {}),
+        ...(SIDE.has(words(e.toSide)) ? { toSide: words(e.toSide) as LinkSide } : {}),
+        ...(words(e.label) ? { label: words(e.label).slice(0, 200) } : {}),
+        ...(e.dash === true ? { dash: true } : {}),
+        ...(heads ? { heads } : {}),
+        ...(color && color !== 'ink' ? { color } : {}),
+      })
+    }
+    board.addDiagram(cards, links)
+    said(`Claude drew a diagram: ${cards.length} pieces, ${links.length} arrows`)
+    // once it's drawn: into view, then measured
+    // once it's drawn, into view (the agent library doesn't wait for a promise: what it says comes back now)
+    const made = cards.map(c => c.id)
+    const fit = () => void rf.fitView({ nodes: made.map(id => ({ id })), duration: 380, padding: 0.12, maxZoom: 1 })
+    setTimeout(fit, 250)
+    // (again once every card has its size: a fit before that misses some)
+    setTimeout(fit, 900)
+    // what it touched, for the frames and the orb's Show me
+    for (const id of made) touchCard(id, 'made')
+    const name = (id: string) => {
+      const c = cards.find(x => x.id === id)
+      const first = c?.shape?.text.split('\n').map(l => l.replace(/[*`]/g, '').replace(/^\s*[-•]\s+/, '').trim()).find(Boolean)
+      return c?.type === 'section' ? `section "${c.title ?? ''}"` : `"${first ?? c?.shape?.kind ?? id}"`
+    }
+    // words that won't fit, judged as the card draws them (13 px, about 6.8 px a letter, 17.5 a line, 12 x 14 padding)
+    const cutOff = cards.filter(c => c.type === 'shape' && c.shape && c.shape.kind !== 'text' && wordsOverflow(c.shape.text, c.w, c.h, c.shape.kind)).map(c => c.id)
+    const solid = cards.filter(c => c.type === 'shape')
+    const overlaps: string[] = []
+    for (let i = 0; i < solid.length; i++)
+      for (let j = i + 1; j < solid.length; j++) {
+        const a = solid[i]
+        const b = solid[j]
+        if (a.x < b.x + b.w - 2 && b.x < a.x + a.w - 2 && a.y < b.y + b.h - 2 && b.y < a.y + a.h - 2) overlaps.push(`${name(a.id)} and ${name(b.id)}`)
+      }
+    // an arrow's straight line from middle to middle, through a shape it doesn't join
+    const crosses: string[] = []
+    const centre = (c: BoardCard) => ({ x: c.x + c.w / 2, y: c.y + c.h / 2 })
+    const hits = (p: { x: number; y: number }, q: { x: number; y: number }, r: BoardCard) => {
+      const pad = 4
+      for (let k = 1; k < 40; k++) {
+        const x = p.x + ((q.x - p.x) * k) / 40
+        const y = p.y + ((q.y - p.y) * k) / 40
+        if (x > r.x + pad && x < r.x + r.w - pad && y > r.y + pad && y < r.y + r.h - pad) return true
+      }
+      return false
+    }
+    for (const l of links) {
+      const a = cards.find(c => c.id === l.from)
+      const b = cards.find(c => c.id === l.to)
+      if (!a || !b || a.type === 'section' || b.type === 'section') continue
+      const through = solid.filter(r => r.id !== a.id && r.id !== b.id && hits(centre(a), centre(b), r))
+      if (through.length) crosses.push(`the arrow ${name(a.id)} to ${name(b.id)} runs through ${through.map(r => name(r.id)).join(', ')}`)
+    }
+    return {
+      drawn: { sections: cards.filter(c => c.type === 'section').length, shapes: solid.length, arrows: links.length },
+      at: { x: spot.x, y: spot.y + 40, w: Math.round(W), h: Math.round(H) },
+      ...(cutOff.length ? { cutOff: cutOff.map(name), fixCutOff: 'Make those shapes bigger (or say less): their words run past the edge.' } : {}),
+      ...(overlaps.length ? { overlaps } : {}),
+      ...(crosses.length ? { crosses, fixCrosses: 'Move a shape out of the way, or join different sides (fromSide, toSide).' } : {}),
+      ...(skipped.length ? { skipped } : {}),
+    }
+  }
   const drawingId = (ref: string) => {
     const id = [...drawingRefs.current].find(([, r]) => r === ref)?.[0]
     if (!id || !board.drawings.some(d => d.id === id)) throw new Error(`No drawing "${ref}".`)
@@ -1477,6 +1706,7 @@ export function BoardAgent() {
         }}
         sectionNames={sectionNames}
         onDraw={draw}
+        onDiagram={diagram}
         onEraseDrawing={ref => {
           board.eraseDrawings([drawingId(ref)])
           said(`Claude erased the drawing ${ref}`)
@@ -1578,7 +1808,19 @@ export function BoardAgent() {
             }}
             onVeil={v => board.setVeiled([c.id], v)}
             onTable={c.type === 'table' ? ch => (touchCard(c.id, 'writing'), changeTable(c.ref, c.title, ch, c.id)) : undefined}
-            onWrite={c.type === 'note' ? ch => (touchCard(c.id, 'writing'), writeNote(c.ref, c.title, ch)) : undefined}
+            onWrite={
+              c.type === 'note'
+                ? ch => (touchCard(c.id, 'writing'), writeNote(c.ref, c.title, ch))
+                : c.type === 'shape'
+                  ? async ({ text, append }) => {
+                      touchCard(c.id, 'writing')
+                      const now = rf.getNode(c.id)?.data.shape?.text ?? ''
+                      board.setShape(c.id, { text: append ? `${now}${now && !now.endsWith('\n') ? '\n' : ''}${text}` : text })
+                      said(`Claude wrote in the shape "${c.title}"`)
+                    }
+                  : undefined
+            }
+            onFill={c.type === 'shape' ? f => (touchCard(c.id, 'arranging'), board.setShape(c.id, { color: f as ShapeColor, hollow: undefined })) : undefined}
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
             onMarkUp={c.value.image ? marks => (touchCard(c.id, 'writing'), markUp(c.ref, c.title, marks)) : undefined}

@@ -270,6 +270,7 @@ export interface TodoState {
   error?: string
 }
 
+export type ChatSettings = { agent: 'claude' | 'codex'; models: { claude: string; codex: string }; cwd: string; allTools: boolean }
 export interface Config {
   notesDir: string
   hubDir: string
@@ -284,6 +285,8 @@ export interface Config {
   agentAccess?: Record<AgentName, AgentAccess>
   /** Connect also asks Claude Code not to read Cockpit's files or call its API directly. */
   agentFence?: boolean
+  /** The chat with agents (the orb): who answers, each one's model ('' its own setting), the folder, all tools or the board's. */
+  chat?: ChatSettings
   sessionsDays: number
   hasTodoistToken: boolean
   dataDir: string
@@ -420,7 +423,33 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions' | 'chart'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions' | 'chart' | 'shape'
+
+/** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
+export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'
+export const SHAPE_KINDS: ShapeKind[] = ['rounded', 'rect', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text']
+/** A shape's fill: the whiteboard's set. */
+export type ShapeColor = 'white' | 'yellow' | 'peach' | 'pink' | 'green' | 'blue' | 'purple'
+export const SHAPE_COLORS: ShapeColor[] = ['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple']
+/** Ink for words, outlines and arrows. */
+export type InkColor = 'ink' | 'orange' | 'blue' | 'green' | 'purple' | 'red'
+export const INK_COLORS: InkColor[] = ['ink', 'orange', 'blue', 'green', 'purple', 'red']
+export type TextSize = 'small' | 'body' | 'large' | 'title' | 'huge'
+/** A diagram shape: a block with words (**bold**, *italic*, "- " bullets), alone or in a section, joined by arrows. */
+export interface ShapeData {
+  kind: ShapeKind
+  text: string
+  /** Its fill (left out: white; a text has none). */
+  color?: ShapeColor
+  /** An outline in an ink colour (left out: a faint one). */
+  outline?: InkColor
+  /** No fill, only its outline. */
+  hollow?: boolean
+  align?: 'left' | 'center' | 'right'
+  size?: TextSize
+  /** A text's colour. */
+  ink?: InkColor
+}
 
 /** A task on the Today card's own list (when Todoist isn't connected). */
 export interface LocalTask {
@@ -484,6 +513,8 @@ export interface BoardCard {
   madeBy?: string
   /** A section's title (a section is an area on the board; the cards whose middle is in it are in it). */
   title?: string
+  /** A diagram shape: its outline, fill and words. */
+  shape?: ShapeData
 }
 
 /** A card or space shared with agents, or kept from them. */
@@ -558,6 +589,8 @@ export interface BoardLink {
   dash?: boolean
   /** Arrowheads: at the `to` end (left out), at both ends, or none (a plain line). */
   heads?: 'both' | 'none'
+  /** Its colour (left out: the board's ink). */
+  color?: InkColor
 }
 
 export type DrawColor = 'ink' | 'red' | 'orange' | 'green' | 'blue'

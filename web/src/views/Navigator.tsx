@@ -1,0 +1,355 @@
+// Getting around a board without hunting for it (docs/navigation-plan.md). Inside <ReactFlow>:
+// - Z zooms to the selected cards; Z, Esc or Backspace glides back to where you were. Shift+Z: Focus (others folded aside).
+// - Alt+← and Alt+→ go back and forward through where you've looked (every jump remembers the view before it).
+// - Tab and Shift+Tab: the next or previous card in reading order; arrows: the nearest card that way; Ctrl+arrows
+//   nudge the selected cards (Shift: further), one Undo for a run of presses.
+// - G: go to a card or section on this space by a few letters of its name. Page Down and Page Up: section to section,
+//   Home: everything.
+// - Alt+drag anywhere on a card moves it, even over a table's cells. M shows or hides a map of the space.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { MiniMap, getViewportForBounds, useReactFlow, type Viewport } from '@xyflow/react'
+import { useBoard, isSection, type CardNode } from '../board'
+import { readingOrder } from '../layout'
+import { fitEverything } from '../draw'
+import { emit, onEvent } from '../lib'
+import { cn } from '@/lib/utils'
+
+const KEY = 'cockpit.nav'
+const read = (): { map?: boolean; hinted?: boolean } => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+const keep = (patch: Record<string, unknown>) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...read(), ...patch }))
+  } catch {
+    // only for now
+  }
+}
+
+/** Before a move of the view that someone may want to undo (a search hit, Show me, 0): remember where it was. */
+export const viewJump = () => emit('view-jump')
+
+type Box = { id: string; x: number; y: number; w: number; h: number }
+const boxOfNode = (n: CardNode): Box => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 300, h: n.measured?.height ?? n.height ?? 200 })
+
+/** The card nearest `from` in a direction: ahead of it that way, the straightest and closest first. */
+export function nearestThatWay(from: Box, others: Box[], dir: 'left' | 'right' | 'up' | 'down'): Box | undefined {
+  const c = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+  const o = c(from)
+  let best: { b: Box; score: number } | undefined
+  for (const b of others) {
+    if (b.id === from.id) continue
+    const p = c(b)
+    const ahead = dir === 'right' ? p.x - o.x : dir === 'left' ? o.x - p.x : dir === 'down' ? p.y - o.y : o.y - p.y
+    const side = dir === 'right' || dir === 'left' ? Math.abs(p.y - o.y) : Math.abs(p.x - o.x)
+    // ahead of it, within 60° of straight on
+    if (ahead <= 8 || side > ahead * 1.75) continue
+    const score = ahead + side * 2
+    if (!best || score < best.score) best = { b, score }
+  }
+  return best?.b
+}
+
+export function Navigator() {
+  const board = useBoard()
+  const rf = useReactFlow<CardNode>()
+  const past = useRef<Viewport[]>([])
+  const future = useRef<Viewport[]>([])
+  // where Z (or a section walk) came from: Z, Esc or Backspace goes back there
+  const zoomedFrom = useRef<Viewport | null>(null)
+  const sectionAt = useRef(-1)
+  const nudging = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [goTo, setGoTo] = useState(false)
+  const [map, setMap] = useState(() => !!read().map)
+
+  const glide = (v: Viewport) => void rf.setViewport(v, { duration: 320 })
+  const remember = () => {
+    past.current.push(rf.getViewport())
+    if (past.current.length > 50) past.current.shift()
+    future.current = []
+  }
+  // the first time someone jumps, how to get back
+  const hint = () => {
+    if (read().hinted) return
+    keep({ hinted: true })
+    board.toast('Z, Esc or Alt+← takes you back')
+  }
+  useEffect(() => onEvent('view-jump', remember), []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = () => (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
+  const zoomTo = (ids: string[]) => {
+    if (!zoomedFrom.current) zoomedFrom.current = rf.getViewport()
+    remember()
+    // (worked out here and set: React Flow's own fit for a few nodes can answer done and not move)
+    const bs = ids.map(id => rf.getNode(id) as CardNode | undefined).filter((n): n is CardNode => !!n).map(boxOfNode)
+    const el = document.querySelector<HTMLElement>('.react-flow')
+    if (!bs.length || !el) return
+    const x0 = Math.min(...bs.map(b => b.x))
+    const y0 = Math.min(...bs.map(b => b.y))
+    const bounds = { x: x0, y: y0, width: Math.max(...bs.map(b => b.x + b.w)) - x0, height: Math.max(...bs.map(b => b.y + b.h)) - y0 }
+    void rf.setViewport(getViewportForBounds(bounds, el.clientWidth, el.clientHeight, 0.15, 1.6, 0.08), { duration: 360 })
+    hint()
+  }
+  const back = () => {
+    const to = zoomedFrom.current
+    zoomedFrom.current = null
+    sectionAt.current = -1
+    if (to) {
+      future.current = []
+      glide(to)
+    }
+  }
+  const select = (id: string) => {
+    rf.setNodes(ns => ns.map(n => (n.id === id ? (n.selected ? n : { ...n, selected: true }) : n.selected ? { ...n, selected: false } : n)))
+    // into view only when it's mostly out of it (the zoom stays)
+    const n = rf.getNode(id) as CardNode | undefined
+    if (!n) return
+    const b = boxOfNode(n)
+    const { x, y, zoom } = rf.getViewport()
+    const sx0 = b.x * zoom + x
+    const sy0 = b.y * zoom + y
+    const sx1 = sx0 + b.w * zoom
+    const sy1 = sy0 + b.h * zoom
+    const seen = Math.max(0, Math.min(sx1, innerWidth) - Math.max(sx0, 0)) * Math.max(0, Math.min(sy1, innerHeight) - Math.max(sy0, 0))
+    if (seen < 0.6 * Math.max(1, (sx1 - sx0) * (sy1 - sy0))) void rf.setCenter(b.x + b.w / 2, b.y + Math.min(b.h / 2, innerHeight / zoom / 2 - 60), { zoom, duration: 300 })
+  }
+  const middleCard = (cards: CardNode[]) => {
+    const m = rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
+    return [...cards].sort((a, b) => {
+      const A = boxOfNode(a)
+      const B = boxOfNode(b)
+      return Math.hypot(A.x + A.w / 2 - m.x, A.y + A.h / 2 - m.y) - Math.hypot(B.x + B.w / 2 - m.x, B.y + B.h / 2 - m.y)
+    })[0]
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .orb-panel, .card-body, .goto')) return
+      if (board.expanded || board.palette || board.drawing || document.querySelector('[role="menu"], [role="dialog"]')) return
+      if (e.getModifierState('AltGraph')) return
+      const ctrl = e.ctrlKey || e.metaKey
+      const picked = (rf.getNodes() as CardNode[]).filter(n => n.selected)
+      const cards = shown().filter(n => !isSection(n))
+      const key = e.key
+      const done = () => {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+
+      // back and forward through where you've looked
+      if (e.altKey && !ctrl && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+        done()
+        const from = key === 'ArrowLeft' ? past : future
+        const to = key === 'ArrowLeft' ? future : past
+        const v = from.current.pop()
+        if (!v) return board.toast(key === 'ArrowLeft' ? 'Nowhere to go back to' : 'Nowhere to go forward to')
+        to.current.push(rf.getViewport())
+        zoomedFrom.current = null
+        glide(v)
+        return
+      }
+      // nudge: Ctrl+arrows (Shift: further), one Undo for a run of presses
+      if (ctrl && !e.altKey && key.startsWith('Arrow')) {
+        const moving = picked.filter(n => !n.data.locked)
+        if (!moving.length) return
+        done()
+        if (!nudging.current) board.remember()
+        clearTimeout(nudging.current)
+        nudging.current = setTimeout(() => {
+          nudging.current = undefined
+          board.persist()
+        }, 700)
+        const d = e.shiftKey ? 100 : 20
+        const dx = key === 'ArrowLeft' ? -d : key === 'ArrowRight' ? d : 0
+        const dy = key === 'ArrowUp' ? -d : key === 'ArrowDown' ? d : 0
+        const ids = new Set(moving.map(n => n.id))
+        rf.setNodes(ns => ns.map(n => (ids.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+        return
+      }
+      if (ctrl || e.altKey) return
+
+      // Z: zoom to the selected cards, and back. Shift+Z: Focus. Esc or Backspace: back
+      if (key === 'z' || key === 'Z') {
+        done()
+        if (e.shiftKey) return board.toggleFocus(board.focusing ? undefined : picked.length ? picked.map(n => n.id) : undefined)
+        if (zoomedFrom.current) return back()
+        if (!picked.length) return board.toast('Select a card first, then Z zooms to it')
+        return zoomTo(picked.map(n => n.id))
+      }
+      if ((key === 'Escape' || (key === 'Backspace' && !board.pickedDrawings.length)) && zoomedFrom.current) {
+        done()
+        return back()
+      }
+      if (e.key === 'Escape' && board.focusing) {
+        done()
+        return board.toggleFocus()
+      }
+      // Tab: card to card in reading order; arrows: the nearest card that way
+      if (key === 'Tab') {
+        if (!cards.length) return
+        done()
+        const order = readingOrder(cards.map(boxOfNode))
+        const at = picked.length ? order.findIndex(b => b.id === picked[picked.length - 1].id) : -1
+        const next = at < 0 ? middleCard(cards)?.id : order[(at + (e.shiftKey ? order.length - 1 : 1)) % order.length].id
+        if (next) select(next)
+        return
+      }
+      if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+        if (!cards.length) return
+        done()
+        const from = picked.length ? picked[picked.length - 1] : undefined
+        if (!from) {
+          const m = middleCard(cards)
+          if (m) select(m.id)
+          return
+        }
+        const dir = key === 'ArrowLeft' ? 'left' : key === 'ArrowRight' ? 'right' : key === 'ArrowUp' ? 'up' : 'down'
+        const to = nearestThatWay(boxOfNode(from), cards.map(boxOfNode), dir)
+        if (to) select(to.id)
+        return
+      }
+      // G: go to a card or section by name
+      if ((key === 'g' || key === 'G') && !e.shiftKey && board.prefs.singleKeys) {
+        done()
+        setGoTo(true)
+        return
+      }
+      // section to section, like slides; Home: everything
+      if (key === 'PageDown' || key === 'PageUp') {
+        const sections = readingOrder(shown().filter(n => isSection(n) && !n.data.folded).map(boxOfNode))
+        if (!sections.length) return board.toast('No sections on this space')
+        done()
+        const sel = picked.find(isSection)
+        let i = sel ? sections.findIndex(s => s.id === sel.id) : sectionAt.current
+        i = key === 'PageDown' ? Math.min(sections.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)
+        sectionAt.current = i
+        zoomTo([sections[i].id])
+        return
+      }
+      if (key === 'Home') {
+        done()
+        remember()
+        zoomedFrom.current = null
+        sectionAt.current = -1
+        fitEverything(rf, board.drawings, board.space)
+        return
+      }
+      // M: a map of the space
+      if ((key === 'm' || key === 'M') && !e.shiftKey && board.prefs.singleKeys) {
+        done()
+        setMap(m => {
+          keep({ map: !m })
+          return !m
+        })
+      }
+    }
+    // (before the board's own keys, so Esc goes back before it lets the selection go)
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  })
+
+  // Alt+drag anywhere on a card: it moves, even over a table's cells or a page
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      if (!e.altKey || e.button !== 0 || board.drawing) return
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('.react-flow__node')
+      const id = el?.dataset.id
+      const n = id ? (rf.getNode(id) as CardNode | undefined) : undefined
+      if (!n || n.data.locked) return
+      e.preventDefault()
+      e.stopPropagation()
+      const moving = (n.selected ? (rf.getNodes() as CardNode[]).filter(x => x.selected && !x.data.locked) : [n]).map(x => ({ id: x.id, x: x.position.x, y: x.position.y }))
+      const start = { x: e.clientX, y: e.clientY }
+      let moved = false
+      const move = (m: PointerEvent) => {
+        const z = rf.getZoom()
+        const dx = (m.clientX - start.x) / z
+        const dy = (m.clientY - start.y) / z
+        if (!moved && Math.hypot(dx, dy) < 3) return
+        if (!moved) board.remember()
+        moved = true
+        const at = new Map(moving.map(c => [c.id, c]))
+        rf.setNodes(ns => ns.map(x => (at.has(x.id) ? { ...x, position: { x: at.get(x.id)!.x + dx, y: at.get(x.id)!.y + dy } } : x)))
+      }
+      const up = () => {
+        removeEventListener('pointermove', move, true)
+        removeEventListener('pointerup', up, true)
+        if (moved) board.persist()
+      }
+      addEventListener('pointermove', move, true)
+      addEventListener('pointerup', up, true)
+    }
+    addEventListener('pointerdown', down, true)
+    return () => removeEventListener('pointerdown', down, true)
+  })
+
+  return (
+    <>
+      {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
+    </>
+  )
+}
+
+/** G: a box listing the cards and sections on this space; a few letters narrow it, Enter goes there. */
+function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
+  const rf = useReactFlow<CardNode>()
+  const [q, setQ] = useState('')
+  const [at, setAt] = useState(0)
+  const all = useMemo(() => {
+    const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
+    const name = (n: CardNode) => {
+      if (isSection(n)) return n.data.title || 'Section'
+      // the name agents know it by (its title, a note's first line, a shape's words), else what its header says
+      const agentName = document.querySelector(`[data-card="${CSS.escape(n.id)}"] > [aria-label]`)?.getAttribute('aria-label')
+      const head = document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .card-head .truncate, .react-flow__node[data-id="${CSS.escape(n.id)}"] .note-title`)?.textContent
+      return (agentName || head || n.type || 'Card').trim()
+    }
+    return readingOrder(nodes.map(n => ({ ...boxOfNode(n), name: name(n), section: isSection(n) })))
+  }, [rf])
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const list = all.filter(c => words.every(w => c.name.toLowerCase().includes(w))).slice(0, 12)
+  const pick = (i: number) => list[i] && onPick(list[i].id)
+  return (
+    <div className="goto" role="dialog" aria-label="Go to a card" onPointerDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="goto-box">
+        <input
+          autoFocus
+          className="goto-input"
+          placeholder="Go to a card or section on this space…"
+          aria-label="Go to"
+          value={q}
+          onChange={e => {
+            setQ(e.target.value)
+            setAt(0)
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') onClose()
+            else if (e.key === 'Enter') pick(at)
+            else if (e.key === 'ArrowDown' || e.key === 'Tab') {
+              e.preventDefault()
+              setAt(a => Math.min(list.length - 1, a + 1))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setAt(a => Math.max(0, a - 1))
+            }
+          }}
+        />
+        <div className="goto-list" role="listbox" aria-label="Cards and sections">
+          {list.length === 0 && <p className="goto-none">Nothing on this space by that name</p>}
+          {list.map((c, i) => (
+            <button key={c.id} type="button" role="option" aria-selected={i === at} className={cn('goto-item', i === at && 'is-at')} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>
+              <span className="truncate">{c.name}</span>
+              {c.section && <span className="goto-kind">section</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

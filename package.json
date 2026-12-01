@@ -8,6 +8,7 @@
     "build": "vite build --config web/vite.config.ts",
     "start": "node server/index.js",
     "dev": "vite --config web/vite.config.ts",
+    "dev:sandbox": "node scripts/dev-sandbox.mjs",
     "test": "node --test test/*.test.js",
     "typecheck": "tsc -p web --noEmit",
     "icons": "node scripts/make-icons.mjs",

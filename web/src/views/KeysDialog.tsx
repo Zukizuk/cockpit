@@ -66,6 +66,21 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
     ],
   },
   {
+    title: 'Getting around',
+    keys: [
+      { keys: ['Z'], what: 'Zoom to the selected cards (Z or Esc: back)' },
+      { keys: ['Shift', 'Z'], what: 'Focus: everything else folded aside (Esc: back)' },
+      { keys: ['Tab'], what: `Next card (${shortcut('Shift Tab')}: the one before)` },
+      { keys: ['←', '→'], what: 'The nearest card that way (↑ ↓ too)' },
+      { keys: ['Ctrl', '→'], what: 'Nudge the selected cards (Shift: further)' },
+      { keys: ['Alt', '←'], what: `Back to where you were looking (${shortcut('Alt →')}: forward)` },
+      { keys: ['G'], what: 'Go to a card or section by name' },
+      { keys: ['PgDn', 'PgUp'], what: 'Section to section (Home: everything)' },
+      { keys: ['Alt', 'Drag'], what: 'Move a card by anywhere on it' },
+      { keys: ['M'], what: 'A map of this space' },
+    ],
+  },
+  {
     title: 'Tables',
     keys: [
       { keys: ['Drag'], what: `Select a block of cells (or ${shortcut('Shift')}+click)` },

@@ -1914,3 +1914,27 @@ test('a file written whole: a rename that Windows refuses for a moment (a scan h
   }
   assert.deepEqual(fs.readdirSync(path.dirname(file)).filter(n => n.startsWith('retry.json.') && n.endsWith('.tmp')), [])
 })
+
+test('a picture card read through the board tools comes back as an image in the answer (its folder may be fenced off)', async () => {
+  const { picturesRead } = await import('../server/mcp.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-pic-'))
+  const png = path.join(dir, 'pasted.png')
+  fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a0000', 'hex'))
+  const got = picturesRead({ steps: [{ result: { title: 'Pasted image', file: png } }, { result: { file: path.join(dir, 'notes.md') } }, { result: 'done' }, { result: { file: path.join(dir, 'gone.jpg') } }] })
+  assert.equal(got.length, 1, 'only the picture that is there')
+  assert.deepEqual({ type: got[0].type, mimeType: got[0].mimeType }, { type: 'image', mimeType: 'image/png' })
+  assert.equal(Buffer.from(got[0].data, 'base64').length, 10)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('a working page Claude makes ends with an "Anything else for Claude" box, unless it has its own', async () => {
+  const pages = await import('../server/lib/pages.js')
+  const page = '<!doctype html><html><head><title>T</title></head><body><p>Form</p></body></html>'
+  const served = pages.withKeeper(page, { note: true })
+  assert.match(served, /id="cockpit-anything-else"[\s\S]*<\/body>/, 'the box, before the end of the body')
+  assert.match(served, /<head><script>/, 'the keeper still first in the head')
+  assert.doesNotMatch(pages.withKeeper(page), /cockpit-anything-else/, 'not on any other page')
+  const own = '<body><label>Notes for Claude</label><textarea id="n"></textarea></body>'
+  assert.doesNotMatch(pages.withKeeper(own, { note: true }), /cockpit-anything-else/, 'a page with its own notes box gets no second one')
+  assert.match(pages.withKeeper('<p>bare</p>', { note: true }), /cockpit-anything-else/, 'a fragment gets it too')
+})

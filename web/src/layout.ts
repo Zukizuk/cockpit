@@ -84,3 +84,44 @@ export function pack(cards: Box[], fixed: Box[], area: { x: number; y: number; w
   }
   return spots
 }
+
+/** The board's edge, each way from the middle (the server keeps cards inside it too): room for a lot, never millions. */
+export const BOARD_EDGE = 20_000
+export const BOARD_EXTENT: [[number, number], [number, number]] = [[-BOARD_EDGE, -BOARD_EDGE], [BOARD_EDGE, BOARD_EDGE]]
+/** Panning goes a little past the edge, so a card there can be seen whole. */
+export const VIEW_EXTENT: [[number, number], [number, number]] = [[-BOARD_EDGE - 4000, -BOARD_EDGE - 4000], [BOARD_EDGE + 4000, BOARD_EDGE + 4000]]
+/** How far from the rest of its space a card may lie before it counts as lost: a real board is a few thousand pixels across. */
+export const STRAY = 12_000
+type Placed = { id: string; x: number; y: number; w: number; h: number }
+/** The cards lying far from the rest of their group (a position gone wrong): measured from the middle of the others. */
+export function strayIds(cards: Placed[]): Set<string> {
+  const out = new Set<string>()
+  if (cards.length < 2) return out
+  const mid = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]
+  const cx = mid(cards.map(c => c.x + c.w / 2))
+  const cy = mid(cards.map(c => c.y + c.h / 2))
+  for (const c of cards) if (!Number.isFinite(c.x) || !Number.isFinite(c.y) || Math.hypot(c.x + c.w / 2 - cx, c.y + c.h / 2 - cy) > STRAY) out.add(c.id)
+  // never all of them: then there is no "rest" to bring them beside
+  return out.size === cards.length ? new Set() : out
+}
+/**
+ * A card stranded far away (once, Ideas on Marzuk's board: show everything zoomed out to 15% and nothing could be
+ * seen) comes back beside the rest of its space, one under another to their right, when the board loads.
+ */
+export function gatherStrays<C extends Placed & { space?: string; inside?: string }>(cards: C[]): C[] {
+  const bySpace = new Map<string, C[]>()
+  for (const c of cards) if (!c.inside) bySpace.set(c.space || 'main', [...(bySpace.get(c.space || 'main') ?? []), c])
+  const moved = new Map<string, { x: number; y: number }>()
+  for (const group of bySpace.values()) {
+    const lost = strayIds(group)
+    if (!lost.size) continue
+    const rest = group.filter(c => !lost.has(c.id))
+    const right = Math.max(...rest.map(c => c.x + c.w)) + 60
+    let y = Math.min(...rest.map(c => c.y))
+    for (const c of group.filter(c => lost.has(c.id))) {
+      moved.set(c.id, { x: Math.round(right), y: Math.round(y) })
+      y += (Number.isFinite(c.h) ? c.h : 300) + 30
+    }
+  }
+  return moved.size ? cards.map(c => (moved.has(c.id) ? { ...c, ...moved.get(c.id)! } : c)) : cards
+}

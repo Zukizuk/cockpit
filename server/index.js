@@ -745,7 +745,7 @@ async function api(req, res, url) {
         } catch {
           return json(res, 404, { error: 'That file is no longer there' })
         }
-        return send(res, 200, pages.withKeeper(html), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
+        return send(res, 200, pages.withKeeper(html, { note: pages.isWorkingPage(loadConfig(), file) }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
       }
       return sendFile(req, res, file, { ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
     }
@@ -1085,6 +1085,7 @@ async function api(req, res, url) {
     if (a === 'agents' && method === 'GET') return json(res, 200, await chats.agentStatus({ fresh: url.searchParams.has('fresh') }))
     if (a === 'models' && method === 'GET') return json(res, 200, chats.chatModels())
     if (a === 'folder' && method === 'POST') return json(res, 200, await pickFolder({ at: String((await readBody(req)).at || '') }))
+    if (a === 'folder' && method === 'GET') return json(res, 200, { default: chats.chatFolder() })
     if (!a && method === 'POST') return json(res, 200, await chats.startChat(await readBody(req)))
     if (a && !b && method === 'GET') return json(res, 200, chats.readChat(a))
     if (a && b === 'send' && method === 'POST') return json(res, 200, await chats.sendToChat(a, await readBody(req)))

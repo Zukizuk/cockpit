@@ -99,7 +99,15 @@ before(async () => {
   await page.goto(base + '/')
   await until(async () => (await page.locator('.react-flow__node').count()) >= 4, 15000)
   await page.waitForTimeout(800)
+  await orbAside(true)
 })
+
+/** The orb (top left, under the space switcher) sits over the cards these tests drag there: it lets the pointer through, but in its own test. */
+const orbAside = on =>
+  page.evaluate(on => {
+    document.getElementById('e2e-orb-aside')?.remove()
+    if (on) document.head.insertAdjacentHTML('beforeend', '<style id="e2e-orb-aside">.orb, .orb-whisper { pointer-events: none !important; }</style>')
+  }, on)
 
 // COCKPIT_E2E_SHOTS=<folder>: a picture of the page when a test fails (CI keeps the folder), to see what the browser showed
 afterEach(async t => {
@@ -2486,61 +2494,71 @@ test("Settings > Agents: the agents on this computer, the others folded away; Co
   await page.keyboard.press('Escape')
 })
 
-test('the floating chat: an agent asked from the corner answers there; a follow-up carries on; Stop stops it; only the page starts one', async () => {
+test('the orb: a message folds the line away and the answer shows beside the orb; a follow-up, Tab to the other agent, Stop, selected cards, past chats; only the page starts one', async () => {
   // (the agents are stand-ins: COCKPIT_FAKE_AGENTS)
+  await orbAside(false)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Chat with an agent' }).click()
-  const panel = page.getByRole('complementary', { name: 'Chat with an agent' })
-  // Questions slides in beside the chat, not over it
-  await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Side by side with the chat?'] }] })
-  const qtab = page.locator('.qpanel-tab')
-  await page.locator('.qpanel, .qpanel-tab').first().waitFor()
-  if (!(await page.locator('.qpanel').count())) await qtab.click()
-  {
-    // (both slide in, by 24 and 12 px: measured once they've settled)
-    let q, c
-    const beside = async () => {
-      q = await page.locator('.qpanel').boundingBox()
-      c = await panel.boundingBox()
-      return q && c && q.x + q.width <= c.x + 1
-    }
-    assert.ok(await until(beside, 3000), `Questions beside the chat (${q?.x}+${q?.width} vs ${c?.x})`)
-    await page.getByRole('button', { name: 'Slide the questions away (Esc)' }).click()
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ chat: { agent: 'codex' } }) })
+  const orb = page.locator('button.orb')
+  const whisper = page.locator('.orb-whisper')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const say = async (text, { tab = false } = {}) => {
+    if (!(await box.isVisible())) await orb.click()
+    await box.fill(text)
+    if (tab) await box.press('Tab')
+    await box.press('Enter')
   }
-  await panel.getByRole('radio', { name: 'Codex' }).click()
-  const box = panel.getByRole('textbox', { name: 'Message' })
-  await box.fill('line up the notes')
-  await box.press('Enter')
-  await panel.getByText('You said:').waitFor()
-  assert.ok(await panel.getByText('board_snapshot').first().isVisible(), 'the tools it used, one line each')
-  assert.ok(await panel.getByRole('button', { name: /line up the notes/ }).isVisible(), 'the chat is named after what was asked')
 
-  await box.fill('and tidy them')
-  await box.press('Enter')
-  await panel.getByText('and tidy them', { exact: true }).last().waitFor()
-  assert.ok(await until(async () => (await panel.getByText('You said:').count()) === 2), 'it answers the follow-up in the same chat')
-  assert.ok(await panel.getByText(/^Codex · default model · \d+\.\d s$/).isVisible(), 'how long the turn took, and with what')
+  await say('line up the notes')
+  assert.ok(await until(async () => !(await box.isVisible())), 'sent: the line folds back into the orb')
+  await whisper.getByText('You said: line up the notes').waitFor()
+  assert.equal(await whisper.locator('.is-live').count(), 0, 'folded, its words never stream beside the orb')
 
-  // the same chat, now to Claude on Sonnet: it's told what came before
-  await panel.getByRole('radio', { name: 'Claude' }).click()
-  await panel.getByRole('combobox', { name: "Claude's model" }).selectOption('sonnet')
-  await box.fill('your view?')
-  await box.press('Enter')
-  await panel.getByText('(on sonnet) · I was told what came before').waitFor()
-  assert.ok(await panel.locator('.chat-who', { hasText: 'Claude' }).isVisible(), 'who is speaking, when it changes')
-  await panel.getByRole('radio', { name: 'Codex' }).click()
+  // a follow-up in the same chat
+  await say('and tidy them')
+  await whisper.getByText('You said: and tidy them').waitFor()
 
-  // a long one: Stop ends it
-  await box.fill('work slowly')
+  // Tab: this one message to Claude, who is told what came before
+  await say('your view?', { tab: true })
+  await whisper.getByText(/I was told what came before/).waitFor()
+
+  // a long one: what it's doing shows beside the orb, and ■ stops it
+  await say('work slowly')
+  await whisper.getByText(/^Codex is /).waitFor()
+  await whisper.getByRole('button', { name: 'Stop' }).click()
+  await orb.click()
+  await page.locator('.orb-panel').getByText('Stopped', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+
+  // cards selected on the board: the message is about them
+  await clearSelection()
+  // (a note of its own, made in view: what's on the board by now depends on the tests before)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Orb question'] }] })
+  // (a card made comes selected)
+  await note('Orb question').waitFor()
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-note.selected', { hasText: 'Orb question' }).count()) > 0), 'the new note is selected')
+  await orb.click()
+  await page.locator('.orb-about').waitFor()
+  await box.fill('what is this')
   await box.press('Enter')
-  await panel.getByText('Codex is working…').waitFor()
-  await panel.getByRole('button', { name: 'Stop' }).click()
-  await panel.getByText('Stopped', { exact: true }).waitFor()
+  // (the stand-in repeats what it was told: the cards come first)
+  await whisper.getByText(/the card the user selected on the board: .*what is this/).waitFor()
+  await orb.click()
+  assert.ok(await page.locator('.orb-you-about').first().isVisible(), 'the conversation says which cards it was about')
+  await page.keyboard.press('Escape')
+
+  // past chats, from the orb's menu
+  await orb.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Past chats' }).hover()
+  await page.getByRole('menuitem', { name: /line up the notes/ }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
 
   // only Cockpit's own window starts a chat (not a tool an agent runs)
   const refused = await api('/api/chats', { method: 'POST', body: JSON.stringify({ agent: 'codex', text: 'x' }) })
   assert.match(refused.error || '', /Only Cockpit's own window/)
-  await page.keyboard.press('Escape')
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ chat: { agent: 'claude' } }) })
+  await orbAside(true)
 })
 
 // (last: for a minute after it, no Allow is asked, which the tests above rely on)
@@ -2554,4 +2572,226 @@ test('Allow for a minute: changes asked one call at a time go ahead after one pr
   const second = await agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nsecond rewrite'] }] })
   assert.equal(second.output.ok, true)
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
+})
+
+test('diagram shapes: an agent draws a diagram in the whiteboard format; its sections carry their shapes, a shape takes typing, Undo takes it back', async () => {
+  await page.keyboard.press('Escape')
+  const els = [
+    { id: 'e1', type: 'text', x: 0, y: -150, size: 'title', text: 'Garden year' },
+    { id: 'e2', type: 'container', x: 0, y: 0, w: 330, h: 330, text: 'Sow' },
+    { id: 'e3', type: 'container', x: 394, y: 0, w: 330, h: 330, text: 'Grow' },
+    { id: 'e4', type: 'container', x: 788, y: 0, w: 330, h: 330, text: 'Harvest' },
+    { id: 'e5', type: 'shape', kind: 'rounded', color: 'white', textAlign: 'left', x: 24, y: 24, w: 282, h: 128, text: '**Seed trays**\n- Tomatoes in March\n- Beans in April' },
+    { id: 'e6', type: 'shape', kind: 'diamond', color: 'yellow', x: 24, y: 176, w: 282, h: 128, text: 'Frost gone?' },
+    { id: 'e7', type: 'shape', kind: 'rounded', color: 'green', textAlign: 'left', x: 418, y: 24, w: 282, h: 128, text: '**Water daily**\n- Evenings in June' },
+    { id: 'e8', type: 'shape', kind: 'database', color: 'blue', x: 812, y: 24, w: 282, h: 128, text: 'Seed bank' },
+    { id: 'e9', type: 'arrow', from: 'e2', fromSide: 'right', to: 'e3', toSide: 'left' },
+    { id: 'e10', type: 'arrow', from: 'e4', fromSide: 'bottom', to: 'e2', toSide: 'bottom', color: 'terracotta', dash: true, label: 'next season' },
+  ]
+  const drawn = await agent('act', { steps: [{ ref: 'Board', action: 'drawDiagram', args: [els] }] })
+  assert.equal(drawn.output.ok, true, JSON.stringify(drawn.output))
+  const said = drawn.output.steps[0].result
+  assert.deepEqual(said.drawn, { sections: 3, shapes: 5, arrows: 2 }, 'three sections, five shapes (the title is one), two arrows')
+  assert.ok(!said.cutOff && !said.overlaps && !said.crosses, `nothing to fix: ${JSON.stringify(said)}`)
+  const shape = text => page.locator('.react-flow__node-shape', { hasText: text }).first()
+  await shape('Seed trays').waitFor()
+  // (the view glides to it: measured once it has)
+  await page.waitForTimeout(900)
+  assert.ok(await until(async () => (await page.locator('.arrow-label', { hasText: 'next season' }).count()) === 1), 'the dashed arrow with its label')
+  assert.ok((await page.locator('.react-flow__node-shape .shape-k-diamond').count()) >= 1, 'a diamond is drawn as one')
+
+  // an agent sees a shape by its words
+  const seen = await agent('query', { text: 'Seed trays' })
+  assert.ok(JSON.stringify(seen).includes('"shape":"rounded"'), `seen as a rounded shape: ${JSON.stringify(seen).slice(0, 300)}`)
+
+  // the section's title drags what's in it along
+  const before = await shape('Seed trays').boundingBox()
+  const title = await page.locator('.react-flow__node-section .section-title', { hasText: 'Sow' }).boundingBox()
+  await page.mouse.move(title.x + 12, title.y + title.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(title.x + 30, title.y + title.height / 2 + 10, { steps: 4 })
+  await page.mouse.move(title.x + 92, title.y + title.height / 2 + 52, { steps: 6 })
+  await page.mouse.up()
+  assert.ok(await until(async () => {
+    const now = await shape('Seed trays').boundingBox()
+    return now.x - before.x > 40 && now.y - before.y > 25
+  }), 'the shape went with its section')
+
+  // double-click, type, Ctrl+Enter: its words; one Undo takes them back
+  await shape('Water daily').dblclick()
+  const box = page.getByRole('textbox', { name: "The shape's words" })
+  await box.fill('**Water daily**\n- Evenings in June\n- Mulch in July')
+  await box.press('Control+Enter')
+  await shape('Mulch in July').waitFor()
+  assert.equal(await shape('Water daily').locator('li').count(), 2, 'its bullets are a list')
+  await page.keyboard.press('Control+z')
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-shape', { hasText: 'Mulch in July' }).count()) === 0), 'Undo took the words back')
+
+  // too many words for its size: drawDiagram says so
+  const small = await agent('act', { steps: [{ ref: 'Board', action: 'drawDiagram', args: [[{ id: 'e1', type: 'shape', kind: 'rounded', x: 0, y: 0, w: 120, h: 40, text: 'A long sentence that will never fit in a box this small, however it wraps' }]] }] })
+  assert.equal(small.output.steps[0].result.cutOff?.length, 1, `the cut-off shape is named: ${JSON.stringify(small.output.steps[0].result)}`)
+})
+
+test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back, Ctrl+arrows nudge, G finds a card, Alt+← goes back, a long title drags without renaming, Alt+drag moves', async () => {
+  await page.keyboard.press('Escape')
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Nav test'] }] })
+  await page.waitForTimeout(400)
+  const els = [
+    { id: 'a', type: 'shape', kind: 'rounded', x: 0, y: 0, w: 220, h: 100, text: 'Alpha' },
+    { id: 'b', type: 'shape', kind: 'rounded', x: 400, y: 0, w: 220, h: 100, text: 'Beta' },
+    { id: 's', type: 'container', x: -24, y: 260, w: 268, h: 148, text: 'Nav section' },
+    { id: 'c', type: 'shape', kind: 'rounded', x: 0, y: 284, w: 220, h: 100, text: 'Gamma' },
+  ]
+  const drawn = await agent('act', { steps: [{ ref: 'Board', action: 'drawDiagram', args: [els] }] })
+  assert.equal(drawn.output.ok, true, JSON.stringify(drawn.output))
+  const shape = t => page.locator('.react-flow__node-shape', { hasText: t }).first()
+  await shape('Gamma').waitFor()
+  await page.waitForTimeout(1100)
+  const picked = async () => (await page.locator('.react-flow__node.selected').allInnerTexts()).map(t => t.trim())
+  const vp = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__viewport')].map(el => el.style.transform).find(t => t && t !== 'translate(0px, 0px) scale(1)') ?? '')
+
+  // Tab and arrows
+  await shape('Alpha').click()
+  await page.keyboard.press('Tab')
+  assert.ok(await until(async () => (await picked()).join() === 'Beta'), `Tab: the next card in reading order (${await picked()})`)
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await until(async () => (await picked()).join() === 'Alpha'), 'Shift+Tab: the one before')
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await until(async () => (await picked()).join() === 'Gamma'), `↓: the card below (${await picked()})`)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => (await picked()).join() === 'Beta'), `↑ then →: back up, then right (${await picked()})`)
+
+  // Z zooms to it; Esc comes back to the same view
+  const before = await vp()
+  await page.keyboard.press('z')
+  assert.ok(await until(async () => (await vp()) !== before), 'Z zoomed')
+  await page.waitForTimeout(450)
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await vp()) === before), `Esc came back (${await vp()} vs ${before})`)
+
+  // Ctrl+→ nudges; one Undo puts it back
+  const x0 = (await shape('Beta').boundingBox()).x
+  await page.keyboard.press('Control+ArrowRight')
+  await page.keyboard.press('Control+ArrowRight')
+  assert.ok(await until(async () => (await shape('Beta').boundingBox()).x - x0 > 20), 'nudged right')
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Control+z')
+  assert.ok(await until(async () => Math.abs((await shape('Beta').boundingBox()).x - x0) < 2), 'one Undo for the run of nudges')
+
+  // G: go to a card by name; Alt+← back to where you were
+  const here = await vp()
+  await page.keyboard.press('g')
+  await page.getByRole('textbox', { name: 'Go to' }).fill('gam')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => (await picked()).join() === 'Gamma' && (await vp()) !== here), 'G found Gamma and went there')
+  await page.waitForTimeout(450)
+  await page.keyboard.press('Alt+ArrowLeft')
+  assert.ok(await until(async () => (await vp()) === here), 'Alt+← went back')
+
+  // Page Down: to the section
+  await page.keyboard.press('Escape')
+  const atSection = await vp()
+  await page.keyboard.press('PageDown')
+  assert.ok(await until(async () => (await vp()) !== atSection), 'Page Down went to the section')
+  await page.waitForTimeout(450)
+  await page.keyboard.press('Escape')
+
+  // M: the map
+  await page.keyboard.press('m')
+  await page.locator('.board-map').waitFor()
+  await page.keyboard.press('m')
+  assert.ok(await until(async () => (await page.locator('.board-map').count()) === 0), 'M hid the map')
+
+  // a long table title: a drag moves the card and doesn't rename it; a click on the title of the selected card does
+  await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['A table with a very long title that fills its whole header', [['Name', 'Owner'], ['One', 'Ama']]] }] })
+  await page.locator('.react-flow__node-table', { hasText: 'A table with a very long title' }).first().waitFor()
+  // (by its id: while it's being renamed its title is in a box, not in its text)
+  const tableId = await page.locator('.react-flow__node-table', { hasText: 'A table with a very long title' }).first().getAttribute('data-id')
+  const table = page.locator(`.react-flow__node[data-id="${tableId}"]`)
+  await page.waitForTimeout(900)
+  const title = table.locator('.note-title')
+  const t0 = await title.boundingBox()
+  const b0 = await table.boundingBox()
+  await page.mouse.move(t0.x + 40, t0.y + t0.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(t0.x + 60, t0.y + t0.height / 2 + 10, { steps: 4 })
+  await page.mouse.move(t0.x + 140, t0.y + t0.height / 2 + 60, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForTimeout(400)
+  const b1 = await table.boundingBox()
+  assert.ok(b1.x - b0.x > 50, `dragged by its title (${b0.x} → ${b1.x})`)
+  assert.equal(await table.locator('.note-title-input').count(), 0, 'not renaming after a drag')
+  const tb = await title.boundingBox()
+  await page.mouse.click(tb.x + 20, tb.y + tb.height / 2)
+  await table.locator('.note-title-input').waitFor({ timeout: 4000 })
+  await page.keyboard.press('Escape')
+
+  // Alt+drag on its body moves it too
+  const body = await table.locator('.card-body').boundingBox()
+  await page.keyboard.down('Alt')
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(body.x + body.width / 2 + 30, body.y + body.height / 2 + 10, { steps: 4 })
+  await page.mouse.move(body.x + body.width / 2 + 110, body.y + body.height / 2 + 40, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  assert.ok(await until(async () => (await table.boundingBox()).x - b1.x > 60), 'Alt+drag on its cells moved it')
+})
+
+test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
+  const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
+  let woke = null
+  waiting.then(r => (woke = r))
+  await page.waitForTimeout(300)
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: 'shared', text: 'first thought, for later', by: 'you' }) })
+  await page.waitForTimeout(1500)
+  assert.equal(woke, null, 'a plain comment leaves Claude be')
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: 'shared', text: '@Claude have a look at both', by: 'you' }) })
+  assert.ok(await until(async () => woke !== null, 5000), 'the @Claude comment woke it')
+  const said = JSON.stringify(woke)
+  assert.ok(said.includes('first thought, for later') && said.includes('have a look at both'), `it carries both notes: ${said.slice(0, 300)}`)
+})
+
+test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card goes folded to the side column', async () => {
+  await page.keyboard.press('Escape')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Working card test', '<p>Fill me in</p><input id="a1">'] }, { ref: 'Working card test', action: 'focus' }] })
+  assert.equal(made.output.ok, true, `named from the start, so the next step finds it by name: ${JSON.stringify(made.output).slice(0, 300)}`)
+  const card = page.locator('.react-flow__node-item', { hasText: 'Working card test' }).first()
+  await card.waitFor()
+  const id = await card.getAttribute('data-id')
+  const byId = page.locator(`.react-flow__node[data-id="${id}"]`)
+  // the page ends with "Anything else for Claude", part of the form: kept with it, read with it
+  const extra = byId.frameLocator('iframe').getByLabel('Anything else for Claude')
+  await extra.fill('Also: it is due on Friday')
+  let typed
+  assert.ok(await until(async () => {
+    const r = await agent('act', { steps: [{ ref: 'Working card test', action: 'read' }] })
+    typed = r.output?.steps?.[0]?.result?.typed
+    return typed?.fields?.['#cockpit-anything-else'] === 'Also: it is due on Friday'
+  }, 8000), `Claude reads it with the rest of the form: ${JSON.stringify(typed)}`)
+
+  // F2 renames it on the board
+  await byId.locator('.card-head').click({ position: { x: 12, y: 12 } })
+  await page.keyboard.press('F2')
+  const box = byId.locator('.note-title-input')
+  await box.waitFor()
+  await box.fill('Renamed working card')
+  await box.press('Enter')
+  assert.ok(await until(async () => (await byId.locator('.note-title').innerText()).includes('Renamed working card')), 'renamed')
+
+  // Focus on it, then a new card: folded, in the column at the side; back out, it opens
+  await byId.locator('.card-head').click({ position: { x: 12, y: 12 } })
+  await page.keyboard.press('Shift+Z')
+  await page.locator('.focus-bar').waitFor()
+  const focusX = (await byId.boundingBox()).x
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Arrived during focus'] }] })
+  const late = page.locator('.react-flow__node-note', { hasText: 'Arrived during focus' }).first()
+  await late.waitFor()
+  assert.ok(await until(async () => {
+    const b = await late.boundingBox()
+    return b && b.height < 80 && b.x < focusX
+  }), 'folded, in the column left of the card in focus')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.focus-bar').count()) === 0 && (await late.boundingBox()).height > 120), 'everything back, and it opened')
 })

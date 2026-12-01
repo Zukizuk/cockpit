@@ -12,7 +12,8 @@ import { awake } from './awake'
 
 type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string }
 /** Puts a question to the person (a toast with a button); true when they press it. */
-export type Ask = (text: string, button?: string) => Promise<boolean>
+/** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
+export type Ask = (text: string, button?: string) => Promise<boolean | 'no'>
 
 // what an agent may reach, and how a removal there is put to the person
 const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from the board', card: 'from the board', 'later-list': 'from Later', 'snippet-list': 'from Snippets', 'question-list': 'from Questions' }
@@ -73,7 +74,7 @@ let me = 0
 let allowed = new Map<string, number>()
 
 /** The last Allow nobody pressed: whether Cockpit's window was out of sight while it waited (for what Claude is told). */
-let unanswered: { away: boolean } | null = null
+let unanswered: { away: boolean; refused?: boolean } | null = null
 
 /**
  * Edge freezes a page whose window has been in the background a while (sleeping tabs, efficiency mode): it runs
@@ -89,19 +90,29 @@ function stayUnfrozen() {
   }
 }
 
+let snapshot: (() => unknown) | null = null
+/** The cards the user has selected, by the titles agents know them by (the board's value says which). */
+export const selectedTitles = (): string[] => {
+  const page = (snapshot?.() ?? []) as { component?: string; value?: { selected?: unknown } }[]
+  const sel = page.find(c => c.component === 'board')?.value?.selected
+  return Array.isArray(sel) ? sel.map(String) : []
+}
+
 export function startAgentBridge(asker: Ask) {
   if (started) return
   started = true
   stayUnfrozen()
-  const ask: Ask = async (text, button) => {
+  const ask = async (text: string, button?: string): Promise<boolean> => {
     const away = document.hidden
-    const ok = await asker(text, button)
-    if (!ok) unanswered = { away: away || document.hidden }
-    return ok
+    const said = await asker(text, button)
+    if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
+    return said === true
   }
   /** What Claude is told when an Allow went unanswered: why, and what to do. */
   const noAllow = () =>
-    unanswered?.away
+    unanswered?.refused
+      ? "The user pressed No, so nothing was changed. Don't try it again unless they ask for it."
+      : unanswered?.away
       ? "Nobody pressed Allow: Cockpit's window was minimised or behind others, so the user likely didn't see it (its taskbar button flashed). Nothing was changed. Ask the user in the chat to bring Cockpit up, then try again."
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'
   const agent = createAgent({
@@ -120,6 +131,8 @@ export function startAgentBridge(asker: Ask) {
       return ask(`Claude wants to ${what}`)
     },
   })
+
+  snapshot = () => agent.snapshot()
 
   /**
    * A card named by its ref (c18) where an action wants another card (placeNextTo, connectTo, focusOn, compare,

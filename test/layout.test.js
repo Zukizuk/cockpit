@@ -57,3 +57,21 @@ test('layout: a card wider than the row still gets a place, and no gaps are lost
   assert.deepEqual(spots.get('wide'), { x: 10, y: 20 })
   assert.deepEqual(spots.get('small'), { x: 10, y: 140 })
 })
+
+test('a card stranded far from the rest of its space comes back beside them; show everything leaves it out', async () => {
+  const { gatherStrays, strayIds } = await import('../web/src/layout.ts')
+  const cards = [
+    { id: 'a', x: 0, y: 0, w: 300, h: 200 },
+    { id: 'b', x: 400, y: 0, w: 300, h: 200 },
+    { id: 'lost', x: 1_000_000, y: -1_000_000, w: 300, h: 280 },
+    { id: 'elsewhere', x: 900_000, y: 0, w: 300, h: 200, space: 'other' },
+  ]
+  assert.deepEqual([...strayIds(cards.slice(0, 3))], ['lost'])
+  const out = gatherStrays(cards)
+  const lost = out.find(c => c.id === 'lost')
+  assert.deepEqual({ x: lost.x, y: lost.y }, { x: 760, y: 0 }, 'to the right of the others, level with their top')
+  assert.equal(out.find(c => c.id === 'elsewhere').x, 900_000, 'alone in its space: nothing to bring it beside')
+  const two = cards.slice(0, 2)
+  assert.equal(gatherStrays(two), two, 'nothing lost: the same cards back')
+  assert.equal(strayIds([{ id: 'x', x: 1e6, y: 0, w: 1, h: 1 }, { id: 'y', x: -1e6, y: 0, w: 1, h: 1 }]).size, 1, 'two far apart: one is the rest')
+})

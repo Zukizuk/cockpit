@@ -7,11 +7,31 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'section', 'questions', 'chart'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'section', 'questions', 'chart', 'shape'])
+const SHAPE_KINDS = new Set(['rect', 'rounded', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text'])
+const SHAPE_COLORS = new Set(['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'])
+const INKS = new Set(['ink', 'orange', 'blue', 'green', 'purple', 'red'])
+const TEXT_SIZES = new Set(['small', 'body', 'large', 'title', 'huge'])
+/** A diagram shape as kept: known kinds and colours only, its words up to 4,000 characters. */
+export function shapeOf(s) {
+  if (!s || typeof s !== 'object' || !SHAPE_KINDS.has(s.kind)) return null
+  return {
+    kind: s.kind,
+    text: typeof s.text === 'string' ? s.text.replace(/\r\n?/g, '\n').slice(0, 4000) : '',
+    ...(SHAPE_COLORS.has(s.color) ? { color: s.color } : {}),
+    ...(INKS.has(s.outline) ? { outline: s.outline } : {}),
+    ...(s.hollow === true ? { hollow: true } : {}),
+    ...(['left', 'center', 'right'].includes(s.align) ? { align: s.align } : {}),
+    ...(TEXT_SIZES.has(s.size) ? { size: s.size } : {}),
+    ...(INKS.has(s.ink) ? { ink: s.ink } : {}),
+  }
+}
 const MAX_CARDS = 400
 /** A sticky note's paper. */
 export const COLORS = new Set(['yellow', 'green', 'pink', 'orange', 'ink'])
 const file = () => path.join(DATA_DIR, 'board.json')
+/** How far from the middle a card can be, each way: room for a lot (about 28 screens across), never millions. */
+export const BOARD_EDGE = 20_000
 const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d)
 
 // Spaces: the board can have several (Main, and any the user makes); each card belongs to one, and each space keeps
@@ -72,6 +92,7 @@ export function linksOf(list, cardIds) {
       ...(label ? { label } : {}),
       ...(l.dash === true ? { dash: true } : {}),
       ...(HEADS.has(l.heads) ? { heads: l.heads } : {}),
+      ...(INKS.has(l.color) && l.color !== 'ink' ? { color: l.color } : {}),
     })
   }
   return out
@@ -167,16 +188,17 @@ export function welcomeBoard(cfg, now = new Date()) {
 export function saveBoard(body) {
   if (!Array.isArray(body?.cards)) throw new UserError('No cards')
   const cards = body.cards
-    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string')
+    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)))
     .slice(0, MAX_CARDS)
     .map(c => ({
       id: c.id.slice(0, 80),
       type: c.type,
       ref: c.ref.slice(0, 600),
-      x: num(c.x, -1e6, 1e6, 0),
-      y: num(c.y, -1e6, 1e6, 0),
-      w: num(c.w, 200, 4000, 480),
-      h: num(c.h, 120, 4000, 480),
+      x: num(c.x, -BOARD_EDGE, BOARD_EDGE, 0),
+      y: num(c.y, -BOARD_EDGE, BOARD_EDGE, 0),
+      // (a shape can be small: a diamond or a label)
+      w: num(c.w, c.type === 'shape' ? 24 : 200, 4000, 480),
+      h: num(c.h, c.type === 'shape' ? 20 : 120, 4000, 480),
       ...(c.folded === true ? { folded: true } : {}),
       ...(c.locked === true ? { locked: true } : {}),
       ...(typeof c.color === 'string' && COLORS.has(c.color) ? { color: c.color } : {}),
@@ -184,6 +206,7 @@ export function saveBoard(body) {
       ...(spaceId(c.space) !== 'main' ? { space: spaceId(c.space) } : {}),
       // tucked away at the top edge (off the board until brought back); its contents hidden (blurred) on the board
       ...(c.tucked === true ? { tucked: true } : {}),
+      ...(c.type === 'shape' && shapeOf(c.shape) ? { shape: shapeOf(c.shape) } : {}),
       // put away on the shelf (tucked, and listed there rather than at the top): when, and the day it comes back
       ...(c.tucked === true && c.shelf && Number.isFinite(c.shelf.at)
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }

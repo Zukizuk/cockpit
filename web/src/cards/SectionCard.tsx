@@ -6,7 +6,7 @@
 // another space, and take it off (what's in it stays, or goes too).
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { emit, onEvent } from '../lib'
-import { NodeResizer, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
+import { Handle, NodeResizer, Position, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
 import { ArrowUpToLine, Package, BoxSelect, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
 import { track, type StickyColor } from '../api'
 import { contentsOf, heldBy, useBoard, type CardNode } from '../board'
@@ -170,6 +170,10 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
 
   return (
     <>
+      {/* (arrows join a section too, as on a whiteboard: points for them, out of sight) */}
+      {([['top', Position.Top], ['right', Position.Right], ['bottom', Position.Bottom], ['left', Position.Left]] as const).map(([side, pos]) => (
+        <Handle key={side} id={side} type="source" position={pos} className="link-handle is-quiet" isConnectable={false} />
+      ))}
       {!locked && !folded && (
         <NodeResizer
           minWidth={240}
@@ -185,7 +189,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div
-              className={cn('section-title card-drag', !data.title && 'is-empty')}
+              className={cn('section-title card-drag', !data.title && 'is-empty', !data.title && data.madeBy && 'is-quiet')}
               style={{ scale: titleScale }}
               title={locked ? 'Locked in place. Double-click to rename' : 'Drag to move it and what is in it. Double-click to rename'}
               onDoubleClick={() => setNaming(true)}

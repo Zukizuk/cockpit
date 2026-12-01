@@ -1,7 +1,7 @@
 // A file or link on the board, drawn in place. Expand for full screen; everything else is one click away.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
-import { Bookmark, Brush, Check, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
+import { Bookmark, Brush, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
 import { get, openOutside, post, type ShownEntry, type ShownRead } from '../api'
 import { ago, emit, onEvent } from '../lib'
 import { editImage } from '../views/ImageEditor'
@@ -10,6 +10,7 @@ import { SIZES, useBoard, type CardNode } from '../board'
 import { Viewer, basename, iconFor, kindLabel, placeOf } from '../components/Viewer'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CardShell, IconButton, type CardAction } from './CardShell'
+import { TitleButton, TitleInput } from './NoteCard'
 import { editorLabel } from '../api'
 
 /** Open, show-in-folder and copy for one item: used by the card and by the full-screen reader. */
@@ -104,6 +105,10 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   const rf = useReactFlow<CardNode>()
   const [read, setRead] = useState<ShownRead | null>(null)
   const [error, setError] = useState('')
+  // its name on the board (a pasted picture's, a file's, a page's): renamed as a table's is, by a click on the title of
+  // the selected card, F2, or the menu. The file itself keeps its name.
+  const [naming, setNaming] = useState(false)
+  useEffect(() => onEvent('note-rename', (d: { id?: string }) => d.id === id && setNaming(true)), [id])
   const version = board.versions[data.ref]
   const lastVersion = useRef<number | undefined>(undefined)
 
@@ -174,6 +179,8 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   )
   const all: CardAction[] = [
     { label: 'Open full screen', icon: Maximize2, run: () => board.expand({ type: 'item', ref: data.ref }), more: true },
+    // (once the menu has closed: it would take the focus back from the title box)
+    ...(e ? [{ label: 'Rename', icon: Pencil, run: () => window.setTimeout(() => setNaming(true), 60) }] : []),
     // written content has its Copy button on the strip
     ...actions.map(a => (e?.kind === 'content' && a.label === 'Copy the text' ? { ...a, hidden: true } : a)),
     { label: 'Remove from board', icon: X, run: () => board.removeCard(id), gap: true },
@@ -186,7 +193,21 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
       pulse={data.pulse}
       born={data.born}
       icon={e ? iconFor(e) : Globe}
-      title={e?.title || (error ? 'Not found' : 'Loading…')}
+      title={
+        !e ? (
+          error ? 'Not found' : 'Loading…'
+        ) : naming ? (
+          <TitleInput
+            value={e.title}
+            onDone={v => {
+              setNaming(false)
+              if (v !== null && v.trim() && v.trim() !== e.title) void board.renameItem(e.id, v.trim()).then(load)
+            }}
+          />
+        ) : (
+          <TitleButton title={e.title} empty="Untitled" always onName={() => setNaming(true)} />
+        )
+      }
       subtitle={sub}
       actions={all}
       onExpand={() => board.expand({ type: 'item', ref: data.ref })}

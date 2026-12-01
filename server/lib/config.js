@@ -77,6 +77,12 @@ export function defaults() {
     agentAccess: { 'claude-code': 'shared', other: 'shared' },
     /** Connect also asks Claude Code not to read Cockpit's files or call its API directly (deny rules). */
     agentFence: true,
+    /**
+     * The chat with agents (the orb): who answers by default, the model each uses ('' is the agent's own setting), the
+     * folder a new chat works in ('' is the Cockpit folder in the home folder), and whether it brings all of the person's own MCP tools (off:
+     * only Cockpit's board tools, which starts Claude far quicker than loading every server it has).
+     */
+    chat: { agent: 'claude', models: { claude: '', codex: '' }, cwd: '', allTools: false },
   }
 }
 
@@ -111,8 +117,17 @@ export function loadConfig() {
   for (const k of EXTRAS) if (typeof raw.extras?.[k] === 'boolean') cfg.extras[k] = raw.extras[k]
   for (const k of AGENTS) if (AGENT_ACCESS.includes(raw.agentAccess?.[k])) cfg.agentAccess[k] = raw.agentAccess[k]
   if (typeof raw.agentFence === 'boolean') cfg.agentFence = raw.agentFence
+  if (raw.chat && typeof raw.chat === 'object') {
+    if (CHAT_AGENTS.includes(raw.chat.agent)) cfg.chat.agent = raw.chat.agent
+    for (const a of CHAT_AGENTS) if (typeof raw.chat.models?.[a] === 'string' && MODEL_ID.test(raw.chat.models[a])) cfg.chat.models[a] = raw.chat.models[a]
+    if (typeof raw.chat.cwd === 'string' && (!raw.chat.cwd || path.isAbsolute(raw.chat.cwd))) cfg.chat.cwd = raw.chat.cwd
+    if (typeof raw.chat.allTools === 'boolean') cfg.chat.allTools = raw.chat.allTools
+  }
   return cfg
 }
+
+const CHAT_AGENTS = ['claude', 'codex']
+const MODEL_ID = /^[\w.:\[\]-]{0,80}$/
 
 /**
  * The journal became an extra in 0.2.6, off for new installs. Someone who already keeps one (pages in the journal
@@ -189,6 +204,31 @@ export function saveConfig(patch) {
   if (patch.agentFence !== undefined) {
     if (typeof patch.agentFence !== 'boolean') throw new UserError('agentFence is true or false')
     raw.agentFence = patch.agentFence
+  }
+  if (patch.chat !== undefined) {
+    const c = patch.chat
+    if (!c || typeof c !== 'object') throw new UserError('chat is an object')
+    raw.chat = typeof raw.chat === 'object' && raw.chat ? raw.chat : {}
+    if (c.agent !== undefined) {
+      if (!CHAT_AGENTS.includes(c.agent)) throw new UserError('chat.agent is claude or codex')
+      raw.chat.agent = c.agent
+    }
+    if (c.models !== undefined) {
+      if (!c.models || typeof c.models !== 'object') throw new UserError('chat.models is an object')
+      raw.chat.models = typeof raw.chat.models === 'object' && raw.chat.models ? raw.chat.models : {}
+      for (const [a, m] of Object.entries(c.models)) {
+        if (!CHAT_AGENTS.includes(a) || typeof m !== 'string' || !MODEL_ID.test(m)) throw new UserError('chat.models: a model id for claude or codex')
+        raw.chat.models[a] = m
+      }
+    }
+    if (c.cwd !== undefined) {
+      if (typeof c.cwd !== 'string' || (c.cwd && !path.isAbsolute(c.cwd))) throw new UserError('chat.cwd is a full path, or empty for the Cockpit folder')
+      raw.chat.cwd = c.cwd
+    }
+    if (c.allTools !== undefined) {
+      if (typeof c.allTools !== 'boolean') throw new UserError('chat.allTools is true or false')
+      raw.chat.allTools = c.allTools
+    }
   }
   if (patch.theme !== undefined) {
     if (!THEMES.includes(patch.theme)) throw new UserError(`theme is one of ${THEMES.join(', ')}`)

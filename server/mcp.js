@@ -5,6 +5,7 @@
 // It writes straight into ~/.cockpit/shown, so it works while the app is closed, and starts the app's server
 // when it is not running. Only JSON-RPC goes to stdout; anything else goes to stderr.
 import { appPath } from './lib/app-root.js'
+import fs from 'node:fs'
 import readline from 'node:readline'
 import http from 'node:http'
 import path from 'node:path'
@@ -52,7 +53,7 @@ const BOARD_NOTE =
   "(tuck false brings it back; the board's tuckedSections lists them); putSectionOnShelf(section, days?) puts a whole " +
   "section on the shelf with what is in it (the board's shelvedSections lists them; bringBack() on any card in it, or " +
   'tuckSection(section, false), brings it back); removeSection(section, ' +
-  'withCards?) takes a section off (its cards stay, unless withCards is true; it waits for Allow). Each card is a component ' +
+  'withCards?) takes a section off (its cards stay, unless withCards is true; it waits for Allow; a user who says to remove a section means what is in it too, so pass withCards true unless they say to keep the cards). Each card is a component ' +
   '(card) named by its title ' +
   "(the cards of the lists are 'Today card', 'Later card', 'Snippets card' and 'Questions card'): " +
   'its value has kind, space, the section it is in, selected, inView, folded, color (sticky notes), shared, rowCount ' +
@@ -93,7 +94,7 @@ const BOARD_NOTE =
   'it); for anything beyond the board (files, commands, messages, other apps), write your plan in the chat in one ' +
   "line and wait for the user's yes there first. " +
   "Notes (sticky notes, journal): read() gives a note's whole text; change it with the card's append(text), or " +
-  "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you: answer with the card's comment(). " +
+  "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you, above all one that names you (@Claude): answer with the card's comment(). " +
   "Every removal waits for the user to allow it in Cockpit. If 'Today's tasks' is missing, the Today card is not on " +
   'the board (the user can press T). ' +
   "Tables (an extra the user turns on in Settings > Extras): Board's addTable(title, rows, space?) puts a new table on the " +
@@ -123,7 +124,7 @@ const BOARD_NOTE =
   'checklist, a calculator, a planner or a form to fill in. Its inputs, text boxes, choices, checkboxes and ' +
   'contenteditable keep their values by themselves (give each an id); for anything else the page keeps itself, call ' +
   "window.cockpit.set(key, value) and read it back with window.cockpit.get(key) inside a 'cockpit-ready' listener. " +
-  "The page's card read() gives what's typed in it as typed. Pages run sealed off from Cockpit: no network to the " +
+  "The page's card read() gives what's typed in it as typed. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. Pages run sealed off from Cockpit: no network to the " +
   'board, no localStorage; style it for a dark board. Anything you would draw for the user to use or fill in (a chart ' +
   'with inputs, a calculator, a tracker), when they want it on their board, make with addPage: it lands there and ' +
   "keeps what they type. A card's putOnShelf(days?) puts it away on the shelf (bottom-left corner) for things the " +
@@ -148,8 +149,8 @@ const BOARD_NOTE =
   "the user can go back to it). Its markUp(marks) draws on it, as the user's Draw on it does: marks is an array of " +
   '{ shape: "arrow", from: [x, y], to: [x, y] }, { shape: "box" | "circle" | "blur", x, y, w, h } or { shape: "text", ' +
   'x, y, text }, every place a fraction from 0 to 1 of the picture\'s width and height (0,0 its top-left), each with ' +
-  'an optional color (red, yellow, green, blue, white or black; red if not given). Look at the picture first (read() ' +
-  'gives its file path: open it with your Read tool) so the marks land on what you mean; blur hides a name, number ' +
+  'an optional color (red, yellow, green, blue, white or black; red if not given). Look at the picture first: read() ' +
+  'on an image card brings the picture itself back in its answer (and its file path), so the marks land on what you mean; blur hides a name, number ' +
   'or face before the user shares it. ' +
   'Drawings: the user draws on the board itself (pen lines, boxes and text, behind the cards), and the board lists ' +
   'what is drawn on the space shown in drawings, in the order drawn. Each has a ref (d1, d2: it stays the same), kind ' +
@@ -163,7 +164,27 @@ const BOARD_NOTE =
   'above if no side); each may give color (ink, red, orange, green or blue). It returns the new drawing\'s ref. Use text ' +
   'for a short label, not for content to keep: that is a sticky note. eraseDrawing(ref) takes a drawing off (it waits ' +
   'for the user\'s Allow). drawingToSection(ref, title?) turns a loop or box with cards in it into a section round ' +
-  'those cards, and the drawing is gone.'
+  'those cards, and the drawing is gone. ' +
+  'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, use Board\'s ' +
+  'drawDiagram(elements, at?), never a page or a table. It takes the Claude whiteboard\'s elements, in their own ' +
+  'coordinates, and puts them on the board as cards in open ground in the space shown (or to the right of the card named ' +
+  'in at), in one Undo: { type: "shape", id, kind, x, y, w, h, color, text, textAlign?, stroke?, hollow?, size? } a block ' +
+  '(kind rounded | rect | pill | ellipse | diamond | hexagon | parallelogram | database | document | cloud | person; color ' +
+  'white | yellow | peach | pink | green | blue | purple; text with **bold**, *italic* and "- " bullets, a bold first line ' +
+  'as its title); { type: "container", id, x, y, w, h, text } a section, its title standing above it, holding what lies ' +
+  'inside it (keep that 24 inside its edges, and start it 52 or more under a heading); { type: "text", id, x, y, text, ' +
+  'size?, wrap? } words with no box (size small | body | large | title | huge); { type: "arrow", from, to, fromSide?, ' +
+  'toSide?, label?, dash?, head?, color? } joining two of them by id (sides top | right | bottom | left; head end | both | ' +
+  'none; color ink | terracotta | blue | green | purple). It answers with what it drew and anything to fix: shapes whose ' +
+  'words are cut off (make them bigger), overlaps, arrows running through a shape: fix those before you say it is done. ' +
+  'Lay it out as the idea is shaped (a line for a process, columns for stages, a loop for a cycle, a tree for what is made ' +
+  'of what, lanes for who does what), not a grid of boxes. Lead with a title (size title) and one line to take away (size ' +
+  'large, 10 words at most). A few words per block: a bold title, then 2 to 4 short bullets. Blocks that belong together ' +
+  'go in one section and are the same size; 24 between neighbours, 64 where an arrow runs between two, 144 where it ' +
+  'carries a label; centres in line. At most four colours, white for most blocks and one strong colour on what matters. ' +
+  'Size a block to its words (about 8 px a letter across, 22 px a line, plus 24 each way). Keep a diagram within about ' +
+  '1,500 by 750. A shape card is then like any card: read() gives its words, setText or append changes them, setColor ' +
+  'its fill, placeNextTo, connectTo, moveToSection and remove as usual.'
 
 export const TOOLS = [
   {
@@ -326,6 +347,30 @@ export function actSteps(input = {}) {
   throw new Error('board_act takes { steps: [{ ref, action, args: [...] }] }, for example { steps: [{ ref: "c14", action: "append", args: ["a new line"] }] }. Nothing was done.')
 }
 
+/**
+ * The pictures a board_act read() came back with, as images in the answer: a pasted picture lives in Cockpit's own
+ * folder, which an agent may be fenced off from (Settings > Claude Code), so it couldn't open the path it was given.
+ * At most three, each up to 4 MB.
+ */
+const PICTURE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+export function picturesRead(output) {
+  const out = []
+  for (const step of Array.isArray(output?.steps) ? output.steps : []) {
+    const file = step?.result?.file
+    if (typeof file !== 'string' || out.length >= 3) continue
+    const type = PICTURE_TYPES[path.extname(file).toLowerCase()]
+    if (!type) continue
+    try {
+      const st = fs.statSync(file)
+      if (!st.isFile() || st.size > 4 * 1024 * 1024) continue
+      out.push({ type: 'image', data: fs.readFileSync(file).toString('base64'), mimeType: type })
+    } catch {
+      // gone, or not readable: the path is still in the answer
+    }
+  }
+  return out
+}
+
 export async function callTool(name, args = {}) {
   try {
     if (name === 'show' || name === 'snippet') telemetry.count(`mcp.${name}`)
@@ -355,7 +400,7 @@ export async function callTool(name, args = {}) {
       if (name === 'board_act') args = actSteps(args)
       const r = await postJson('/api/agent/call', { tool: name.slice(6), input: args, agent: process.env.CLAUDECODE ? 'claude-code' : 'other', label: fromLabel() })
       if (r.status !== 200) throw new Error(r.body?.error || `Cockpit answered ${r.status}`)
-      return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }, ...picturesRead(r.body.output)] }
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] }
     }

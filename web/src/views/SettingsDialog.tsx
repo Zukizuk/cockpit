@@ -663,6 +663,59 @@ const AGENT_ROWS: { id: AgentName; name: string }[] = [
   { id: 'other', name: 'Other agents' },
 ]
 
+/**
+ * The chat (the orb under the space switcher): set once here, not in the chat. Who answers, the model each uses, the
+ * folder a new chat works in, and whether it brings all your own MCP tools or only the board's (much quicker to start).
+ */
+function ChatSettingsBlock({ cfg, save }: { cfg: Config; save: Save }) {
+  const chat = cfg.chat ?? { agent: 'claude', models: { claude: '', codex: '' }, cwd: '', allTools: false }
+  const [models, setModels] = useState<Record<'claude' | 'codex', { id: string; name: string }[]> | null>(null)
+  useEffect(() => void get<Record<'claude' | 'codex', { id: string; name: string }[]>>('/api/chats/models').then(setModels, () => {}), [])
+  const names = { claude: 'Claude', codex: 'Codex' } as const
+  const chooseFolder = async () => {
+    try {
+      const r = await post<{ path?: string }>('/api/chats/folder', { at: chat.cwd })
+      if (r.path) await save({ chat: { cwd: r.path } }, `New chats work in ${r.path}`)
+    } catch {}
+  }
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      <h4 className="text-[13.5px] font-medium">The chat</h4>
+      <p className="text-[12.5px] text-muted-foreground">The orb under the space switcher: click it, or press Enter on the board, and talk. Tab switches agent for one message.</p>
+      <Row name="Answers" hint="Who a message goes to">
+        <ToggleGroup type="single" variant="outline" size="sm" value={chat.agent} onValueChange={v => v && save({ chat: { agent: v } }, `${names[v as 'claude' | 'codex']} answers in the chat.`)}>
+          <ToggleGroupItem value="claude" className="px-3">Claude</ToggleGroupItem>
+          <ToggleGroupItem value="codex" className="px-3">Codex</ToggleGroupItem>
+        </ToggleGroup>
+      </Row>
+      {(['claude', 'codex'] as const).map(a => (
+        <Row key={a} name={`${names[a]}'s model`} hint="Default: its own setting">
+          <select
+            className="h-8 rounded-md bg-transparent px-2 text-[13px] shadow-[var(--ring-1)]"
+            aria-label={`${names[a]}'s model`}
+            value={chat.models[a] || ''}
+            onChange={e => save({ chat: { models: { [a]: e.target.value } } }, `${names[a]} uses ${e.target.selectedOptions[0]?.text || 'its default'}.`)}
+          >
+            {(models?.[a] || [{ id: '', name: 'Default' }]).map(m => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ))}
+      <Row name="Works in" hint={chat.cwd || 'The Cockpit folder in your home folder'}>
+        <Button size="sm" variant="secondary" onClick={chooseFolder}>
+          Choose…
+        </Button>
+      </Row>
+      <Row name="All my tools" hint="Off: only Cockpit's board tools, so Claude starts in seconds. On: your own MCP tools too (Slack, Notion…), which can take half a minute to start">
+        <OnOff on={chat.allTools} onChange={on => save({ chat: { allTools: on } }, on ? 'Chats bring all your tools (slower to start).' : 'Chats bring only the board tools (quick to start).')} />
+      </Row>
+    </div>
+  )
+}
+
 /** Agents: the agents on this computer, connected or not, and what each may see on the board. */
 function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
   const access = cfg.agentAccess ?? { 'claude-code': 'shared', other: 'shared' }
@@ -674,6 +727,7 @@ function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
   return (
     <section className="grid grid-cols-1 gap-5">
       <Heading hint="Give your agents Cockpit's board, and choose what they can see on it.">Agents</Heading>
+      <ChatSettingsBlock cfg={cfg} save={save} />
       <ConnectAgents />
       <div className="grid grid-cols-1 gap-2">
         <h4 className="text-[13.5px] font-medium">What they can see</h4>

@@ -12,8 +12,14 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DATA_DIR, HOME, UserError, writeFileAtomic } from './config.js'
-import { harnessStatus } from './harnesses.js'
+import { DATA_DIR, HOME, PORT, UserError, loadConfig, writeFileAtomic } from './config.js'
+import { appPath } from './app-root.js'
+
+/**
+ * Cockpit's board tools for a chat's agent: this Cockpit's own (its server, its port, its home), whatever the agent's
+ * own settings name, so a dev copy's chat moves the dev copy's cards, and a chat works without Connect.
+ */
+export const boardTools = () => ({ command: process.execPath, args: [appPath('server', 'mcp.js')], env: { COCKPIT_PORT: String(PORT), COCKPIT_HOME: HOME, COCKPIT_DATA: DATA_DIR } })
 
 export const AGENTS = [
   { id: 'claude', name: 'Claude' },
@@ -129,17 +135,6 @@ export function cleanEnv(env = process.env) {
   return out
 }
 
-/** Whether an agent has Cockpit's board tools (Claude Code: added by Settings > Claude Code; the others: Settings > Agents). */
-async function hasBoardTools(id) {
-  try {
-    if (id === 'codex') return harnessStatus().find(h => h.id === 'codex')?.connected === 'yes'
-    const { claudeLink } = await import('./claude-link.js')
-    return (await claudeLink()).tools === 'yes'
-  } catch {
-    return false
-  }
-}
-
 let agentsCache = { at: 0, list: null }
 /** The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools. */
 export async function agentStatus({ fresh = false } = {}) {
@@ -167,7 +162,7 @@ export async function agentStatus({ fresh = false } = {}) {
     name: AGENTS.find(a => a.id === id).name,
     found: !!exe,
     signedIn,
-    boardTools: await hasBoardTools(id),
+    boardTools: true, // (a chat brings this Cockpit's board tools itself: boardTools())
     problem: !found.length ? `${id} isn't installed on this computer` : !exe ? `Cockpit can't start ${id} from ${found[0]}` : !signedIn ? `Not signed in: run ${login} in a terminal` : '',
   })
   const list = [await one('claude', claude, claudeFound, claudeIn, 'claude auth login'), await one('codex', codex, codexFound, codexIn, 'codex login')]
@@ -229,13 +224,22 @@ export function listChats(limit = 30) {
 
 const lastWords = items => [...items].reverse().find(i => i.kind === 'text' || i.kind === 'you')?.text.slice(0, 140) || ''
 
+/** Where a chat works when no folder was picked: one Cockpit folder in the home folder, so all its chats are together. */
+export const chatFolder = () => path.join(HOME, 'Cockpit')
+
 /**
  * Starts a chat in a folder, with its first message to an agent. A chat isn't tied to one agent: each message goes to
  * the agent picked for it, Claude or Codex, and each keeps a session of its own in the chat.
  */
-export async function startChat({ agent, model = '', cwd, text, edit = false, space = '' }) {
+export async function startChat({ agent, model = '', cwd, text, edit = false, space = '', about = [] }) {
+  // (what Settings > Agents says, where the message doesn't: the agent, its model, the folder)
+  const set = loadConfig().chat
+  agent ||= set.agent
+  model ||= set.models[agent] || ''
+  cwd ||= set.cwd
   if (!AGENTS.some(a => a.id === agent)) throw new UserError('Pick Claude or Codex')
-  const folder = path.resolve(String(cwd || HOME))
+  const folder = path.resolve(String(cwd || chatFolder()))
+  if (!cwd) fs.mkdirSync(folder, { recursive: true })
   if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new UserError(`${folder} isn't a folder`)
   if (!String(text || '').trim()) throw new UserError('Type what you want first')
   const now = Date.now()
@@ -254,17 +258,17 @@ export async function startChat({ agent, model = '', cwd, text, edit = false, sp
     turns: [],
   }
   fs.mkdirSync(dir(), { recursive: true })
-  return send(chat, text, { agent, model, edit, space })
+  return send(chat, text, { agent, model, edit, space, about })
 }
 
 /** A follow-up in a chat, to the same agent or another one (who then gets the conversation so far). */
-export async function sendToChat(id, { text, edit, space = '', agent, model }) {
+export async function sendToChat(id, { text, edit, space = '', agent, model, about = [] }) {
   const chat = readChat(id)
   if (live.has(id)) throw new UserError('It is still working: wait, or Stop it first')
   if (!String(text || '').trim()) throw new UserError('Type something first')
   const who = agent ?? chat.agent
   if (!AGENTS.some(a => a.id === who)) throw new UserError('Pick Claude or Codex')
-  return send(chat, text, { agent: who, model: model ?? chat.models?.[who] ?? '', edit: edit ?? chat.edit, space })
+  return send(chat, text, { agent: who, model: model || chat.models?.[who] || loadConfig().chat.models[who] || '', edit: edit ?? chat.edit, space, about })
 }
 
 /** Stops the turn running now (what was said so far stays). */
@@ -307,7 +311,13 @@ function logTiming(entry) {
   }
 }
 
-function send(chat, text, { agent, model, edit, space }) {
+/** The cards a message is about (selected on the board when it was written), as the agent is told it. */
+export const aboutCards = about => {
+  const titles = (Array.isArray(about) ? about : []).map(t => String(t).slice(0, 120)).filter(Boolean).slice(0, 20)
+  return titles.length ? `(This is about the card${titles.length > 1 ? 's' : ''} the user selected on the board: ${titles.map(t => `"${t}"`).join(', ')}.)\n\n` : ''
+}
+
+function send(chat, text, { agent, model, edit, space, about = [] }) {
   chat.sessions ||= chat.session ? { [chat.agent]: chat.session } : {}
   chat.models ||= {}
   chat.turns ||= []
@@ -319,9 +329,12 @@ function send(chat, text, { agent, model, edit, space }) {
   chat.models[agent] = String(model || '')
   chat.edit = !!edit
   chat.state = 'working'
+  // when the agent's first sign of life came (its session started or picked up): before it, it's still starting
+  chat.awake = 0
   chat.error = ''
   chat.updatedAt = Date.now()
-  chat.items.push({ kind: 'you', text: String(text).trim(), agent, at: Date.now() })
+  const on = aboutCards(about)
+  chat.items.push({ kind: 'you', text: String(text).trim(), agent, at: Date.now(), ...(on ? { about: about.slice(0, 20).map(String) } : {}) })
   save(chat)
   notify(chat)
   const ac = new AbortController()
@@ -354,6 +367,10 @@ function send(chat, text, { agent, model, edit, space }) {
     return it
   }
   const setSession = s => {
+    if (!chat.awake) {
+      chat.awake = Date.now()
+      changed()
+    }
     if (s && s !== chat.sessions[agent]) {
       chat.sessions[agent] = s
       changed()
@@ -386,7 +403,7 @@ function send(chat, text, { agent, model, edit, space }) {
     .then(() =>
       drivers[agent]({
         chat,
-        text: brief ? `${brief}\n\n---\n\n${String(text).trim()}` : String(text).trim(),
+        text: (brief ? `${brief}\n\n---\n\n` : '') + on + String(text).trim(),
         first,
         session: chat.sessions[agent] || '',
         model: chat.models[agent],
@@ -416,7 +433,14 @@ export function chatNote({ space, edit }) {
     "Ask the user anything, and get their go for a change, here in the chat: don't use the board's questions (ask, propose), whose answers don't reach this chat. When they've asked for a change, just make it.",
     'Several changes go as steps of one board_act call, never one call each: removing cards waits for the user to press Allow in Cockpit, and one call gets one Allow all for everything in it.',
     edit ? '' : "You may read files in the folder but not change them: the user hasn't ticked Can edit.",
-    'The chat is narrow: answer in a few short lines.',
+    "Your reply shows for a few seconds beside a small orb, so it is one or two short sentences, never more, and no lists or headings. Anything longer (a plan, a summary, a list, a comparison) goes on the board as a note, table or page with Cockpit's board tools, where the user reads it; then say in one sentence that it's there.",
+    'This chat has its own style, over any style rules in your instructions files: plain sentences, no bold, no closing line in bold, no "nothing is pending".',
+    'A diagram, plan, roadmap, flow, architecture, org chart or timeline is drawn on the board with Board\'s drawDiagram (shapes in sections, joined by arrows), never as text in the chat and not as a page: a page is only for something that has to work (a calculator, a form). A table or note goes beside it only for details.',
+    "When you've made or moved cards, finish with the card action focus() on the main one, which brings it into view, so the user sees your work; not the board's focusOn, which folds every other card away. After drawDiagram, don't: it already brings the whole diagram into view.",
+    'A table cell holds a few words, never a sentence: a cell shows one line, so a long one is cut off. Longer text goes in a note or page beside the table.',
+    "Answer only what was asked: don't bring up leftovers or offer more work.",
+    'A question about the board is answered from the board tools, not by searching files or code.',
+    "If an Allow is waiting, say in one sentence that it is waiting for the user's click; don't guess why.",
   ]
     .filter(Boolean)
     .join(' ')
@@ -456,15 +480,58 @@ export function chatModels() {
   return { claude, codex }
 }
 
-async function claudeTurn({ chat, text, session, model, edit, space, signal, emit, changed, setSession, done }) {
+/**
+ * Claude, kept running per chat: the first message starts it (its tools, its MCP server, its session), and the ones
+ * after go to it as they're typed instead of starting it all again, which took 6 to 9 seconds a message. It closes
+ * after a while unused, when what it was started with changes (Can edit, all tools, the folder), and when Cockpit stops.
+ */
+const claudes = new Map() // chat id -> its running Claude
+const CLAUDE_IDLE = 10 * 60_000
+const CLAUDES_AT_MOST = 3
+process.once('exit', () => {
+  for (const c of claudes.values()) c.close()
+})
+
+/** Messages for a running Claude, given as they come (its input stays open between them). */
+function inbox() {
+  const queue = []
+  let wake = null
+  let ended = false
+  async function* messages() {
+    while (!ended) {
+      if (queue.length) yield queue.shift()
+      else await new Promise(resolve => (wake = resolve))
+    }
+  }
+  const nudge = () => {
+    const w = wake
+    wake = null
+    w?.()
+  }
+  return {
+    messages: messages(),
+    push: text => {
+      queue.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' })
+      nudge()
+    },
+    end: () => {
+      ended = true
+      nudge()
+    },
+  }
+}
+
+async function startClaude(chat, { session, model, edit, space, key }) {
   const exe = await pathOf('claude')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'claude').problem || "Claude isn't installed")
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  // the least used goes when there are too many
+  if (claudes.size >= CLAUDES_AT_MOST) [...claudes.values()].filter(x => !x.busy).sort((a, b) => a.usedAt - b.usedAt)[0]?.close()
   const abortController = new AbortController()
-  signal.addEventListener('abort', () => abortController.abort(), { once: true })
-  let errText = ''
+  const input = inbox()
+  const c = { key, model, space, usedAt: Date.now(), closed: false, errText: '', idle: null, busy: false }
   const q = query({
-    prompt: text,
+    prompt: input.messages,
     options: {
       cwd: chat.cwd,
       abortController,
@@ -477,16 +544,93 @@ async function claudeTurn({ chat, text, session, model, edit, space, signal, emi
       allowedTools: ['mcp__cockpit', ...READ_TOOLS, ...(edit ? EDIT_TOOLS : [])],
       disallowedTools: edit ? [] : EDIT_TOOLS,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: chatNote({ space, edit }) },
+      mcpServers: { cockpit: { type: 'stdio', ...boardTools() } },
+      // only Cockpit's board tools unless Settings says all of the person's own: Claude starts every turn by starting
+      // each MCP server it has, which with many takes half a minute
+      ...(loadConfig().chat.allTools ? {} : { strictMcpConfig: true }),
       // its words as they're written, not a whole message at a time
       includePartialMessages: true,
-      env: cleanEnv(),
-      stderr: d => (errText = (errText + d).slice(-2000)),
+      // its tools loaded at the start, not looked up first (with only the board's few, the lookup is a wasted round trip)
+      env: { ...cleanEnv(), ENABLE_TOOL_SEARCH: 'false' },
+      stderr: d => (c.errText = (c.errText + d).slice(-2000)),
     },
   })
+  c.q = q
+  c.next = q[Symbol.asyncIterator]()
+  c.push = input.push
+  c.close = () => {
+    if (c.closed) return
+    c.closed = true
+    clearTimeout(c.idle)
+    input.end()
+    abortController.abort()
+    if (claudes.get(chat.id) === c) claudes.delete(chat.id)
+  }
+  c.rest = () => {
+    clearTimeout(c.idle)
+    c.idle = setTimeout(c.close, CLAUDE_IDLE)
+    c.idle.unref?.()
+  }
+  claudes.set(chat.id, c)
+  return c
+}
+
+async function claudeTurn({ chat, text, session, model, edit, space, signal, emit, changed, setSession, done }) {
+  const key = JSON.stringify({ edit: !!edit, allTools: loadConfig().chat.allTools, cwd: chat.cwd })
+  let c = claudes.get(chat.id)
+  if (c && (c.closed || c.busy || c.key !== key)) {
+    c.close()
+    c = null
+  }
+  if (!c) c = await startClaude(chat, { session, model, edit, space, key })
+  else {
+    if (c.model !== model) {
+      await c.q.setModel(model || undefined)
+      c.model = model
+    }
+    // it was started on another space: told where the user is now
+    if (space && c.space !== space) text = `(The user is now looking at the board's "${space}" space.)\n\n${text}`
+    c.space = space || c.space
+  }
+  clearTimeout(c.idle)
+  c.busy = true
+  c.usedAt = Date.now()
+  // Stop: Claude is interrupted and stays running; if it doesn't stop within a few seconds, it's closed
+  const stop = () => {
+    const force = setTimeout(c.close, 5000)
+    c.q.interrupt().then(
+      () => clearTimeout(force),
+      () => c.close(),
+    )
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  c.push(text)
   let failed = ''
   let live = null // the text being written now
   let streamed = false // this message's text came word by word already
-  for await (const m of q) {
+  try {
+    while (true) {
+      const { value: m, done: ended } = await c.next.next()
+      if (ended) {
+        // its process ended under it
+        c.close()
+        if (signal.aborted) return
+        throw new Error('Claude stopped' + (c.errText ? ` (${c.errText.trim().split('\n').pop()})` : ''))
+      }
+      if (handleClaude(m)) break
+    }
+  } catch (e) {
+    c.close()
+    throw e
+  } finally {
+    signal.removeEventListener('abort', stop)
+    c.busy = false
+    if (!c.closed) c.rest()
+  }
+  if (failed && !signal.aborted) throw new Error(failed + (c.errText ? ` (${c.errText.trim().split('\n').pop()})` : ''))
+
+  /** One message from Claude; true at the end of the turn (its result). */
+  function handleClaude(m) {
     if (m.session_id) setSession(m.session_id)
     if (m.type === 'stream_event') {
       const ev = m.event || {}
@@ -503,18 +647,21 @@ async function claudeTurn({ chat, text, session, model, edit, space, signal, emi
       }
       streamed = false
     } else if (m.type === 'result') {
-      if (m.is_error) failed = String(m.result || m.subtype || 'It stopped with an error')
-      else done()
+      if (m.is_error && !signal.aborted) failed = String(m.result || m.subtype || 'It stopped with an error')
+      else if (!signal.aborted) done()
+      return true
     }
+    return false
   }
-  if (failed && !signal.aborted) throw new Error(failed + (errText ? ` (${errText.trim().split('\n').pop()})` : ''))
 }
 
 async function codexTurn({ chat, text, first, session, model, edit, space, signal, emit, setSession, done }) {
   const exe = await pathOf('codex')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'codex').problem || "Codex isn't installed")
   const { Codex } = await import('@openai/codex-sdk')
-  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv() })
+  // (code mode off: through it, Codex once failed to reach the board tools and, remembering that, stopped trying for
+  // the rest of the chat; called directly they work every time)
+  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv(), config: { features: { code_mode: false }, mcp_servers: { cockpit: boardTools() } } })
   const options = { workingDirectory: chat.cwd, sandboxMode: edit ? 'workspace-write' : 'read-only', approvalPolicy: 'never', skipGitRepoCheck: true, ...(model ? { model } : {}) }
   const thread = session ? codex.resumeThread(session, options) : codex.startThread(options)
   const { events } = await thread.runStreamed(first ? `${chatNote({ space, edit })}\n\n${text}` : text, { signal })

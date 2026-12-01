@@ -6,10 +6,13 @@ import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProv
 import '@xyflow/react/dist/base.css'
 import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
-import { BoardProvider, besideSpot, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
+import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { KeysDialog } from './views/KeysDialog'
-import { AgentChatButton } from './views/AgentChat'
+import { AgentHud } from './views/AgentHud'
+import { LinkMenu } from './views/LinkMenu'
+import { Navigator, viewJump } from './views/Navigator'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -44,6 +47,7 @@ import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
 import { TableCard } from './cards/TableCard'
 import { ChartCard } from './cards/ChartCard'
+import { ShapeCard } from './cards/ShapeCard'
 import { QuestionsPanel } from './cards/QuestionsCard'
 import { CloudSync } from './cloud'
 import { Arrow } from './cards/Arrow'
@@ -67,7 +71,7 @@ function agentHost() {
   return el
 }
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
 
 export function App() {
@@ -121,7 +125,7 @@ function Canvas({ initial }: { initial: Board }) {
   const rf = useReactFlow<CardNode>()
   // cards of other spaces are there, hidden
   const [nodes, , onNodesChange] = useNodesState<CardNode>(
-    useMemo(() => initial.cards.map(c => ({ ...toNode(c), hidden: offBoard(c, initial.space || 'main') })), [initial]),
+    useMemo(() => gatherStrays(initial.cards).map(c => ({ ...toNode(c), hidden: offBoard(c, initial.space || 'main') })), [initial]),
   )
 
   const onChange = useCallback(
@@ -288,7 +292,24 @@ function Canvas({ initial }: { initial: Board }) {
     }
     // capture phase: React Flow's own wheel handler on the empty board stops the event before it bubbles here
     el.addEventListener('wheel', onWheel, { passive: false, capture: true })
-    return () => el.removeEventListener('wheel', onWheel, { capture: true })
+    // A pinch (Ctrl+wheel) anywhere else (a page full screen, a panel, the side column) must never zoom the window
+    // itself: the browser's zoom pushes the window's edges, the tray and the pill, off screen with no way back. What
+    // handles a pinch of its own (a picture) has done so by the time it bubbles up here.
+    const noPageZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault()
+    }
+    addEventListener('wheel', noPageZoom, { passive: false })
+    // the same for Ctrl + and Ctrl − in a page full screen or a dialog (on the board they zoom the board); Ctrl 0 is
+    // left alone there, so a window zoomed some other way can always be put back
+    const noPageZoomKeys = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-')) e.preventDefault()
+    }
+    addEventListener('keydown', noPageZoomKeys)
+    return () => {
+      el.removeEventListener('wheel', onWheel, { capture: true })
+      removeEventListener('wheel', noPageZoom)
+      removeEventListener('keydown', noPageZoomKeys)
+    }
   }, [rf, board])
 
   // Paste on the board, and what's pasted lands where the mouse is, by what it is (as in FigJam): an image or a link
@@ -484,7 +505,7 @@ function Canvas({ initial }: { initial: Board }) {
         }
       }
       // F2 names a note, as in Explorer
-      if (e.key === 'F2' && (one?.type === 'note' || one?.type === 'table' || one?.type === 'section')) {
+      if (e.key === 'F2' && (one?.type === 'note' || one?.type === 'table' || one?.type === 'section' || one?.type === 'item')) {
         e.preventDefault()
         emit('note-rename', { id: one.id })
         return
@@ -529,7 +550,7 @@ function Canvas({ initial }: { initial: Board }) {
             if (card && card.data.ref !== r.path) board.retarget(card.id, r.path, true)
             else board.addCard('note', r.path)
           }, err => board.toast(err.message)),
-        '0': () => fitEverything(rf, board.drawings, board.space),
+        '0': () => (viewJump(), fitEverything(rf, board.drawings, board.space)),
         f: () => {
           // every selected card (a sticky note rolls up into its strip); all fold, unless they all are already
           const cards = picked.filter(n => !isSection(n))
@@ -845,6 +866,8 @@ function Canvas({ initial }: { initial: Board }) {
         fitView={!initial.viewport && nodes.some(n => !n.hidden)}
         fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
         minZoom={0.15}
+        nodeExtent={BOARD_EXTENT}
+        translateExtent={VIEW_EXTENT}
         maxZoom={2}
         panOnScroll
         zoomOnScroll={false}
@@ -936,6 +959,7 @@ function Canvas({ initial }: { initial: Board }) {
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.8} color="var(--dots)" />
         <AgentFrames />
         <Drawings />
+        <Navigator />
       </ReactFlow>
       {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
@@ -1063,7 +1087,8 @@ function CornerTools() {
   )
   return (
     <div className="corner-tools">
-      <AgentChatButton />
+      <AgentHud />
+      <LinkMenu />
       <div className="corner-pill glass" role="group" aria-label={`Zoom, ${zoom}%`}>
         {tool(`Zoom out (${zoom}%)`, shortcut('Ctrl −'), () => rf.zoomOut({ duration: 200 }), <Minus className="size-[16px]" strokeWidth={1.75} />)}
         <span className="corner-sep" />

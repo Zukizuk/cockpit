@@ -4,7 +4,7 @@
 // given one: click the top of the card (or F2, or ⋯ > Add a title). The title lives only there, kept beside the
 // note, so the note itself stays plain writing.
 import { useEffect, useRef, useState } from 'react'
-import type { NodeProps } from '@xyflow/react'
+import { useNodeId, type NodeProps } from '@xyflow/react'
 import { Archive, BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Code2, Copy, ExternalLink, Heading, Lock, LockOpen, Maximize2, NotebookPen, Pencil, Pin, RefreshCw, StickyNote, X } from 'lucide-react'
 import { editorLabel, openOutside, track } from '../api'
 import { isSticky, useBoard, type CardNode } from '../board'
@@ -168,17 +168,33 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
 
 /** The title, or a faint "Untitled" where one can go (on a sticky note, only on hover). A click names it; a
  * double-click still opens the note. */
+/** The last press on a card's title (kept outside the button: a press can redraw the header and the button with it). */
+const titlePress = new Map<string, { x: number; y: number; was: boolean; at: number }>()
+
 export function TitleButton({ title, empty, always, onName }: { title: string; empty: string; always: boolean; onName: () => void }) {
   const timer = useRef<number>(0)
+  // A click (or a drag) on the title selects and moves the card, as anywhere on its header; a click on the title of
+  // a card that was already selected renames it, as in Explorer (and F2 and the menu's Rename always do)
+  const nodeId = useNodeId()
   return (
     <button
       type="button"
       className={cn('note-title', !title && 'is-empty', always && 'is-always')}
+      title={title ? `${title}. Click again to rename (F2)` : undefined}
+      onPointerDown={e => {
+        const n = nodeId ? document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"]`) : null
+        if (nodeId) titlePress.set(nodeId, { x: e.clientX, y: e.clientY, was: !!n?.classList.contains('selected'), at: Date.now() })
+      }}
       onClick={e => {
+        const p = nodeId ? titlePress.get(nodeId) : undefined
+        if (nodeId) titlePress.delete(nodeId)
+        // a drag, or the click that selects it: not a rename
+        if (!p || !p.was || Date.now() - p.at > 1500 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return
+        // (the board's own click would take the focus from the title box as it opens)
         e.stopPropagation()
         // wait a moment: the first click of a double-click (full screen) shouldn't start naming
         window.clearTimeout(timer.current)
-        timer.current = window.setTimeout(onName, 220)
+        timer.current = window.setTimeout(onName, 260)
       }}
       onDoubleClick={() => window.clearTimeout(timer.current)}
     >

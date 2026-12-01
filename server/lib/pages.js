@@ -116,9 +116,34 @@ const KEEPER = `(function () {
   else hello()
 })()`
 
-/** The page as served on the board: the keeper put in at the top of its head (or of the page). */
-export function withKeeper(html) {
+/**
+ * Every working page Claude makes ends with a box for anything else the user wants Claude to know: part of the form,
+ * kept with what's typed in it, and read by Claude with the rest (its field is #cockpit-anything-else). Not added to
+ * a page that already has one of its own.
+ */
+export const ANYTHING_ELSE = `<div data-cockpit-note style="margin:24px 0 8px;padding:12px 14px;border-radius:10px;background:rgba(127,127,127,.12);font:13px/1.4 system-ui,sans-serif;color:inherit">
+<label for="cockpit-anything-else" style="display:block;font-weight:600;margin-bottom:6px">Anything else for Claude</label>
+<textarea id="cockpit-anything-else" rows="2" placeholder="Something the form doesn't ask, a change of mind, a question…" style="box-sizing:border-box;width:100%;min-height:52px;padding:8px 10px;border-radius:8px;border:1px solid rgba(127,127,127,.35);background:rgba(127,127,127,.08);color:inherit;font:inherit;resize:vertical"></textarea>
+</div>`
+const hasOwnNote = html => /cockpit-anything-else|data-cockpit-note|anything else for claude|notes? for claude/i.test(html)
+
+/** Whether a file is a working page Claude made (kept in the notes folder's pages/). */
+export function isWorkingPage(cfg, file) {
+  try {
+    const dir = path.resolve(notesRoot(cfg), 'pages') + path.sep
+    return path.resolve(file).toLowerCase().startsWith(dir.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+/** The page as served on the board: the keeper put in at the top of its head (or of the page); a working page gets its "Anything else for Claude" box at the end. */
+export function withKeeper(html, { note = false } = {}) {
   const tag = `<script>${KEEPER}</script>`
+  if (note && !hasOwnNote(html)) {
+    const end = html.search(/<\/body>/i)
+    html = end >= 0 ? html.slice(0, end) + ANYTHING_ELSE + html.slice(end) : html + ANYTHING_ELSE
+  }
   const head = /<head[^>]*>/i.exec(html)
   if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)
   return tag + html

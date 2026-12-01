@@ -107,12 +107,12 @@ export function Arrow({ id, source, target, data, selected }: EdgeProps<LinkEdge
     <>
       {/* a wide invisible line to catch the pointer, then the line itself */}
       <path d={path} className="react-flow__edge-interaction" fill="none" strokeOpacity={0} strokeWidth={18} />
-      <path d={path} className={cn('arrow-line', data?.dash && 'is-dashed', selected && 'is-selected')} fill="none" />
-      {heads !== 'none' && <path d={head(t, toSide)} className={cn('arrow-head', selected && 'is-selected')} />}
-      {heads === 'both' && <path d={head(s, fromSide)} className={cn('arrow-head', selected && 'is-selected')} />}
+      <path d={path} className={cn('arrow-line', data?.dash && 'is-dashed', selected && 'is-selected', data?.color && `ink-${data.color}`)} fill="none" />
+      {heads !== 'none' && <path d={head(t, toSide)} className={cn('arrow-head', selected && 'is-selected', data?.color && `ink-${data.color}`)} />}
+      {heads === 'both' && <path d={head(s, fromSide)} className={cn('arrow-head', selected && 'is-selected', data?.color && `ink-${data.color}`)} />}
       {(label || editing) && (
         <EdgeLabelRenderer>
-          <div className={cn('arrow-label nodrag nopan', selected && 'is-selected')} style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }} onDoubleClick={() => setEditing(true)}>
+          <div className={cn('arrow-label nodrag nopan', selected && 'is-selected', data?.color && `ink-${data.color}`)} style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }} onDoubleClick={() => setEditing(true)}>
             {editing ? (
               <LabelInput
                 value={label}

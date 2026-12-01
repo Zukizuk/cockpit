@@ -8,8 +8,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
-import { get, post, put, track, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
+import { get, post, put, track, type InkColor, type ShapeData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
+export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
 import { useData, useEvent } from './lib'
 
@@ -28,6 +29,7 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   section: { w: 640, h: 420 },
   questions: { w: 440, h: 460 },
   chart: { w: 470, h: 360 },
+  shape: { w: 240, h: 120 },
 }
 
 /** A sticky note: any note that isn't a journal page or a draft (new ones live in notes/stickies). */
@@ -57,7 +59,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -75,7 +77,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -103,12 +105,13 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
   ...(n.type === 'section' && n.data.title ? { title: n.data.title } : {}),
   ...(n.data.inside ? { inside: n.data.inside } : {}),
+  ...(n.data.shape ? { shape: n.data.shape } : {}),
 })
 
 // ---- arrows ---------------------------------------------------------------------------------------------------
 // An arrow from one card to another is a React Flow edge. React Flow leaves out an edge whose card is hidden, so an
 // arrow shows only while both its cards are on the board.
-export type LinkData = { label?: string; dash?: boolean; heads?: 'both' | 'none'; fromSide?: BoardLink['fromSide']; toSide?: BoardLink['toSide'] }
+export type LinkData = { label?: string; dash?: boolean; heads?: 'both' | 'none'; fromSide?: BoardLink['fromSide']; toSide?: BoardLink['toSide']; color?: InkColor }
 export type LinkEdge = Edge<LinkData, 'arrow'>
 
 export const toEdge = (l: BoardLink): LinkEdge => ({
@@ -116,7 +119,7 @@ export const toEdge = (l: BoardLink): LinkEdge => ({
   type: 'arrow',
   source: l.from,
   target: l.to,
-  data: { ...(l.label ? { label: l.label } : {}), ...(l.dash ? { dash: true } : {}), ...(l.heads ? { heads: l.heads } : {}), ...(l.fromSide ? { fromSide: l.fromSide } : {}), ...(l.toSide ? { toSide: l.toSide } : {}) },
+  data: { ...(l.label ? { label: l.label } : {}), ...(l.dash ? { dash: true } : {}), ...(l.heads ? { heads: l.heads } : {}), ...(l.fromSide ? { fromSide: l.fromSide } : {}), ...(l.toSide ? { toSide: l.toSide } : {}), ...(l.color ? { color: l.color } : {}) },
 })
 
 export const fromEdge = (e: Edge): BoardLink => {
@@ -130,6 +133,7 @@ export const fromEdge = (e: Edge): BoardLink => {
     ...(d.label?.trim() ? { label: d.label.trim() } : {}),
     ...(d.dash ? { dash: true } : {}),
     ...(d.heads ? { heads: d.heads } : {}),
+    ...(d.color ? { color: d.color } : {}),
   }
 }
 
@@ -275,7 +279,9 @@ export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; 
 /** A button in the toast: Undo, mostly. */
 /** ms: how long it stays (default 5 s with a button) */
 /** A toast's button (and, rarely, a second one beside it). */
-export type ToastAction = { label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
+/** An agent's change waiting for the person's Allow, offered to the chat's orb first (it sets claimed to show it itself). */
+export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; allowMinute: () => void; deny: () => void }
+export type ToastAction ={ label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
 function savedTheme(): Theme {
@@ -323,6 +329,9 @@ interface Ctx {
   /** Whether there is anything to undo or redo now (asked when a menu opens, so Undo and Redo can be greyed). */
   canUndo: () => boolean
   canRedo: () => boolean
+  /** How many changes can be undone now; undoBack(depth) undoes back to that many (an agent's whole turn, in one go). */
+  undoDepth: () => number
+  undoBack: (depth: number) => boolean
   /** Focus: one card in the middle, every other card folded onto a shelf at its left. Again: all back as it was. */
   focusing: boolean
   /** Focus on a card, or several side by side (the selected ones if none are named); again: everything back. */
@@ -437,6 +446,10 @@ interface Ctx {
   setSpaceAgents: (id: string, mark: AgentMark | null) => void
   /** Draws an arrow from one card to another (not a second one between the same two); returns its id. */
   addLink: (from: string, to: string, data?: LinkData) => string | undefined
+  /** Changes a shape's words, outline or fill (one Undo). */
+  setShape: (id: string, change: Partial<ShapeData>) => void
+  /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown, as one Undo. */
+  addDiagram: (cards: BoardCard[], links: BoardLink[]) => void
   /** Changes an arrow: its label, dashes, heads, or which way it points (reverse). */
   setLink: (id: string, change: Partial<LinkData> | 'reverse') => void
   removeLink: (id: string) => void
@@ -580,7 +593,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   useEffect(() => {
     startAgentBridge(
       (text, button = 'Allow') =>
-        new Promise<boolean>(resolve => {
+        new Promise<boolean | 'no'>(resolve => {
           if (Date.now() < allowUntil.current) {
             toast('Allowed: you let agents go ahead for a minute')
             return resolve(true)
@@ -597,11 +610,30 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             document.title = 'Claude is waiting for you · Cockpit'
             post('/api/agent/attention').catch(() => {})
           }
-          const done = (ok: boolean) => {
+          const done = (ok: boolean | 'no') => {
             if (answered) return
             answered = true
             if (away) document.title = title
+            dispatchEvent(new CustomEvent('cockpit:agent-ask-done', { detail: claim }))
             resolve(ok)
+          }
+          // the chat's orb takes it while its agent is working (it's what the person is watching): the question and its
+          // buttons show beside the orb instead of a toast at the bottom, and wait a minute
+          const claim: AgentAsk = {
+            text,
+            button,
+            claimed: false,
+            allow: () => done(true),
+            allowMinute: () => {
+              allowUntil.current = Date.now() + 60_000
+              done(true)
+            },
+            deny: () => done('no'),
+          }
+          dispatchEvent(new CustomEvent('cockpit:agent-ask', { detail: claim }))
+          if (claim.claimed) {
+            setTimeout(() => done(false), Math.max(ms, 60_000))
+            return
           }
           // (once pressed, the toast goes and says so, even where what's allowed isn't in view)
           toast(text, {
@@ -716,6 +748,19 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     apply(next)
   }, [apply, layoutNow, toast])
   const canUndo = useCallback(() => past.current.length > 0, [])
+  const undoDepth = useCallback(() => past.current.length, [])
+  const undoBack = useCallback(
+    (depth: number) => {
+      if (focusSavedRef.current || past.current.length <= depth) return false
+      future.current.push(layoutNow())
+      let prev = past.current.pop()!
+      while (past.current.length > depth) prev = past.current.pop()!
+      apply(prev)
+      clearToast()
+      return true
+    },
+    [apply, layoutNow, clearToast],
+  )
   const canRedo = useCallback(() => future.current.length > 0, [])
   // for buttons made before the latest undo existed (a toast's Undo)
   const undoRef = useRef(undo)
@@ -926,6 +971,27 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           ...(opts.background ? ns : ns.map(n => ({ ...n, selected: false }))),
           { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: !opts.background, dragHandle: '.card-drag' },
         ])
+      // In Focus, a new card (a paste, a drop, one an agent makes) doesn't land on the cards in focus: it joins the
+      // others folded in the column at the side, at its foot, and opens where it was meant to go when everything comes back
+      const inFocus = focusSaved.current
+      if (inFocus && !moving) {
+        const lead = rf.getNode([inFocus.focus].flat()[0])
+        if (lead) {
+          const shelfX = lead.position.x - 280 - 64
+          const below = rf.getNodes().filter(n => !n.hidden && n.id !== id && Math.abs(n.position.x - shelfX) < 2)
+          const y = below.length ? Math.max(...below.map(n => n.position.y + (n.height ?? n.measured?.height ?? FOLDED_H))) + 10 : lead.position.y
+          inFocus.cards[id] = { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false }
+          try {
+            localStorage.setItem(FOCUS_KEY, JSON.stringify(inFocus))
+          } catch {
+            // only in memory
+          }
+          rf.setNodes(ns => ns.map(n => (n.id === id ? { ...foldNode({ ...n, width: 280 }, true), position: { x: shelfX, y } } : n)))
+          persist()
+          if (!opts.quiet) toast('In the side column (Focus is on): it opens where it belongs when everything comes back')
+          return id
+        }
+      }
       // dropped somewhere on purpose, or made by an agent: stay where the user is looking
       if (!opts.at && !opts.quiet) requestAnimationFrame(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.25, maxZoom: 1, minZoom: Math.min(rf.getZoom(), 1) }))
       persist()
@@ -1366,6 +1432,28 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
 
+  const setShape = useCallback(
+    (id: string, change: Partial<ShapeData>) => {
+      const n = rf.getNode(id)
+      if (!n?.data.shape) return
+      remember()
+      rf.setNodes(ns => ns.map(x => (x.id === id && x.data.shape ? { ...x, data: { ...x.data, shape: { ...x.data.shape, ...change } } } : x)))
+      persist()
+    },
+    [rf, remember, persist],
+  )
+  const addDiagram = useCallback(
+    (cards: BoardCard[], links: BoardLink[]) => {
+      if (!cards.length) return
+      remember()
+      const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
+      const made = cards.map(c => ({ ...toNode({ ...c, ...here }), selected: false, data: { ...toNode({ ...c, ...here }).data, born: Date.now() } }))
+      rf.setNodes(ns => [...ns.map(n => (n.selected ? { ...n, selected: false } : n)), ...made])
+      rf.setEdges(es => [...es, ...links.map(toEdge)])
+      persist()
+    },
+    [rf, remember, persist],
+  )
   const setLink = useCallback(
     (id: string, change: Partial<LinkData> | 'reverse') => {
       remember()
@@ -1402,8 +1490,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       try {
         const e = await post<ShownEntry & { folder?: string }>('/api/shown', body)
         if (e.folder) return addCard('folder', e.folder, opts)
+        // the list first, so the card has its name from the start (an agent naming it in its next step, a working
+        // page's title, isn't told "File")
+        await items.reload()
         const id = addCard('item', e.id, opts)
-        items.reload()
         if (e.readError) toast("Couldn't read that page here; it opens in the browser from its card")
         else if (body.url) clearToast()
         return id
@@ -1948,16 +2038,16 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   const value = useMemo<Ctx>(
     () => ({
-      addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo,
+      addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
       keysOpen, setKeysOpen, focusing, toggleFocus, compareCards, tidy, expand, expanded, toast, toastText: toastState.text, toastAction: toastState.action, copy, openLink, palette, setPalette, paletteSeed,
       outputsOpen, setOutputsOpen, settingsOpen, setSettingsOpen, prefs, reloadPrefs: config.reload, openChangelog, sendFeedback,
       pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned: pinned.data || { items: [], groups: [], often: [] }, pin, openPin, openOften, readPin, putOnBoard,
       outputs: outputs.data || [], unseenOutputs: (outputs.data || []).filter(g => !g.seen).length, reloadOutputs: outputs.reload,
       showImage, items: items.data || [], notes: notes.data, trackers: trackers.data || [], versions, persist,
       spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-      comments: commentsData.data?.cards || {}, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink,
+      comments: commentsData.data?.cards || {}, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram,
     }),
-    [addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, keysOpen, focusing, toggleFocus, compareCards, tidy, expanded, toast, toastState, copy, openLink, palette, setPalette, paletteSeed, outputsOpen, settingsOpen, prefs, config.reload, openChangelog, sendFeedback, pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned.data, pin, openPin, openOften, readPin, putOnBoard, expand, outputs.data, outputs.reload, items.data, notes.data, trackers.data, versions, persist, showImage, spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings, commentsData.data, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink],
+    [addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack, keysOpen, focusing, toggleFocus, compareCards, tidy, expanded, toast, toastState, copy, openLink, palette, setPalette, paletteSeed, outputsOpen, settingsOpen, prefs, config.reload, openChangelog, sendFeedback, pinnedOpen, setPinnedOpen, quickKept, setQuickKept, pinned.data, pin, openPin, openOften, readPin, putOnBoard, expand, outputs.data, outputs.reload, items.data, notes.data, trackers.data, versions, persist, showImage, spaces, space, switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, drawings, drawing, setDrawing, addDrawing, eraseDrawings, pickedDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings, commentsData.data, addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram],
   )
 
   return <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>

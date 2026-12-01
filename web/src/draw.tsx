@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ViewportPortal, getViewportForBounds, useReactFlow, useStore, type ReactFlowInstance } from '@xyflow/react'
 import { Check, Eraser, Pencil, Square, Type, X } from 'lucide-react'
-import { useBoard } from './board'
+import { strayIds, useBoard } from './board'
 import type { DrawColor, Drawing } from './api'
 import { onEvent } from './lib'
 import { copyPng } from './lib/markup'
@@ -27,7 +27,10 @@ const SECTION_OFFER_MS = 8000 // how long "Make a section of these cards" waits 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function fitEverything(rf: ReactFlowInstance<any, any>, drawings: Drawing[], space: string) {
   const rects: Rect[] = drawings.filter(d => d.space === space).map(boundsOf)
-  const shown = rf.getNodes().filter(n => !n.hidden)
+  // (a card stranded far away isn't fitted: it would zoom the view out until nothing can be seen)
+  const all = rf.getNodes().filter(n => !n.hidden)
+  const lost = strayIds(all.map(n => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 300, h: n.measured?.height ?? n.height ?? 300 })))
+  const shown = all.filter(n => !lost.has(n.id))
   if (shown.length) {
     const b = rf.getNodesBounds(shown)
     rects.push({ x: b.x, y: b.y, w: b.width, h: b.height })
