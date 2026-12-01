@@ -287,6 +287,10 @@ test('a quick right-click opens the menu and picks nothing: on the board, on a c
   // low on the screen: the menu moves up to fit, over the pointer
   const size = page.viewportSize()
   await page.setViewportSize({ width: size.width, height: 360 })
+  // (WebKit can drop a click sent while the window is still taking its new size: wait for it, and two frames)
+  await page.waitForFunction(() => window.innerHeight === 360)
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await page.waitForTimeout(300)
   try {
     await opens(card.x + 60, 320)
     await opens(EMPTY.x, 320)
@@ -2327,6 +2331,28 @@ const writeWhole = (file, text) => {
     }
   }
 }
+// Something made "on the VPS" by the test: the stand-in's file is read, changed and written back from this process
+// while Cockpit's server may still be saving to it (a sticky's place goes up a moment after the sticky). A save that
+// read the file before ours and writes after it loses ours, so: wait until the file is quiet, write, and check that
+// the change is still there a moment later, else do it again.
+const editStandin = async (change, kept) => {
+  const file = path.join(data, 'cloud', 'standin', 'space.json')
+  for (let i = 0; i < 5; i++) {
+    let last = fs.statSync(file).mtimeMs
+    for (let quiet = 0; quiet < 1200; ) {
+      await page.waitForTimeout(150)
+      const m = fs.statSync(file).mtimeMs
+      quiet = m === last ? quiet + 150 : 0
+      last = m
+    }
+    const db = JSON.parse(fs.readFileSync(file, 'utf8'))
+    change(db)
+    writeWhole(file, JSON.stringify(db))
+    await page.waitForTimeout(1200)
+    if (kept(JSON.parse(fs.readFileSync(file, 'utf8')))) return
+  }
+  assert.fail('the stand-in kept losing the change')
+}
 
 test('the cloud space (an extra): connected, made from the space menu; a note made in it goes up, a table made there comes down, a move goes up', async () => {
   const standin = () => {
@@ -2352,10 +2378,13 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   assert.ok(await until(async () => Object.values(standin()?.notes || {}).some(n => n.text.startsWith('Cloud note')), 15000), 'the note is on the VPS')
 
   // a table made there (Claude on the VPS) comes down, the next time the space is opened
-  const db = standin()
-  db.tables.tvps = { id: 'tvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', title: 'From the VPS', rows: [['Item', 'Cost'], ['Venue', '1200']], meta: { columns: [] } }
-  db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards, { id: 'tvps', type: 'table', x: 600, y: 80, w: 520, h: 320 }] }
-  writeWhole(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db))
+  await editStandin(
+    db => {
+      db.tables.tvps = { id: 'tvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', title: 'From the VPS', rows: [['Item', 'Cost'], ['Venue', '1200']], meta: { columns: [] } }
+      db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards.filter(c => c.id !== 'tvps'), { id: 'tvps', type: 'table', x: 600, y: 80, w: 520, h: 320 }] }
+    },
+    db => db.tables.tvps && db.layout.cards.some(c => c.id === 'tvps'),
+  )
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
@@ -2378,9 +2407,12 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   }, 15000), 'the new place is on the VPS')
 
   // made there while the space is open and idle: Sync now (the space menu) brings it
-  const db2 = standin()
-  db2.notes.nvps = { id: 'nvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', text: 'From Claude on the VPS\n\nhello' }
-  writeWhole(path.join(data, 'cloud', 'standin', 'space.json'), JSON.stringify(db2))
+  await editStandin(
+    db => {
+      db.notes.nvps = { id: 'nvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', text: 'From Claude on the VPS\n\nhello' }
+    },
+    db => !!db.notes.nvps,
+  )
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
   assert.ok(await until(async () => (await page.locator('.react-flow__node-note', { hasText: 'From Claude on the VPS' }).count()) === 1, 10000), 'Sync now brings it')
@@ -2399,9 +2431,12 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
 
 test('the cloud space: a note Mira made there comes in unselected, with no cursor in it, and stays as she wrote it', async () => {
   const file = path.join(data, 'cloud', 'standin', 'space.json')
-  const db = JSON.parse(fs.readFileSync(file, 'utf8'))
-  db.notes.nmira = { id: 'nmira', rev: 1, updated: new Date().toISOString(), by: 'Mira', text: 'Mira test, 30 Nov' }
-  writeWhole(file, JSON.stringify(db))
+  await editStandin(
+    db => {
+      db.notes.nmira = { id: 'nmira', rev: 1, updated: new Date().toISOString(), by: 'Mira', text: 'Mira test, 30 Nov' }
+    },
+    db => !!db.notes.nmira,
+  )
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
   const card = page.locator('.react-flow__node-note', { hasText: 'Mira test, 30 Nov' })
   assert.ok(await until(async () => (await card.count()) === 1, 15000), 'it came in')
