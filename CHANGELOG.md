@@ -2,6 +2,27 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 1 December 2026 (version 0.2.47)
+
+**New**
+- The chat with agents is now an orb under the space switcher. Click it (or press Enter on the board) and type; send, and it folds away. Beside the orb you see what the agent is doing in plain words, then its whole answer slides in and goes. Right-click the orb for who answers, each agent's model, the folder it works in and your past chats. Claude stays running for a chat, so a follow-up is answered in a second or two instead of starting over.
+- Beside the orb: an agent's Allow (with For a minute and No), and after an answer, Show me (brings the cards it changed into view) and Undo (takes back what that turn added, moved or took off). Cards you select before opening the orb go with your message.
+- Diagram shapes: boxes, diamonds, databases, clouds and more, filled in soft colours, with a bold title and bullets. Double-click to type, right-click for fill and shape, drag from their edges for arrows. Arrows can be coloured. Agents draw whole diagrams this way (architectures, plans, org charts), in sections and joined by arrows.
+- Getting around the board: Z zooms to the selected card and Z or Esc goes back; Shift+Z is Focus; Alt+← and Alt+→ go back and forward through where you've looked; Tab and the arrow keys go card to card; Ctrl+arrows nudge a card; G finds a card by name; Page Up and Page Down go section to section; M shows a map of the space; Alt+drag moves a card by anywhere on it.
+- A link in something you're reading asks what to do: read it beside what you're reading, put it on the board, save it for later, open it in the browser or copy it. Ctrl+click still opens the browser.
+
+**Improved**
+- Renaming: a picture or file card can be renamed (click the title of the selected card, F2, or the menu). A click on any title now selects and moves the card instead of renaming it at once.
+- A comment wakes a listening Claude only when it says @Claude, and brings the notes you left on that card before it.
+- Every working page an agent makes ends with an "Anything else for Claude" box, kept with the form and read with it.
+- In Focus, something you paste or an agent adds goes folded into the column at the side, and opens where it belongs when everything comes back.
+- An agent reading a picture card gets the picture itself, even when it can't open Cockpit's folder.
+
+**Fixed**
+- A working page an agent made was called "File" for a moment, so its next step couldn't find it by name.
+- A pinch over a page full screen or a panel zoomed the whole window, pushing the tray and the agent pill off screen.
+- A card far away from everything else could make Show everything zoom out to nothing; cards now stay within the board, and a stranded one comes back beside the rest.
+
 ## 30 November 2026 (version 0.2.46)
 
 **Improved**
