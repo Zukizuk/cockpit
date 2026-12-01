@@ -102,8 +102,9 @@ class NoteStore {
     return () => {
       this.subs.delete(fn)
       if (this.subs.size) return
-      // last one gone: write what's pending, then forget this copy
-      this.save()
+      // last one gone: write what's pending (kept beside the other version if it changed elsewhere), then forget
+      // this copy
+      this.settle().catch(() => {})
       this.stopEvents?.()
       stores.delete(this.path)
     }
@@ -203,17 +204,45 @@ class NoteStore {
     if (this.dirty() && this.snap.status !== 'conflict' && !this.timer) this.timer = setTimeout(() => this.save(), 800)
   }
 
+  /**
+   * Before the note is closed, archived or left for another page: what's pending is saved. While it is "changed
+   * elsewhere", saving would write over the other version and not saving would lose the typing, so the lines typed
+   * here that aren't in the other version are added at its end, marked: both kept.
+   */
+  settle = async (): Promise<void> => {
+    if (this.snap.status !== 'conflict' || !this.dirty()) return this.save()
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    const ours = this.latest
+    for (let i = 0; i < 2; i++) {
+      const n = await this.read()
+      const have = new Set(n.text.split('\n').map(l => l.trim()))
+      const extra = ours.split('\n').filter(l => l.trim() && !have.has(l.trim()))
+      if (!extra.length) return this.takeDisk(n)
+      const text = `${n.text.replace(/\s+$/, '')}\n\n(Written here while it was changed elsewhere, kept:)\n${extra.join('\n')}\n`
+      const r = await put<NoteSaved>('/api/notes/file', { path: this.path, text, baseMtime: n.mtime })
+      if (r.conflict) continue // changed again meanwhile: read it again
+      this.base = r.mtime
+      this.latest = this.saved = text
+      this.set({ text, savedAt: r.mtime, disk: null, status: 'saved' })
+      return
+    }
+    throw new Error('The note keeps changing elsewhere: what you typed is still open here')
+  }
+
   change = (t: string) => {
     if (t === this.latest) return
     this.latest = t
+    // typed back to the other version: nothing left to choose
+    if (this.snap.status === 'conflict' && this.snap.disk && t === this.snap.disk.text) return this.takeDisk()
     if (this.snap.status === 'conflict') return this.set({ text: t })
     this.set({ text: t, status: this.dirty() ? 'dirty' : 'saved' })
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => this.save(), 800)
   }
 
-  takeDisk = () => {
-    const disk = this.snap.disk
+  takeDisk = (read?: { text: string; mtime: number }) => {
+    const disk = read ?? this.snap.disk
     if (!disk) return
     this.base = disk.mtime
     this.latest = this.saved = disk.text
@@ -235,7 +264,7 @@ export function useNote(path: string) {
   const statusText =
     status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Unsaved' : status === 'saved' ? (savedAt ? `Saved ${clock(savedAt)}` : '') : status === 'conflict' ? 'Changed elsewhere' : status === 'error' ? 'Not saved' : ''
 
-  return { text, status, statusText, error, disk, change: store.change, save: store.save, takeDisk: store.takeDisk, archive: () => post('/api/notes/archive', { path }) }
+  return { text, status, statusText, error, disk, change: store.change, save: store.save, settle: store.settle, takeDisk: () => store.takeDisk(), archive: () => post('/api/notes/archive', { path }) }
 }
 
 interface PaneProps {

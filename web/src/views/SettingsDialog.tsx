@@ -1,8 +1,7 @@
 // Settings, as a dialog with its sections down the left: the board, tasks, notes, Claude Code, updates, privacy.
 // It keeps one size whichever section is open, and everything it shows is loaded before it's drawn (and kept
 // between openings), so nothing jumps in after it opens.
-import { useCallback, useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ago, onEvent, useData } from '../lib'
 import { BookA, Cloud, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
@@ -68,12 +67,16 @@ export function SettingsDialog() {
   const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null)
 
   // loaded together (at start, and again on each opening), drawn once all three are here
+  // (a late answer never overwrites a newer load, or a config just saved)
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     const [c, u, up] = await Promise.all([
       get<Config>('/api/config'),
       get<TelemetryStatus>('/api/telemetry').catch(() => null),
       get<UpdateStatus>('/api/update').catch(() => null),
     ])
+    if (seq !== loadSeq.current) return
     setCfg(c)
     setUsage(u)
     setUpd(up)
@@ -89,7 +92,9 @@ export function SettingsDialog() {
 
   const save = async (patch: Record<string, unknown>, done: string) => {
     try {
-      setCfg(await post<Config>('/api/config', patch))
+      const saved = await post<Config>('/api/config', patch)
+      loadSeq.current++
+      setCfg(saved)
       board.reloadPrefs()
       setMsg({ t: done })
     } catch (e: any) {
@@ -968,6 +973,8 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
     setBusy('update')
     try {
       await post<{ version: string }>('/api/update/apply')
+      // the always-mounted watcher follows the install from here (closing Settings doesn't lose it)
+      dispatchEvent(new CustomEvent('cockpit:update-started'))
       setSt(await get<UpdateStatus>('/api/update'))
     } catch (e: any) {
       board.toast(e.message)
@@ -1034,34 +1041,6 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
           <OnOff on={st.enabled} onChange={setAuto} />
         </Row>
       )}
-      {running === 'installing' && st.latest && <Updating version={st.latest.version} />}
     </section>
-  )
-}
-
-/** While the installer replaces the app: wait for the new version to answer, then load it. */
-function Updating({ version }: { version: string }) {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const started = Date.now()
-    const t = setInterval(async () => {
-      if (Date.now() - started > 180_000) setSlow(true)
-      try {
-        const c = await get<Config>('/api/config')
-        if (c.version === version) location.reload()
-      } catch {
-        // the server is being replaced
-      }
-    }, 2000)
-    return () => clearInterval(t)
-  }, [version])
-  return createPortal(
-    <div className="updating glass" role="status" aria-live="polite">
-      <p className="text-[15px] font-medium">Updating to Cockpit {version}…</p>
-      <p className="text-[13px] text-muted-foreground">
-        {slow ? "This is taking longer than it should. If Cockpit doesn't come back, run the installer from the release page." : 'Cockpit will reopen in a moment. Your notes and board stay as they are.'}
-      </p>
-    </div>,
-    document.body,
   )
 }

@@ -43,6 +43,21 @@ export function ImageEditor() {
   const [saving, setSaving] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const start = useRef<Pt | null>(null)
+  // the picture open now and whether it has marks not yet saved (read by the open handler, which lives across renders)
+  const openNow = useRef({ id: null as string | null, dirty: false })
+  openNow.current = { id, dirty: state.marks.length > 0 || !!state.crop }
+  const saveBusy = useRef(false)
+  // everything to do with one editing session, so the next picture never starts with the last one's leftovers
+  const resetEdit = useCallback(() => {
+    setState({ marks: [], crop: null })
+    setPast([])
+    setFuture([])
+    setDraft(null)
+    setCropDraft(null)
+    setTyping(null)
+    setSaving(false)
+    start.current = null
+  }, [])
   // the text box: focused once it's there, and not closed by a blur in its first moment
   const textBox = useRef<HTMLTextAreaElement>(null)
   const opened = useRef(0)
@@ -66,31 +81,35 @@ export function ImageEditor() {
     () =>
       onEvent('image-edit', async (d: { id?: string }) => {
         if (!d.id) return
+        // one already open with marks on it: it stays (they'd be lost), and the other waits to be asked again
+        if (openNow.current.id && openNow.current.dirty) {
+          if (openNow.current.id !== d.id) board.toast('Save or close the picture you are drawing on first')
+          return
+        }
         try {
           const r = await get<ShownRead>(`/api/shown/${d.id}`)
           if (r.entry.format !== 'image') return board.toast('Only images can be drawn on')
           const i = await loadImage(imageUrl(r.entry.id, r.entry.path, r.mtime))
+          // (it may have been drawn on while the picture loaded)
+          if (openNow.current.id && openNow.current.dirty) return
+          resetEdit()
           setImg(i)
           setTitle(r.entry.title)
-          setState({ marks: [], crop: null })
-          setPast([])
-          setFuture([])
-          setDraft(null)
-          setTyping(null)
           setTool('pen')
           setId(d.id)
         } catch (e: any) {
           board.toast(e.message)
         }
       }),
-    [board],
+    [board, resetEdit],
   )
 
   const size = img ? baseSize(img.naturalWidth, img.naturalHeight) : 4
   const close = useCallback(() => {
+    resetEdit()
     setId(null)
     setImg(null)
-  }, [])
+  }, [resetEdit])
   const commit = (next: State) => {
     setPast(p => [...p, state])
     setFuture([])
@@ -119,6 +138,9 @@ export function ImageEditor() {
   const save = useCallback(async () => {
     if (!img || !id) return
     if (!state.marks.length && !state.crop) return close()
+    // (Ctrl+Enter held or pressed twice: one save)
+    if (saveBusy.current) return
+    saveBusy.current = true
     setSaving(true)
     try {
       await post(`/api/shown/${id}/edit`, { data: exportPng(img, state.marks, state.crop) })
@@ -128,6 +150,7 @@ export function ImageEditor() {
     } catch (e: any) {
       board.toast(e.message)
     }
+    saveBusy.current = false
     setSaving(false)
   }, [img, id, state, board, close])
 
@@ -149,7 +172,8 @@ export function ImageEditor() {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const t = TOOLS.find(x => x.key === e.key.toLowerCase())
-      if (t) setTool(t.tool)
+      // (not while a mark is being drawn: the tool under the drag stays)
+      if (t && !start.current) setTool(t.tool)
     }
     addEventListener('keydown', onKey, true)
     return () => removeEventListener('keydown', onKey, true)

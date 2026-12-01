@@ -3,7 +3,7 @@
 // behind the scenes; if saving fails, the list goes back and says why.
 import { TaskList, type AgentTask } from '../agent/todayList'
 import { useAgentView } from '../agent/view'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Check, ExternalLink, ListTodo, RefreshCw, Trash2, X } from 'lucide-react'
 import { get, post, type LocalTask, type Task, type TodoState } from '../api'
@@ -110,7 +110,10 @@ function TaskRow({ row, onToggle, onRename, onRemove }: { row: Row; onToggle: ()
 
 export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoard()
-  const todo = useData(() => get<TodoState>('/api/todoist'), [], { refreshEvery: 120_000 })
+  // (a forced look, from Refresh or after a failure, goes through the same guarded reload as every other load,
+  // so a slow older answer can never land on top of a newer one)
+  const force = useRef(false)
+  const todo = useData(() => get<TodoState>(force.current ? '/api/todoist?force=1' : '/api/todoist'), [], { refreshEvery: 120_000 })
   const local = useData(() => get<LocalTask[]>('/api/tasks'), [])
   const [text, setText] = useState('')
   const s = todo.data
@@ -118,7 +121,12 @@ export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
 
   // ---- Todoist ----
   const setTasks = (fn: (t: Task[]) => Task[]) => todo.setData(d => (d ? { ...d, tasks: fn(d.tasks) } : d))
-  const refetch = () => get<TodoState>('/api/todoist?force=1').then(todo.setData, () => {})
+  const refetch = () => {
+    // (the loader is read as reload starts, so the flag only needs to be up for that moment)
+    force.current = true
+    void todo.reload()
+    force.current = false
+  }
   const fail = (err: any) => {
     board.toast(err.message)
     refetch()
@@ -192,15 +200,18 @@ export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
           },
           onRemove: () => {
             const was = local.data || []
+            const at = was.findIndex(x => x.id === r.id)
             setLocal(ts => ts.filter(t => t.id !== r.id))
             post(`/api/tasks/${r.id}/remove`).then(
               () =>
                 board.toast('Task removed', {
                   label: 'Undo',
                   run: () => {
-                    local.setData(was)
-                    const t = was.find(x => x.id === r.id)
-                    if (t) post('/api/tasks', { id: t.id, content: t.content }).catch(failLocal)
+                    // only this task comes back, where it was (tasks added since stay)
+                    const t = was[at]
+                    if (!t) return
+                    setLocal(ts => (ts.some(x => x.id === t.id) ? ts : [...ts.slice(0, at), t, ...ts.slice(at)]))
+                    post('/api/tasks', { id: t.id, content: t.content }).catch(failLocal)
                   },
                 }),
               failLocal,

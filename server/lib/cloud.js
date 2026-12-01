@@ -212,10 +212,13 @@ function readNote(cfg, rel) {
     return null
   }
 }
-function writeNote(cfg, rel, text) {
+/** Writes the note; with baseMtime, not over a file that changed since (answers { conflict: true }). */
+function writeNote(cfg, rel, text, baseMtime) {
   const abs = path.join(notesRoot(cfg), rel)
+  if (baseMtime != null && fs.existsSync(abs) && Math.abs(fs.statSync(abs).mtimeMs - baseMtime) > 2) return { conflict: true }
   fs.mkdirSync(path.dirname(abs), { recursive: true })
   writeFileAtomic(abs, norm(text))
+  return { mtime: fs.statSync(abs).mtimeMs }
 }
 /** A table's content as one string, to tell whether it changed (its cells and its column settings). */
 const tableKey = (rows, meta) => hash(JSON.stringify([rows, meta?.columns ?? []]))
@@ -234,22 +237,45 @@ function freeTablePath(cfg, title, taken) {
  * should have: { cards: [{ id (the board's), cloud (the cloud's id), type, ref?, title?, x, y, w, h, folded?, color? }],
  * conflicts }, the files here brought up to date.
  */
-export async function sync(cfg, nodes = [], { gate } = {}) {
+export function sync(cfg, nodes = [], opts = {}) {
+  // One round at a time: two overlapping ones would both find the same new note "not up there yet" and upload it twice.
+  // The second waits for the first and then runs on its own (fresher) cards, with the state the first left.
+  const run = queue.catch(() => {}).then(() => syncOnce(cfg, nodes, opts))
+  queue = run
+  return run
+}
+let queue = Promise.resolve()
+
+async function syncOnce(cfg, nodes = [], { gate } = {}) {
   const s = readState()
   if (!s.host) throw new UserError('Connect the cloud space first (Settings > Extras > Cloud space)')
   const call = gate || gateFor(s.host)
+  const progress = {}
   try {
-    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call)
+    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call, progress)
     writeState({ ...s, ...out.state, lastSync: Date.now(), error: '' })
     return { cards: out.cards, conflicts: out.conflicts, refused: out.refused, written: out.written }
   } catch (e) {
-    writeState({ ...s, error: e.message })
+    // What went up before the failure is remembered: forgotten, the next round would send those cards up again as new
+    // ones, and the cloud would have each twice.
+    writeState({ ...s, ...(progress.items ? { items: progress.items } : {}), error: e.message })
     throw e
   }
 }
 
-async function syncWith(cfg, s, nodes, call) {
+async function syncWith(cfg, s, nodes, call, progress = {}) {
   const items = { ...s.items } // cloud id -> { kind, path | node, rev, hash }
+  progress.items = items
+  // The files' times as the round starts: what is written here from there is written only if nobody here changed the file
+  // meanwhile (the round waits on the network between reading and writing).
+  const base = new Map()
+  for (const n of nodes) {
+    if ((n.type === 'note' || n.type === 'table') && n.ref) {
+      try {
+        base.set(n.ref, fs.statSync(path.join(notesRoot(cfg), n.ref)).mtimeMs)
+      } catch {}
+    }
+  }
   const byPath = new Map(Object.entries(items).filter(([, v]) => v.path).map(([id, v]) => [v.path, id]))
   const byNode = new Map(Object.entries(items).filter(([, v]) => v.node).map(([id, v]) => [v.node, id]))
   const remote = await call({ op: 'list' })
@@ -260,8 +286,26 @@ async function syncWith(cfg, s, nodes, call) {
   // the files written here this round (their cards read them again)
   const written = new Set()
   const _writeNote = writeNote
-  const writeNoteHere = (cfg2, rel, text) => (written.add(rel), _writeNote(cfg2, rel, text))
-  const writeTableHere = (cfg2, rel, rows, base, meta) => (written.add(rel), writeTable(cfg2, rel, rows, base, meta))
+  // Both answer whether the file was written. One changed here during the round is left as it is: its card keeps the old
+  // state, so the next round sees the edit as a change on both sides and keeps both.
+  const writeNoteHere = (cfg2, rel, text) => {
+    const r = _writeNote(cfg2, rel, text, base.get(rel))
+    if (r.conflict) return false
+    written.add(rel)
+    base.set(rel, r.mtime)
+    return true
+  }
+  const writeTableHere = (cfg2, rel, rows, meta) => {
+    try {
+      const r = writeTable(cfg2, rel, rows, base.get(rel), meta)
+      written.add(rel)
+      base.set(rel, r.mtime)
+      return true
+    } catch (e) {
+      if (e?.status === 409) return false
+      throw e
+    }
+  }
   const save = async list => (list.length ? (await call({ op: 'save', items: list })).results || [] : [])
   const cards = []
   const seen = new Set()
@@ -277,8 +321,7 @@ async function syncWith(cfg, s, nodes, call) {
       // emptied here while it has words there: never sent up blank (a stray key, a card not loaded yet); theirs is put back
       if (was && !text.trim() && rNotes.get(id)?.text?.trim()) {
         const theirs = rNotes.get(id)
-        writeNoteHere(cfg, n.ref, theirs.text)
-        items[id] = { ...was, rev: theirs.rev, hash: hash(theirs.text) }
+        if (writeNoteHere(cfg, n.ref, theirs.text)) items[id] = { ...was, rev: theirs.rev, hash: hash(theirs.text) }
         continue
       }
       const [r] = await save([{ kind: 'note', ...(was ? { id, rev: was.rev } : {}), text, ...(n.color ? { color: n.color } : {}) }])
@@ -298,9 +341,10 @@ async function syncWith(cfg, s, nodes, call) {
       } else if (r?.status === 409) {
         // changed on both sides: theirs in the file, ours as a new card beside it
         const [copy] = await save([{ kind: 'note', text, ...(n.color ? { color: n.color } : {}) }])
-        writeNoteHere(cfg, n.ref, r.current.text)
-        items[id] = { kind: 'note', path: n.ref, rev: r.current.rev, hash: hash(r.current.text) }
-        rNotes.set(id, r.current)
+        if (writeNoteHere(cfg, n.ref, r.current.text)) {
+          items[id] = { kind: 'note', path: n.ref, rev: r.current.rev, hash: hash(r.current.text) }
+          rNotes.set(id, r.current)
+        }
         if (copy?.status === 200) {
           rNotes.set(copy.item.id, copy.item)
           conflicts.push({ kind: 'note', id, copy: copy.item.id })
@@ -333,9 +377,10 @@ async function syncWith(cfg, s, nodes, call) {
         }
       } else if (r?.status === 409) {
         const [copy] = await save([{ kind: 'table', title: `${t.title} (yours)`, rows: t.rows, meta: t.meta }])
-        writeTableHere(cfg, n.ref, r.current.rows, undefined, r.current.meta)
-        items[id] = { kind: 'table', path: n.ref, rev: r.current.rev, hash: tableKey(r.current.rows, r.current.meta) }
-        rTables.set(id, r.current)
+        if (writeTableHere(cfg, n.ref, r.current.rows, r.current.meta)) {
+          items[id] = { kind: 'table', path: n.ref, rev: r.current.rev, hash: tableKey(r.current.rows, r.current.meta) }
+          rTables.set(id, r.current)
+        }
         if (copy?.status === 200) {
           rTables.set(copy.item.id, copy.item)
           conflicts.push({ kind: 'table', id, copy: copy.item.id })
@@ -381,8 +426,7 @@ async function syncWith(cfg, s, nodes, call) {
       const rel = notePath(id)
       writeNoteHere(cfg, rel, n.text)
       items[id] = { kind: 'note', path: rel, rev: n.rev, hash: hash(n.text), seen: true }
-    } else if (n.rev > was.rev) {
-      writeNoteHere(cfg, was.path, n.text)
+    } else if (n.rev > was.rev && writeNoteHere(cfg, was.path, n.text)) {
       items[id] = { ...was, rev: n.rev, hash: hash(n.text), seen: true }
     } else items[id] = { ...was, seen: true }
   }
@@ -392,10 +436,9 @@ async function syncWith(cfg, s, nodes, call) {
       const rel = freeTablePath(cfg, t.title, taken)
       taken.add(rel)
       fs.mkdirSync(path.join(notesRoot(cfg), 'tables', 'cloud'), { recursive: true })
-      writeTableHere(cfg, rel, t.rows, undefined, t.meta)
+      writeTableHere(cfg, rel, t.rows, t.meta)
       items[id] = { kind: 'table', path: rel, rev: t.rev, hash: tableKey(t.rows, t.meta), seen: true }
-    } else if (t.rev > was.rev) {
-      writeTableHere(cfg, was.path, t.rows, undefined, t.meta)
+    } else if (t.rev > was.rev && writeTableHere(cfg, was.path, t.rows, t.meta)) {
       items[id] = { ...was, rev: t.rev, hash: tableKey(t.rows, t.meta), seen: true }
     } else items[id] = { ...was, seen: true }
   }

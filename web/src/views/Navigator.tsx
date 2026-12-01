@@ -65,6 +65,13 @@ export function Navigator() {
   const nudging = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [goTo, setGoTo] = useState(false)
   const [map, setMap] = useState(() => !!read().map)
+  // another space: the way back (Z, Esc, Alt+arrows) was about the space left, never glided to in this one
+  useEffect(() => {
+    zoomedFrom.current = null
+    past.current = []
+    future.current = []
+    sectionAt.current = -1
+  }, [board.space])
 
   const glide = (v: Viewport) => void rf.setViewport(v, { duration: 320 })
   const remember = () => {

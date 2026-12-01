@@ -178,8 +178,15 @@ export async function connectClaude() {
   if (!claude) problems.push(`Board tools: Claude Code's command (claude) wasn't found on this ${process.platform === 'darwin' ? 'Mac' : 'PC'}`)
   else {
     try {
+      // the old one is read first: if adding the new fails, it is put back, not left with nothing connected
+      const old = readJson(userFile()).mcpServers?.cockpit
       await run(claude, ['mcp', 'remove', '--scope', 'user', 'cockpit']).catch(() => {})
-      await run(claude, ['mcp', 'add', '--scope', 'user', 'cockpit', '--', process.execPath, MCP])
+      try {
+        await run(claude, ['mcp', 'add', '--scope', 'user', 'cockpit', '--', process.execPath, MCP])
+      } catch (e) {
+        if (old?.command) await run(claude, ['mcp', 'add', '--scope', 'user', 'cockpit', '--', old.command, ...(Array.isArray(old.args) ? old.args : [])]).catch(() => {})
+        throw e
+      }
     } catch (e) {
       problems.push(`Board tools: ${e.message}`)
     }

@@ -177,6 +177,7 @@ const pathOf = async id => {
 // ---- chats -----------------------------------------------------------------------------------------------------
 
 const live = new Map() // chat id -> AbortController of its turn running now
+const winding = new Map() // chat id -> { ac, run } of its last turn, until its process has closed (it can outlast the turn)
 let notify = () => {}
 /** Called with a chat whenever it changes (the server sends it to the page). */
 export const onChatChange = fn => (notify = fn)
@@ -275,6 +276,8 @@ export async function sendToChat(id, { text, edit, space = '', agent, model, abo
 export function stopChat(id) {
   const ac = live.get(id)
   if (ac) ac.abort()
+  // a turn already over whose process is still closing (Codex): stopped too
+  else winding.get(id)?.ac.abort()
   return { stopped: !!ac }
 }
 
@@ -399,9 +402,12 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
     notify(chat)
   }
   const first = !chat.sessions[agent]
-  Promise.resolve()
-    .then(() =>
-      drivers[agent]({
+  // the last turn's process may still be closing after its turn ended (Codex takes seconds): this one waits for it (up
+  // to 15 s), so two never run on one conversation at once
+  const lastRun = winding.get(chat.id)?.run
+  const run = Promise.resolve()
+    .then(() => lastRun && Promise.race([lastRun, new Promise(r => setTimeout(r, 15_000))]))
+    .then(() => (ac.signal.aborted ? undefined : drivers[agent]({
         chat,
         text: (brief ? `${brief}\n\n---\n\n` : '') + on + String(text).trim(),
         first,
@@ -414,8 +420,12 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
         changed,
         setSession,
         done: () => finish('ready'),
-      }),
+      })),
     )
+  const closing = { ac, run: run.catch(() => {}) }
+  winding.set(chat.id, closing)
+  run
+    .finally(() => winding.get(chat.id) === closing && winding.delete(chat.id))
     .then(
       () => finish(ac.signal.aborted ? 'stopped' : 'ready'),
       e => finish(ac.signal.aborted ? 'stopped' : 'failed', e),
@@ -522,14 +532,29 @@ function inbox() {
 }
 
 async function startClaude(chat, { session, model, edit, space, key }) {
+  // The slot is taken before anything is awaited: chats starting at the same moment each see the others' (busy while
+  // starting, so never the one sent away), instead of all finding room and ending with more than the most.
+  if (claudes.size >= CLAUDES_AT_MOST) [...claudes.values()].filter(x => !x.busy).sort((a, b) => a.usedAt - b.usedAt)[0]?.close()
+  const c = { key, model, space, usedAt: Date.now(), closed: false, errText: '', idle: null, busy: true }
+  c.close = () => {
+    c.closed = true
+    if (claudes.get(chat.id) === c) claudes.delete(chat.id)
+  }
+  claudes.set(chat.id, c)
+  try {
+    return await launchClaude(c, chat, { session, model, edit, space })
+  } catch (e) {
+    c.close()
+    throw e
+  }
+}
+
+async function launchClaude(c, chat, { session, model, edit, space }) {
   const exe = await pathOf('claude')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'claude').problem || "Claude isn't installed")
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
-  // the least used goes when there are too many
-  if (claudes.size >= CLAUDES_AT_MOST) [...claudes.values()].filter(x => !x.busy).sort((a, b) => a.usedAt - b.usedAt)[0]?.close()
   const abortController = new AbortController()
   const input = inbox()
-  const c = { key, model, space, usedAt: Date.now(), closed: false, errText: '', idle: null, busy: false }
   const q = query({
     prompt: input.messages,
     options: {
@@ -571,7 +596,12 @@ async function startClaude(chat, { session, model, edit, space, key }) {
     c.idle = setTimeout(c.close, CLAUDE_IDLE)
     c.idle.unref?.()
   }
-  claudes.set(chat.id, c)
+  // (closed while it was starting, by Cockpit stopping: shut it properly now it exists)
+  if (c.closed) {
+    c.closed = false
+    c.close()
+  }
+  c.busy = false
   return c
 }
 
@@ -591,6 +621,12 @@ async function claudeTurn({ chat, text, session, model, edit, space, signal, emi
     // it was started on another space: told where the user is now
     if (space && c.space !== space) text = `(The user is now looking at the board's "${space}" space.)\n\n${text}`
     c.space = space || c.space
+  }
+  // Stop pressed while Claude was starting (its first seconds): the message is never sent, and the Claude just started
+  // is kept for the next one
+  if (signal.aborted) {
+    if (!c.closed && !c.busy) c.rest()
+    return
   }
   clearTimeout(c.idle)
   c.busy = true

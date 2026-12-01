@@ -1018,7 +1018,7 @@ test('outputs: a turn kept as one group; only listed targets can be opened', asy
 
 test('board: cards saved and read back, bad ones dropped, sizes kept sane', async () => {
   const { readBoard, saveBoard } = await import('../server/lib/board.js')
-  assert.deepEqual(readBoard(), { cards: [], viewport: null, spaces: [{ id: 'main', name: 'Main' }], space: 'main', links: [], drawings: [] })
+  assert.deepEqual(readBoard(), { rev: 0, cards: [], viewport: null, spaces: [{ id: 'main', name: 'Main' }], space: 'main', links: [], drawings: [] })
   saveBoard({ cards: [{ id: 'a', type: 'item', ref: 'x', x: 10, y: 20, w: 50, h: 9000 }, { id: 'b', type: 'nope', ref: 'y' }], viewport: { x: 1, y: 2, zoom: 9 } })
   const b = readBoard()
   assert.deepEqual(b.cards, [{ id: 'a', type: 'item', ref: 'x', x: 10, y: 20, w: 200, h: 4000 }])
@@ -1077,7 +1077,7 @@ test('runs off Windows: the login shell, Stop ends the whole tree, Terminal open
   assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim()), 'the child started')
   const child = Number(fs.readFileSync(pidFile, 'utf8'))
   v = runs.stopRun(v.id)
-  assert.equal(v.status, 'stopped')
+  assert.ok(await until(() => runs.getRun(v.id).status === 'stopped'), 'stopped once the process has ended')
   const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
   assert.ok(await until(() => !alive(child), 5000), "the shell's child is gone too")
 
@@ -1238,12 +1238,39 @@ test('updates: versions compare by number; a release is read for its zip and che
   assert.equal(calls, 1, 'a refusal is not tried again')
 })
 
+test('board: each save is a version; a save from an older one is refused with the board as it is, and the day\'s copy is from before', async () => {
+  const board = await import('../server/lib/board.js')
+  const { DATA_DIR } = await import('../server/lib/config.js')
+  const dir = path.join(DATA_DIR, 'backups')
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
+  const card = (id, x) => ({ id, type: 'item', ref: id, x, y: 0, w: 300, h: 200 })
+  const first = board.saveBoard({ cards: [card('a', 0)], viewport: null })
+  assert.equal(first.rev, 1)
+  assert.equal(board.readBoard().rev, 1, 'the version is read back')
+  // this window saves from version 1; another window, also from 1, comes second
+  assert.equal(board.saveBoard({ baseRev: 1, cards: [card('a', 50)], viewport: null }).rev, 2)
+  const late = board.saveBoard({ baseRev: 1, cards: [], viewport: null })
+  assert.equal(late.conflict, true, 'refused')
+  assert.equal(late.board.rev, 2)
+  assert.equal(late.board.cards[0].x, 50, 'with the board as it is now')
+  assert.equal(board.readBoard().cards.length, 1, 'nothing written over')
+  // a save that names no version (an older window) is taken
+  assert.equal(board.saveBoard({ cards: [card('a', 60)], viewport: null }).rev, 3)
+  // today's copy: the board as it was before the first save it could copy (version 1, with a at 0)
+  const copy = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'))
+  assert.equal(copy.rev, 1)
+  assert.equal(copy.cards[0].x, 0)
+  fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
+})
+
 test('board: a copy is kept once a day, the last 14', async () => {
   const board = await import('../server/lib/board.js')
   const { DATA_DIR } = await import('../server/lib/config.js')
   const dir = path.join(DATA_DIR, 'backups')
   fs.rmSync(dir, { recursive: true, force: true })
   board.saveBoard({ cards: [], viewport: null })
+  board.saveBoard({ cards: [], viewport: null }) // (the day's copy is of the board before a save: there is one now)
   for (let d = 1; d <= 20; d++) board.backup(new Date(Date.UTC(2026, 0, d, 12)))
   const kept = fs.readdirSync(dir).sort()
   assert.equal(kept.length, 14)

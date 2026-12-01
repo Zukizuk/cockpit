@@ -4,9 +4,12 @@ import { linux, mac } from './platform'
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  /** What the server answered with the error (a refused board save: the board as it is now). */
+  data: any
+  constructor(message: string, status: number, data: any = null) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -23,7 +26,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   } catch {
     throw new ApiError(`The server answered ${res.status} with something that isn't JSON`, res.status)
   }
-  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status)
+  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
   return data as T
 }
 
@@ -611,6 +614,9 @@ export interface Drawing {
 }
 
 export interface Board {
+  /** The version saved (each save adds one); a save names the one it started from as baseRev. */
+  rev?: number
+  baseRev?: number
   cards: BoardCard[]
   viewport: { x: number; y: number; zoom: number } | null
   spaces?: Space[]

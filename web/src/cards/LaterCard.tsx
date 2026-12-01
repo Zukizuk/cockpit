@@ -18,6 +18,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { useCommitOnce } from '../lib/useCommitOnce'
 
 const TABS: { value: LaterState; label: string }[] = [
   { value: 'todo', label: 'To check' },
@@ -87,8 +88,13 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
   const [text, setText] = useState<string | null>(null)
   const [was, setWas] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  // Enter, then the blur after it, is one save (and a second one never starts while the first is going); Esc saves nothing
+  const once = useCommitOnce()
+  // the words load once per note, not each time the row's object refreshes (that would wipe what's being typed)
   useEffect(() => {
+    let live = true
     noteText(e).then(t => {
+      if (!live) return
       setWas(t)
       setText(t)
       // the cursor goes in, at the end, once the words are there
@@ -99,12 +105,17 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
         el.setSelectionRange(el.value.length, el.value.length)
       })
     })
-  }, [e])
-  const keep = async () => {
-    const v = (text ?? '').trim()
-    if (text !== null && v && v !== was.trim()) await board.setLaterText(e.id, v)
-    onDone()
-  }
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e.id])
+  const keep = () =>
+    void once.commit(async () => {
+      const v = (text ?? '').trim()
+      if (text !== null && v && v !== was.trim()) await board.setLaterText(e.id, v)
+      onDone()
+    })
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
     if (ev.key === 'Enter' && !ev.shiftKey) {
       ev.preventDefault()
@@ -112,6 +123,7 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
     } else if (ev.key === 'Escape') {
       ev.preventDefault()
       ev.stopPropagation()
+      once.cancel()
       onDone()
     }
   }

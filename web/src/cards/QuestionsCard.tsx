@@ -90,12 +90,14 @@ export function QuestionsPanel() {
   const s = useSpaceQuestions(board.space)
   const [open, setOpen] = useState(false)
   // a question just asked here (or a plan to approve) brings the panel out; one seen already doesn't again
-  const seen = useRef<Set<string> | null>(null)
+  // (kept by space: another space's questions showing up after a switch are not new ones)
+  const seen = useRef<{ space: string; ids: Set<string> } | null>(null)
   useEffect(() => {
     const ids = new Set(s.open.map(q => q.id))
-    if (seen.current && [...ids].some(id => !seen.current!.has(id))) setOpen(true)
-    seen.current = ids
-  }, [s.open])
+    const was = seen.current
+    if (was && was.space === board.space && [...ids].some(id => !was.ids.has(id))) setOpen(true)
+    seen.current = { space: board.space, ids }
+  }, [s.open, board.space])
   useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
   // Esc, or a click anywhere else, slides it away (what was typed in it stays)
   useEffect(() => {
@@ -114,6 +116,7 @@ export function QuestionsPanel() {
   }, [open])
   // the pointer resting on the tab a moment opens it too
   const hover = useRef<number>(0)
+  useEffect(() => () => window.clearTimeout(hover.current), [])
   if (!s.mine.length && !open) return null
   return (
     <>
@@ -122,7 +125,7 @@ export function QuestionsPanel() {
           type="button"
           className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')}
           onClick={() => setOpen(true)}
-          onMouseEnter={() => (hover.current = window.setTimeout(() => setOpen(true), 250))}
+          onMouseEnter={() => (window.clearTimeout(hover.current), (hover.current = window.setTimeout(() => setOpen(true), 250)))}
           onMouseLeave={() => window.clearTimeout(hover.current)} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
           <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
           {s.open.length > 0 && <span className="qpanel-count">{s.open.length}</span>}

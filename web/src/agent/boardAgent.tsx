@@ -1604,7 +1604,7 @@ export function BoardAgent() {
   const focus = (id: string) => {
     const n = rf.getNode(id)
     if (!n) return
-    if (spaceOf(n) !== board.space) board.switchSpace(spaceOf(n))
+    if (spaceOf(n) !== board.space && !board.switchSpace(spaceOf(n))) throw new Error(`"${String(n.data.title || 'That card')}" is in another space, and Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.`)
     const away = n.data.tucked || n.data.inside
     if (away) board.untuck(id)
     setTimeout(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.25, maxZoom: 1 }), away ? 240 : 80)
@@ -1643,9 +1643,14 @@ export function BoardAgent() {
         aria-label="Board"
         className="sr-only"
         value={boardValue}
-        onSwitchSpace={s => board.switchSpace(spaceId(s))}
+        onSwitchSpace={s => {
+          if (!board.switchSpace(spaceId(s))) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
+        }}
         onNewSpace={name => {
-          board.newSpace(name)
+          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          const id = board.newSpace(name)
+          // a space an agent makes is one it can see (a new space is private to agents otherwise)
+          board.setSpaceAgents(id, 'shared')
           said(`Claude made the space "${name}"`)
         }}
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
@@ -1678,14 +1683,14 @@ export function BoardAgent() {
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
           const ids = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)
-          const go = () => board.toggleFocus(ids)
+          // (put back first and after, never a toggle: whatever happened meanwhile, it ends in focus on these)
           if (board.focusing) {
-            board.toggleFocus()
-            setTimeout(go, 400)
-          } else go()
+            board.exitFocus()
+            setTimeout(() => board.enterFocus(ids), 400)
+          } else board.enterFocus(ids)
           said(ids.length > 1 ? `Claude put ${ids.length} cards in focus` : 'Claude put a card in focus')
         }}
-        onBringBack={() => board.focusing && board.toggleFocus()}
+        onBringBack={() => board.exitFocus()}
         onCompare={titles => {
           // full screen, side by side, in the order named (the first on the left)
           const [a, b] = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)

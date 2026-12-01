@@ -26,6 +26,8 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
   const [run, setRun] = useState<RunView | null>(null)
   const [out, setOut] = useState('')
   const [now, setNow] = useState(Date.now())
+  // the polls failed a few times in a row: we can't tell, so it isn't called failed (it may well still be running)
+  const [lost, setLost] = useState(false)
   const outRef = useRef<HTMLPreElement>(null)
   const offset = useRef(0)
 
@@ -41,21 +43,33 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
   }, [groupId, index])
 
   // follow a running command's output
+  // (each poll waits for the last; a failed one is tried again, slower, and the run is only called lost, never failed)
   useEffect(() => {
     if (!run || run.status !== 'running') return
-    const t = setInterval(async () => {
+    let live = true
+    let misses = 0
+    let t: ReturnType<typeof setTimeout>
+    const poll = async () => {
       try {
         const v = await get<RunView>(`/api/run/${run.id}?from=${offset.current}`)
+        if (!live) return
+        misses = 0
+        setLost(false)
         offset.current = v.offset
         if (v.out) setOut(o => o + v.out)
         setNow(Date.now())
-        if (v.status !== 'running') setRun(v)
-      } catch (e: any) {
-        setError(e.message)
-        setRun(r => (r ? { ...r, status: 'failed' } : r))
+        if (v.status !== 'running') return setRun(v)
+      } catch {
+        if (!live) return
+        if (++misses >= 4) setLost(true)
       }
-    }, 250)
-    return () => clearInterval(t)
+      t = setTimeout(poll, misses ? 1000 : 250)
+    }
+    t = setTimeout(poll, 250)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [run])
 
   useEffect(() => {
@@ -65,6 +79,7 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
 
   const start = async () => {
     setError('')
+    setLost(false)
     setOut('')
     offset.current = 0
     try {
@@ -97,7 +112,9 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
   const status = !run
     ? ''
     : run.status === 'running'
-      ? `Running · ${secs(now - run.startedAt)}`
+      ? lost
+        ? 'Lost contact with it (still trying)…'
+        : `Running · ${secs(now - run.startedAt)}`
       : run.status === 'done'
         ? `Finished · ${secs(run.endedAt - run.startedAt)}`
         : run.status === 'stopped'

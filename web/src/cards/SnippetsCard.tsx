@@ -34,6 +34,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { shortcut } from '../platform'
+import { useCommitOnce } from '../lib/useCommitOnce'
 
 const KEEPS: { value: SnippetKeep; label: string }[] = [
   { value: 'day', label: '1 day' },
@@ -102,11 +103,19 @@ function MenuItems({ actions, Item, Sep }: { actions: Action[]; Item: typeof Con
 function SnippetRow({ s }: { s: Snippet }) {
   const board = useBoard()
   const [copied, setCopied] = useState(false)
-  const [shown, setShown] = useState<string | null>(null) // a revealed secret, or the whole of a long snippet
+  const [revealed, setRevealed] = useState<string | null>(null) // a secret shown (hides itself after 30 s)
+  const [full, setFull] = useState<string | null>(null) // the whole of a long plain snippet
   const [open, setOpen] = useState(false)
   const [naming, setNaming] = useState(false)
+  const once = useCommitOnce()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
+  // made secret or plain: what was shown (a secret, or a plain text's whole) no longer applies, and no timer is left over
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current)
+    setRevealed(null)
+    setFull(null)
+  }, [s.secret])
 
   const copy = async () => {
     try {
@@ -120,18 +129,18 @@ function SnippetRow({ s }: { s: Snippet }) {
   const fetchText = () => get<{ text: string }>(`/api/snippets/${s.id}/text`).then(r => r.text)
   // a secret shown hides itself again after 30 seconds
   const reveal = async () => {
-    if (shown !== null) return setShown(null)
+    if (revealed !== null) return setRevealed(null)
     try {
-      setShown(await fetchText())
+      setRevealed(await fetchText())
       if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => setShown(null), 30_000)
+      timer.current = setTimeout(() => setRevealed(null), 30_000)
     } catch (e: any) {
       board.toast(e.message)
     }
   }
   const expand = async () => {
     if (open) return setOpen(false)
-    if (shown === null && s.length > s.preview.length) setShown(await fetchText().catch(() => s.preview))
+    if (full === null && s.length > s.preview.length) setFull(await fetchText().catch(() => s.preview))
     setOpen(true)
   }
   const update = (patch: Record<string, unknown>) => post(`/api/snippets/${s.id}`, patch).catch((e: Error) => board.toast(e.message))
@@ -142,9 +151,9 @@ function SnippetRow({ s }: { s: Snippet }) {
   const many = !s.secret && s.lines > 1
   const actions: Action[] = [
     { label: 'Copy', icon: Copy, run: copy },
-    ...(s.secret ? [{ label: shown !== null ? 'Hide' : 'Show', icon: shown !== null ? EyeOff : Eye, run: reveal }] : []),
+    ...(s.secret ? [{ label: revealed !== null ? 'Hide' : 'Show', icon: revealed !== null ? EyeOff : Eye, run: reveal }] : []),
     ...(many ? [{ label: open ? 'Show less' : 'Show all', icon: open ? ChevronUp : ChevronDown, run: expand }] : []),
-    { label: 'Rename', icon: Pencil, run: () => setNaming(true), gap: true },
+    { label: 'Rename', icon: Pencil, run: () => (once.begin(), setNaming(true)), gap: true },
     { label: s.secret ? 'Make it plain' : 'Make it secret', icon: s.secret ? LockOpen : Lock, run: () => update({ secret: !s.secret }) },
     ...KEEPS.map((k, i) => ({ label: `Keep ${k.value === 'forever' ? 'always' : `for ${k.label}`}`, icon: Timer, run: () => update({ keep: k.value }), gap: i === 0, on: s.keep === k.value })),
     { label: 'Delete', icon: Trash2, run: remove, danger: true, gap: true },
@@ -155,7 +164,7 @@ function SnippetRow({ s }: { s: Snippet }) {
   const untitled = !s.secret && s.title === s.preview.trim().split('\n')[0].trim().slice(0, 80)
   let value: ReactNode
   if (copied) value = <span className="text-foreground/80">Copied</span>
-  else if (s.secret) value = shown !== null ? <span className="snip-shown">{shown}</span> : <span className="snip-dots">{'•'.repeat(Math.min(18, Math.max(8, s.length)))}</span>
+  else if (s.secret) value = revealed !== null ? <span className="snip-shown">{revealed}</span> : <span className="snip-dots">{'•'.repeat(Math.min(18, Math.max(8, s.length)))}</span>
   else value = s.preview.split('\n')[0]
 
   return (
@@ -191,23 +200,29 @@ function SnippetRow({ s }: { s: Snippet }) {
                   onKeyDown={e => {
                     e.stopPropagation()
                     if (e.key === 'Enter') e.currentTarget.blur()
-                    if (e.key === 'Escape') setNaming(false)
+                    if (e.key === 'Escape') {
+                      once.cancel()
+                      setNaming(false)
+                    }
                   }}
                   onBlur={e => {
+                    // Enter blurs it: one save; Escape saves nothing
                     const v = e.currentTarget.value.trim()
-                    if (v && v !== s.title) update({ title: v })
-                    setNaming(false)
+                    once.commit(() => {
+                      if (v && v !== s.title) update({ title: v })
+                      setNaming(false)
+                    })
                   }}
                 />
               ) : (
                 // no name given: the title is just the value again, so the row shows the value once
                 !untitled && <span className="snip-title">{s.title}</span>
               )}
-              <span className={cn('snip-value', shown !== null && s.secret && 'is-open')}>{value}</span>
+              <span className={cn('snip-value', revealed !== null && 'is-open')}>{value}</span>
             </span>
             {left(s) && <span className="snip-left">{left(s)}</span>}
             <span className="snip-actions" onClick={e => e.stopPropagation()}>
-              {s.secret && <RowButton icon={shown !== null ? EyeOff : Eye} label={shown !== null ? 'Hide' : 'Show (hides again in 30 s)'} onClick={reveal} />}
+              {s.secret && <RowButton icon={revealed !== null ? EyeOff : Eye} label={revealed !== null ? 'Hide' : 'Show (hides again in 30 s)'} onClick={reveal} />}
               {many && <RowButton icon={open ? ChevronUp : ChevronDown} label={open ? 'Show less' : 'Show all'} onClick={expand} />}
               <RowButton icon={Trash2} label="Delete" onClick={remove} />
               <DropdownMenu>
@@ -224,7 +239,7 @@ function SnippetRow({ s }: { s: Snippet }) {
           </div>
           {open && many && (
             <div className="snip-full">
-              <Markdown text={'```' + (s.language || '') + '\n' + (shown ?? s.preview) + '\n```'} className="md-compact" />
+              <Markdown text={'```' + (s.language || '') + '\n' + (full ?? s.preview) + '\n```'} className="md-compact" />
             </div>
           )}
         </div>

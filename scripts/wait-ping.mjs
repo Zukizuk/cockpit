@@ -9,6 +9,9 @@
 // while Cockpit is closed, and stops after 8 hours. Nothing leaves this PC: it talks to Cockpit on 127.0.0.1 only.
 const port = Number(process.env.COCKPIT_PORT) || 4790
 const label = (process.argv[2] || (process.env.CLAUDECODE ? 'Claude' : 'An agent')).slice(0, 120)
+// How the board's tools name this chat (Claude · <folder>): a question it asked is answered to that name, whatever the
+// listener was called
+const from = process.env.CLAUDECODE ? `Claude · ${process.cwd().split(/[\\/]/).filter(Boolean).at(-1) || process.cwd()}` : ''
 const stopAt = Date.now() + 8 * 3600_000
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -18,7 +21,7 @@ for (;;) {
     process.exit(0)
   }
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}`, { headers: { 'X-Cockpit': '1' } })
+    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(from)}`, { headers: { 'X-Cockpit': '1' } })
     const j = await r.json()
     if (j?.stopped) {
       console.log("The user pressed Stop listening on the Cockpit board. Don't start listening again unless they ask you to.")

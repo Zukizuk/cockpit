@@ -159,11 +159,14 @@ export function AgentHud() {
   // a folder picked while a chat is open: the next message starts a new chat there (a session stays in its folder)
   const [newChatNext, setNewChatNext] = useState(false)
   // a change of its agent's waiting for your Allow: asked here, beside the orb, not in a toast at the bottom
-  const [asking, setAsking] = useState<AgentAsk | null>(null)
+  // (a small queue: a second ask waits behind the first instead of replacing it)
+  const [pending, setPending] = useState<AgentAsk[]>([])
+  const asking = pending[0] ?? null
   const workingNow = useRef(false)
   const rf = useReactFlow()
   // the cards a message is about: the ones selected when the line opened (× drops them)
   const [about, setAbout] = useState<string[]>([])
+  // the pointer on the whisper holds it until this time (a timestamp, never forever: the whisper can vanish under the pointer)
   const [holdUntil, setHoldUntil] = useState(0)
   const [pastChats, setPastChats] = useState<ChatSummary[] | null>(null)
   // the turn just done: the cards it touched (Show me) and where the board's undo stood before and after it (Undo)
@@ -171,6 +174,8 @@ export function AgentHud() {
   const turnNow = useRef<{ id: string; touched: Set<string>; from: number } | null>(null)
   const [agent, setAgent] = useState<AgentId>('claude')
   const [text, setText] = useState(remembered().draft || '')
+  const textNow = useRef(text)
+  textNow.current = text
   const [err, setErr] = useState('')
   const [now, setNow] = useState(Date.now())
   const touched = useRef(Date.now())
@@ -211,11 +216,24 @@ export function AgentHud() {
     )
   }, [])
   // a chat changed; one started or working in another window is followed here too
-  useEffect(() => onEvent('chat', (c: Chat) => setChat(cur => (cur && cur.id === c.id ? newer(cur, c, true) : c.state === 'working' && (!cur || cur.state !== 'working') ? c : cur))), [])
+  // (but only taken over when this window's chat is new and empty: never the conversation someone has open or is typing)
+  useEffect(
+    () =>
+      onEvent('chat', (c: Chat) =>
+        setChat(cur => {
+          if (cur && cur.id === c.id) return newer(cur, c, true)
+          const fresh = (!cur || cur.items.length === 0) && !textNow.current.trim()
+          return fresh && c.state === 'working' && (!cur || cur.state !== 'working') ? c : cur
+        }),
+      ),
+    [],
+  )
 
   const show = () => {
     // cards selected on the board: the message is about them
     if (!open) setAbout(anySelected ? selectedTitles() : [])
+    setHover(false)
+    setHoldUntil(0)
     setOpen(true)
     setSeenAt(Date.now())
     touch()
@@ -223,6 +241,9 @@ export function AgentHud() {
     requestAnimationFrame(() => box.current?.focus())
   }
   const fold = () => {
+    // the pointer may be over the panel as it goes: no leave comes, so nothing stays held or hovered
+    setHover(false)
+    setHoldUntil(0)
     setOpen(false)
     setSeenAt(Date.now())
   }
@@ -257,10 +278,12 @@ export function AgentHud() {
       const ask = (e as CustomEvent<AgentAsk>).detail
       if (!workingNow.current) return
       ask.claimed = true
-      setAsking(ask)
+      setPending(cur => (cur.includes(ask) ? cur : [...cur, ask]))
+      setHover(false)
+      setHoldUntil(0)
       setOpen(false)
     }
-    const off = (e: Event) => setAsking(cur => (cur === (e as CustomEvent<AgentAsk>).detail ? null : cur))
+    const off = (e: Event) => setPending(cur => cur.filter(a => a !== (e as CustomEvent<AgentAsk>).detail))
     addEventListener('cockpit:agent-ask', on)
     addEventListener('cockpit:agent-ask-done', off)
     return () => {
@@ -270,25 +293,30 @@ export function AgentHud() {
   }, [])
   // the turn ended (stopped, failed): nothing is waiting any more
   useEffect(() => {
-    if (!working && asking) asking.deny()
-  }, [working, asking])
+    if (!working) for (const a of pending) a.deny()
+  }, [working, pending])
   // a turn: what it touched on the board (not what it only read), and the undo history before and after it
   useEffect(() => onEvent('agent-touch', (d: { id: string; verb: string }) => void (d.verb !== 'reading' && turnNow.current?.touched.add(d.id))), [])
-  const wasWorking = useRef(false)
+  // the chat whose turn is being tracked (so two working chats, switched between, each get their own turn)
+  const trackedChat = useRef<string | null>(null)
   useEffect(() => {
-    if (working && !wasWorking.current && chat) {
-      turnNow.current = { id: chat.id, touched: new Set(), from: board.undoDepth() }
-      setLastTurn(null)
+    const id = working && chat ? chat.id : null
+    if (trackedChat.current !== id) {
+      // the turn that was running (it ended, or another chat came to the front) is closed first
+      if (trackedChat.current) {
+        const t = turnNow.current
+        if (t) setLastTurn({ id: t.id, touched: [...t.touched], from: t.from, to: board.undoDepth() })
+        turnNow.current = null
+        // done while Cockpit was out of sight: its taskbar button flashes
+        if (!id && document.hidden) post('/api/agent/attention').catch(() => {})
+      }
+      if (id) {
+        turnNow.current = { id, touched: new Set(), from: board.undoDepth() }
+        setLastTurn(null)
+      }
     }
-    if (!working && wasWorking.current) {
-      const t = turnNow.current
-      if (t) setLastTurn({ id: t.id, touched: [...t.touched], from: t.from, to: board.undoDepth() })
-      turnNow.current = null
-      // done while Cockpit was out of sight: its taskbar button flashes
-      if (document.hidden) post('/api/agent/attention').catch(() => {})
-    }
-    wasWorking.current = working
-  }, [working]) // eslint-disable-line react-hooks/exhaustive-deps
+    trackedChat.current = id
+  }, [working, chat?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const showMe = () => {
     if (!lastTurn?.touched.length) return
     const ids = lastTurn.touched.filter(id => rf.getNode(id) && !rf.getNode(id)!.hidden)
@@ -395,13 +423,18 @@ export function AgentHud() {
       setChat(cur => newer(cur, c, false))
       remember({ open: c.id })
       catchUp(c.id)
+      // the next message goes to the one set in Settings again (Tab was for this one)
+      if (settings) setAgent(settings.agent)
     } catch (e: any) {
       setErr(e.message)
-      setText(t)
+      // back in the line, unless something new was typed meanwhile (that stays); the agent chosen stays too
+      setText(cur => {
+        const back = cur.trim() ? cur : t
+        remember({ draft: back })
+        return back
+      })
       show()
     }
-    // the next message goes to the one set in Settings again (Tab was for this one)
-    if (settings) setAgent(settings.agent)
   }
   const stop = () => chat && post(`/api/chats/${chat.id}/stop`).catch((e: Error) => setErr(e.message))
   const newChat = () => {
@@ -451,6 +484,26 @@ export function AgentHud() {
     return out.reverse()
   }, [items])
   const DoingIcon = doing?.icon
+  // the pending ask (first of the queue), in the whisper and also in the open panel: nobody is left unable to answer
+  const askView = asking && (
+    <span className="orb-ask" onClick={e => e.stopPropagation()}>
+      <span className="orb-words is-ask">
+        {asking.text.replace(/^Claude wants/, `${NAMES[who]} wants`)}
+        {pending.length > 1 ? ` (${pending.length - 1} more waiting)` : ''}
+      </span>
+      <span className="orb-ask-buttons">
+        <button type="button" className="orb-allow" onClick={asking.allow}>
+          {asking.button}
+        </button>
+        <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
+          For a minute
+        </button>
+        <button type="button" onClick={asking.deny}>
+          No
+        </button>
+      </span>
+    </span>
+  )
 
   return (
     <>
@@ -523,23 +576,15 @@ export function AgentHud() {
       </ContextMenu>
 
       {!open && (asking || doing || showAnswer || showError) && (
-        <div className={cn('orb-whisper', `is-${face}`)} onClick={show} onMouseEnter={() => setHoldUntil(Infinity)} onMouseLeave={() => setHoldUntil(Date.now() + 2500)} role="status" aria-live="polite">
-          {asking && (
-            <span className="orb-ask" onClick={e => e.stopPropagation()}>
-              <span className="orb-words is-ask">{asking.text.replace(/^Claude wants/, `${NAMES[who]} wants`)}</span>
-              <span className="orb-ask-buttons">
-                <button type="button" className="orb-allow" onClick={asking.allow}>
-                  {asking.button}
-                </button>
-                <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
-                  For a minute
-                </button>
-                <button type="button" onClick={asking.deny}>
-                  No
-                </button>
-              </span>
-            </span>
-          )}
+        <div
+          className={cn('orb-whisper', `is-${face}`)}
+          onClick={show}
+          onMouseEnter={() => setHoldUntil(Date.now() + 30_000)}
+          onMouseLeave={() => setHoldUntil(Date.now() + 2500)}
+          role="status"
+          aria-live="polite"
+        >
+          {askView}
           {!asking && doing && DoingIcon && (
             <span className="orb-doing">
               <span key={`icon:${step?.at ?? doing.words}`} className="orb-doing-icon">
@@ -631,6 +676,7 @@ export function AgentHud() {
               </button>
             )}
           </div>
+          {askView}
           {about.length > 0 && (
             <p className="orb-about">
               About {about.length === 1 ? `"${about[0]}"` : `${about.length} cards: ${about.map(t => `"${t}"`).join(', ')}`}

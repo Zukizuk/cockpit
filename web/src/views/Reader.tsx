@@ -54,7 +54,8 @@ export function Reader() {
 }
 
 function Page({ t }: { t: Shown }) {
-  return t.type === 'item' ? <ItemPage id={t.ref} /> : <NotePage path={t.ref} />
+  // (keyed: another item or note is a fresh page, never the old one's state with new words arriving)
+  return t.type === 'item' ? <ItemPage key={`item:${t.ref}`} id={t.ref} /> : <NotePage key={`note:${t.ref}`} path={t.ref} />
 }
 
 const FRAC_KEY = 'cockpit.compare.split'
@@ -466,7 +467,15 @@ function ItemPage({ id }: { id: string }) {
   const side = useContext(SideContext)
   const split = !!board.expanded?.beside
   const [read, setRead] = useState<ShownRead | null>(null)
-  const load = useCallback(() => get<ShownRead>(`/api/shown/${id}`).then(setRead, e => board.toast(e.message)), [id, board])
+  // (only the latest load counts: a slow older answer doesn't land on top of a newer one)
+  const loadSeq = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++loadSeq.current
+    return get<ShownRead>(`/api/shown/${id}`).then(
+      r => void (mine === loadSeq.current && setRead(r)),
+      e => void (mine === loadSeq.current && board.toast(e.message)),
+    )
+  }, [id, board])
   useEffect(() => {
     load()
   }, [load])
@@ -514,8 +523,12 @@ function NotePage({ path }: { path: string }) {
   const title = board.notes?.notes.find(n => n.path === path)?.given || noteTitle(note.text, path)
   const cardId = useCardId({ type: 'note', ref: path })
   const archive = async () => {
-    await note.save()
-    await post('/api/notes/archive', { path })
+    try {
+      await note.settle()
+      await post('/api/notes/archive', { path })
+    } catch (e: any) {
+      return board.toast(e.message)
+    }
     // its card goes too, as when it's archived from the card
     if (cardId) board.removeCard(cardId, { quiet: true })
     if (side) side.close()

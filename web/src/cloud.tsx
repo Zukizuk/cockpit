@@ -29,6 +29,11 @@ export function CloudSync() {
   const lastChange = useRef(0)
   const lastSync = useRef(0)
   const known = useRef<Set<string>>(new Set()) // the refs the cloud had last time: one gone from there leaves here
+  // where each card was when the sync went out: one moved here meanwhile (a drag, Alt+drag, a nudge) keeps its new place
+  const sent = useRef<Map<string, string>>(new Map())
+  const placeOf = (n: { position: { x: number; y: number }; width?: number | null; height?: number | null }) => `${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)}`
+  // when what came from the VPS was last put on the board: that change isn't sent back as one made here
+  const appliedAt = useRef(0)
   const live = useRef({ board, spaceId, on })
   live.current = { board, spaceId, on }
 
@@ -59,6 +64,7 @@ export function CloudSync() {
     if (rf.getNodes().some(n => n.dragging)) return void (again.current = true)
     running.current = true
     const here = live.current.spaceId
+    sent.current = new Map(rf.getNodes().map(n => [n.id, placeOf(n)]))
     try {
       const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
       lastSync.current = Date.now()
@@ -91,6 +97,8 @@ export function CloudSync() {
       ns.map(n => {
         const c = byId.get(n.id)
         if (!c || spaceOf(n) !== live.current.spaceId) return n
+        // in the person's hand now, or moved since the sync went out: theirs wins (it goes up next time)
+        if (n.dragging || (sent.current.has(n.id) && sent.current.get(n.id) !== placeOf(n))) return n
         const same = Math.abs(n.position.x - c.x) < 1 && Math.abs(n.position.y - c.y) < 1 && (n.data.folded || ((n.width ?? 0) === c.w && (n.height ?? 0) === c.h))
         const title = c.type === 'section' && c.title !== undefined && c.title !== n.data.title
         if (same && !title) return n
@@ -116,12 +124,15 @@ export function CloudSync() {
     for (const n of rf.getNodes()) {
       if (spaceOf(n) !== live.current.spaceId || n.type === 'section' || !SYNCED.has(String(n.type))) continue
       if (known.current.has(n.data.ref) && !now.has(n.data.ref)) {
-        b.removeCard(n.id, { quiet: true })
+        b.removeCard(n.id, { quiet: true, undo: false })
         changed = true
       }
     }
     known.current = now
-    if (changed) b.persist()
+    if (changed) {
+      appliedAt.current = Date.now()
+      b.persist()
+    }
     return changed
   }
 
@@ -165,6 +176,8 @@ export function CloudSync() {
   useEffect(() => {
     if (!on) return
     if (first.current) return void (first.current = false)
+    // (what the VPS just sent, now on the board: nothing to send back)
+    if (Date.now() - appliedAt.current < 1500) return
     lastChange.current = Date.now()
     const t = setTimeout(run, 2500)
     return () => clearTimeout(t)

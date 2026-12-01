@@ -36,7 +36,8 @@ const hash = s => crypto.createHash('sha1').update(norm(s)).digest('hex').slice(
 export function readState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE(), 'utf8'))
-    return { files: {}, gone: [], ...s }
+    // (no id twice)
+    return { files: {}, ...s, gone: [...new Set(Array.isArray(s.gone) ? s.gone : [])] }
   } catch {
     return { files: {}, gone: [] }
   }
@@ -158,6 +159,8 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
       const full = withNotes(cfg, file)
       const h = hash(full)
       const m = state.files[rel]
+      // (it is here after all: a miss on the scan before was only a move or a save in progress)
+      if (m?.missed) delete m.missed
       const { title, text } = parseEntry(full)
       if (!m) {
         if (text) saves.push({ rel, h, entry: { title, text } })
@@ -173,12 +176,15 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
       }
     }
 
-    // a note archived or moved away here: stop syncing it, and don't bring it back
+    // a note archived or moved away here: stop syncing it, and don't bring it back. Only when it is missing on two scans
+    // in a row: one that is moving or being saved (an editor's swap file) is missing for a moment, and would be lost
+    // for good. Meanwhile it stays known, so it isn't pulled back as a new file.
     for (const [rel, m] of Object.entries(state.files)) {
-      if (!fs.existsSync(path.join(root, rel))) {
-        state.gone.push(m.id)
+      if (fs.existsSync(path.join(root, rel))) continue
+      if (m.missed) {
+        if (!state.gone.includes(m.id)) state.gone.push(m.id)
         delete state.files[rel]
-      }
+      } else m.missed = 1
     }
 
     // entries written on Kokoro (from a phone, say): a file each here
@@ -190,6 +196,7 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
       writeFileAtomic(path.join(root, rel), next)
       state.files[rel] = { id: e.id, rev: e.rev, hash: hash(withNotes(cfg, next)) }
       done.pulled++
+      writeState(state)
     }
 
     // our changes, then a second round for those that clashed with an edit made there
@@ -202,6 +209,8 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
         if (r.status === 200) {
           state.files[s.rel] = { id: r.entry.id, rev: r.entry.rev, hash: s.h }
           done.pushed++
+          // (noted at once: if the process dies later in the round, the next one must know this went up, or it sends it again)
+          writeState(state)
         } else if (r.status === 409 && pass === 0) {
           // keep both: theirs as its own file here, ours as a new entry there
           const rel = newFileFor(root, r.entry)

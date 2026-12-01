@@ -177,3 +177,57 @@ test('cloud: a removal the VPS refuses is said, kept off this board, and tried a
   assert.equal(r.refused.length, 0)
   assert.ok(!there().notes.some(n => n.text.startsWith('Stubborn')), 'off there now')
 })
+
+test('cloud: two syncs at once send a new note up once, not twice', async () => {
+  write('stickies/twice.md', 'Twice\n\nonly once\n')
+  const board = [node('tw1', 'note', 'stickies/twice.md')]
+  await Promise.all([cloud.sync(cfg, board), cloud.sync(cfg, board)])
+  assert.equal(there().notes.filter(n => n.text.startsWith('Twice')).length, 1)
+})
+
+test('cloud: a round that fails half way still remembers what went up (no duplicate next round)', async () => {
+  write('stickies/half-a.md', 'HalfA\n')
+  write('stickies/half-b.md', 'HalfB\n')
+  const board = [node('ha', 'note', 'stickies/half-a.md'), node('hb', 'note', 'stickies/half-b.md')]
+  let saves = 0
+  const dying = async req => {
+    if (req.op === 'save') {
+      saves++
+      if (saves === 2) throw new Error('connection lost')
+    }
+    return cloud.standinGate(req)
+  }
+  await assert.rejects(cloud.sync(cfg, board, { gate: dying }), /connection lost/)
+  await cloud.sync(cfg, board)
+  const on = there().notes
+  assert.equal(on.filter(n => n.text.startsWith('HalfA')).length, 1, 'A went up once')
+  assert.equal(on.filter(n => n.text.startsWith('HalfB')).length, 1, 'B went up once')
+})
+
+test('cloud: what comes down never overwrites a note edited here while the round waited', async () => {
+  write('stickies/race.md', 'Race\n\nbase\n')
+  write('stickies/race-other.md', 'Other\n')
+  const a = node('ra', 'note', 'stickies/race.md')
+  await cloud.sync(cfg, [a])
+  const id = there().notes.find(n => n.text.startsWith('Race')).id
+  const cur = there().notes.find(n => n.id === id)
+  cloud.standinGate({ op: 'save', items: [{ kind: 'note', id, rev: cur.rev, text: 'Race\n\ntheirs\n' }] })
+  let edited = false
+  // the file is edited here while another card is being sent
+  const racing = async req => {
+    if (req.op === 'save' && !edited) {
+      edited = true
+      write('stickies/race.md', 'Race\n\nours, typed meanwhile\n')
+      const later = new Date(Date.now() + 5000)
+      fs.utimesSync(path.join(notes, 'stickies/race.md'), later, later)
+    }
+    return cloud.standinGate(req)
+  }
+  await cloud.sync(cfg, [a, node('rb', 'note', 'stickies/race-other.md')], { gate: racing })
+  assert.equal(read('stickies/race.md'), 'Race\n\nours, typed meanwhile\n', 'the edit made here stays')
+  // the next round sees both sides changed: theirs in the file, ours kept as a copy
+  const r = await cloud.sync(cfg, [a, node('rb', 'note', 'stickies/race-other.md')])
+  assert.equal(r.conflicts.length, 1)
+  assert.equal(read('stickies/race.md'), 'Race\n\ntheirs\n')
+  assert.equal(read(r.cards.find(c => c.cloud === r.conflicts[0].copy).ref), 'Race\n\nours, typed meanwhile\n')
+})

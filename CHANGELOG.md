@@ -2,6 +2,26 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 1 December 2026 (version 0.2.48)
+
+**Improved**
+- Two Cockpit windows (or a page left open from before) no longer save over each other: each save says which version it started from, and a window that's behind merges its own changes into the newer board, card by card, and says "both kept". A change still waiting to save is sent when the window closes or reloads for an update, and a save that fails is tried again.
+- The day's backup of the board is taken before the first save of the day, so it holds the board as it was.
+- A note that changed elsewhere while you typed keeps your typing when you close it, archive it or go to another page: the lines you typed are added at its end. A table merges your cells with an agent's instead of reloading over them.
+- Agent changes run one at a time, and the Allow button can't be knocked off by another message, an Undo or opening something: it comes back until it's answered. When an agent gives up or its chat is stopped, its pending change and its Allow go away.
+- Stop in the chat works while Claude is still starting, and reaches a change it has already asked the board for.
+- Undo: a toast's Undo takes back its own change (or says more has changed since), a removed space comes back with Undo, Undo waits while you drag, and Undo never shows hidden contents or reshares a card.
+- An answer or an approval goes to the chat that asked, not to every chat listening. A Do it or Don't given while that chat wasn't listening waits for it (an answer stays on the Questions list, as before).
+
+**Fixed**
+- In Focus, switching, making, removing or moving to a space is refused (agents are told to bring everything back first), and tucking a section holding a card in focus ends Focus. Undo after Focus no longer leaves cards folded in the side column.
+- A space an agent makes is shared with agents, so it can see it.
+- The cloud space: two syncs at once no longer upload a note twice, a sync that fails part-way no longer brings cards back doubled, a card you're moving keeps its place, and edits made during a sync are kept.
+- Updating no longer gets stuck on "installing" when the installer fails, and the page follows the new version even if Settings was closed.
+- The orb: a pending Allow shows when the orb is open, an answer always fades, and your current chat isn't replaced by one from another window.
+- Renaming in Pinned, Later, spaces and snippets: Esc cancels and Enter saves once. A shape's or Later note's text no longer reverts an agent's edit; the picture editor starts clean each time.
+- A command run can't start twice or repeat its output; the journal sync no longer forgets a note that was missing once; switching spaces quickly shows the right view, and Z/Esc never glides to a place in another space.
+
 ## 1 December 2026 (version 0.2.47)
 
 **New**

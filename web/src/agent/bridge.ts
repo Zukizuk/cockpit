@@ -75,6 +75,9 @@ let allowed = new Map<string, number>()
 
 /** The last Allow nobody pressed: whether Cockpit's window was out of sight while it waited (for what Claude is told). */
 let unanswered: { away: boolean; refused?: boolean } | null = null
+/** The act running now (one at a time), and the calls the agent gave up on while they ran. */
+let current: Call | null = null
+const cancelled = new Set<string>()
 
 /**
  * Edge freezes a page whose window has been in the background a while (sleeping tabs, efficiency mode): it runs
@@ -103,6 +106,8 @@ export function startAgentBridge(asker: Ask) {
   started = true
   stayUnfrozen()
   const ask = async (text: string, button?: string): Promise<boolean> => {
+    // (the agent gave up on this call, or its chat was stopped: nothing more is asked or done for it)
+    if (current && cancelled.has(current.id)) return false
     const away = document.hidden
     const said = await asker(text, button)
     if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
@@ -117,6 +122,7 @@ export function startAgentBridge(asker: Ask) {
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'
   const agent = createAgent({
     allow: ({ component, action, args, label }) => {
+      if (current && cancelled.has(current.id)) return false
       if (!WHERE[component]) return false
       const what = needsAllow(component, action, args, label)
       if (!what) return true
@@ -234,21 +240,55 @@ export function startAgentBridge(asker: Ask) {
   addEventListener('focus', here)
   document.addEventListener('visibilitychange', here)
 
+  // Calls from several agents (two chats) can come at once. What the board shows an agent (its access) is one setting
+  // for the whole page, and an act's Allow belongs to the act running, so: a call runs alongside others only when they
+  // see the board the same way, and one act at a time. The rest wait their turn, in order.
+  const accessOf = (c: Call) => (c.access === 'all' || c.access === 'off' ? c.access : 'shared')
+  const running: Call[] = []
+  const waiting: Call[] = []
+  const canStart = (c: Call) => running.every(r => accessOf(r) === accessOf(c)) && !(c.tool === 'act' && running.some(r => r.tool === 'act'))
+  const next = () => {
+    for (let i = 0; i < waiting.length; i++) {
+      const c = waiting[i]
+      if (!canStart(c)) continue
+      waiting.splice(i--, 1)
+      running.push(c)
+      // the board says an agent is at work (agent/presence.tsx), until the last answer has gone back
+      if (running.length === 1) emit('agent-busy', { on: true, tool: c.tool, agent: c.agent || '' })
+      // minimised or behind other windows: the call keeps its pace all the same (agent/awake.ts)
+      void awake(() => answer(c)).finally(() => {
+        cancelled.delete(c.id)
+        running.splice(running.indexOf(c), 1)
+        if (!running.length) emit('agent-busy', { on: false })
+        next()
+      })
+    }
+  }
+  // A call the agent gave up on (it timed out, or its chat was stopped): dropped if it hasn't run yet; if it's running,
+  // its Allow (if one is up) is taken back and none of its later steps run.
+  onEvent('agent-call-cancel', (d: { id?: string }) => {
+    const id = String(d?.id ?? '')
+    const i = waiting.findIndex(w => w.id === id)
+    if (i >= 0) return void waiting.splice(i, 1)
+    if (!running.some(r => r.id === id)) return
+    cancelled.add(id)
+    if (current?.id === id) dispatchEvent(new CustomEvent('cockpit:agent-ask-cancel'))
+  })
   onEvent('agent-call', (c: Call) => {
     if (!me || c.client !== me) return
-    // minimised or behind other windows: the call keeps its pace all the same (agent/awake.ts)
-    void awake(() => answer(c))
+    // (one the page already has, sent again, runs once)
+    if (running.some(r => r.id === c.id) || waiting.some(w => w.id === c.id)) return
+    waiting.push(c)
+    next()
   })
   const answer = async (c: Call) => {
     let output: unknown
     // for the log (Settings > Agents): what it asked, and the cards it could see then (titles only)
     let what = ''
     let saw: string[] = []
-    // the board says an agent is at work (agent/presence.tsx), until the answer has gone back
-    emit('agent-busy', { on: true, tool: c.tool, agent: c.agent || '' })
     try {
       // the board shows this agent only what its access allows (agent/view.ts)
-      await setAgentAccess(c.access === 'all' || c.access === 'off' ? c.access : 'shared', c.agent || '')
+      await setAgentAccess(accessOf(c), c.agent || '')
       saw = agentView().titles
       if (c.tool === 'query') what = `looked for "${String((c.input as { text?: unknown })?.text ?? '').slice(0, 80)}"`
       if (c.tool === 'act') {
@@ -264,17 +304,18 @@ export function startAgentBridge(asker: Ask) {
       }
       else if (c.tool === 'act') {
         const steps = (c.input as { steps?: { ref?: unknown; action?: unknown; args?: unknown[] }[] })?.steps
+        current = c
         unanswered = null
         if (Array.isArray(steps) && !(await askAllAtOnce(steps))) output = { ok: false, error: { message: `The user did not allow these changes, so none of the steps ran. ${noAllow()}` }, steps: [] }
         else output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0]))), steps)
         allowed = new Map()
+        current = null
       }
       else if (c.tool === 'query') output = onPage(await agent.query((c.input || {}) as Parameters<typeof agent.query>[0]))
       else output = { error: `No tool ${c.tool}` }
     } catch (e: any) {
       output = { error: e?.message || String(e) }
     }
-    emit('agent-busy', { on: false })
     post('/api/agent/result', { id: c.id, output, what, saw }).catch(() => {})
   }
 }

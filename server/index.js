@@ -161,13 +161,13 @@ function savePasted({ data, type }) {
 // goes to one open window (the one used last), which runs it with UI SDK's bridge and posts the result back.
 let nextClient = 0
 let agentWindow = null // the window that answers board tools
-const agentCalls = new Map() // id -> { resolve, timer }
+// One record per call, so every way it can end cleans up the same: { resolve, reject, timer, target (the window asked), name, tool, what }
+const agentCalls = new Map()
 const AGENT_TOOLS = new Set(['snapshot', 'act', 'query'])
 function windowForAgent() {
   if (agentWindow && clients.has(agentWindow)) return agentWindow
   return [...clients].at(-1) || null
 }
-const agentCallInfo = new Map() // id -> { agent, tool } (for the log, when the window answers)
 // A call the agent stopped waiting for (it timed out here, or the agent's side gave up first) can still be done by the
 // window a while later. Then the agent hears it on its next call, so it doesn't do the same thing twice.
 const lateCalls = new Map() // id -> { label, what }
@@ -177,6 +177,24 @@ function callWords(tool, input) {
   if (tool !== 'act') return tool
   const steps = Array.isArray(input?.steps) ? input.steps : []
   return steps.slice(0, 4).map(s => `${String(s?.action ?? '')} on ${String(s?.ref ?? '')}`).join(', ') || 'act'
+}
+/**
+ * Ends a pending call, whichever way it ends. late: the window may still do it, so the agent is told later if it did.
+ * reason: an error for the agent (it waits no more). A call that ends without the window's answer tells the window
+ * (agent-call-cancel), so it drops the call if it hasn't run it yet, or takes back an Allow still waiting.
+ */
+function endCall(id, { late = false, reason = null, cancel = false } = {}) {
+  const c = agentCalls.get(id)
+  if (!c) return
+  agentCalls.delete(id)
+  clearTimeout(c.timer)
+  if (late) markLate(id, c.name, c.what)
+  if (cancel && clients.has(c.target)) {
+    try {
+      c.target.write(`event: agent-call-cancel\ndata: ${JSON.stringify({ id, client: c.target.cockpitClient })}\n\n`)
+    } catch {}
+  }
+  if (reason) c.reject(reason)
 }
 function markLate(id, label, what) {
   lateCalls.set(id, { label, what })
@@ -206,6 +224,52 @@ function answerWaiter(w, payload) {
   } catch {}
   sayListening()
 }
+// A ping nobody was there to take (the listener ends after each one and has to start again) waits a while for the next
+// listener: { payload, label (whose it is; '' for anyone), at }
+const pingQueue = []
+const QUEUE_MAX = 20
+const QUEUE_FOR = 10 * 60_000
+const prunePings = (now = Date.now()) => {
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > QUEUE_FOR) pingQueue.splice(i, 1)
+}
+// (a listener that doesn't say which chat it is, an older one or another app's, hears everything, as it always did)
+const isFor = (w, label) => !label || !w.from || w.label === label || w.from === label
+/** Sends a ping to the listeners it is for (all of them when it isn't addressed); with none listening it waits for the next. Answers who was told now. */
+function sendPing(payload, label = '', { queue = true } = {}) {
+  const mine = [...pingWaiters].filter(w => isFor(w, label))
+  // (an addressed one whose agent isn't listening is not handed to another agent: it waits for its own)
+  if (!mine.length) {
+    if (!queue) return []
+    prunePings()
+    pingQueue.push({ payload, label, at: Date.now() })
+    if (pingQueue.length > QUEUE_MAX) pingQueue.shift()
+    return []
+  }
+  for (const w of mine) answerWaiter(w, payload)
+  return mine.map(w => w.label)
+}
+/** What waited for this listener, if anything: the oldest that is for it. */
+function takeQueued(w) {
+  prunePings()
+  // (one addressed to a chat waits for that chat by name: never handed to a listener that doesn't say which it is)
+  const i = pingQueue.findIndex(q => !q.label || w.label === q.label || w.from === q.label)
+  return i < 0 ? null : pingQueue.splice(i, 1)[0].payload
+}
+// Who asked a question or left a plan: the window asks it on the agent's behalf a moment later, so the call that told
+// the window to ask is remembered, and the question takes its agent's name (askerOf), so the answer goes to that agent.
+const askers = [] // { kind: 'question' | 'proposal', label, at }
+const ASKER_FOR = 2 * 60_000
+function rememberAsker(action, label) {
+  const kind = action === 'ask' ? 'question' : action === 'propose' ? 'proposal' : ''
+  if (!kind) return
+  askers.push({ kind, label, at: Date.now() })
+  if (askers.length > 20) askers.shift()
+}
+function askerOf(kind) {
+  const now = Date.now()
+  const i = askers.findIndex(a => a.kind === kind && now - a.at < ASKER_FOR)
+  return i < 0 ? '' : askers.splice(i, 1)[0].label
+}
 function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}) {
   if (!AGENT_TOOLS.has(tool)) throw new UserError(`No board tool ${tool}`)
   const who = AGENTS.includes(agent) ? agent : 'other'
@@ -223,27 +287,28 @@ function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}
   const wait = tool === 'act' ? 90_000 : 10_000
   const what = callWords(tool, input)
   return new Promise((resolve, reject) => {
-    // the agent's side gave up before the window answered (its connection closed): the answer may still come
+    // the agent's side gave up before the window answered (its connection closed, a chat's Stop): the answer may still
+    // come, unless the window is told to drop it
     res?.on('close', () => {
-      if (res.writableEnded || !agentCalls.has(id)) return
-      clearTimeout(agentCalls.get(id).timer)
-      agentCalls.delete(id)
-      markLate(id, name, what)
-      reject(new UserError('The agent stopped waiting.'))
+      if (res.writableEnded) return
+      endCall(id, { late: true, cancel: true, reason: new UserError('The agent stopped waiting.') })
     })
-    const timer = setTimeout(() => {
-      agentCalls.delete(id)
-      markLate(id, name, what)
-      reject(
-        new UserError(
-          tool === 'act'
-            ? "Cockpit didn't answer in time. The change may still have gone through: look (snapshot or read) before trying again, so nothing is done twice."
-            : "Cockpit didn't answer in time. Is its window open?",
-        ),
-      )
-    }, wait)
-    agentCalls.set(id, { resolve: out => resolve(withLateNews(name, out)), timer })
-    agentCallInfo.set(id, { agent: name, tool })
+    const timer = setTimeout(
+      () =>
+        endCall(id, {
+          late: true,
+          cancel: true,
+          reason: new UserError(
+            tool === 'act'
+              ? "Cockpit didn't answer in time. The change may still have gone through: look (snapshot or read) before trying again, so nothing is done twice."
+              : "Cockpit didn't answer in time. Is its window open?",
+          ),
+        }),
+      wait,
+    )
+    agentCalls.set(id, { resolve: out => resolve(withLateNews(name, out)), reject, timer, target, name, tool, what })
+    // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
+    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name)
     target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name })}\n\n`)
   })
 }
@@ -547,7 +612,14 @@ async function api(req, res, url) {
     clients.add(res)
     res.write(`event: hello\ndata: ${JSON.stringify({ client: res.cockpitClient })}\n\n`)
     flushPending(res)
-    req.on('close', () => clients.delete(res))
+    req.on('close', () => {
+      clients.delete(res)
+      if (agentWindow === res) agentWindow = null
+      // calls waiting on this window won't be answered: said at once, not after their whole wait
+      for (const [id, c] of [...agentCalls]) {
+        if (c.target === res) endCall(id, { reason: new UserError("Cockpit's window closed before it answered. Nothing may have changed: look again (snapshot or read) before trying again.") })
+      }
+    })
     return
   }
 
@@ -559,7 +631,10 @@ async function api(req, res, url) {
   // as its background command ends. Every 4 minutes it answers "again" and the script asks once more (a fetch gives
   // up on an answer after 5).
   if (area === 'agent' && a === 'wait' && method === 'GET') {
-    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), since: Date.now() }
+    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), since: Date.now() }
+    // something sent in the gap since this agent's last listener ended: it gets that now
+    const waiting = takeQueued(w)
+    if (waiting) return json(res, 200, waiting)
     w.timer = setTimeout(() => answerWaiter(w, { again: true }), 4 * 60_000)
     pingWaiters.add(w)
     sayListening()
@@ -580,6 +655,8 @@ async function api(req, res, url) {
       const c = agentCalls.get(String(body.id || ''))
       // a call the agent had stopped waiting for: it hears that it went through on its next call
       const late = !c && lateCalls.get(String(body.id || ''))
+      // an id that is neither pending nor a late one isn't ours: ignored
+      if (!c && !late) return json(res, 200, { ok: true })
       if (late) {
         lateCalls.delete(String(body.id))
         const failed = body.output && typeof body.output === 'object' && (body.output.ok === false || body.output.error)
@@ -589,17 +666,12 @@ async function api(req, res, url) {
           finishedLate.set(late.label, list.slice(-5))
         }
       }
-      const info = agentCallInfo.get(String(body.id || ''))
-      agentCallInfo.delete(String(body.id || ''))
       // the log: what it asked, and the cards it could see or used (titles only)
-      if (c && info) {
-        try {
-          logAgentCall({ agent: info.agent, tool: info.tool, what: body.what, saw: body.saw })
-        } catch {}
-      }
       if (c) {
-        clearTimeout(c.timer)
-        agentCalls.delete(String(body.id))
+        try {
+          logAgentCall({ agent: c.name, tool: c.tool, what: body.what, saw: body.saw })
+        } catch {}
+        endCall(String(body.id))
         c.resolve(body.output ?? null)
       }
       return json(res, 200, { ok: true })
@@ -626,9 +698,8 @@ async function api(req, res, url) {
     if (a === 'ping') {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
-      const sent = [...pingWaiters].map(w => w.label)
-      for (const w of [...pingWaiters]) answerWaiter(w, { ping })
-      logAgentCall({ agent: 'You', tool: 'ping', what: `told ${sent.join(', ') || 'no one'}: ${ping.text.slice(0, 80)}` })
+      const sent = sendPing({ ping })
+      logAgentCall({ agent: 'You', tool: 'ping', what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
       return json(res, 200, { told: sent })
     }
   }
@@ -892,7 +963,10 @@ async function api(req, res, url) {
       telemetry.count('app.open')
       return json(res, 200, hasBoard() ? readBoard() : welcomeBoard(cfg))
     }
-    if (method === 'PUT') return json(res, 200, saveBoard(await readBody(req)))
+    if (method === 'PUT') {
+      const r = saveBoard(await readBody(req))
+      return r.conflict ? json(res, 409, { error: 'The board was changed in another window', board: r.board }) : json(res, 200, r)
+    }
   }
 
   if (area === 'open' && method === 'POST') {
@@ -1001,7 +1075,7 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, questions.listQuestions())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space })
+      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: body.label || askerOf(body.kind === 'proposal' ? 'proposal' : 'question') })
       broadcast('questions', { id: q.id })
       return json(res, 200, q)
     }
@@ -1020,18 +1094,21 @@ async function api(req, res, url) {
           ...(q.about ? { about: q.about } : {}),
           approval: { id: q.id, plan: q.question, answer: yes ? 'do it' : "don't" },
         }
-        const sent = [...pingWaiters].map(w => w.label)
-        for (const w of [...pingWaiters]) answerWaiter(w, { ping })
-        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${sent.join(', ') || 'no one listening'}` })
-      } else if (q.answeredAt && pingWaiters.size) {
+        // to the agent that proposed it (all listeners only when that isn't known)
+        const sent = sendPing({ ping }, q.label || '')
+        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${sent.join(', ') || 'no one listening (waits for them)'}` })
+      } else if (q.answeredAt) {
         // an answer goes straight to the chats listening too (no Tell Claude needed); one that isn't reads it when it looks
         const ping = { text: `On the board, the user answered your question "${q.question}": ${q.answer}`, at: new Date().toISOString(), ...(q.about ? { about: q.about } : {}), answer: { id: q.id, question: q.question, answer: q.answer } }
-        const sent = [...pingWaiters].map(w => w.label)
-        for (const w of [...pingWaiters]) answerWaiter(w, { ping })
-        logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
-        const told = questions.markTold(q.id, [...new Set(sent)].join(', '))
-        broadcast('questions', { id: a })
-        return json(res, 200, told ?? q)
+        // (not kept for later: the answer stays on the Questions list, where the agent reads it)
+        const sent = sendPing({ ping }, q.label || '', { queue: false })
+        if (sent.length) logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
+        // told only when a listener actually took it
+        if (sent.length) {
+          const told = questions.markTold(q.id, [...new Set(sent)].join(', '))
+          broadcast('questions', { id: a })
+          return json(res, 200, told ?? q)
+        }
       }
       return json(res, 200, q)
     }

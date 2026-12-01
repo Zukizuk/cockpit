@@ -8,7 +8,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
-import { get, openOutside, post, put, type TableData } from '../api'
+import { ApiError, get, openOutside, post, put, type TableData } from '../api'
+import { mergeCells } from '../boardMerge'
 import { useBoard, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
@@ -140,6 +141,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const rowsRef = useRef<string[][]>([])
   const metaRef = useRef<TableMeta>(emptyMeta())
   const mtime = useRef(0)
+  const baseRows = useRef<string[][]>([]) // the rows as last read or saved: what a merge compares against
   const dirty = useRef(false)
   const metaDirty = useRef(false)
   const timer = useRef<number>(0)
@@ -157,6 +159,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       const r = await get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
       mtime.current = r.mtime
       rowsRef.current = r.rows
+      baseRows.current = r.rows
       metaRef.current = r.meta ?? emptyMeta()
       dirty.current = false
       metaDirty.current = false
@@ -172,20 +175,53 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   // F2 on the board, with this card selected
   useEffect(() => onEvent('note-rename', (d: { id?: string }) => d.id === id && setNaming(true)), [id])
 
-  const save = useCallback(async () => {
+  // Saving: one save at a time (each from the time the last one gave back). Changed elsewhere meanwhile (an agent, or
+  // another window): what was typed here is merged into that cell by cell and saved again, never thrown away; a save
+  // that fails is tried again, the typing kept.
+  const saving = useRef<Promise<void> | null>(null)
+  const save = useCallback(async (): Promise<void> => {
     window.clearTimeout(timer.current)
+    if (saving.current) await saving.current
     if (!dirty.current && !metaDirty.current) return
     const withMeta = metaDirty.current
+    const rows = rowsRef.current
     dirty.current = false
     metaDirty.current = false
-    try {
-      const r = await put<{ mtime: number }>('/api/tables', { path: data.ref, rows: rowsRef.current, baseMtime: mtime.current, ...(withMeta ? { meta: metaRef.current } : {}) })
-      mtime.current = r.mtime
-    } catch (e: any) {
-      board.toast(e.message)
-      load()
-    }
-  }, [data.ref, board, load])
+    const run = (async () => {
+      try {
+        const r = await put<{ mtime: number }>('/api/tables', { path: data.ref, rows, baseMtime: mtime.current, ...(withMeta ? { meta: metaRef.current } : {}) })
+        mtime.current = r.mtime
+        baseRows.current = rows
+      } catch (e: any) {
+        if (withMeta) metaDirty.current = true
+        if (e instanceof ApiError && e.status === 409) {
+          try {
+            const theirs = await get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
+            const merged = even(mergeCells(baseRows.current, rowsRef.current, theirs.rows))
+            mtime.current = theirs.mtime
+            baseRows.current = theirs.rows
+            rowsRef.current = merged
+            dirty.current = true
+            setT(x => (x ? { ...x, rows: merged } : x))
+            board.toast('This table was changed elsewhere too: both kept')
+          } catch (e2: any) {
+            dirty.current = true
+            board.toast(e2.message)
+          }
+        } else {
+          dirty.current = true
+          board.toast(`${e.message}. Trying again`)
+        }
+        window.clearTimeout(timer.current)
+        timer.current = window.setTimeout(() => void saveRef.current(), e instanceof ApiError && e.status === 409 ? 50 : 3000)
+      }
+    })()
+    saving.current = run
+    await run
+    saving.current = null
+  }, [data.ref, board])
+  const saveRef = useRef(save)
+  saveRef.current = save
 
   // written elsewhere (Claude, or Cockpit in another window): read it again, unless this is our own save
   useEffect(
@@ -198,9 +234,11 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
         }
         get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
           .then(r => {
-            if (Math.abs(r.mtime - mtime.current) <= 1 || dirty.current || metaDirty.current) return
+            // (typing waiting to be saved: its save finds the change and merges it)
+            if (Math.abs(r.mtime - mtime.current) <= 1 || dirty.current || metaDirty.current || saving.current) return
             mtime.current = r.mtime
             rowsRef.current = r.rows
+            baseRows.current = r.rows
             metaRef.current = r.meta ?? emptyMeta()
             setT(r)
           })
@@ -210,13 +248,13 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   )
   // anything typed is saved when the card is left, or the page goes
   useEffect(() => {
-    const flush = () => void save()
+    const flush = () => void saveRef.current()
     addEventListener('beforeunload', flush)
     return () => {
       removeEventListener('beforeunload', flush)
       flush()
     }
-  }, [save])
+  }, [data.ref])
 
   const change = (rows: string[][], meta?: TableMeta) => {
     rowsRef.current = even(rows)

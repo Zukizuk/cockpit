@@ -380,7 +380,12 @@ export function DrawTools() {
     return () => clearTimeout(t)
   }, [offer])
   useEffect(() => {
-    if (!board.drawing) setOffer(null)
+    if (board.drawing) return
+    setOffer(null)
+    // (left mid-stroke, by Esc or Done: the half-drawn stroke goes, never left to show up the next time)
+    draftRef.current = null
+    setDraft(null)
+    rubbing.current = false
   }, [board.drawing])
   if (!board.drawing) return null
 

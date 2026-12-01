@@ -116,8 +116,14 @@ function InlineRun({ group, item, index, onClose }: { group: OutputGroup; item: 
   const [error, setError] = useState('')
   const offset = useRef(0)
   const pre = useRef<HTMLPreElement>(null)
+  // started once per row: the outputs reload hands this a new object for the same row, and that must not run it again
+  const startedFor = useRef('')
+  const rowRef = refOf(item, index)
   useEffect(() => {
-    post<RunView>('/api/run', { group: group.id, index: refOf(item, index) }).then(
+    const key = `${group.id}:${rowRef}`
+    if (startedFor.current === key) return
+    startedFor.current = key
+    post<RunView>('/api/run', { group: group.id, index: rowRef }).then(
       v => {
         offset.current = v.offset
         setOut(v.out)
@@ -125,17 +131,27 @@ function InlineRun({ group, item, index, onClose }: { group: OutputGroup; item: 
       },
       e => setError(e.message),
     )
-  }, [group.id, item, index])
+  }, [group.id, rowRef])
+  // the next poll waits for the last answer (a slow one never has two in flight, which would repeat output)
   useEffect(() => {
     if (!run || run.status !== 'running') return
-    const t = setInterval(async () => {
+    let live = true
+    let t: ReturnType<typeof setTimeout>
+    const poll = async () => {
       const v = await get<RunView>(`/api/run/${run.id}?from=${offset.current}`).catch(() => null)
-      if (!v) return
-      offset.current = v.offset
-      if (v.out) setOut(o => o + v.out)
-      if (v.status !== 'running') setRun(v)
-    }, 250)
-    return () => clearInterval(t)
+      if (!live) return
+      if (v) {
+        offset.current = v.offset
+        if (v.out) setOut(o => o + v.out)
+        if (v.status !== 'running') return setRun(v)
+      }
+      t = setTimeout(poll, 250)
+    }
+    t = setTimeout(poll, 250)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [run])
   useEffect(() => {
     if (pre.current) pre.current.scrollTop = pre.current.scrollHeight

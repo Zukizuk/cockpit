@@ -41,6 +41,7 @@ import { placeOf } from '../components/Viewer'
 import { cn } from '@/lib/utils'
 import { fileManager } from '../platform'
 import { KeyCaps } from '../components/KeyCaps'
+import { useCommitOnce } from '../lib/useCommitOnce'
 
 function iconOf(p: Pin): LucideIcon {
   if (p.kind === 'link') return Globe
@@ -143,16 +144,23 @@ function QuickRow({ thing, icon: Icon, title, detail, faded, n, onOpen, actions 
 function PinRow({ p, n }: { p: Pin; n?: number }) {
   const board = useBoard()
   const [editing, setEditing] = useState<'' | 'title' | 'group'>('')
+  const once = useCommitOnce()
+  const edit = (field: 'title' | 'group') => {
+    once.begin()
+    setEditing(field)
+  }
   const Icon = iconOf(p)
   const save = (patch: Partial<Pin>) => post(`/api/pinned/${p.id}`, patch).catch((e: Error) => board.toast(e.message))
 
   if (editing) {
     const field = editing
     const initial = field === 'title' ? p.title : p.group
-    const done = (v: string) => {
-      if (v.trim() !== initial) save({ [field]: v })
-      setEditing('')
-    }
+    // Enter and the blur after it are one save; Escape saves nothing
+    const done = (v: string) =>
+      once.commit(() => {
+        if (v.trim() !== initial) save({ [field]: v })
+        setEditing('')
+      })
     return (
       <div className="out-row">
         <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
@@ -168,6 +176,7 @@ function PinRow({ p, n }: { p: Pin; n?: number }) {
             if (ev.key === 'Enter') done(ev.currentTarget.value)
             else if (ev.key === 'Escape') {
               ev.stopPropagation()
+              once.cancel()
               setEditing('')
             }
           }}
@@ -183,8 +192,8 @@ function PinRow({ p, n }: { p: Pin; n?: number }) {
     ...(p.viewable ? [{ label: p.kind === 'note' ? 'Open in Cockpit' : 'Read in Cockpit', icon: BookOpen, run: () => board.readPin(p), primary: true }] : []),
     ...(p.kind === 'file' || p.kind === 'folder' ? [{ label: `Show in ${fileManager}`, icon: FolderOpen, run: () => board.openPin(p, 'reveal') }] : []),
     { label: 'Put on the board', icon: LayoutGrid, run: () => board.putOnBoard(p) },
-    { label: 'Rename', icon: Pencil, run: () => setEditing('title'), gap: true },
-    { label: 'Move to a group', icon: FolderInput, run: () => setEditing('group') },
+    { label: 'Rename', icon: Pencil, run: () => edit('title'), gap: true },
+    { label: 'Move to a group', icon: FolderInput, run: () => edit('group') },
     { label: 'Unpin', icon: PinOff, run: () => post(`/api/pinned/${p.id}/remove`).catch((e: Error) => board.toast(e.message)), danger: true, gap: true },
   ]
   return (

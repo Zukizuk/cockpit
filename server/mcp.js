@@ -267,11 +267,11 @@ function health(timeout = 800) {
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 /** A POST to Cockpit's own API, as Cockpit itself would send it. */
-function postJson(p, body) {
+function postJson(p, body, signal) {
   const data = JSON.stringify(body)
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: HOST, port: PORT, path: p, method: 'POST', timeout: 120_000, headers: { host: `${HOST}:${PORT}`, 'content-type': 'application/json', 'x-cockpit': '1', 'content-length': Buffer.byteLength(data) } },
+      { host: HOST, port: PORT, path: p, method: 'POST', timeout: 120_000, signal, headers: { host: `${HOST}:${PORT}`, 'content-type': 'application/json', 'x-cockpit': '1', 'content-length': Buffer.byteLength(data) } },
       res => {
         let s = ''
         res.setEncoding('utf8')
@@ -291,22 +291,38 @@ function postJson(p, body) {
   })
 }
 
+/** Set once this process has started the server and it hasn't answered yet: "starting", not "isn't running". */
+let starting = null
+const STARTING_FOR = 20_000
+export const isStarting = () => !!starting && Date.now() - starting.at < STARTING_FOR
+
 /** Starts the app server in the background when it isn't answering. */
 export async function ensureServer() {
   if (await health()) return true
   if (process.env.COCKPIT_NO_AUTOSTART) return false
-  try {
-    const child = spawn(process.execPath, [path.join(here, 'index.js')], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env })
-    child.on('error', () => {})
-    child.unref()
-  } catch {
-    return false
+  // one start at a time in this process (calls that come meanwhile wait for the same one); a second copy started by
+  // another MCP process at the same moment exits at once, finding the port taken
+  if (!starting || Date.now() - starting.at >= STARTING_FOR) {
+    starting = { at: Date.now(), done: null }
+    starting.done = (async () => {
+      try {
+        const child = spawn(process.execPath, [path.join(here, 'index.js')], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env })
+        child.on('error', () => {})
+        child.unref()
+      } catch {
+        return false
+      }
+      // a cold start (antivirus scanning Node, a slow disk) can take several seconds
+      for (let i = 0; i < 40; i++) {
+        await sleep(250)
+        if (await health(500)) return true
+      }
+      return false
+    })()
   }
-  for (let i = 0; i < 15; i++) {
-    await sleep(200)
-    if (await health(500)) return true
-  }
-  return false
+  const up = await starting.done
+  if (up) starting = null
+  return up
 }
 
 // the agent this server was started by, as it named itself when it connected (Codex, Gemini, Cursor…)
@@ -371,7 +387,7 @@ export function picturesRead(output) {
   return out
 }
 
-export async function callTool(name, args = {}) {
+export async function callTool(name, args = {}, signal) {
   try {
     if (name === 'show' || name === 'snippet') telemetry.count(`mcp.${name}`)
   } catch {}
@@ -384,7 +400,7 @@ export async function callTool(name, args = {}) {
         content: [{
           type: 'text',
           text: `Left in Cockpit's Snippets as "${s.title}"${s.secret ? ' (secret: hidden and encrypted)' : ''}, kept ${kept}.` +
-            (running ? '' : " Cockpit isn't running; it will be there when it starts.") +
+            (running ? '' : ` Cockpit ${isStarting() ? 'is starting' : "isn't running"}; it will be there when it starts.`) +
             (s.secret ? ' Do not repeat the secret in the chat.' : ''),
         }],
       }
@@ -394,11 +410,11 @@ export async function callTool(name, args = {}) {
   }
   if (name.startsWith('board_')) {
     try {
-      if (!(await ensureServer())) throw new Error("Cockpit isn't running.")
+      if (!(await ensureServer())) throw new Error(isStarting() ? 'Cockpit is still starting up. Try again in a few seconds.' : "Cockpit isn't running.")
       // a query written as a step ({ ref, action: "read" }) is what act does: it goes there
       if (name === 'board_query' && args?.action && args?.ref) name = 'board_act'
       if (name === 'board_act') args = actSteps(args)
-      const r = await postJson('/api/agent/call', { tool: name.slice(6), input: args, agent: process.env.CLAUDECODE ? 'claude-code' : 'other', label: fromLabel() })
+      const r = await postJson('/api/agent/call', { tool: name.slice(6), input: args, agent: process.env.CLAUDECODE ? 'claude-code' : 'other', label: fromLabel() }, signal)
       if (r.status !== 200) throw new Error(r.body?.error || `Cockpit answered ${r.status}`)
       return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }, ...picturesRead(r.body.output)] }
     } catch (e) {
@@ -424,7 +440,15 @@ export async function callTool(name, args = {}) {
   }
 }
 
+// the tool calls being answered, by request id: a client's Stop cancels one (notifications/cancelled)
+const inFlight = new Map()
+
 async function handle(msg) {
+  if (msg && msg.method === 'notifications/cancelled') {
+    // the call's request to Cockpit is closed, so Cockpit sees the agent stopped waiting and takes the change back from the window
+    inFlight.get(msg.params?.requestId)?.abort()
+    return
+  }
   if (!msg || typeof msg !== 'object' || msg.id === undefined || msg.id === null) return // notifications
   const { id, method, params } = msg
   try {
@@ -445,7 +469,18 @@ async function handle(msg) {
     }
     if (method === 'ping') return write({ jsonrpc: '2.0', id, result: {} })
     if (method === 'tools/list') return write({ jsonrpc: '2.0', id, result: { tools: TOOLS } })
-    if (method === 'tools/call') return write({ jsonrpc: '2.0', id, result: await callTool(params?.name, params?.arguments || {}) })
+    if (method === 'tools/call') {
+      const ac = new AbortController()
+      inFlight.set(id, ac)
+      try {
+        const result = await callTool(params?.name, params?.arguments || {}, ac.signal)
+        // a cancelled request gets no answer
+        if (ac.signal.aborted) return
+        return write({ jsonrpc: '2.0', id, result })
+      } finally {
+        inFlight.delete(id)
+      }
+    }
     if (method === 'resources/list') return write({ jsonrpc: '2.0', id, result: { resources: [] } })
     if (method === 'prompts/list') return write({ jsonrpc: '2.0', id, result: { prompts: [] } })
     write({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } })

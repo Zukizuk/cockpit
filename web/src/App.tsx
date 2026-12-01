@@ -27,6 +27,7 @@ import { PinnedSheet, QUICK_DRAG } from './views/PinnedSheet'
 import { FolderCard } from './cards/FolderCard'
 import { Reader } from './views/Reader'
 import { SettingsDialog } from './views/SettingsDialog'
+import { UpdateWatcher } from './views/UpdateWatcher'
 import { isPath, isUrl } from './views/paste'
 import { ago, emit, useData } from './lib'
 import { Button } from '@/components/ui/button'
@@ -93,6 +94,7 @@ export function App() {
           <PinnedSheet />
           <Reader />
           <SettingsDialog />
+          <UpdateWatcher />
           <KeysDialog />
           <FocusBar />
           <UsageAsk />
@@ -1296,7 +1298,7 @@ function UrlState() {
         if (url || text) setTimeout(() => board.saveLater({ url: url || undefined, text: url ? undefined : text, title: title || undefined }), 300)
       }
       // for checks: ?focus=<card id> focuses that card, ?tidy tidies
-      if (p.get('focus')) setTimeout(() => board.toggleFocus(p.get('focus') || undefined), 300)
+      if (p.get('focus')) setTimeout(() => board.enterFocus(p.get('focus') || undefined), 300)
       if (p.has('tidy')) setTimeout(() => board.tidy(), 300)
       if ((target.pathname !== '/' || target.search) && !p.has('static')) history.replaceState(null, '', '/')
     }

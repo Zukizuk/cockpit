@@ -43,11 +43,13 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const at = pages.indexOf(data.ref)
   const goTo = async (ref: string) => {
     try {
-      await note.save()
+      await note.settle()
       if (ref !== today) track('journal.past')
       board.retarget(id, ref === today ? await openToday() : ref)
+      return true
     } catch (e: any) {
       board.toast(e.message)
+      return false
     }
   }
   // a new day moves the card to the new page (only once the day has changed, so a past day you're reading stays put
@@ -58,9 +60,15 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
     let seen: string | null = null
     try {
       seen = localStorage.getItem(key)
-      localStorage.setItem(key, today)
     } catch {}
-    if (seen && seen !== today && data.ref !== today) goTo(today)
+    const keep = () => {
+      try {
+        localStorage.setItem(key, today)
+      } catch {}
+    }
+    // the new day is written down only once the card has moved: a roll that failed is tried again next time
+    if (seen && seen !== today && data.ref !== today) void goTo(today).then(ok => ok && keep())
+    else keep()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today, !!day])
   // F2 on the board, with this card selected
@@ -68,7 +76,7 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   // archived: saved first (what was just typed), then the file goes to .archive and the card off the board
   const archive = async (quiet = false) => {
     try {
-      await note.save()
+      await note.settle()
       await note.archive()
       board.removeCard(id, { quiet: true })
       if (!quiet) board.toast('Archived (kept in .archive)')

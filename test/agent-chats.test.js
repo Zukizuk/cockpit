@@ -184,3 +184,31 @@ test('messages from before chats named their agent are handed over under that ag
   assert.match(told, /User: what do you see\?\n\nCodex: two notes/)
   assert.equal(c.readChat(id).sessions.codex, 'old-codex', "the older chat's session is kept as Codex's")
 })
+
+test("a turn whose process is still closing after it said it's done: the next waits for it, and Stop reaches it", async () => {
+  let running = 0
+  let overlapped = false
+  let stoppedLate = false
+  c.setDriver('codex', async ({ text, signal, emit, done }) => {
+    running++
+    if (running > 1) overlapped = true
+    emit({ kind: 'text', text: `done: ${text}` })
+    done()
+    // the process takes a while to close after the turn is over (as Codex does)
+    await new Promise(r => {
+      const t = setTimeout(r, text === 'slow' ? 5000 : 300)
+      signal.addEventListener('abort', () => (clearTimeout(t), (stoppedLate = true), r()), { once: true })
+    })
+    running--
+  })
+  const chat = await c.startChat({ agent: 'codex', cwd: T, text: 'first' })
+  assert.ok(await until(() => c.readChat(chat.id).state === 'ready'), 'ready as soon as it said so')
+  await c.sendToChat(chat.id, { text: 'second' })
+  assert.ok(await until(() => c.readChat(chat.id).items.some(i => i.text === 'done: second')))
+  assert.equal(overlapped, false, 'never two on one conversation')
+  // a slow close: Stop ends it although the turn is over
+  await c.sendToChat(chat.id, { text: 'slow' })
+  assert.ok(await until(() => c.readChat(chat.id).items.some(i => i.text === 'done: slow')))
+  c.stopChat(chat.id)
+  assert.ok(await until(() => stoppedLate), 'stopped')
+})

@@ -118,9 +118,12 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
   const box = useRef<HTMLTextAreaElement>(null)
   // (closing the box blurs it too: the words are kept once, not twice, so one Undo takes them back)
   const closed = useRef(false)
+  // the words when editing began: only typing makes a write (an agent's change meanwhile isn't reverted by a bare blur)
+  const startText = useRef(shape.text)
   useEffect(() => {
     if (editing) {
       closed.current = false
+      startText.current = shape.text
       setDraft(shape.text)
       requestAnimationFrame(() => box.current?.focus())
     }
@@ -129,7 +132,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
     if (closed.current) return
     closed.current = true
     setEditing(false)
-    if (keep && draft !== shape.text) board.setShape(id, { text: draft })
+    if (keep && draft !== startText.current) board.setShape(id, { text: draft })
   }
   const w = width ?? 240
   const h = height ?? 120

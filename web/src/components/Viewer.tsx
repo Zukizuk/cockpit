@@ -459,6 +459,12 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   // until the page says hello (or its load ends), the frame says it's loading: a page waiting on the web looks blank
   const [loading, setLoading] = useState(true)
   useEffect(() => setLoading(true), [src])
+  // another page in the same frame starts clean: the last page's kept fields never go to this one
+  useEffect(() => {
+    saved.current = false
+    kept.current = state || {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
   useEffect(() => {
     if (!saved.current) kept.current = state || {}
   }, [state])

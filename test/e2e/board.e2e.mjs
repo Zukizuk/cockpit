@@ -2828,5 +2828,88 @@ test('a working card comes with its name and a line for a note to Claude; F2 ren
     return b && b.height < 80 && b.x < focusX
   }), 'folded, in the column left of the card in focus')
   await page.keyboard.press('Escape')
-  assert.ok(await until(async () => (await page.locator('.focus-bar').count()) === 0 && (await late.boundingBox()).height > 120), 'everything back, and it opened')
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.boundingBox()).height > 120), 'everything back, and it opened')
+})
+
+test('two windows: a save from a board another window has changed since is merged into it, never written over', async () => {
+  await clearSelection()
+  const two = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+  try {
+    await two.goto(base + '/')
+    await until(async () => (await two.locator('.react-flow__node').count()) >= 4, 15000)
+    await two.waitForTimeout(800)
+    // window one makes a sticky; window two, still on the board from before it, makes another
+    const before = new Set((await api('/api/board')).cards.map(c => c.id))
+    // (each window in front and clicked on empty board before its N, as a person would)
+    await page.bringToFront()
+    await page.mouse.click(EMPTY.x, EMPTY.y)
+    await page.keyboard.press('n')
+    const one = await until(async () => (await api('/api/board')).cards.find(c => c.type === 'note' && !before.has(c.id)), 10000)
+    assert.ok(one, "window one's sticky is saved")
+    await page.keyboard.press('Escape')
+    await two.bringToFront()
+    await two.mouse.click(EMPTY.x, EMPTY.y)
+    await two.keyboard.press('n')
+    const both = await until(async () => {
+      const cards = (await api('/api/board')).cards
+      const mine = cards.find(c => c.type === 'note' && !before.has(c.id) && c.id !== one.id)
+      return mine && cards.some(c => c.id === one.id) ? mine : null
+    }, 10000)
+    assert.ok(both, "both stickies are on the board: window two's save didn't write over window one's")
+    assert.ok(await until(async () => (await two.locator(`.react-flow__node[data-id="${one.id}"]`).count()) === 1), "and window two shows window one's")
+    await two.keyboard.press('Escape')
+  } finally {
+    await two.close()
+    await page.bringToFront()
+  }
+})
+
+test('a note changed elsewhere while you type: closing it keeps both (what you typed is added at its end)', async () => {
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Conflict test\n\nfirst line'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const c = await until(async () => {
+    for (const x of (await api('/api/board')).cards.filter(x => x.type === 'note' && x.ref.startsWith('stickies/'))) {
+      try {
+        if (fs.readFileSync(path.join(notesDir, x.ref), 'utf8').startsWith('Conflict test')) return x
+      } catch {}
+    }
+  })
+  assert.ok(c, 'the sticky')
+  const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+  await card.scrollIntoViewIfNeeded()
+  await card.locator('.cm-content').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('\nmine line')
+  // written elsewhere before that is saved (an agent, a sync)
+  fs.writeFileSync(path.join(notesDir, c.ref), 'Conflict test\n\nchanged elsewhere\n')
+  assert.ok(await until(async () => (await card.innerText()).includes('Changed elsewhere'), 8000), 'it says so')
+  // the card goes (taken off the board): nothing typed is lost, nothing elsewhere written over
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Backspace' : 'Delete')
+  assert.ok(await until(async () => !(await api('/api/board')).cards.some(x => x.id === c.id)), 'off the board')
+  const kept = await until(async () => {
+    const t = fs.readFileSync(path.join(notesDir, c.ref), 'utf8')
+    return t.includes('mine line') ? t : null
+  })
+  assert.ok(kept, 'what was typed is kept')
+  assert.match(kept, /changed elsewhere/, 'and the other version')
+})
+
+test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {
+  await clearSelection()
+  // (a card of its own, in the space shown)
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Focus guard test\n\nhere'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  await page.waitForTimeout(600)
+  const on = await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Focus guard test']] }] })
+  assert.notEqual(on.output?.ok, false, JSON.stringify(on).slice(0, 300))
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 1), 'in Focus')
+  const sw = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Not now'] }] })
+  assert.equal(sw.output?.ok, false, 'refused')
+  assert.match(JSON.stringify(sw.output), /bringBack\(\) first/)
+  assert.ok(!(await api('/api/board')).spaces.some(s => s.name === 'Not now'), 'no space made')
+  const back = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }, { ref: 'Board', action: 'bringBack' }] })
+  assert.notEqual(back.output?.ok, false, JSON.stringify(back).slice(0, 300))
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus')
 })

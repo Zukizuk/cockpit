@@ -7,16 +7,23 @@ import { get } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
+import { useCommitOnce } from '../lib/useCommitOnce'
 
 export function SpaceSwitcher() {
   const board = useBoard()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  // Enter (the form) and the blur after it are one rename; Escape cancels it
+  const once = useCommitOnce()
+  const startEdit = () => {
+    once.begin()
+    setEditing(true)
+  }
   const current = board.spaces.find(s => s.id === board.space) ?? board.spaces[0]
 
   useEffect(() => onEvent('spaces-open', () => setOpen(true)), [])
-  useEffect(() => onEvent('spaces-rename', () => setEditing(true)), [])
+  useEffect(() => onEvent('spaces-rename', startEdit), [])
   useEffect(() => {
     if (editing) requestAnimationFrame(() => input.current?.select())
   }, [editing])
@@ -27,8 +34,10 @@ export function SpaceSwitcher() {
         className="space-switch glass"
         onSubmit={e => {
           e.preventDefault()
-          board.renameSpace(current.id, input.current?.value || current.name)
-          setEditing(false)
+          once.commit(() => {
+            board.renameSpace(current.id, input.current?.value || current.name)
+            setEditing(false)
+          })
         }}
       >
         <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
@@ -39,10 +48,18 @@ export function SpaceSwitcher() {
           aria-label="Space name"
           className="space-name-input"
           onBlur={e => {
-            board.renameSpace(current.id, e.target.value || current.name)
+            const v = e.target.value || current.name
+            once.commit(() => {
+              board.renameSpace(current.id, v)
+              setEditing(false)
+            })
+          }}
+          onKeyDown={e => {
+            if (e.key !== 'Escape') return
+            e.stopPropagation()
+            once.cancel()
             setEditing(false)
           }}
-          onKeyDown={e => e.key === 'Escape' && setEditing(false)}
         />
       </form>
     )
@@ -50,7 +67,7 @@ export function SpaceSwitcher() {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="space-switch glass" aria-label={`Space: ${current.name}. Change space`} onDoubleClick={() => setEditing(true)}>
+        <button type="button" className="space-switch glass" aria-label={`Space: ${current.name}. Change space`} onDoubleClick={startEdit}>
           <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
           <span className="truncate">{current.name}</span>
           {current.cloud && <Cloud className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="kept on the VPS too" />}
@@ -98,7 +115,7 @@ export function SpaceSwitcher() {
             Sync now with the VPS
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => setTimeout(() => setEditing(true), 50)}>
+        <DropdownMenuItem onSelect={() => setTimeout(startEdit, 50)}>
           <Pencil strokeWidth={1.75} />
           Rename this space
         </DropdownMenuItem>

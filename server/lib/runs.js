@@ -73,18 +73,21 @@ export function startRun({ groupId, index, shell, cwd }) {
   child.stdout.on('data', add)
   child.stderr.on('data', add)
   child.stdin.end() // nothing to type into: a command that waits for input ends instead of hanging
-  child.on('error', e => {
-    add(Buffer.from(`\n${e.message}\n`))
-    run.status = 'failed'
-    run.endedAt = Date.now()
-  })
-  child.on('close', code => {
+  // the end, however it comes (the process couldn't start, or it ended): once
+  const finish = (status, code) => {
+    if (run.endedAt) return
     run.code = code
-    if (run.status === 'running') run.status = code === 0 ? 'done' : 'failed'
+    // a Stop asked for is "stopped" only now that the process has really ended (the kill can fail)
+    run.status = run.stopping ? 'stopped' : status
     run.endedAt = Date.now()
     run.child = null
     setTimeout(() => runs.delete(id), KEEP_MS).unref()
+  }
+  child.on('error', e => {
+    add(Buffer.from(`\n${e.message}\n`))
+    finish('failed', null)
   })
+  child.on('close', code => finish(code === 0 ? 'done' : 'failed', code))
   runs.set(id, run)
   return view(run, 0)
 }
@@ -93,7 +96,7 @@ function view(run, from) {
   const start = Math.max(0, Math.min(Number(from) || 0, run.out.length))
   return {
     id: run.id, shell: run.shell, cwd: run.cwd, command: run.command, status: run.status, code: run.code,
-    startedAt: run.startedAt, endedAt: run.endedAt, truncated: run.truncated, out: run.out.slice(start), offset: run.out.length,
+    startedAt: run.startedAt, endedAt: run.endedAt, truncated: run.truncated, ...(run.stopping && !run.endedAt ? { stopping: true } : {}), out: run.out.slice(start), offset: run.out.length,
   }
 }
 
@@ -107,7 +110,8 @@ export function stopRun(id) {
   const run = runs.get(String(id))
   if (!run) throw new UserError('That run is gone', 404)
   if (run.child) {
-    run.status = 'stopped'
+    // still "running" until the process has ended; then "stopped"
+    run.stopping = true
     // the whole tree: a shell's children would otherwise keep running
     if (win) spawn('taskkill', ['/PID', String(run.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => run.child?.kill())
     else killGroup(run.child.pid)

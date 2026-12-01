@@ -150,9 +150,10 @@ export function readBoard() {
     const space = spaces.some(s => s.id === b.space) ? b.space : 'main'
     const cards = Array.isArray(b.cards) ? b.cards : []
     const drawings = drawingsOf(b.drawings, new Set(spaces.map(x => x.id)))
-    return { cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
+    const rev = Number.isInteger(b.rev) && b.rev > 0 ? b.rev : 0
+    return { rev, cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
   } catch {
-    return { cards: [], viewport: null, spaces: spacesOf([]), space: 'main', links: [], drawings: [] }
+    return { rev: 0, cards: [], viewport: null, spaces: spacesOf([]), space: 'main', links: [], drawings: [] }
   }
 }
 
@@ -185,8 +186,26 @@ export function welcomeBoard(cfg, now = new Date()) {
   return readBoard()
 }
 
+/** The board's version now: each save adds one. */
+const revNow = () => {
+  try {
+    const r = JSON.parse(fs.readFileSync(file(), 'utf8')).rev
+    return Number.isInteger(r) && r > 0 ? r : 0
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * Saves the board whole. A save names the version it started from (baseRev): when another window (or a page left
+ * open from before) saved since, it's refused with the board as it is now, { conflict, board }, for the window to
+ * merge its change into and save again, never written over. A save that names no version (an older window, a
+ * script) is taken as before.
+ */
 export function saveBoard(body) {
   if (!Array.isArray(body?.cards)) throw new UserError('No cards')
+  const before = revNow()
+  if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
   const cards = body.cards
     .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)))
     .slice(0, MAX_CARDS)
@@ -236,14 +255,16 @@ export function saveBoard(body) {
   const space = spaces.some(s => s.id === body.space) ? body.space : 'main'
   const links = linksOf(body.links, new Set(cards.map(c => c.id)))
   const drawings = drawingsOf(body.drawings, new Set(spaces.map(x => x.id)))
-  writeFileAtomic(file(), JSON.stringify({ cards, viewport, spaces, space, links, drawings }, null, 1) + '\n')
+  // the day's copy is of the board as it was before its first save that day (a bad save can be undone by hand)
   backup()
-  return { ok: true, count: cards.length, links: links.length, drawings: drawings.length }
+  const rev = before + 1
+  writeFileAtomic(file(), JSON.stringify({ rev, cards, viewport, spaces, space, links, drawings }, null, 1) + '\n')
+  return { ok: true, rev, count: cards.length, links: links.length, drawings: drawings.length }
 }
 
 const KEEP_BACKUPS = 14
 
-/** A copy of the board once a day (the first save of the day), the last 14 kept: a bad save can be undone by hand. */
+/** A copy of the board once a day (as it was before the day's first save), the last 14 kept: a bad save can be undone by hand. */
 export function backup(now = new Date()) {
   try {
     const dir = path.join(DATA_DIR, 'backups')

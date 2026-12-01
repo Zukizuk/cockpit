@@ -30,8 +30,25 @@ const CHECK_EVERY = 20 * 3600_000
 /** The one-off Task Scheduler task that runs an update's installer (install.ps1 -Update removes it). */
 export const UPDATE_TASK = 'Cockpit update'
 const stateFile = () => path.join(DATA_DIR, 'update.json')
-let busy = '' // 'downloading' | 'installing' while an update runs
+let busy = '' // '' (idle) | 'downloading' | 'installing' while an update runs; a failure is left in lastError
+/** when 'installing' began (or the installer task started): on success the installer kills this server, so a server that
+ * is still here long after it has failed without saying so */
+let installingAt = 0
+const INSTALL_GRACE = 5 * 60_000
 let lastError = ''
+const setBusy = (b, now = Date.now()) => {
+  busy = b
+  installingAt = b === 'installing' ? now : 0
+}
+/** Still "installing" past the grace: the update didn't finish, so it can be tried again. */
+function expireInstall(now = Date.now()) {
+  if (busy === 'installing' && now - installingAt > INSTALL_GRACE) {
+    setBusy('')
+    lastError = "The update didn't finish; try again"
+  }
+}
+/** For tests: puts the state in place. */
+export const _testState = { set: (b, at) => setBusy(b, at), expire: now => expireInstall(now), get: () => ({ busy, lastError }) }
 /** while downloading: how much has come of how much (bytes), and which try this is */
 let progress = null
 
@@ -72,6 +89,7 @@ export function parseRelease(r) {
 
 /** What Settings shows. */
 export function status(cfg) {
+  expireInstall()
   const s = readState()
   const latest = s.latest || null
   return {
@@ -145,7 +163,7 @@ export async function download(latest, { tries = 3, get = fetch, wait = 2000 } =
 /**
  * Starts the update and answers at once: the download (its progress in status()), the check, the unzip, then the
  * installer (-Update) on its own. Settings follows it through status(), so it shows what's happening even after it
- * was closed and opened again. onInstall: called as the installer is about to start (Cockpit stops soon after).
+ * was closed and opened again. onInstall: called once the installer's task has started (Cockpit stops soon after).
  */
 export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) {
   const st = status(cfg)
@@ -154,7 +172,7 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
   if (busy) throw new Error('An update is already running')
   const { latest } = st
   const dir = path.join(DATA_DIR, 'updates', latest.version)
-  busy = 'downloading'
+  setBusy('downloading')
   lastError = ''
   progress = { received: 0, total: latest.size || 0, attempt: 1 }
   ;(async () => {
@@ -166,7 +184,7 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
       if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum)")
       const zip = path.join(dir, 'cockpit.zip')
       fs.writeFileSync(zip, buf)
-      busy = 'installing'
+      setBusy('installing')
       // .NET's own unzip: Expand-Archive takes many minutes over node_modules' thousands of small files
       const ps = v => v.replace(/'/g, "''")
       await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${ps(zip)}', '${ps(dir)}')`])
@@ -182,11 +200,13 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
         runner,
         `CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""${q(installer)}"" -InstallDir ""${q(installDir())}"" -Update", 0, False\r\n`,
       )
-      onInstall(latest.version)
       await run('schtasks.exe', ['/Create', '/TN', UPDATE_TASK, '/TR', `wscript.exe "${runner}"`, '/SC', 'ONCE', '/ST', '00:00', '/F'])
       await run('schtasks.exe', ['/Run', '/TN', UPDATE_TASK])
+      // (told only now that the installer has started: if the task couldn't be made, the chats were never asked to stop)
+      installingAt = Date.now()
+      onInstall(latest.version)
     } catch (e) {
-      busy = ''
+      setBusy('')
       lastError = `Update failed: ${e.message}`
       log(`update: ${lastError}`)
     }
