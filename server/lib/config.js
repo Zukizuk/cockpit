@@ -88,8 +88,19 @@ export function defaults() {
 
 const PATH_KEYS = ['notesDir', 'hubDir', 'claudeProjectsDir', 'trackerConfig']
 
-// The settings file is read for nearly every request: it's kept, and read again only when its size or time changed.
+// The settings file is read for nearly every request: it's kept, and read again only when its size or time changed
+// (another program writing it). A save here keeps what it wrote straight away: two saves in a row can leave the file
+// the same size with the same time.
 let rawKept = null // { stamp, raw }
+function writeConfigFile(raw) {
+  writeFileAtomic(CONFIG_FILE, JSON.stringify(raw, null, 2) + '\n')
+  try {
+    const st = fs.statSync(CONFIG_FILE)
+    rawKept = { stamp: `${st.mtimeMs}:${st.size}`, raw: structuredClone(raw) }
+  } catch {
+    rawKept = null
+  }
+}
 export function readRawConfig() {
   try {
     const st = fs.statSync(CONFIG_FILE)
@@ -153,7 +164,7 @@ export function settleJournalExtra() {
   } catch {}
   raw.extras = typeof raw.extras === 'object' && raw.extras ? raw.extras : {}
   raw.extras.journal = used
-  writeFileAtomic(CONFIG_FILE, JSON.stringify(raw, null, 2) + '\n')
+  writeConfigFile(raw)
   return used
 }
 
@@ -247,7 +258,7 @@ export function saveConfig(patch) {
     if (!EDITORS.includes(patch.editor)) throw new UserError(`editor is one of ${EDITORS.join(', ')}`)
     raw.editor = patch.editor
   }
-  writeFileAtomic(CONFIG_FILE, JSON.stringify(raw, null, 2) + '\n')
+  writeConfigFile(raw)
   return loadConfig()
 }
 

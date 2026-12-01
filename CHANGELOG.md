@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## 1 December 2026 (version 0.2.49)
+## 1 December 2026 (version 0.2.50)
 
 **Improved**
 - Cockpit opens much faster: the board is ready in a fraction of the time, with about half the requests and half the code to load. Settings, the reader, search, Pinned, the chat orb and the picture editor load just after the board is up, ready before you open them.
