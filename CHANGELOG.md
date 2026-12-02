@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## 2 December 2026 (version 0.2.52)
+## 2 December 2026 (version 0.2.53)
 
 **New**
 - Bring cards together: one button on the dock (next to Show everything) packs everything in the space close together, each section as one piece with its cards, and shows it all on the screen. Undo puts everything back. Claude can do it too.
