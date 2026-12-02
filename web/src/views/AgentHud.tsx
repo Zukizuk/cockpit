@@ -28,6 +28,7 @@ import { pickedOf } from '../flowMemo'
 import { selectedTitles } from '../agent/bridge'
 import { viewJump } from './Navigator'
 import { ago, onEvent } from '../lib'
+import { forClaude, isSignInError, signInHelp } from '../forClaude'
 import { cn } from '@/lib/utils'
 
 type AgentId = 'claude' | 'codex'
@@ -628,7 +629,11 @@ export function AgentHud() {
               )}
             </span>
           )}
-          {showError && <span className="orb-words is-error">{plain(failed!.text).slice(0, 180)}</span>}
+          {showError && (
+            <span className="orb-words is-error">
+              {isSignInError(failed!.text) ? signInHelp(failed!.agent ?? who) : plain(failed!.text).slice(0, 180)}
+            </span>
+          )}
         </div>
       )}
 
@@ -699,12 +704,28 @@ export function AgentHud() {
                   </p>
                 )}
                 {t.did.length > 0 && <p className="orb-steps">{[...new Set(t.did)].slice(0, 5).join(' · ')}</p>}
-                {t.said.map((m, j) => (
-                  <p key={j} className={cn('orb-said', m.kind === 'error' && 'is-error', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
-                    {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
-                    {plain(m.text)}
-                  </p>
-                ))}
+                {t.said.map((m, j) =>
+                  m.kind === 'error' ? (
+                    // an error: what to do when it's known (a sign-in), and always a way to hand it to their own Claude
+                    <div key={j} className="orb-said is-error">
+                      <p>{plain(m.text)}</p>
+                      {isSignInError(m.text) && <p className="orb-fix">{signInHelp(m.agent ?? who)}</p>}
+                      <button
+                        type="button"
+                        className="orb-fix-copy"
+                        title="Copies the error with what Claude needs to fix it: paste it to Claude (the app or Claude Code)"
+                        onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied: paste it to Claude, and it can fix it with you')}
+                      >
+                        Copy for Claude
+                      </button>
+                    </div>
+                  ) : (
+                    <p key={j} className={cn('orb-said', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
+                      {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
+                      {plain(m.text)}
+                    </p>
+                  ),
+                )}
               </div>
             ))}
           </div>

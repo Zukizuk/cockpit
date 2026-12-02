@@ -4,8 +4,9 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
-import { get, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
+import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
+import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
 import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -151,6 +152,7 @@ export function App() {
           <DictionaryExtra />
           <Toast />
           <Badge />
+          <FailureToasts />
           <UrlState />
         </BoardProvider>
       </ReactFlowProvider>
@@ -828,6 +830,12 @@ function Canvas({ initial }: { initial: Board }) {
             Show everything
             <DropdownMenuShortcut>0</DropdownMenuShortcut>
           </DropdownMenuItem>
+          {!board.focusing && (
+            <DropdownMenuItem disabled={!nodes.length} onSelect={() => board.bringTogether()}>
+              <Shrink strokeWidth={1.75} />
+              Bring cards together
+            </DropdownMenuItem>
+          )}
           {hasDrawings && (
             <DropdownMenuItem onSelect={() => board.clearDrawings()}>
               <Eraser strokeWidth={1.75} />
@@ -1190,6 +1198,10 @@ function Dock() {
       <DockButton label="Show everything" shortcut="0" onClick={() => fitEverything(rf, board.drawings, board.space)}>
         <Maximize className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
+      {/* (cards far apart: packed close together, then shown whole) */}
+      <DockButton label="Bring cards together" onClick={() => board.bringTogether()}>
+        <Shrink className="size-[16px]" strokeWidth={1.75} />
+      </DockButton>
       <DockButton label={update.data?.available ? `Settings: Cockpit ${update.data.latest?.version} is available` : 'Settings'} shortcut="," onClick={() => board.setSettingsOpen(true)}>
         <Settings2 className="size-[16px]" strokeWidth={1.75} />
         {update.data?.available && <span className="dock-dot is-plain" />}
@@ -1433,12 +1445,39 @@ function Toast() {
   )
 }
 
-/** Unseen things on the installed app's taskbar icon. */
+/**
+ * An error the server didn't expect (it's in Cockpit's log, and a retry won't fix it): said with a way to hand it to
+ * the person's own Claude, which can read the log and fix it with them. A moment after the error, so it's this toast
+ * that stays, not the bare one the part that failed may show.
+ */
+function FailureToasts() {
+  const board = useBoard()
+  const latest = useRef(board)
+  latest.current = board
+  useEffect(
+    () =>
+      onFailure((error, where) => {
+        setTimeout(() => {
+          const b = latest.current
+          b.toast("Something went wrong that Cockpit can't fix by itself. Copy it for Claude, and it can fix it with you.", {
+            label: 'Copy for Claude',
+            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to Claude'),
+          })
+        }, 80)
+      }),
+    [],
+  )
+  return null
+}
+
+/**
+ * Unseen things on the installed app's taskbar icon. Only there: the window's name stays "Cockpit" (a count in the
+ * title, "(1) Cockpit", read like a second copy of the app, and people disliked it).
+ */
 function Badge() {
   const { items, unseenOutputs } = useBoard()
   const n = items.filter((e: ShownEntry) => !e.seen).length + unseenOutputs
   useEffect(() => {
-    document.title = n ? `(${n}) Cockpit` : 'Cockpit'
     const nav = navigator as any
     if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch?.(() => {})
   }, [n])

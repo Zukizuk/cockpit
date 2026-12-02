@@ -23,6 +23,13 @@ const send = (method: string, url: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
 
+const failures = new Set<(error: string, where: string) => void>()
+/** Hears each error the server didn't expect (a 500: written in its log), with the request it came from. */
+export function onFailure(fn: (error: string, where: string) => void) {
+  failures.add(fn)
+  return () => void failures.delete(fn)
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let got = method === 'GET' ? inFlight.get(url) : undefined
   if (!got) {
@@ -41,7 +48,11 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   } catch {
     throw new ApiError(`The server answered ${res.status} with something that isn't JSON`, res.status)
   }
-  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
+  if (!res.ok) {
+    // something the server didn't expect (it's in its log): said to whoever listens, so the person can hand it on
+    if (res.status >= 500) for (const f of failures) f(data?.error || `HTTP ${res.status}`, `${method} ${url.split('?')[0]}`)
+    throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
+  }
   return data as T
 }
 
@@ -152,6 +163,19 @@ export interface FileState {
   size: number
   mtime: number
 }
+
+/**
+ * The last read of each item a card drew (its card and its full screen read the same thing): full screen starts from
+ * it, so what the card already shows is there at once, never a blank page while the same read is made again.
+ */
+const lastReads = new Map<string, ShownRead>()
+export const keepRead = (id: string, r: ShownRead) => {
+  lastReads.delete(id)
+  lastReads.set(id, r)
+  // (a few dozen, newest kept: a workbook's rows can be large)
+  if (lastReads.size > 40) lastReads.delete(lastReads.keys().next().value!)
+}
+export const lastRead = (id: string) => lastReads.get(id) ?? null
 
 export interface ShownRead extends FileState {
   entry: ShownEntry

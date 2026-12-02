@@ -23,7 +23,7 @@ export const EVENTS = new Set([
   'item.fullscreen', 'item.compare', 'item.link', 'item.file',
   'snippet.add', 'snippet.copy',
   'quick.open', 'quick.pin',
-  'board.tidy', 'board.undo', 'board.lock', 'board.foldall', 'board.menu',
+  'board.tidy', 'board.together', 'board.undo', 'board.lock', 'board.foldall', 'board.menu',
   'palette.open', 'keys.open', 'settings.open', 'feedback.open',
   'outputs.open', 'mcp.show', 'mcp.snippet',
   'add.pick', 'add.sendto', 'card.folder',

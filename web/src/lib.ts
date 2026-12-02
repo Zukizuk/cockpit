@@ -83,14 +83,40 @@ async function reloadIfUpdated() {
     // not up yet: the next open tries again
   }
 }
+/** The version running (known once the server has been asked). */
+export const appVersion = () => loadedVersion
 const last = new Map<string, any>()
 /** The last data an event from the server carried (for a listener that starts after it came). */
 export const lastEvent = (name: string) => last.get(name)
+// When the server was last heard from (it sends a beat every 20 seconds). A connection that died without closing (the
+// computer slept, the network changed) hears nothing: after a while it's opened again, so the window is never left deaf
+// to agents' calls and the board's news while it looks connected.
+let heardAt = Date.now()
+const DEAF_AFTER = 70_000
+let watching = false
+function watchConnection() {
+  if (watching) return
+  watching = true
+  const check = () => {
+    if (!source || Date.now() - heardAt <= DEAF_AFTER) return
+    source.close()
+    source = null
+    heardAt = Date.now()
+    startEvents()
+  }
+  setInterval(check, 15_000)
+  // back from sleep, or from behind other windows: looked at at once
+  addEventListener('focus', check)
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check())
+}
 export function startEvents() {
   if (source) return
+  watchConnection()
   source = new EventSource('/api/events')
-  for (const name of ['shown', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'snippets', 'hello', 'agent-call', 'comments', 'tables', 'questions', 'agent-listening', 'chat']) {
+  source.addEventListener('beat', () => void (heardAt = Date.now()))
+  for (const name of ['shown', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'snippets', 'hello', 'agent-call', 'agent-call-cancel', 'comments', 'tables', 'questions', 'agent-listening', 'chat']) {
     source.addEventListener(name, e => {
+      heardAt = Date.now()
       let data = {}
       try {
         data = JSON.parse((e as MessageEvent).data || '{}')
@@ -102,6 +128,7 @@ export function startEvents() {
     })
   }
   source.onopen = () => {
+    heardAt = Date.now()
     emit('connection', { up: true })
     void reloadIfUpdated()
   }

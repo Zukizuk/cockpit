@@ -118,6 +118,9 @@ type BoardOptions = {
   onShow?: (target: string, space?: string) => Promise<void>
   onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
   onTidy?: (section?: string) => void
+  onBringTogether?: () => void
+  /** an extra (Settings > Extras) turned on: what was done, in words */
+  onTurnOn?: (extra: string) => Promise<string>
   onShelveSection?: (section: string, days?: number) => void
   onFocusOn?: (cards: string[]) => void
   onBringBack?: () => void
@@ -145,7 +148,7 @@ function rowsOf(rows: unknown): string[][] {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onBringTogether: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -179,11 +182,11 @@ const boardPrimitive = definePrimitive({
       renameSpace: (s: string, name: string) => call('onRenameSpace')(space(s), text(name, 'new name')),
       // (each resolves once the new card is there for the next step of the same call to use)
       addSticky: (t: string, s?: string) => track(call('onAddSticky')(text(t, 'note'), into(s))),
-      jot: (t: string) => {
-        const fn = context.options().onJot
-        if (typeof fn !== 'function') throw new Error('The journal is off: use addSticky instead, or ask the user to turn it on in Cockpit: Settings > Extras > Journal.')
-        fn(text(t, 'thought'))
-      },
+      jot: (t: string) => call('onJot')(text(t, 'thought')),
+      // everything in the space, sections whole, packed close together and shown whole
+      bringTogether: () => call('onBringTogether')(),
+      // an extra the user wants, or that what they asked for needs (the user sees it was turned on)
+      turnOn: (extra: string) => call('onTurnOn')(String(extra ?? '').trim().toLowerCase()),
       show: (target: string, s?: string) => track(call('onShow')(text(target, 'path or link'), into(s))),
       // the loose cards packed round the sections; or, given a section, what's in it laid out in rows, the section
       // fitted round it
@@ -241,14 +244,12 @@ const boardPrimitive = definePrimitive({
         return track(post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page }).then(r => call('onShow')(r.path, where)))
       },
       addTable: (title: string, rows: unknown, s?: string) => {
-        const fn = context.options().onAddTable
-        if (typeof fn !== 'function') throw new Error('Tables are off. Ask the user to turn them on in Cockpit: Settings > Extras > Tables.')
-        return track(fn(words(title) || 'Table', rowsOf(rows), into(s)))
+        return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
       },
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'bringTogether', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -659,6 +660,20 @@ export function BoardAgent() {
   const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
   const spaceId = (name: string) => board.spaces.find(s => s.name === name)?.id ?? 'main'
   const said = (t: string) => board.toast(t)
+  // An extra (Settings > Extras) the user wants, or that what they asked for needs: Claude turns it on (it says so),
+  // rather than sending them off to Settings. Not the cloud space: that needs their VPS connected.
+  const turnOn = async (extra: string) => {
+    const name = ({ tables: 'Tables', journal: 'Journal', dictionary: 'Dictionary' } as Record<string, string>)[extra]
+    if (!name)
+      throw new Error(extra === 'cloud' ? "The cloud space needs the user to connect their VPS (Settings > Extras > Cloud space): it can't be turned on from here." : `No extra "${extra}": it's tables, journal or dictionary.`)
+    // (as saved, not as this page last heard: Settings may be open in another window)
+    const saved = await get<{ extras?: Record<string, boolean> }>('/api/config').catch(() => null)
+    if (saved ? saved.extras?.[extra] : board.prefs.extras[extra as 'tables']) return `${name} is on already.`
+    await post('/api/config', { extras: { [extra]: true } })
+    await Promise.resolve(board.reloadPrefs())
+    said(`Claude turned on ${name} (Settings > Extras)`)
+    return `Turned on ${name}.`
+  }
 
   const cards: Built[] = useMemo(() => {
     const spaceOfId = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
@@ -1692,7 +1707,9 @@ export function BoardAgent() {
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
         onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(id => (place(id, s), ready(id)))}
-        onJot={board.prefs.extras.journal ? t => post('/api/notes/thought', { text: t }).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message)) : undefined}
+        onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
+        onBringTogether={() => board.bringTogether()}
+        onTurnOn={turnOn}
         onTidy={name => {
           if (!name) return board.tidy()
           const s = sectionList.find(x => x.name === name)
@@ -1795,16 +1812,16 @@ export function BoardAgent() {
           said(`Claude fitted the section "${name}" to what's in it`)
         }}
         onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), ready(id)))}
-        onAddTable={
-          board.prefs.extras.tables
-            ? (title, rows, s) =>
-                newTable(board, { title, rows }).then(id => {
-                  if (id && !s) said(`Claude made the table "${title}"`)
-                  place(id, s)
-                  return ready(id)
-                })
-            : undefined
-        }
+        onAddTable={(title, rows, s) => {
+          let turned = false
+          return turnOn('tables')
+            .then(r => ((turned = r.startsWith('Turned')), newTable(board, { title, rows })))
+            .then(id => {
+              if (id && (!s || turned)) said(turned ? `Claude turned on Tables (Settings > Extras) and made the table "${title}"` : `Claude made the table "${title}"`)
+              place(id, s)
+              return ready(id)
+            })
+        }}
       />
       {cards.map(c => (
         <div key={c.id} data-card={c.id} {...(visibleIds.has(c.id) ? {} : { 'data-agent-hidden': '' })}>

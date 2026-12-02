@@ -43,10 +43,11 @@ function Row({ name, hint, children }: { name: string; hint?: string; children: 
   )
 }
 
+// (On, when it's the one chosen, is green: which way a switch is set has to be plain at a glance, light theme too)
 function OnOff({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <ToggleGroup type="single" variant="outline" size="sm" value={on ? 'on' : 'off'} onValueChange={v => v && onChange(v === 'on')}>
-      <ToggleGroupItem value="on" className="px-3">
+      <ToggleGroupItem value="on" className="onoff-on px-3">
         On
       </ToggleGroupItem>
       <ToggleGroupItem value="off" className="px-3">

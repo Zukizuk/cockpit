@@ -2,6 +2,22 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 2 December 2026 (version 0.2.52)
+
+**New**
+- Bring cards together: one button on the dock (next to Show everything) packs everything in the space close together, each section as one piece with its cards, and shows it all on the screen. Undo puts everything back. Claude can do it too.
+- Claude can switch on what it needs: asked for a table or a journal entry while that extra is off, it turns it on and says so, instead of sending you to Settings. It can also turn on the Dictionary when you ask.
+- An error Cockpit can't fix by itself now comes with Copy for Claude: it copies the error and where Cockpit's log is, ready to paste to your Claude, which can fix it with you.
+
+**Improved**
+- On/off switches in Settings show On in green, so which way each is set is plain at a glance.
+- When the chat's Claude Code isn't signed in (a "401" or "OAuth" error), Cockpit says what to do: Claude Code signs in on its own, apart from the Claude app, so open PowerShell or Terminal, type claude, then /login.
+
+**Fixed**
+- Opening a Word or Excel file (or any file) full screen shows what its card already shows straight away, instead of a blank screen while it was read again. If it's slow, it says so, and if it fails it says why, with Try again.
+- The window's name is always just "Cockpit": no more "(1) Cockpit". The count of unseen things stays on the taskbar icon.
+- Claude saying Cockpit wasn't open while it was: the window now hears from the server every 20 seconds and reconnects by itself after sleep or a network change, and a call that comes while it reconnects waits a few seconds for it.
+
 ## 2 December 2026 (version 0.2.51)
 
 **New**

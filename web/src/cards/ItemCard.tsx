@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
 import { Bookmark, Brush, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
-import { get, openOutside, post, type ShownEntry, type ShownRead } from '../api'
+import { get, keepRead, openOutside, post, type ShownEntry, type ShownRead } from '../api'
 import { ago, emit, onEvent } from '../lib'
 import { editImage } from '../imageEdit'
 import { copyImage, imageUrl } from '../lib/markup'
@@ -116,6 +116,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   const load = useCallback(async () => {
     try {
       const r = await get<ShownRead>(`/api/shown/${data.ref}`)
+      keepRead(data.ref, r)
       setRead(r)
       setError('')
       if (!r.entry.seen) post(`/api/shown/${data.ref}`, { seen: true }).catch(() => {})

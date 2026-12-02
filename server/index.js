@@ -270,7 +270,18 @@ function askerOf(kind) {
   const i = askers.findIndex(a => a.kind === kind && now - a.at < ASKER_FOR)
   return i < 0 ? '' : askers.splice(i, 1)[0].label
 }
-function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}) {
+// A window's connection can drop for a moment (the computer woke from sleep, the network changed, the page reconnects
+// after a heartbeat went missing): a call that comes then waits a few seconds for it, rather than telling the agent
+// Cockpit isn't open while its window is right there.
+async function windowSoon(ms = 6000) {
+  for (let waited = 0; waited < ms; waited += 200) {
+    const w = windowForAgent()
+    if (w) return w
+    await new Promise(r => setTimeout(r, 200))
+  }
+  return windowForAgent()
+}
+async function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}) {
   if (!AGENT_TOOLS.has(tool)) throw new UserError(`No board tool ${tool}`)
   const who = AGENTS.includes(agent) ? agent : 'other'
   const name = label || (who === 'claude-code' ? 'Claude Code' : 'An agent')
@@ -280,7 +291,7 @@ function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}
     logAgentCall({ agent: name, tool, refused: 'access is off' })
     throw new UserError("The user has turned off agents' access to the board (Cockpit: Settings > Agents). Don't try to read the board another way.")
   }
-  const target = windowForAgent()
+  const target = await windowSoon()
   if (!target) throw new UserError(`No Cockpit window is open. Ask the user to open Cockpit${process.platform === 'win32' ? ' (Ctrl+Alt+K)' : ''}, then try again.`)
   const id = Math.random().toString(36).slice(2, 12)
   // an act can wait for the person to allow a step (up to a minute while the window is out of sight)
@@ -665,6 +676,15 @@ async function api(req, res, url) {
     res.write('retry: 3000\n\n')
     res.cockpitClient = ++nextClient
     clients.add(res)
+    // a heartbeat: a connection that died without closing (sleep, a network change) shows up as an error here and is
+    // dropped, and the page, missing it, connects again (lib.ts), so agents' calls never go to a window that can't hear
+    const beat = setInterval(() => {
+      try {
+        res.write('event: beat\ndata: {}\n\n')
+      } catch {}
+    }, 20_000)
+    beat.unref?.()
+    req.on('close', () => clearInterval(beat))
     res.write(`event: hello\ndata: ${JSON.stringify({ client: res.cockpitClient })}\n\n`)
     flushPending(res)
     req.on('close', () => {

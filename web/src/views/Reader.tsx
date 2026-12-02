@@ -4,7 +4,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '@xyflow/react'
 import { Archive, ArrowLeftRight, BookOpen, BookOpenText, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, Search, SquareSplitHorizontal, Star, X } from 'lucide-react'
-import { editorLabel, get, openOutside, post, track, type ShownRead } from '../api'
+import { editorLabel, get, keepRead, lastRead, openOutside, post, track, type ShownRead } from '../api'
 import { ago, emit, useEvent } from '../lib'
 import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
 import { memoNodes } from '../flowMemo'
@@ -468,15 +468,33 @@ function ItemPage({ id }: { id: string }) {
   const board = useBoard()
   const side = useContext(SideContext)
   const split = !!board.expanded?.beside
-  const [read, setRead] = useState<ShownRead | null>(null)
+  // what its card already drew, at once (read again just after, for anything newer); else it's read now
+  const [read, setRead] = useState<ShownRead | null>(() => lastRead(id))
+  // while there's nothing to show yet: how it's going (opening, slow, or what went wrong), never a blank page
+  const [wait, setWait] = useState<{ slow?: boolean; error?: string }>({})
+  const hasRead = useRef(!!read)
+  hasRead.current = !!read
   // (only the latest load counts: a slow older answer doesn't land on top of a newer one)
   const loadSeq = useRef(0)
   const load = useCallback(() => {
     const mine = ++loadSeq.current
-    return get<ShownRead>(`/api/shown/${id}`).then(
-      r => void (mine === loadSeq.current && setRead(r)),
-      e => void (mine === loadSeq.current && board.toast(e.message)),
-    )
+    setWait({})
+    const slow = setTimeout(() => mine === loadSeq.current && setWait(w => (w.error ? w : { slow: true })), 6000)
+    return get<ShownRead>(`/api/shown/${id}`)
+      .then(
+        r => {
+          if (mine !== loadSeq.current) return
+          keepRead(id, r)
+          setRead(r)
+        },
+        e => {
+          if (mine !== loadSeq.current) return
+          setWait({ error: e.message })
+          // (with nothing drawn the page says it; over what's drawn, a toast does)
+          if (hasRead.current) board.toast(e.message)
+        },
+      )
+      .finally(() => clearTimeout(slow))
   }, [id, board])
   useEffect(() => {
     load()
@@ -530,7 +548,24 @@ function ItemPage({ id }: { id: string }) {
     { type: 'item', ref: id },
     [...actions.filter(a => !onBar.includes(a)), { label: 'Find in the page', icon: Search, run: find, keys: 'Ctrl+F', hidden: !findable }],
   )
-  if (!read) return null
+  if (!read)
+    return (
+      <div ref={page} className="reader-page">
+        <Bar kicker="" title={board.items.find(x => x.id === id)?.title ?? ''}>
+          {null}
+        </Bar>
+        <div className="reader-body">
+          <div className="reader-wait" role="status">
+            <p>{wait.error ? `It didn't open: ${wait.error}` : wait.slow ? 'Still opening… a big file can take a few seconds the first time.' : 'Opening…'}</p>
+            {(wait.error || wait.slow) && (
+              <button type="button" className="reader-wait-btn" onClick={() => void load()}>
+                Try again
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    )
   const e = read.entry
   const wide = ['compare', 'csv', 'code', 'text', 'json', 'pdf', 'html', 'image', 'diff', 'video', 'sheet'].includes(e.format)
   return (

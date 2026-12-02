@@ -39,10 +39,13 @@ const BOARD_NOTE =
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
   "actions switchSpace(space), newSpace(name), renameSpace(space, name), addSticky(text, space?), jot(text) into today's " +
-  'journal (an extra the user turns on in Settings > Extras; if jot says it is off, use addSticky), show(pathOrUrl, space?) to put a file or link on the board; give space to put it in another space ' +
+  'journal (the Journal extra: turned on by itself if it is off, and the user is told), show(pathOrUrl, space?) to put a file or link on the board; give space to put it in another space ' +
   'without moving the user there (make the space first with newSpace if it is new); tidy() packs the loose cards round ' +
   "the sections, as the user's Ctrl+Alt+T does, and tidy(section) lays out what is in a section in rows (in reading " +
-  "order, a gap between cards) and fits the section round them; focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
+  "order, a gap between cards) and fits the section round them; bringTogether() packs everything in the space, sections " +
+  "whole with their cards, close together and shows it whole (for cards spread far apart); turnOn(extra) turns on an " +
+  "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
+  "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
   "in focus, every other card folded into a column on the left, and bringBack() puts everything back where it was " +
   "(the board's focus lists the cards in focus); compare(cardA, cardB) opens two files, pages or notes full screen " +
   "side by side (cardA on the left) for the user to read and compare, notes still editable; addSection(title, cards) " +
@@ -118,7 +121,9 @@ const BOARD_NOTE =
   'colour. Use it when the user asks how a formula, a total or a result works, or to show them what changed; keep each ' +
   'step to one idea. makeChart(range, kind?) puts a chart card beside the table of a block ("A1:C6": labels in its ' +
   'first column, a series per other column, its first row naming them), bar, line or pie; it follows the table. ' +
-  "If addTable says tables are off, tell the user where to turn them on. " +
+  "addTable turns the Tables extra on by itself if it is off (the user is told). " +
+  "When the user is stuck on something in Cockpit itself (an extra off, cards scattered, a card hidden, folded or " +
+  "tucked away), fix it with these actions instead of telling them where to click. " +
   "Pages: Board's addPage(title, html, space?) puts a small page you write (HTML with its own CSS and script, or just " +
   'what goes in its body) on the board as a card that keeps what the user types or ticks in it: use it for a ' +
   'checklist, a calculator, a planner or a form to fill in. Its inputs, text boxes, choices, checkboxes and ' +

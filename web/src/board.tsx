@@ -349,6 +349,8 @@ interface Ctx {
   compareCards: (ids: string[], inOrder?: boolean) => void
   /** Packs every card (but locked ones) from the top-left of the screen, sizes and order kept. */
   tidy: () => void
+  /** Everything in the space (sections as one piece with their cards) packed close together, then shown whole. */
+  bringTogether: () => void
   /** The keyboard shortcuts list. */
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
@@ -1960,6 +1962,57 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, persist, toast, remember, glide])
 
+  // Bring together: everything in this space, however far apart, packed close (a gap between each) into a block shaped
+  // like the screen, then shown whole. Unlike Tidy, a section moves too, as one piece with what's in it (a folded one
+  // with the cards it holds); a card or section with something locked stays where it is. Undo puts everything back.
+  const bringTogether = useCallback(() => {
+    track('board.together')
+    if (focusSaved.current) return toast('Bring everything back first')
+    const all = rf.getNodes()
+    const nodes = all.filter(n => !n.hidden)
+    if (!nodes.length) return toast('Nothing on the board yet')
+    // the pieces: each outermost section with all it holds, and each card in no section
+    const pieces: { id: string; members: CardNode[] }[] = []
+    for (const n of nodes) {
+      if (sectionOf(n, nodes)) continue
+      const members = isSection(n) ? [n, ...contentsOf(n, nodes), ...heldBy(n.id, all)] : [n]
+      pieces.push({ id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] })
+    }
+    const box = (p: { id: string; members: CardNode[] }) => {
+      const head = p.members[0]
+      return { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) }
+    }
+    const fixed = pieces.filter(p => p.members.some(m => m.data.locked))
+    const free = pieces.filter(p => !fixed.includes(p))
+    if (!free.length) return toast('Every card is locked in place')
+    const gap = prefsRef.current.tidyGap
+    const boxes = free.map(box)
+    // a block about the screen's shape: as wide as the cards' total area would make it, never narrower than the widest
+    const area = boxes.reduce((a, b) => a + (b.w + gap) * (b.h + gap), 0)
+    const width = Math.max(...boxes.map(b => b.w), Math.sqrt(area * (innerWidth / Math.max(1, innerHeight))))
+    const all0 = [...boxes, ...fixed.map(box)]
+    const spots = pack(boxes, fixed.map(box), { x: Math.min(...all0.map(b => b.x)), y: Math.min(...all0.map(b => b.y)), w: width }, gap)
+    const moveBy = new Map<string, { dx: number; dy: number }>()
+    for (const p of free) {
+      const to = spots.get(p.id)
+      if (!to) continue
+      const dx = to.x - p.members[0].position.x
+      const dy = to.y - p.members[0].position.y
+      if (dx || dy) for (const m of p.members) moveBy.set(m.id, { dx, dy })
+    }
+    if (!moveBy.size) {
+      rf.fitView({ duration: 320, padding: 0.08, maxZoom: 1 })
+      return toast('Already together')
+    }
+    remember()
+    glide()
+    rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
+    persist()
+    setTimeout(() => rf.fitView({ nodes: rf.getNodes().filter(n => !n.hidden).map(n => ({ id: n.id })), duration: 360, padding: 0.14, maxZoom: 1 }), 480)
+    toast('Brought together', { label: 'Undo', run: undoThis() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rf, persist, toast, remember, glide])
+
   // ---- comments -------------------------------------------------------------------------------------------------
   const commentsData = useData(() => get<{ cards: Record<string, CardComment[]> }>('/api/comments'), [], { refreshOn: ['comments'] })
   const addComment = useCallback(
@@ -2337,7 +2390,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
     addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, expand, toast, copy, openLink, setPalette,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
