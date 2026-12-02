@@ -19,7 +19,7 @@ export const EVENTS = new Set([
   'app.open', // Cockpit opened (once a day at most)
   'card.later', 'card.snippets', 'card.tasks', 'card.tracker', 'card.outputs', 'card.note', 'card.item', 'card.command',
   'sticky.new', 'note.title', 'journal.open', 'journal.past',
-  'later.link', 'later.note', 'later.done',
+  'later.link', 'later.note', 'later.done', 'later.star', 'reader.find',
   'item.fullscreen', 'item.compare', 'item.link', 'item.file',
   'snippet.add', 'snippet.copy',
   'quick.open', 'quick.pin',

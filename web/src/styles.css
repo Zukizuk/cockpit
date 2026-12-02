@@ -2316,6 +2316,62 @@ button.space-switch:active {
   color: var(--muted-foreground);
 }
 
+/* a favourite, on the other tabs */
+.later-star {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: oklch(0.85 0.13 85);
+  fill: currentColor;
+}
+
+/* the reader's star, once starred */
+.reader-star-on svg {
+  color: oklch(0.85 0.13 85);
+  fill: currentColor;
+}
+
+/* find in the page (Ctrl+F): a small bar under the reader's bar; the matches lit in the text */
+.reader-find {
+  position: sticky;
+  top: 76px;
+  z-index: 5;
+  margin: 8px 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(360px, calc(100% - 24px));
+  padding: 4px 4px 4px 10px;
+  border-radius: 10px;
+}
+
+.reader-find input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  background: transparent;
+  outline: none;
+  font-size: 13.5px;
+}
+
+.reader-find-count {
+  flex: none;
+  padding: 0 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+::highlight(reader-find) {
+  background-color: oklch(0.85 0.15 90 / 0.35);
+  color: inherit;
+}
+
+::highlight(reader-find-now) {
+  background-color: oklch(0.8 0.17 70);
+  color: black;
+}
+
 /* where it's from and when, at the right end; hidden while the buttons are showing */
 .later-detail {
   flex: none;

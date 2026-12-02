@@ -318,6 +318,8 @@ interface Ctx {
   setLater: (id: string, later: ShownEntry['later'] | null) => Promise<void>
   /** Changes the words of a note kept on Later. */
   setLaterText: (id: string, text: string) => Promise<void>
+  /** Star it or take the star off: a favourite is on the Later card's Favourites tab. */
+  setStarred: (id: string, starred: boolean) => Promise<void>
   /** Names a kept thing by hand (a form whose page has no useful title, say). */
   renameItem: (id: string, title: string) => Promise<void>
   /** A new sticky note on the board, ready to type in (with some words already, if given). */
@@ -1785,6 +1787,19 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [items, toast],
   )
 
+  const setStarred = useCallback(
+    async (id: string, starred: boolean) => {
+      if (starred) track('later.star')
+      try {
+        await post(`/api/shown/${id}`, { starred })
+        items.reload()
+      } catch (err: any) {
+        toast(err.message)
+      }
+    },
+    [items, toast],
+  )
+
   const setLaterText = useCallback(
     async (id: string, text: string) => {
       try {
@@ -2321,7 +2336,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
-    addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
     setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,

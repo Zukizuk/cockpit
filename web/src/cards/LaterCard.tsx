@@ -2,10 +2,11 @@
 // the background so it can be read in Cockpit; open it in the browser with one click, or move it along:
 // to check → reading → done. A note is something to do or remember, not to read: a click edits it, and it never
 // goes to Reading. Each row is one line: on hover its main buttons cover the right end (as on Outputs), with the
-// rest under ⋯; right-click has them all.
+// rest under ⋯; right-click has them all. A link or file can be starred: Favourites keeps what was worth reading,
+// on the list or not (taking it off the list keeps the star).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { NodeProps } from '@xyflow/react'
-import { BookOpen, Bookmark, Check, Copy, ExternalLink, Globe, LayoutGrid, MoreHorizontal, Pencil, Pin, RotateCcw, StickyNote, X, type LucideIcon } from 'lucide-react'
+import { BookOpen, Bookmark, Check, Copy, ExternalLink, Globe, LayoutGrid, MoreHorizontal, Pencil, Pin, RotateCcw, Star, StickyNote, X, type LucideIcon } from 'lucide-react'
 import { get, openOutside, type LaterState, type ShownEntry, type ShownRead } from '../api'
 import { iconFor, placeOf } from '../components/Viewer'
 import { ago } from '../lib'
@@ -20,10 +21,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import { useCommitOnce } from '../lib/useCommitOnce'
 
-const TABS: { value: LaterState; label: string }[] = [
+type Tab = LaterState | 'fav'
+const TABS: { value: Tab; label: string }[] = [
   { value: 'todo', label: 'To check' },
   { value: 'reading', label: 'Reading' },
   { value: 'done', label: 'Done' },
+  { value: 'fav', label: 'Favourites' },
 ]
 
 /** Still being read in the background (given up on after two minutes, e.g. if Cockpit restarted meanwhile). */
@@ -145,7 +148,7 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
   )
 }
 
-function LaterRow({ e }: { e: ShownEntry }) {
+function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
   const board = useBoardActions()
   const [mode, setMode] = useState<'' | 'naming' | 'editing'>('')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -181,13 +184,21 @@ function LaterRow({ e }: { e: ShownEntry }) {
     { label: 'Read here', icon: BookOpen, run: read, hidden: note || !readable },
     { label: note ? 'Copy the note' : isLink ? 'Copy link' : 'Copy path', icon: Copy, run: copyIt, hidden: !note && !isLink && !isFile },
     { label: note ? 'Edit' : 'Rename', icon: Pencil, run: () => setMode(note ? 'editing' : 'naming'), more: !note },
+    {
+      label: e.starred ? 'Remove from favourites' : 'Add to favourites',
+      icon: Star,
+      run: () => board.setStarred(e.id, !e.starred),
+      hidden: note,
+      more: tab !== 'fav',
+    },
     { label: 'Pin to Quick access', icon: Pin, run: () => board.pin(isLink ? { url: e.url, title: e.title } : { path: e.path, title: e.title }), hidden: !isLink && !isFile, more: true },
     { label: 'Put on the board', icon: LayoutGrid, run: () => board.addCard('item', e.id), hidden: note, more: true },
     { label: 'Move to a sticky note', icon: StickyNote, run: toSticky, hidden: !note },
+    // (moved along on its own tab: Favourites is only about the star)
     state === 'done'
       ? { label: 'Back to To check', icon: RotateCcw, run: () => board.setLater(e.id, 'todo'), gap: true }
-      : { label: 'Done', icon: Check, run: () => board.setLater(e.id, 'done'), gap: true },
-    { label: 'Take off the list', icon: X, run: takeOff, danger: true },
+      : { label: 'Done', icon: Check, run: () => board.setLater(e.id, 'done'), gap: true, hidden: !state || tab === 'fav' },
+    { label: 'Take off the list', icon: X, run: takeOff, danger: true, hidden: !state || tab === 'fav' },
   ].filter(a => !a.hidden)
   // the menus hold only what isn't already a button on the row
   const menuActions = actions.filter(a => a.more)
@@ -199,7 +210,7 @@ function LaterRow({ e }: { e: ShownEntry }) {
   const unnamed = isLink && (e.title === e.siteName || e.title === e.url || !!e.autoTitle)
   const where = isLink ? (unnamed && pathOf(e.url)) || e.siteName : isFile ? placeOf(e.path) : 'Note'
   const status = isLink && e.format === 'link' ? (stillReading(e) ? 'Getting the page…' : e.readError ? 'Browser only' : '') : ''
-  const when = state === 'done' ? `done ${ago(e.doneAt)}` : ago(e.laterAt || e.createdAt)
+  const when = tab === 'fav' ? `starred ${ago(e.starredAt || e.createdAt)}` : state === 'done' ? `done ${ago(e.doneAt)}` : ago(e.laterAt || e.createdAt)
   const old = state === 'todo' && Date.now() - Date.parse(e.laterAt || e.createdAt) > 3 * 86_400_000
   const open = () => (isLink ? board.openLink(e.url || '') : note ? setMode('editing') : read())
 
@@ -229,9 +240,10 @@ function LaterRow({ e }: { e: ShownEntry }) {
               />
             ) : (
             <>
-              <button type="button" className={cn('later-title', state === 'done' && 'is-done')} onClick={open} title={isLink ? e.url : e.title}>
+              <button type="button" className={cn('later-title', state === 'done' && tab !== 'fav' && 'is-done')} onClick={open} title={isLink ? e.url : e.title}>
                 {e.title}
               </button>
+              {e.starred && tab !== 'fav' && <Star className="later-star" aria-label="A favourite" strokeWidth={1.75} />}
               <span className={cn('later-detail', old && 'is-old')} title={[where, when, status, old && 'waiting a while'].filter(Boolean).join(' · ')}>
                 {[where, when, status].filter(Boolean).join(' · ')}
               </span>
@@ -288,14 +300,20 @@ function LaterRow({ e }: { e: ShownEntry }) {
 
 export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
-  const [tab, setTab] = useState<LaterState>('todo')
+  const [tab, setTab] = useState<Tab>('todo')
   const [text, setText] = useState('')
-  const kept = useBoardData(d => d.items).filter(e => e.later)
-  const counts = laterCounts(kept)
-  const rows = kept
-    .filter(e => laterState(e) === tab)
-    .sort((a, b) => String(tab === 'done' ? b.doneAt : b.laterAt).localeCompare(String(tab === 'done' ? a.doneAt : a.laterAt)))
-    .slice(0, tab === 'done' ? 50 : 200)
+  const all = useBoardData(d => d.items)
+  const kept = all.filter(e => e.later)
+  const counts: Record<Tab, number> = { ...laterCounts(kept), fav: 0 }
+  const favs = all.filter(e => e.starred && !isNote(e))
+  counts.fav = favs.length
+  const rows =
+    tab === 'fav'
+      ? favs.sort((a, b) => String(b.starredAt).localeCompare(String(a.starredAt))).slice(0, 300)
+      : kept
+          .filter(e => laterState(e) === tab)
+          .sort((a, b) => String(tab === 'done' ? b.doneAt : b.laterAt).localeCompare(String(tab === 'done' ? a.doneAt : a.laterAt)))
+          .slice(0, tab === 'done' ? 50 : 200)
 
   return (
     <CardShell
@@ -321,20 +339,22 @@ export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
         >
           <Input data-typeto value={text} onChange={ev => setText(ev.target.value)} placeholder="Add a link or a note…" />
         </form>
-        <ToggleGroup type="single" value={tab} onValueChange={v => v && setTab(v as LaterState)} variant="outline" size="sm" className="w-full">
+        <ToggleGroup type="single" value={tab} onValueChange={v => v && setTab(v as Tab)} variant="outline" size="sm" className="w-full">
           {TABS.map(t => (
-            <ToggleGroupItem key={t.value} value={t.value} className="flex-1 gap-1.5 px-3">
-              {t.label}
+            <ToggleGroupItem key={t.value} value={t.value} className={cn('gap-1.5', t.value === 'fav' ? 'flex-none px-2.5' : 'flex-1 px-3')} aria-label={t.label} title={t.value === 'fav' ? 'Favourites' : undefined}>
+              {t.value === 'fav' ? <Star className="size-[13px]" strokeWidth={1.75} /> : t.label}
               {counts[t.value] > 0 && <span className="text-muted-foreground tabular-nums">{counts[t.value]}</span>}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         {!rows.length && (
-          <p className="px-1 py-2 text-[13.5px] text-muted-foreground">{tab === 'todo' ? 'Nothing to check.' : tab === 'reading' ? 'Nothing being read.' : 'Nothing done yet.'}</p>
+          <p className="px-1 py-2 text-[13.5px] text-muted-foreground">
+            {tab === 'todo' ? 'Nothing to check.' : tab === 'reading' ? 'Nothing being read.' : tab === 'done' ? 'Nothing done yet.' : 'No favourites yet: star an article you liked (the star on its bar, full screen).'}
+          </p>
         )}
         <div className="later-list">
           {rows.map(e => (
-            <LaterRow key={e.id} e={e} />
+            <LaterRow key={e.id} e={e} tab={tab} />
           ))}
         </div>
       </div>

@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 2 December 2026 (version 0.2.51)
+
+**New**
+- Favourites: star an article or file you liked (the star on its bar, full screen, or in its row's menu on Later). The Later card's star tab lists them, whether or not they're still on the list.
+- Find in what you're reading: Ctrl+F (⌘F on a Mac) full screen finds in the article or file itself, not the whole window. Every match is lit, Enter and Shift+Enter step through them, and Esc closes the find, leaving the page open.
+
 ## 1 December 2026 (version 0.2.50)
 
 **Improved**

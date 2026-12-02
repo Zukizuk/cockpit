@@ -3,8 +3,8 @@
 // editable), with a divider to drag, scrolling together on request, and the differences between the two as text.
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '@xyflow/react'
-import { Archive, ArrowLeftRight, BookOpen, BookOpenText, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, SquareSplitHorizontal, X } from 'lucide-react'
-import { editorLabel, get, openOutside, post, type ShownRead } from '../api'
+import { Archive, ArrowLeftRight, BookOpen, BookOpenText, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, Search, SquareSplitHorizontal, Star, X } from 'lucide-react'
+import { editorLabel, get, openOutside, post, track, type ShownRead } from '../api'
 import { ago, emit, useEvent } from '../lib'
 import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
 import { memoNodes } from '../flowMemo'
@@ -15,6 +15,7 @@ import { NotePane, noteKind, noteTitle, useNote, type NoteMode } from '../compon
 import { dayOf, todayPage, useJournalSync } from '../journal'
 import { Viewer, iconFor, kindLabel, placeOf } from '../components/Viewer'
 import { CompareView } from '../components/Compare'
+import { FindInPage } from '../components/FindInPage'
 import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
@@ -487,19 +488,63 @@ function ItemPage({ id }: { id: string }) {
   const { native, readAgain, actions } = useItemActions(read, load)
   // the bar's buttons: every action, though side by side there's room for fewer (the ones that open it elsewhere stay)
   const onBar = actions.filter(a => !a.hidden).slice(0, split ? 3 : undefined)
+
+  // Find in the page (Ctrl+F): only where the text is Cockpit's own (a web page, PDF or video in a frame finds its own)
+  const page = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const [finding, setFinding] = useState(0) // 0 closed; each Ctrl+F counts up, to put the cursor back in the box
+  const findable = !!read && !['pdf', 'html', 'video', 'audio', 'image', 'link'].includes(read.entry.format)
+  const find = useCallback(() => {
+    if (!finding) track('reader.find')
+    setFinding(n => n + 1)
+  }, [finding])
+  useEffect(() => {
+    if (!findable) return
+    const onKey = (ev: KeyboardEvent) => {
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'f') return
+      const me = page.current
+      if (!me) return
+      // side by side: the side being worked in or pointed at; else the left one
+      const sides = [...document.querySelectorAll('.reader-page')]
+      const busy = document.activeElement?.closest('.reader-page')
+      const mine = busy ? busy === me : me.matches(':hover') || (!sides.some(s => s.matches(':hover')) && sides[0] === me)
+      if (!mine) return
+      ev.preventDefault()
+      find()
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [findable, find])
+
+  const starred = !!read?.entry.starred
+  const star = () => {
+    if (!read) return
+    board.setStarred(read.entry.id, !starred)
+    // shown at once (the list reloads on its own)
+    setRead({ ...read, entry: { ...read.entry, starred: !starred } })
+    if (!starred) board.toast('Added to favourites (the star tab on Later)')
+  }
+
   // the ⋮ menu holds only what the bar hasn't a button for
-  const menu = useMenu({ type: 'item', ref: id }, actions.filter(a => !onBar.includes(a)))
+  const menu = useMenu(
+    { type: 'item', ref: id },
+    [...actions.filter(a => !onBar.includes(a)), { label: 'Find in the page', icon: Search, run: find, keys: 'Ctrl+F', hidden: !findable }],
+  )
   if (!read) return null
   const e = read.entry
   const wide = ['compare', 'csv', 'code', 'text', 'json', 'pdf', 'html', 'image', 'diff', 'video', 'sheet'].includes(e.format)
   return (
-    <div className={cn('reader-page', wide && 'wide')}>
+    <div ref={page} className={cn('reader-page', wide && 'wide')}>
       <Bar kicker={[kindLabel(e), e.kind === 'link' ? e.siteName : e.kind === 'file' ? placeOf(e.path) : e.from, ago(e.shownAt || e.createdAt)].filter(Boolean).join(' · ')} title={e.title} menu={menu}>
+        {(e.kind === 'link' || e.kind === 'file') && (
+          <IconButton icon={Star} label={starred ? 'A favourite: click to take the star off' : 'Add to favourites'} onClick={star} active={starred} className={cn(starred && 'reader-star-on')} />
+        )}
         {onBar.map(a => (
           <IconButton key={a.label} icon={a.icon} label={a.label} onClick={a.run} />
         ))}
       </Bar>
-      <div className={cn('reader-body', ['pdf', 'html', 'slides'].includes(e.format) && 'tall')}>
+      {finding > 0 && findable && <FindInPage root={body} wake={finding} onClose={() => setFinding(0)} />}
+      <div ref={body} className={cn('reader-body', ['pdf', 'html', 'slides'].includes(e.format) && 'tall')}>
         {e.kind === 'link' && e.format === 'article' && (
           <>
             <h1 className="reader-title">{e.title}</h1>

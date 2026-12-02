@@ -132,6 +132,9 @@ export interface ShownEntry {
   seen?: boolean
   pinned?: boolean
   hidden?: boolean
+  /** A favourite (the star): on the Later card's Favourites tab. */
+  starred?: boolean
+  starredAt?: string
   /** On the Later list: to check, being read, or done. */
   later?: LaterState
   laterAt?: string

@@ -276,6 +276,14 @@ export function listShown({ includeHidden = false } = {}) {
 export function updateShown(id, patch) {
   const entry = getShown(id)
   for (const k of ['seen', 'pinned', 'hidden']) if (typeof patch[k] === 'boolean') entry[k] = patch[k]
+  // a favourite: kept on the Later card's Favourites tab, whether or not it is on the list (taking it off keeps the star)
+  if (patch.starred === true) {
+    if (!entry.starred) entry.starredAt = new Date().toISOString()
+    entry.starred = true
+  } else if (patch.starred === false) {
+    delete entry.starred
+    delete entry.starredAt
+  }
   if (typeof patch.title === 'string' && patch.title.trim()) {
     entry.title = patch.title.trim().slice(0, 200)
     delete entry.autoTitle // named by hand: reading the page later keeps this name
