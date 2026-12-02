@@ -2,6 +2,20 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Select several cards (drag a box round them, or Shift+click) and a bar comes up with what to do with them together: Side by side, Line up (in a row where they are, and it stays), Group (a section round them) and Fold. No right-click or shortcut to know, and no dragging cards about one by one. Line up is in Ctrl+K too, and Claude can do it.
+- Tips, a few to start with: now and then a short one in the top right that fits what's on your board, each shown once, never more than three a day. Turn off tips is on every tip, and in Settings > Board.
+- Claude asks before it's stuck: when you ask for something on cards it can't see (nothing in the space is shared with it yet), it asks "Share this space with Claude?" with a Share button, instead of telling you where to click. Nothing is shared until you press Share, and "Allow for a minute" never shares anything.
+- Claude can give Cockpit a check-up when you're stuck: what's on and off, where cards out of sight are and why (tucked, on the shelf, in a folded section), any recent errors, and whether an update is waiting. Then it fixes what it finds.
+
+**Improved**
+- Claude has one place in Settings: Claude Code and Agents were two tabs, now one called Claude. Connecting it, what it can see and the chat come first; other agents and the finer settings are folded away underneath.
+- Anonymous usage counts are now on unless you turn them off, and they include how often something fails (a count only, never the error's text), so problems can be found and fixed sooner. A notice says so once, with Turn off beside it, and nothing is sent until you've answered it. Settings > Privacy shows exactly what's sent. If you said no before, it stays off.
+- Claude's board tools are on a newer UI SDK: a change that doesn't take now tells Claude why instead of reporting "done", a badly formed request is turned back before anything changes, and Stop in the chat also ends a change Claude was still waiting on.
+- Cockpit tidies up after itself: once an update is installed, its download (a whole copy of the app, hundreds of megabytes each time) is removed, and its logs are kept to a size. Your notes, pages, tables and files are never touched.
+
 ## 2 December 2026 (version 0.2.53)
 
 **New**

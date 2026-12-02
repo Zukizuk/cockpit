@@ -284,7 +284,7 @@ export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; 
 /** ms: how long it stays (default 5 s with a button) */
 /** A toast's button (and, rarely, a second one beside it). */
 /** An agent's change waiting for the person's Allow, offered to the chat's orb first (it sets claimed to show it itself). */
-export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; allowMinute: () => void; deny: () => void }
+export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; allowMinute: () => void; deny: () => void; /** only its own button says yes (no For a minute) */ strict?: boolean }
 export type ToastAction ={ label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
@@ -297,8 +297,8 @@ function savedTheme(): Theme {
   }
 }
 
-export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false } }
+export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -351,6 +351,8 @@ interface Ctx {
   tidy: () => void
   /** Everything in the space (sections as one piece with their cards) packed close together, then shown whole. */
   bringTogether: () => void
+  /** The cards named (or the selected ones) side by side in a row, tops lined up, from where the first is; it stays. */
+  lineUp: (ids?: string[]) => void
   /** The keyboard shortcuts list. */
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
@@ -609,7 +611,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
@@ -665,9 +667,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const allowUntil = useRef(0)
   useEffect(() => {
     startAgentBridge(
-      (text, button = 'Allow') =>
+      (text, button = 'Allow', opts) =>
         new Promise<boolean | 'no'>(resolve => {
-          if (Date.now() < allowUntil.current) {
+          // (letting agents go ahead for a minute never lets them see more: sharing is asked every time)
+          if (Date.now() < allowUntil.current && !opts?.strict) {
             toast('Allowed: you let agents go ahead for a minute')
             return resolve(true)
           }
@@ -711,6 +714,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
               done(true)
             },
             deny: () => done('no'),
+            strict: !!opts?.strict,
           }
           dispatchEvent(new CustomEvent('cockpit:agent-ask', { detail: claim }))
           if (claim.claimed) {
@@ -725,9 +729,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             ms,
             run: () => {
               done(true)
-              toast(button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
+              toast(opts?.strict ? 'Done' : button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
             },
-            second: {
+            second: opts?.strict ? { label: 'Not now', run: () => done('no') } : {
               label: 'Allow for a minute',
               run: () => {
                 allowUntil.current = Date.now() + 60_000
@@ -2013,6 +2017,38 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, persist, toast, remember, glide])
 
+  // Line up: the chosen cards side by side, tops in a row (rows about the screen's width when there are many), in the
+  // order they're read on the board, from where the first of them is. Unlike Side by side (focus) it stays, and
+  // nothing else is folded away: the other cards stay put and the row goes round them. Undo puts them back.
+  const lineUp = useCallback(
+    (ids?: string[]) => {
+      track('board.lineup')
+      if (focusSaved.current) return toast('Bring everything back first')
+      const visible = rf.getNodes().filter(n => !n.hidden)
+      const chosen = (ids ? visible.filter(n => ids.includes(n.id)) : visible.filter(n => n.selected)).filter(n => !isSection(n) && !n.data.locked)
+      if (chosen.length < 2) return toast('Select two or more cards first: Shift+click them, or drag a box round them')
+      // read as on a page: rows top to bottom (cards within 120 of each other's top are one row), left to right in each
+      chosen.sort((a, b) => (Math.abs(a.position.y - b.position.y) < 120 ? a.position.x - b.position.x : a.position.y - b.position.y))
+      const mine = new Set(chosen.map(n => n.id))
+      const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+      const boxes = chosen.map(box)
+      // in the way: every other card, and a section none of them is in (they may be lined up inside their own)
+      const fixed = visible.filter(n => !mine.has(n.id) && (!isSection(n) || !chosen.some(c => inSection(n, c)))).map(box)
+      const gap = prefsRef.current.tidyGap
+      const { zoom } = rf.getViewport()
+      const width = Math.max(...boxes.map(b => b.w), (innerWidth - 120) / zoom)
+      const spots = pack(boxes, fixed, { x: Math.min(...boxes.map(b => b.x)), y: Math.min(...boxes.map(b => b.y)), w: width }, gap)
+      remember()
+      glide()
+      rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
+      persist()
+      setTimeout(() => rf.fitView({ nodes: chosen.map(n => ({ id: n.id })), duration: 360, padding: 0.14, maxZoom: 1 }), 420)
+      toast(`Lined up ${chosen.length} cards`, { label: 'Undo', run: undoThis() })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, toast, remember, glide],
+  )
+
   // ---- comments -------------------------------------------------------------------------------------------------
   const commentsData = useData(() => get<{ cards: Record<string, CardComment[]> }>('/api/comments'), [], { refreshOn: ['comments'] })
   const addComment = useCallback(
@@ -2390,7 +2426,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
     addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, expand, toast, copy, openLink, setPalette,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,

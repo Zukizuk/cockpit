@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DATA_DIR, HOME, PORT, UserError, loadConfig, writeFileAtomic } from './config.js'
 import { appPath } from './app-root.js'
+import * as telemetry from './telemetry.js'
 
 /**
  * Cockpit's board tools for a chat's agent: this Cockpit's own (its server, its port, its home), whatever the agent's
@@ -425,6 +426,10 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
     if (state === 'failed') {
       chat.error = String(err?.message || err).slice(0, 600)
       chat.items.push({ kind: 'error', text: chat.error, agent, at: Date.now() })
+      // how often a chat fails, and how often because the agent isn't signed in (never the text)
+      try {
+        telemetry.count(/\b401\b|oauth|authenticat|not logged in|log ?in|sign ?in/i.test(chat.error) ? 'err.chat.signin' : 'err.chat')
+      } catch {}
     }
     if (state === 'stopped') chat.items.push({ kind: 'note', text: 'Stopped', agent, at: Date.now() })
     // streamed text that came to nothing isn't kept

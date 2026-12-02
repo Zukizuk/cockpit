@@ -497,9 +497,11 @@ export function AgentHud() {
         <button type="button" className="orb-allow" onClick={asking.allow}>
           {asking.button}
         </button>
-        <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
-          For a minute
-        </button>
+        {!asking.strict && (
+          <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
+            For a minute
+          </button>
+        )}
         <button type="button" onClick={asking.deny}>
           No
         </button>

@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { BookA, BookOpenText, Bookmark, ChevronDown, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { AlignStartHorizontal, BookA, BookOpenText, Bookmark, ChevronDown, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -269,7 +269,11 @@ function PaletteBody() {
                 <Shrink strokeWidth={1.5} />
                 Bring cards together
               </CommandItem>
-              <CommandItem value="tidy arrange line up cards" onSelect={() => (close(), board.tidy())}>
+              <CommandItem value="line up selected cards side by side row align" onSelect={() => (close(), board.lineUp())}>
+                <AlignStartHorizontal strokeWidth={1.5} />
+                Line up the selected cards
+              </CommandItem>
+              <CommandItem value="tidy arrange cards" onSelect={() => (close(), board.tidy())}>
                 <LayoutGrid strokeWidth={1.5} />
                 Tidy the board
                 <CommandShortcut>{shortcut('Ctrl Alt T')}</CommandShortcut>

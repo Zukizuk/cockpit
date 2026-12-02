@@ -4,7 +4,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
@@ -12,6 +12,7 @@ import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
+import { Tips } from './views/Tips'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -127,6 +128,8 @@ export function App() {
             <KeysDialog />
           </Suspense>
           <FocusBar />
+          <SelectionBar />
+          <Tips />
           <UsageAsk />
           <CornerTools />
           <DrawPick />
@@ -1382,6 +1385,45 @@ function UrlState() {
 }
 
 /** While focusing on one card: a small bar to bring everything back. */
+/** Two or more cards selected: what can be done with them together, in reach, so nobody needs to know a right-click
+ * or a shortcut (or drag cards about one by one) to put them side by side, line them up or group them. */
+function SelectionBar() {
+  const board = useBoard()
+  const rf = useReactFlow<CardNode>()
+  const key = useStore(s => s.nodes.filter(n => n.selected && !n.hidden && n.type !== 'section').map(n => n.id).join(','))
+  const dragging = useStore(s => s.userSelectionActive || s.nodes.some(n => n.dragging))
+  const ids = key ? key.split(',') : []
+  if (ids.length < 2 || board.focusing || board.drawing || dragging) return null
+  const fold = () => {
+    const cards = ids.map(id => rf.getNode(id)).filter((n): n is CardNode => !!n)
+    const f = !cards.every(n => n.data.folded)
+    board.remember()
+    rf.setNodes(ns => ns.map(n => (ids.includes(n.id) ? foldNode(n, f) : n)))
+    board.persist()
+  }
+  const clear = () => rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+  return (
+    <div className="focus-bar select-bar glass whitespace-nowrap" role="toolbar" aria-label="The selected cards">
+      <span className="text-muted-foreground">{ids.length} cards</span>
+      <button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)} title="Side by side, the rest folded away (Esc or Back to return)">
+        <Columns2 className="size-4" strokeWidth={1.75} /> Side by side
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)} title="In a row where they are, tops lined up (stays)">
+        <AlignStartHorizontal className="size-4" strokeWidth={1.75} /> Line up
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A section round them, to move and fold together (Ctrl+Alt+G)">
+        <SquareDashed className="size-4" strokeWidth={1.75} /> Group
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={fold} title="Fold them to their title bars, or open them (F)">
+        <ChevronsDownUp className="size-4" strokeWidth={1.75} /> Fold
+      </button>
+      <button type="button" className="focus-bar-btn text-muted-foreground" onClick={clear} aria-label="Clear the selection" title="Clear the selection (Esc)">
+        <X className="size-4" strokeWidth={1.75} />
+      </button>
+    </div>
+  )
+}
+
 function FocusBar() {
   const board = useBoard()
   if (!board.focusing) return null
@@ -1395,8 +1437,9 @@ function FocusBar() {
   )
 }
 
-/** Asked once, after Cockpit's first day: may it send anonymous usage counts? (Never asked in a build with no
- * telemetry key; changeable in Settings, where "See what's sent" shows the exact data.) */
+/** Said once, a few minutes after Cockpit first opens: anonymous usage counts are on, with Turn off beside it. Nothing
+ * is sent until this is answered. (Never shown in a build with no telemetry key; changeable in Settings, where "See
+ * what's sent" shows the exact data.) */
 function UsageAsk() {
   const board = useBoard()
   const [ask, setAsk] = useState(false)
@@ -1407,20 +1450,20 @@ function UsageAsk() {
   const choose = (choice: 'yes' | 'no') => {
     setAsk(false)
     post('/api/telemetry', { choice })
-      .then(() => board.toast(choice === 'yes' ? 'Thanks. You can change this in Settings.' : 'Nothing will be sent.'))
+      .then(() => board.toast(choice === 'yes' ? 'Thanks. Settings > Privacy turns it off any time.' : 'Usage counts are off. Nothing will be sent.'))
       .catch((e: Error) => board.toast(e.message))
   }
   return (
     <div className="focus-bar glass whitespace-nowrap" role="dialog" aria-label="Anonymous usage counts">
-      <span>Share anonymous usage counts? Never what's on your board.</span>
+      <span>Cockpit counts how often features are used and how often something fails, anonymously. Never what's on your board.</span>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => board.setSettingsOpen(true)}>
         What's sent
       </button>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => choose('no')}>
-        No thanks
+        Turn off
       </button>
       <button type="button" className="focus-bar-btn bg-ink/10" onClick={() => choose('yes')}>
-        Share
+        OK
       </button>
     </div>
   )

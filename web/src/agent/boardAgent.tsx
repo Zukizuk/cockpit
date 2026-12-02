@@ -16,13 +16,14 @@ import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, 
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
 import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
-import { get, post, put, type Question, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
+import { get, post, put, recentFailures, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { emit, onEvent, useData } from '../lib'
+import { onShareAsk } from './bridge'
+import { appVersion, emit, onEvent, useData } from '../lib'
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
@@ -119,6 +120,11 @@ type BoardOptions = {
   onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
   onTidy?: (section?: string) => void
   onBringTogether?: () => void
+  /** shares the space shown with Claude, once the user has pressed Share (the bridge asks first); what came of it */
+  onAskToShare?: () => string
+  /** how Cockpit is doing here, in words: for working out what's wrong when the user is stuck */
+  onCheckUp?: () => string
+  onLineUp?: (cards: string[]) => void
   /** an extra (Settings > Extras) turned on: what was done, in words */
   onTurnOn?: (extra: string) => Promise<string>
   onShelveSection?: (section: string, days?: number) => void
@@ -148,7 +154,7 @@ function rowsOf(rows: unknown): string[][] {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onBringTogether: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -185,6 +191,18 @@ const boardPrimitive = definePrimitive({
       jot: (t: string) => call('onJot')(text(t, 'thought')),
       // everything in the space, sections whole, packed close together and shown whole
       bringTogether: () => call('onBringTogether')(),
+      // how Cockpit is doing (version, extras, cards out of sight and why, recent errors, update): read it first when
+      // the user is stuck, then fix what it shows with the actions here
+      checkUp: () => call('onCheckUp')(),
+      // the user wants something done in a space Claude can't see (nothing shared): ask, with a Share button
+      // (the bridge has asked already, with why: this runs only once they've pressed Share)
+      askToShare: (_why?: unknown) => call('onAskToShare')(),
+      // cards (titles) side by side in a row where the first one is, tops lined up; it stays (unlike focusOn)
+      lineUp: (...cards: unknown[]) => {
+        const list = cards.flat().map(words).filter(Boolean)
+        if (list.length < 2) throw new Error('Name two or more cards to line up.')
+        call('onLineUp')(list)
+      },
       // an extra the user wants, or that what they asked for needs (the user sees it was turned on)
       turnOn: (extra: string) => call('onTurnOn')(String(extra ?? '').trim().toLowerCase()),
       show: (target: string, s?: string) => track(call('onShow')(text(target, 'path or link'), into(s))),
@@ -249,7 +267,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'bringTogether', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -675,6 +693,33 @@ export function BoardAgent() {
     return `Turned on ${name}.`
   }
 
+  // A check-up of Cockpit on this computer, in words, for Claude to work out what's wrong when the user is stuck: what
+  // is on and off, where cards out of sight are (and why), what failed lately, and the update. Never card contents.
+  const updateNow = useData(() => get<UpdateStatus>('/api/update'), [], { refreshEvery: 3_600_000 })
+  const checkUp = () => {
+    const update = updateNow.data
+    const cfg = { extras: board.prefs.extras as Record<string, boolean>, tips: board.prefs.tips, agentAccess: { 'claude-code': access } as Record<string, string> }
+    const all = rf.getNodes()
+    const here = all.filter(n => spaceOf(n) === board.space)
+    const count = (f: (n: CardNode) => boolean) => here.filter(f).length
+    const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
+    const elsewhere = board.spaces.filter(s => s.id !== board.space).map(s => `${s.name} ${all.filter(n => spaceOf(n) === s.id).length}`)
+    const fails = recentFailures().map(f => `${new Date(f.at).toLocaleTimeString()} ${f.where}: ${f.error}`)
+    const on = (x?: boolean) => (x ? 'on' : 'off')
+    return [
+      `Cockpit ${appVersion()} on ${navigator.platform}.`,
+      `Extras: Tables ${on(cfg?.extras?.tables)}, Journal ${on(cfg?.extras?.journal)}, Dictionary ${on(cfg?.extras?.dictionary)}, cloud space ${on(cfg?.extras?.cloud)}. Tips ${on(cfg?.tips !== false)}.`,
+      `What Claude may see: ${cfg?.agentAccess?.['claude-code'] ?? 'shared'} (private cards and spaces are never shown).`,
+      `Space "${spaceName(board.space)}": ${here.length} cards; ${count(n => !!n.data.tucked)} tucked away (Tucked tray at the top), ${count(n => !!n.data.shelf)} on the shelf, ${count(n => !!n.data.inside)} inside folded sections, ${count(n => !n.hidden && !!n.data.folded)} folded to their bars, ${count(n => !!n.data.veiled)} with contents hidden (H), ${count(n => !!n.data.locked)} locked.`,
+      elsewhere.length ? `Other spaces: ${elsewhere.join(', ')}.` : 'No other spaces.',
+      board.focusing ? 'Focus is on (other cards folded on the left): bringBack() ends it.' : '',
+      update ? (update.error ? `Update: ${update.error}.` : update.available ? `Update ${update.latest?.version} is ready to install (Settings > Updates).` : `Up to date (${update.current}).`) : '',
+      fails.length ? `Errors in this window lately (also in ~/.cockpit/server.log):\n${fails.join('\n')}` : 'No errors in this window lately.',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
   const cards: Built[] = useMemo(() => {
     const spaceOfId = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
     const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, , color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson]) => {
@@ -809,6 +854,20 @@ export function BoardAgent() {
   }
   const visible = useMemo(() => cards.filter(sees), [cards, access, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
+  // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
+  // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
+  const notSeenHere = useMemo(() => cards.filter(c => c.spaceId === board.space && !visibleIds.has(c.id) && c.mark !== 'private').length, [cards, visibleIds, board.space])
+  const shareFacts = useRef({ space: board.space, name: '', shared: false })
+  shareFacts.current = { space: board.space, name: board.spaces.find(s => s.id === board.space)?.name ?? 'Main', shared: access === 'all' || markOf(board.space) === 'shared' }
+  useEffect(
+    () =>
+      onShareAsk(why => {
+        const f = shareFacts.current
+        if (f.shared) return null
+        return `Claude asks to see the space "${f.name}"${why ? ` to ${why.replace(/[.!]+$/, '')}` : ''}. Share it with Claude? Cards you made private stay private.`
+      }),
+    [],
+  )
   useEffect(() => setVisible(visibleIds, visible.map(c => c.title)), [visibleIds, visible])
   // A comment that names Claude (@Claude, or @Codex, @agent) goes straight to a chat listening (as an answer does), with
   // the user's other comments on that card since Claude last spoke there: notes left as they go wait for the one that
@@ -1025,11 +1084,15 @@ export function BoardAgent() {
       inView: visible.filter(c => c.value.inView).map(c => c.title),
       ...(board.focusing ? { focus: visible.filter(c => c.value.selected).map(c => c.title) } : {}),
       ...(access === 'shared'
-        ? { sharing: 'You see only what the user shares with agents: cards they select or share, shared spaces, and cards you made. If they mean something you cannot see, ask them to select it or share it (right-click a card: Share with agents).' }
+        ? {
+            sharing:
+              'You see only what the user shares with agents: cards they select or share, shared spaces, and cards you made. When they ask for something on cards you cannot see (tidy the board, find a card), call askToShare(why) on the board: they get a Share button, and the space is shared with you if they press it. Ask once; if they say no, work with what you can see.',
+            ...(notSeenHere ? { notSharedWithYou: notSeenHere } : {}),
+          }
         : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, openSpaces, sectionList, board.space, board.focusing, drawingList, access, layout],
+    [visible, openSpaces, sectionList, board.space, board.focusing, drawingList, access, layout, notSeenHere],
   )
   // the arrows between the cards it can see, on each card's value: "→ Title" it points to, "← Title" from
   const edgesKey = useThrottledStore(s => s.edges.map(e => [e.id, e.source, e.target, (e.data as LinkData | undefined)?.label || ''].join('|')).join(';'))
@@ -1710,6 +1773,15 @@ export function BoardAgent() {
         onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
         onBringTogether={() => board.bringTogether()}
         onTurnOn={turnOn}
+        onAskToShare={() => {
+          const id = board.space
+          const name = spaceName(id)
+          if (access === 'all' || markOf(id) === 'shared') return `"${name}" is shared with you already: look at the board again.`
+          board.setSpaceAgents(id, 'shared')
+          said(`"${name}" is shared with Claude (right-click the space's name to make it private again)`)
+          return `The user pressed Share: you can see "${name}" now. Look at the board again, then carry on.`
+        }}
+        onCheckUp={checkUp}
         onTidy={name => {
           if (!name) return board.tidy()
           const s = sectionList.find(x => x.name === name)
@@ -1733,6 +1805,7 @@ export function BoardAgent() {
           } else board.tuck([s.id], { until })
           said(`Claude put the section "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
         }}
+        onLineUp={titles => board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))}
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
           const ids = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)

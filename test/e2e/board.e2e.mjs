@@ -193,6 +193,35 @@ test('an agent adds to a shared note and it shows at once; a rewrite waits for A
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /rewritten/)
 })
 
+test("Claude asks to see a space that isn't shared: Not now leaves it, Share shares it (and For a minute never does)", async () => {
+  const board = out => out.output.find(c => c.component === 'board').value
+  const before = board(await agent('snapshot'))
+  assert.ok(before.notSharedWithYou >= 1, `Claude is told how many cards it can't see: ${before.notSharedWithYou}`)
+  const share = page.getByRole('button', { name: 'Share', exact: true })
+  const notNow = page.getByRole('button', { name: 'Not now', exact: true })
+  // Not now: nothing shared, and Claude is told not to ask again
+  let asked = agent('act', { steps: [{ ref: 'Board', action: 'askToShare', args: ['tidy the board'] }] })
+  assert.ok(await until(async () => (await share.count()) > 0), 'the question, with Share')
+  await page.getByText(/Claude asks to see the space "Main" to tidy the board/).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Allow for a minute' }).count(), 0, 'no "for a minute" on a share')
+  await notNow.click()
+  const no = await asked
+  assert.equal(no.output.ok, false, 'refused')
+  assert.match(JSON.stringify(no.output), /pressed No/)
+  assert.equal(board(await agent('snapshot')).notSharedWithYou, before.notSharedWithYou, 'still not shared')
+  // Share: the space is shared, and Claude is told so
+  asked = agent('act', { steps: [{ ref: 'Board', action: 'askToShare', args: ['tidy the board'] }] })
+  assert.ok(await until(async () => (await share.count()) > 0), 'asked again')
+  await share.click()
+  const yes = await asked
+  assert.match(yes.output.steps[0].result, /pressed Share: you can see "Main" now/)
+  assert.equal(board(await agent('snapshot')).notSharedWithYou, undefined, 'it sees the whole space now')
+  // (back as it was, for the tests after: the space's own menu)
+  await page.getByRole('button', { name: /^Space: Main/ }).click()
+  await page.getByRole('menuitem', { name: 'Stop sharing with agents' }).click()
+  assert.ok(await until(async () => board(await agent('snapshot')).notSharedWithYou >= 1), 'not shared again')
+})
+
 test('a sticky note rolls up into its strip and back; Fold all leaves sticky notes and other spaces be', async () => {
   await clearSelection()
   const n = note('Plain list')
@@ -2498,7 +2527,7 @@ test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the rea
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 })
 
-test("Settings > Agents: the agents on this computer, the others folded away; Connect puts Cockpit's board tools in that agent's own config; Activity on its own page", async () => {
+test("Settings > Claude > Other agents: the agents on this computer, the others folded away; Connect puts Cockpit's board tools in that agent's own config; Activity on its own page", async () => {
   // Cursor "installed" (its folder is there) in the test's home, with a server of its own already
   const cursor = path.join(home, '.cursor', 'mcp.json')
   fs.mkdirSync(path.dirname(cursor), { recursive: true })
@@ -2506,7 +2535,10 @@ test("Settings > Agents: the agents on this computer, the others folded away; Co
   await clearSelection()
   await page.getByRole('button', { name: /^Settings/ }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Agents', exact: true }).click()
+  // one Claude tab now (it was Claude Code and Agents): the other agents are folded under it
+  await dialog.getByRole('button', { name: 'Claude', exact: true }).click()
+  assert.equal(await dialog.getByRole('button', { name: 'Agents', exact: true }).count(), 0, 'no Agents tab of its own')
+  await dialog.getByRole('button', { name: /^Other agents/ }).click()
   await dialog.getByText(/^Agents on this /).waitFor()
   const row = dialog.locator('li', { hasText: 'Cursor' })
   await row.getByText(/Not connected/).waitFor()

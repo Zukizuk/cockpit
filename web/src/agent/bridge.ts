@@ -13,7 +13,14 @@ import { awake } from './awake'
 type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string }
 /** Puts a question to the person (a toast with a button); true when they press it. */
 /** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
-export type Ask = (text: string, button?: string) => Promise<boolean | 'no'>
+export type Ask = (text: string, button?: string, opts?: { strict?: boolean }) => Promise<boolean | 'no'>
+
+/** The question for the board's askToShare (the space shown, and why), or null when it's shared already. */
+let shareQuestion: ((why: string) => string | null) | null = null
+export const onShareAsk = (fn: (why: string) => string | null) => {
+  shareQuestion = fn
+  return () => void (shareQuestion === fn && (shareQuestion = null))
+}
 
 // what an agent may reach, and how a removal there is put to the person
 const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from the board', card: 'from the board', 'later-list': 'from Later', 'snippet-list': 'from Snippets', 'question-list': 'from Questions' }
@@ -78,6 +85,8 @@ let unanswered: { away: boolean; refused?: boolean } | null = null
 /** The act running now (one at a time), and the calls the agent gave up on while they ran. */
 let current: Call | null = null
 const cancelled = new Set<string>()
+/** The running acts' stops: aborting one ends its waiting step (an Allow, a change still settling) and skips the rest. */
+const stops = new Map<string, AbortController>()
 
 /**
  * Edge freezes a page whose window has been in the background a while (sleeping tabs, efficiency mode): it runs
@@ -105,11 +114,11 @@ export function startAgentBridge(asker: Ask) {
   if (started) return
   started = true
   stayUnfrozen()
-  const ask = async (text: string, button?: string): Promise<boolean> => {
+  const ask = async (text: string, button?: string, opts?: { strict?: boolean }): Promise<boolean> => {
     // (the agent gave up on this call, or its chat was stopped: nothing more is asked or done for it)
     if (current && cancelled.has(current.id)) return false
     const away = document.hidden
-    const said = await asker(text, button)
+    const said = await asker(text, button, opts)
     if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
     return said === true
   }
@@ -124,6 +133,11 @@ export function startAgentBridge(asker: Ask) {
     allow: ({ component, action, args, label }) => {
       if (current && cancelled.has(current.id)) return false
       if (!WHERE[component]) return false
+      // Claude asking to see the space shown: the person's Share is the go (strict: "for a minute" never shares)
+      if (component === 'board' && action === 'askToShare') {
+        const q = shareQuestion?.(String(args?.[0] ?? '').trim())
+        return q ? ask(q, 'Share', { strict: true }) : true
+      }
       const what = needsAllow(component, action, args, label)
       if (!what) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
@@ -272,6 +286,7 @@ export function startAgentBridge(asker: Ask) {
     if (i >= 0) return void waiting.splice(i, 1)
     if (!running.some(r => r.id === id)) return
     cancelled.add(id)
+    stops.get(id)?.abort()
     if (current?.id === id) dispatchEvent(new CustomEvent('cockpit:agent-ask-cancel'))
   })
   onEvent('agent-call', (c: Call) => {
@@ -307,7 +322,15 @@ export function startAgentBridge(asker: Ask) {
         current = c
         unanswered = null
         if (Array.isArray(steps) && !(await askAllAtOnce(steps))) output = { ok: false, error: { message: `The user did not allow these changes, so none of the steps ran. ${noAllow()}` }, steps: [] }
-        else output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0]))), steps)
+        else {
+          const stop = new AbortController()
+          stops.set(c.id, stop)
+          try {
+            output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }))), steps)
+          } finally {
+            stops.delete(c.id)
+          }
+        }
         allowed = new Map()
         current = null
       }

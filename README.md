@@ -232,11 +232,12 @@ Notes are plain Markdown files, so any editor (and any agent) can read them.
   only to `api.todoist.com`, and the daily update check asks GitHub for the latest release (nothing about you goes
   with it; turn it off in Settings).
 - HTML you open runs in a sandbox with no access to Cockpit.
-- **Usage counts are opt-in.** After its first day Cockpit asks once whether it may send anonymous counts of how
-  often features are used, once a day, with the version and Windows build, under a random id. Never what's on
-  your board. Settings → Privacy shows exactly what's sent and turns it off. A build with no key in
-  `package.json` (`cockpitTelemetry`), such as a fork, never asks and never sends. The code is
-  `server/lib/telemetry.js`.
+- **Usage counts are on unless you turn them off.** Cockpit counts how often features are used and how often
+  something fails (a count, never the error's text), and sends those counts once a day with the version, the Windows
+  build and the kind of PC, under a random id. Never what's on your board. A notice says so a few minutes after
+  Cockpit first opens, with Turn off beside it, and nothing is sent until it's answered; turning off forgets anything
+  counted. Settings → Privacy shows exactly what's sent and turns it off. A build with no key in `package.json`
+  (`cockpitTelemetry`), such as a fork, never counts or sends. The code is `server/lib/telemetry.js`.
 - See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Optional integrations

@@ -35,6 +35,7 @@ const BOARD_NOTE =
   'lists their titles. Every board_act takes { steps: [{ ref, action, args: [...] }] }. Several changes at once (removing ' +
   'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
+  "A step whose change doesn't take fails with why, and the steps after it don't run. " +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
@@ -43,7 +44,11 @@ const BOARD_NOTE =
   'without moving the user there (make the space first with newSpace if it is new); tidy() packs the loose cards round ' +
   "the sections, as the user's Ctrl+Alt+T does, and tidy(section) lays out what is in a section in rows (in reading " +
   "order, a gap between cards) and fits the section round them; bringTogether() packs everything in the space, sections " +
-  "whole with their cards, close together and shows it whole (for cards spread far apart); turnOn(extra) turns on an " +
+  "whole with their cards, close together and shows it whole (for cards spread far apart); lineUp(cards) puts the cards " +
+  "named (titles) side by side in a row where the first is, tops lined up, and it stays (focusOn is for a look, " +
+  "and is put back); askToShare(why) asks the user, with a Share button, to share the space shown with you, when they want something done on cards you can't see (the board says how many: notSharedWithYou); it returns once they've pressed Share, or fails if they didn't; ask once, never instead of doing what you can see; checkUp() says how Cockpit is doing (what is on, where " +
+  "cards out of sight are and why, recent errors, the update): when the user is stuck or something seems missing, read it " +
+  "first, then fix it with these actions; turnOn(extra) turns on an " +
   "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
   "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
   "in focus, every other card folded into a column on the left, and bringBack() puts everything back where it was " +

@@ -34,6 +34,7 @@ import { readOffice } from './lib/office.js'
 import * as outputs from './lib/outputs.js'
 import { hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
 import * as telemetry from './lib/telemetry.js'
+import { tidyUpdates, trimLog } from './lib/tidy.js'
 import * as updates from './lib/updates.js'
 import * as runs from './lib/runs.js'
 import { changesFor } from './lib/changes.js'
@@ -562,14 +563,14 @@ function startJournalSync() {
   setInterval(tick, 10 * 60_000).unref()
 }
 
-/** Counts one use of a feature (only with a yes; never fails the request). */
+/** Counts one use of a feature, or one failure (unless usage counts are off; never fails the request). */
 const counted = name => {
   try {
     telemetry.count(name)
   } catch {}
 }
 
-/** Anonymous usage counts (only with a yes, see telemetry.js): finished days go out about once an hour. */
+/** Anonymous usage counts (see telemetry.js): finished days go out about once an hour, once the notice is answered. */
 /** An installed copy looks for a newer release about once a day (updates.js keeps it to that). */
 function startUpdateChecks() {
   const tick = () => updates.check(loadConfig()).catch(() => {})
@@ -577,12 +578,17 @@ function startUpdateChecks() {
   setInterval(tick, 60 * 60_000).unref()
 }
 
-/** Originals of edited images kept in Cockpit: removed 30 days after the edit (shown.tidyOriginals), daily. */
+/** Daily housekeeping of what Cockpit leaves in its own folder (never the user's notes or files): originals of edited
+ * images 30 days after the edit (shown.tidyOriginals), spent update downloads, and the logs kept to a size. */
 function startImageTidy() {
   const tick = () => {
     try {
       const n = shown.tidyOriginals()
       if (n) log(`images: removed ${n} original(s) 30 days after their edit`)
+      const freed = tidyUpdates({ busy: !!updates.status(loadConfig()).busy })
+      if (freed) log(`updates: removed spent downloads (${Math.round(freed / 1048576)} MB)`)
+      trimLog(path.join(DATA_DIR, 'chats', 'timings.jsonl'))
+      rotateLog()
     } catch (e) {
       log(String(e?.message || e))
     }
@@ -592,6 +598,8 @@ function startImageTidy() {
 }
 
 function startTelemetry() {
+  // a crash is counted as it happens (the monitor only watches: Node still stops as it would have)
+  process.on('uncaughtExceptionMonitor', () => counted('err.crash'))
   const tick = () => telemetry.sendDue().then(r => r.sent && log(`telemetry: sent ${r.sent} day(s)`), e => log(String(e.message || e)))
   setTimeout(tick, 2 * 60_000).unref()
   setInterval(tick, 60 * 60_000).unref()
@@ -1366,7 +1374,10 @@ async function handle(req, res) {
     return serveStatic(req, res, url)
   } catch (err) {
     const status = err?.status || 500
-    if (status >= 500) log(`error ${req.method} ${url.pathname}: ${err?.stack || err}`)
+    if (status >= 500) {
+      log(`error ${req.method} ${url.pathname}: ${err?.stack || err}`)
+      counted('err.server')
+    }
     if (!res.headersSent) json(res, status, { error: err instanceof UserError || status < 500 ? err.message : 'Something went wrong (see server.log in ~/.cockpit)' })
     else res.end()
   }

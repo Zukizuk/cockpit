@@ -1253,6 +1253,88 @@ button.space-switch:active {
   font-size: 13px;
 }
 
+/* a tip (a pilot): top right, small, and it goes by itself; below the agent's pill when that's showing */
+.tip-card {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  gap: 10px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 10px 10px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  animation: tip-in 240ms var(--ease-out);
+}
+body:has(.agent-pill.is-shown) .tip-card {
+  top: 64px;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+.tip-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: oklch(0.7 0.14 85);
+}
+.tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  margin-left: -6px;
+}
+.tip-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  transition: background-color 150ms ease-out;
+}
+.tip-btn:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+.tip-btn.is-main {
+  background: oklch(var(--contrast) / 0.1);
+  font-weight: 500;
+}
+.tip-btn.is-quiet {
+  color: var(--muted-foreground);
+}
+.tip-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+.tip-close:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+
+/* the selection's bar sits where a toast does: the toast goes above it meanwhile */
+.select-bar {
+  padding-left: 12px;
+  gap: 2px;
+}
+.select-bar > span {
+  margin-right: 8px;
+}
+body:has(.select-bar) .toast,
+body:has(.select-bar) .focus-bar:not(.select-bar) {
+  bottom: 120px;
+}
+
 .focus-bar-btn {
   display: flex;
   align-items: center;
@@ -3700,6 +3782,24 @@ table.data tbody tr:hover td {
 .extra-row.is-on {
   background: oklch(0.62 0.15 150 / 0.07);
   box-shadow: inset 0 0 0 1px oklch(0.62 0.15 150 / 0.45);
+}
+
+/* Settings: a heading that opens the less used settings under it (Claude > Other agents, Advanced) */
+.settings-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: var(--foreground);
+  transition: background-color 150ms ease-out;
+}
+.settings-fold:hover {
+  background: oklch(var(--contrast) / 0.04);
+}
+.settings-fold > svg {
+  color: var(--muted-foreground);
 }
 
 /* a switch set to On: green, so which way it's set is plain at a glance (Settings' On/Off) */

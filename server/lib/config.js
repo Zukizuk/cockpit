@@ -61,6 +61,8 @@ export function defaults() {
     stickyColor: 'ink',
     /** Single-letter shortcuts on the board (N, L, T…); off leaves only Ctrl combinations. */
     singleKeys: true,
+    /** Now and then a short tip in the top right (a few, each once); off: none. */
+    tips: true,
     /** Space Tidy leaves between cards. */
     tidyGap: 24,
     /** The program "Open in editor" uses (Notepad is on every Windows machine). */
@@ -129,6 +131,7 @@ export function loadConfig() {
   if (Number.isFinite(days) && days >= 1 && days <= 30) cfg.sessionsDays = days
   if (STICKY_COLORS.includes(raw.stickyColor)) cfg.stickyColor = raw.stickyColor
   if (typeof raw.singleKeys === 'boolean') cfg.singleKeys = raw.singleKeys
+  if (typeof raw.tips === 'boolean') cfg.tips = raw.tips
   if (TIDY_GAPS.includes(raw.tidyGap)) cfg.tidyGap = raw.tidyGap
   if (EDITORS.includes(raw.editor)) cfg.editor = raw.editor
   if (THEMES.includes(raw.theme)) cfg.theme = raw.theme
@@ -192,6 +195,10 @@ export function saveConfig(patch) {
   if (patch.singleKeys !== undefined) {
     if (typeof patch.singleKeys !== 'boolean') throw new UserError('singleKeys is true or false')
     raw.singleKeys = patch.singleKeys
+  }
+  if (patch.tips !== undefined) {
+    if (typeof patch.tips !== 'boolean') throw new UserError('tips is true or false')
+    raw.tips = patch.tips
   }
   if (patch.tidyGap !== undefined) {
     if (!TIDY_GAPS.includes(patch.tidyGap)) throw new UserError(`tidyGap is one of ${TIDY_GAPS.join(', ')}`)

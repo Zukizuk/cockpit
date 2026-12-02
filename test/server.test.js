@@ -505,7 +505,7 @@ test('mcp: initialize, list and show over stdio', async () => {
     assert.equal(init.result.serverInfo.name, 'cockpit')
     assert.equal(init.result.protocolVersion, '2025-06-18')
     const list = await send(2, 'tools/list', {})
-    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_snapshot', 'board_act', 'board_query'])
+    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_act', 'board_query', 'board_snapshot'])
     const snip = await send(6, 'tools/call', { name: 'snippet', arguments: { text: 'npm run build', title: 'Build', secret: false } })
     assert.match(snip.result.content[0].text, /Left in Cockpit's Snippets as "Build", kept until deleted/)
     const ok = await send(3, 'tools/call', { name: 'show', arguments: { content: '# Hi', title: 'Hi' } })
@@ -1167,7 +1167,7 @@ test('changes: uncommitted edits, a new file, and the last commit, the way git s
   assert.deepEqual(countDiff('--- a\n+++ b\n+x\n-y\n context'), { added: 1, removed: 1 })
 })
 
-test('telemetry: nothing without a key or a yes; only counts are sent, and a no forgets them', async () => {
+test('telemetry: on by default but sent only once the notice is answered; only counts are sent, and a no forgets them', async () => {
   const t = await import('../server/lib/telemetry.js')
   const { DATA_DIR } = await import('../server/lib/config.js')
   fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true })
@@ -1180,7 +1180,13 @@ test('telemetry: nothing without a key or a yes; only counts are sent, and a no 
   assert.deepEqual(t.readState().days, {}, 'no key: nothing counted even with a yes')
 
   process.env.COCKPIT_TELEMETRY_KEY = 'phc_test'
+  fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true })
+  t.count('err.server', day1)
+  assert.deepEqual(t.readState().days['2026-11-18'], { 'err.server': 1 }, 'on by default: counted before any answer')
+  assert.equal(t.status().on, true)
+  assert.equal((await t.sendDue({ post: async () => assert.fail('not sent before the notice is answered'), at: new Date('2026-11-19T09:00:00Z') })).sent, 0)
   t.choose('no')
+  assert.deepEqual(t.readState().days, {}, 'Turn off forgets what was counted')
   t.count('sticky.new', day1)
   assert.deepEqual(t.readState().days, {}, 'a no: nothing counted')
   assert.equal(t.status(Date.now()).ask, false, 'asked already')
@@ -1198,7 +1204,7 @@ test('telemetry: nothing without a key or a yes; only counts are sent, and a no 
   assert.equal(r.sent, 1)
   assert.match(sent.url, /\/batch\/$/)
   const props = sent.body.batch[0].properties
-  assert.deepEqual(Object.keys(props).sort(), ['$geoip_disable', '$process_person_profile', 'app.open', 'day', 'sticky.new', 'version', 'windows'].sort(), 'only counts, the day, the version and the Windows build')
+  assert.deepEqual(Object.keys(props).sort(), ['$geoip_disable', '$process_person_profile', 'app.open', 'arch', 'day', 'sticky.new', 'version', 'windows'].sort(), 'only counts, the day, the version, the Windows build and the kind of PC')
   assert.deepEqual(t.readState().days, {}, 'sent days are forgotten')
   assert.equal((await t.sendDue({ post: async () => assert.fail('nothing to send') })).sent, 0)
 
@@ -1970,4 +1976,29 @@ test('a working page Claude makes ends with an "Anything else for Claude" box, u
   const own = '<body><label>Notes for Claude</label><textarea id="n"></textarea></body>'
   assert.doesNotMatch(pages.withKeeper(own, { note: true }), /cockpit-anything-else/, 'a page with its own notes box gets no second one')
   assert.match(pages.withKeeper('<p>bare</p>', { note: true }), /cockpit-anything-else/, 'a fragment gets it too')
+})
+
+test('tidy: spent update downloads go (install.log stays), and a long log keeps its newest lines', async () => {
+  const { tidyUpdates, trimLog } = await import('../server/lib/tidy.js')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-tidy-'))
+  const put = (rel, text = 'x') => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), text)
+  }
+  put('0.2.40/cockpit.zip', 'zipzip')
+  put('0.2.40/Cockpit/server/index.js')
+  put('0.2.41/cockpit.zip', 'zip')
+  put('0.2.41/Cockpit/package.json')
+  put('0.2.41/install.log', 'went fine')
+  assert.equal(tidyUpdates({ dir: root, version: '0.2.41', busy: true }), 0, 'never while an update runs')
+  assert.ok(tidyUpdates({ dir: root, version: '0.2.41' }) > 0)
+  assert.deepEqual(fs.readdirSync(root), ['0.2.41'])
+  assert.deepEqual(fs.readdirSync(path.join(root, '0.2.41')), ['install.log'])
+
+  const log = path.join(root, 'timings.jsonl')
+  fs.writeFileSync(log, Array.from({ length: 50 }, (_, i) => `{"n":${i}}`).join('\n') + '\n')
+  assert.equal(trimLog(log, { maxBytes: 100, keepLines: 5 }), true)
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['{"n":45}', '{"n":46}', '{"n":47}', '{"n":48}', '{"n":49}'])
+  assert.equal(trimLog(log, { maxBytes: 100, keepLines: 5 }), false, 'small enough: left alone')
+  fs.rmSync(root, { recursive: true, force: true })
 })

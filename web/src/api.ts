@@ -24,6 +24,9 @@ const send = (method: string, url: string, body?: unknown) =>
   }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
 
 const failures = new Set<(error: string, where: string) => void>()
+const recent: { at: number; error: string; where: string }[] = []
+/** The last few errors the server didn't expect, in this window (for Claude's check-up). */
+export const recentFailures = () => [...recent]
 /** Hears each error the server didn't expect (a 500: written in its log), with the request it came from. */
 export function onFailure(fn: (error: string, where: string) => void) {
   failures.add(fn)
@@ -50,7 +53,13 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   }
   if (!res.ok) {
     // something the server didn't expect (it's in its log): said to whoever listens, so the person can hand it on
-    if (res.status >= 500) for (const f of failures) f(data?.error || `HTTP ${res.status}`, `${method} ${url.split('?')[0]}`)
+    if (res.status >= 500) {
+      const error = data?.error || `HTTP ${res.status}`
+      const where = `${method} ${url.split('?')[0]}`
+      recent.push({ at: Date.now(), error, where })
+      if (recent.length > 8) recent.shift()
+      for (const f of failures) f(error, where)
+    }
     throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
   }
   return data as T
@@ -342,6 +351,7 @@ export interface Config {
   stickyColor: StickyColor
   /** Single-letter shortcuts on the board. */
   singleKeys: boolean
+  tips?: boolean
   /** Space Tidy leaves between cards. */
   tidyGap: number
   /** Where CHANGELOG.md is (What's new). */
@@ -692,14 +702,25 @@ export interface RunView {
   offset: number
 }
 
-/** Counts one use of a feature for the anonymous usage counts (the server ignores it unless you said yes). */
+/** Counts one use of a feature (or a failure) for the anonymous usage counts (the server ignores it if they're off). */
 export const track = (event: string) => {
   post('/api/telemetry/count', { event }).catch(() => {})
+}
+
+/** Counts errors in the page itself (how many, never what): at most 10 a session, so a loop can't flood the count. */
+export function countPageErrors() {
+  let n = 0
+  const one = () => n++ < 10 && track('err.client')
+  window.addEventListener('error', one)
+  window.addEventListener('unhandledrejection', one)
 }
 
 export interface TelemetryStatus {
   available: boolean
   choice: 'yes' | 'no' | null
+  /** Counting: on unless turned off. */
+  on: boolean
+  /** The one-time notice is due. */
   ask: boolean
   /** Exactly what would be sent next. */
   preview: unknown[]

@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { DATA_DIR, REPOSITORY, VERSION, writeFileAtomic } from './config.js'
+import * as telemetry from './telemetry.js'
 
 /** The installed layout: <dir>\app (APP_ROOT, where the server is) and <dir>\runtime\node.exe. */
 export const installDir = () => path.dirname(APP_ROOT)
@@ -209,6 +210,9 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
       setBusy('')
       lastError = `Update failed: ${e.message}`
       log(`update: ${lastError}`)
+      try {
+        telemetry.count('err.update')
+      } catch {}
     }
   })()
   return { ok: true, version: latest.version }
