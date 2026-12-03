@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- Sticky notes show their Markdown: a table, headings, lists and code show formatted on the board, as Read shows other notes. Click to write, and it's formatted again once you click away. Sticky notes of plain lines look as before.
+- A table copied from the terminal (drawn with ┌─┬─┐ lines, as Claude Code and psql draw them) becomes a real table when you paste it into a note or onto the board.
+
 ## 2 December 2026 (version 0.2.53)
 
 **New**
