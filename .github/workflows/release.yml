@@ -5,6 +5,11 @@ on:
 # read-only unless a job says otherwise: only the jobs that publish can change the release
 permissions:
   contents: read
+# npm ci on a runner sometimes drops its connection (ECONNRESET, the cause of 0.2.53's failed run): try again
+env:
+  npm_config_fetch_retries: 5
+  npm_config_fetch_retry_mintimeout: 20000
+  npm_config_fetch_retry_maxtimeout: 120000
 jobs:
   release:
     runs-on: windows-latest
@@ -59,7 +64,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # (no tests here: CI runs them on macOS for the same commit; the Windows job keeps the quick unit tests as a gate)
       - run: npm run package:mac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -102,7 +107,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # (no tests here: CI runs them on Linux for the same commit)
       - run: npm run package:linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

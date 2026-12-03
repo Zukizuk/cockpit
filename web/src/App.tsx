@@ -8,7 +8,7 @@ import { AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, Chevro
 import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
-import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -83,6 +83,7 @@ const PinnedSheet = lazy(() => importPinned().then(m => ({ default: m.PinnedShee
 const Reader = lazy(() => importReader().then(m => ({ default: m.Reader })))
 const SettingsDialog = lazy(() => importSettings().then(m => ({ default: m.SettingsDialog })))
 const KeysDialog = lazy(() => importKeys().then(m => ({ default: m.KeysDialog })))
+const WhatsNew = lazy(() => import('./views/WhatsNew').then(m => ({ default: m.WhatsNew })))
 const AgentHud = lazy(() => importHud().then(m => ({ default: m.AgentHud })))
 const BoardAgent = lazy(() => importAgent().then(m => ({ default: m.BoardAgent })))
 // the agent's parts answer calls from the first moment, so they start loading at once
@@ -126,6 +127,7 @@ export function App() {
           <UpdateWatcher />
           <Suspense fallback={null}>
             <KeysDialog />
+            <WhatsNew />
           </Suspense>
           <FocusBar />
           <SelectionBar />
@@ -928,7 +930,7 @@ function Canvas({ initial }: { initial: Board }) {
         connectOnClick={false}
         defaultViewport={initial.viewport ?? { x: 0, y: 0, zoom: 1 }}
         fitView={!initial.viewport && nodes.some(n => !n.hidden)}
-        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+        fitViewOptions={{ maxZoom: 1, padding: CLEAR_OF_CONTROLS }}
         minZoom={0.15}
         nodeExtent={BOARD_EXTENT}
         translateExtent={VIEW_EXTENT}
@@ -1368,8 +1370,14 @@ function UrlState() {
       // for checks: ?focus=<card id> focuses that card, ?tidy tidies
       if (p.get('focus')) setTimeout(() => board.enterFocus(p.get('focus') || undefined), 300)
       if (p.has('tidy')) setTimeout(() => board.tidy(), 300)
-      if ((target.pathname !== '/' || target.search) && !p.has('static')) history.replaceState(null, '', '/')
+      // the link Claude gives after show (…/#/shown/<id>): that card, full screen
+      const shownId = /^#\/shown\/([^/?#]+)/.exec(target.hash)?.[1]
+      if (shownId) setTimeout(() => board.expand({ type: 'item', ref: decodeURIComponent(shownId) }), 300)
+      if ((target.pathname !== '/' || target.search || target.hash) && !p.has('static')) history.replaceState(null, '', '/')
     }
+    // (a link to a card followed in a window already open on the board)
+    const onHash = () => location.hash.startsWith('#/shown/') && handle(new URL(location.href))
+    addEventListener('hashchange', onHash)
     // this page's own address first; then later launches of the app, skipping the queue's copy of this one
     const first = location.href
     handle(new URL(first))
@@ -1379,6 +1387,7 @@ function UrlState() {
       if (params.targetURL && !(initial && params.targetURL === first)) handle(new URL(params.targetURL))
       initial = false
     })
+    return () => removeEventListener('hashchange', onHash)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return null

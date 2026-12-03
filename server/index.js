@@ -31,6 +31,7 @@ import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleDrawingHook, settleFence } from './lib/claude-link.js'
 import * as folders from './lib/folders.js'
 import { readOffice } from './lib/office.js'
+import { shownText } from './lib/shown-text.js'
 import * as outputs from './lib/outputs.js'
 import { hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
 import * as telemetry from './lib/telemetry.js'
@@ -41,6 +42,7 @@ import { changesFor } from './lib/changes.js'
 import { pickFiles, pickFolder } from './lib/pick.js'
 import { clearAgentLog, logAgentCall, readAgentLog } from './lib/agent-log.js'
 import { flashWindow } from './lib/attention.js'
+import { whatsNew } from './lib/whats-new.js'
 
 const here = appPath('server')
 const DIST = appPath('web', 'dist')
@@ -387,7 +389,7 @@ function noteNewEntries(announce) {
     if (known.get(e.id) === at) continue
     known.set(e.id, at)
     const fresh = Date.now() - Date.parse(at) < 60_000
-    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id })
+    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id, ...(e.from ? { from: e.from } : {}) })
   }
 }
 
@@ -787,6 +789,9 @@ async function api(req, res, url) {
     }
   }
 
+  // What's new: every version's New / Improved / Fixed, an update's too before it's installed
+  if (area === 'whats-new' && !a && method === 'GET') return json(res, 200, await whatsNew(cfg))
+
   if (area === 'update') {
     if (!a && method === 'GET') return json(res, 200, updates.status(cfg))
     if (a === 'check' && method === 'POST') return json(res, 200, await updates.check(cfg, { force: true }))
@@ -870,6 +875,8 @@ async function api(req, res, url) {
       broadcast('shown', { id: e.id })
       return json(res, 200, e)
     }
+    // what the card says, as plain text, for an agent reading it on the board (Word, Excel, decks and articles too)
+    if (a && b === 'text' && method === 'GET') return json(res, 200, await shownText(a))
     if (a && b === 'meta' && method === 'GET') return json(res, 200, shown.entryState(shown.getShown(a)))
     // a deck as it looks: POST makes its PDF (seconds, the first time), GET serves the kept one (in the viewer's frame)
     if (a && b === 'slides' && method === 'POST') {

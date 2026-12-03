@@ -9,12 +9,33 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Tips, a few to start with: now and then a short one in the top right that fits what's on your board, each shown once, never more than three a day. Turn off tips is on every tip, and in Settings > Board.
 - Claude asks before it's stuck: when you ask for something on cards it can't see (nothing in the space is shared with it yet), it asks "Share this space with Claude?" with a Share button, instead of telling you where to click. Nothing is shared until you press Share, and "Allow for a minute" never shares anything.
 - Claude can give Cockpit a check-up when you're stuck: what's on and off, where cards out of sight are and why (tucked, on the shelf, in a folded section), any recent errors, and whether an update is waiting. Then it fixes what it finds.
+- What's new opens a window of every version, the newest at the top, each with its New, Improved and Fixed, and older ones coming in as you scroll. When an update is waiting, what it brings is at the top before you install it, with Install beside it. Before, it opened the GitHub release page, which only pointed back to this file.
 
 **Improved**
 - Claude has one place in Settings: Claude Code and Agents were two tabs, now one called Claude. Connecting it, what it can see and the chat come first; other agents and the finer settings are folded away underneath.
 - Anonymous usage counts are now on unless you turn them off, and they include how often something fails (a count only, never the error's text), so problems can be found and fixed sooner. A notice says so once, with Turn off beside it, and nothing is sent until you've answered it. Settings > Privacy shows exactly what's sent. If you said no before, it stays off.
 - Claude's board tools are on a newer UI SDK: a change that doesn't take now tells Claude why instead of reporting "done", a badly formed request is turned back before anything changes, and Stop in the chat also ends a change Claude was still waiting on.
 - Cockpit tidies up after itself: once an update is installed, its download (a whole copy of the app, hundreds of megabytes each time) is removed, and its logs are kept to a size. Your notes, pages, tables and files are never touched.
+- Claude uses your board without being told to: a plan, numbers to understand or present, revision notes, flashcards or a quiz, research links, a report or a screenshot to point at now go on the board as well as into the chat, even when you don't mention it. Before, it mostly did so only when asked (found by trying twelve everyday requests with a fresh Claude). It also lays them out better: a space per topic, sections in reading order, short sticky notes, the takeaway before the numbers, and quizzes that don't give the answer away.
+- Claude can read the Word, Excel and PowerPoint files on your board, and web articles you saved, in full: before, it saw only the file's name and often gave up on a contract it couldn't open.
+- When Claude has finished, the board moves so you see all it made, instead of half a table off the edge (not if you moved the board yourself meanwhile). Showing a whole space keeps cards clear of the space's name, the dock and the zoom.
+- Sticky notes show **bold**, *italic*, `code`, headings and bullets as they read, instead of the marks: notes Claude writes come out clean.
+- The cards a chat message is about show as chips under the line, one per card, each with × to leave it out. The keys under an empty line are plain: Enter send, Shift+Enter new line, Tab ask the next agent, Esc close. Tab goes round every agent that's set up and signed in, not just between two, and Shift+Tab goes back.
+
+**Fixed**
+- The board asks for its cards as soon as the window opens again (the browser's own safety rule had been blocking that early start, so every window waited a little longer).
+- Claude can show a space you name even when nothing in it is shared with it yet (it was told there was no such space), and then asks to see it if it needs to.
+- A web link Claude added that couldn't be read now says so to Claude, which tells you or takes the card off, instead of leaving a broken card behind.
+- Claude no longer counts the welcome notes of a new board as your cards it can't see.
+- A request from Claude that comes just as the window reloads waits a moment for the board, instead of finding nothing on it.
+- A Word or Excel card shows its name while it opens, instead of "Loading…".
+- In the chat line, a click on its words no longer drops you out of typing, and Tab switches the agent even when the text box has lost focus, instead of jumping from card to card on the board behind it.
+- A link to something Claude showed you (#/shown/…) opens that card in full screen, instead of just the board.
+- A file Claude shows you stays visible to Claude: before, its card wasn't shared with it, so once Claude added a table next to it, Claude lost sight of the file and said it was gone.
+- Claude reading a Word or PDF card no longer gets "still being read" over and over: each card's text is read once and kept, instead of all of them again whenever anything was shown.
+- A sticky note Claude writes shows as it reads, instead of opening for typing with its ** marks showing.
+- A comparison table's blank top-left heading stays blank, instead of showing "Column 1".
+- Pages Claude makes are less likely to come up blank: it is told how its page scripts can break (a name like `top` at the top level, an unescaped quote).
 
 ## 2 December 2026 (version 0.2.53)
 

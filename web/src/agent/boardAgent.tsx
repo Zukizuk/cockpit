@@ -111,7 +111,8 @@ type BoardValue = {
 }
 type BoardOptions = {
   value?: BoardValue
-  onSwitchSpace?: (space: string) => void
+  /** a space by its name as listed, or (not listed: nothing in it is shared yet) by its exact name; what to know, if anything */
+  onSwitchSpace?: (space: string, listed: boolean) => void | string
   onNewSpace?: (name: string) => void
   onRenameSpace?: (space: string, name: string) => void
   onAddSticky?: (text: string, space?: string) => Promise<void>
@@ -183,7 +184,18 @@ const boardPrimitive = definePrimitive({
       return w
     }
     return {
-      switchSpace: (s: string) => call('onSwitchSpace')(space(s)),
+      // (a space it sees nothing in isn't listed, but the user can still want it shown: by its exact name)
+      switchSpace: (s: string) => {
+        let name: string
+        try {
+          name = space(s)
+        } catch (e) {
+          const said = words(s)
+          if (!said) throw e
+          return call('onSwitchSpace')(said, false) ?? undefined
+        }
+        return call('onSwitchSpace')(name, true) ?? undefined
+      },
       newSpace: (name: string) => call('onNewSpace')(text(name, 'name')),
       renameSpace: (s: string, name: string) => call('onRenameSpace')(space(s), text(name, 'new name')),
       // (each resolves once the new card is there for the next step of the same call to use)
@@ -305,6 +317,8 @@ export type CardValue = {
   sticksOut?: boolean
   /** made by an agent ("Claude"): one of yours, from this chat or an earlier one */
   madeBy?: string
+  /** a link whose page couldn't be read (why): the card offers the user Open in the browser and Try again */
+  couldNotRead?: string
   /** a picture (markUp draws on it); drawnOn: it has been drawn on, and the original is kept */
   image?: boolean
   drawnOn?: boolean
@@ -729,12 +743,14 @@ export function BoardAgent() {
       let url: string | undefined
       let peek: string | undefined
       let picture: '' | 'image' | 'drawn' = ''
+      let couldNotRead = ''
       let chartOf = ''
       if (type === 'item') {
         const e = board.items.find(x => x.id === ref)
         if (e?.format === 'image') picture = e.original ? 'drawn' : 'image'
         title = e?.title || 'File'
         if (e?.url) url = e.url
+        if (e?.readError) couldNotRead = e.readError
         else if (e?.path && e.kind === 'file') file = e.path
         peek = e?.excerpt
       } else if (type === 'note') {
@@ -782,6 +798,7 @@ export function BoardAgent() {
         kind: sticky ? 'sticky note' : KIND[type] ?? type,
         space: spaceOfId(space),
         ...(selected ? { selected: true } : {}),
+        ...(couldNotRead ? { couldNotRead } : {}),
         ...(inView.has(id) ? { inView: true } : {}),
         ...(folded ? { folded: true } : {}),
         ...(tucked || held === 'tucked' ? { tucked: true } : {}),
@@ -856,7 +873,8 @@ export function BoardAgent() {
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
   // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
-  const notSeenHere = useMemo(() => cards.filter(c => c.spaceId === board.space && !visibleIds.has(c.id) && c.mark !== 'private').length, [cards, visibleIds, board.space])
+  // (not the welcome notes a new board starts with: they're Cockpit's, nothing of the user's for Claude to ask about)
+  const notSeenHere = useMemo(() => cards.filter(c => c.spaceId === board.space && !visibleIds.has(c.id) && c.mark !== 'private' && !c.id.startsWith('welcome-')).length, [cards, visibleIds, board.space])
   const shareFacts = useRef({ space: board.space, name: '', shared: false })
   shareFacts.current = { space: board.space, name: board.spaces.find(s => s.id === board.space)?.name ?? 'Main', shared: access === 'all' || markOf(board.space) === 'shared' }
   useEffect(
@@ -920,6 +938,52 @@ export function BoardAgent() {
     const t = noteTexts.data?.find(n => n?.path === ref)?.text
     return t === undefined ? undefined : t.length > 20_000 ? `${t.slice(0, 20_000)}…` : t
   }
+  // the files, pages and links it can see, as text, read ahead the same way (an action's answer has to be ready at
+  // once): a Word file, a workbook or a deck too, which an agent's own tools often can't open. The space shown first.
+  const itemRefs = useMemo(() => {
+    const items = visible.filter(c => c.type === 'item' && !/^(image|pdf)$/.test(board.items.find(x => x.id === c.ref)?.format ?? ''))
+    const here = items.filter(c => c.spaceId === board.space)
+    return [...new Set([...here, ...items].map(c => c.ref))].slice(0, 40).sort()
+  }, [visible, board.items, board.space])
+  // one text per item, kept: a card added asks for its own text at once, instead of waiting for all the others again
+  // (a Word file takes a second to read: with many on the board, a fresh card answered "still being read" again and again)
+  type ItemText = { text: string; truncated?: boolean; note?: string }
+  const itemTexts = useRef(new Map<string, ItemText>())
+  const asking = useRef(new Set<string>())
+  const fetchItemText = (id: string) => {
+    if (asking.current.has(id)) return
+    asking.current.add(id)
+    get<ItemText>(`/api/shown/${encodeURIComponent(id)}/text`)
+      .then(
+        r => itemTexts.current.set(id, r),
+        () => itemTexts.current.set(id, { text: '' }),
+      )
+      .finally(() => asking.current.delete(id))
+  }
+  useEffect(() => {
+    for (const id of itemRefs) if (!itemTexts.current.has(id)) fetchItemText(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemRefs.join('|')])
+  const itemRefsRef = useRef(itemRefs)
+  itemRefsRef.current = itemRefs
+  // a file changed (or was shown again): its text is read again, the old one answering meanwhile
+  useEffect(
+    () =>
+      onEvent('shown', (d: { id?: string }) => {
+        for (const id of d?.id ? [d.id] : itemRefsRef.current) if (itemTexts.current.has(id) || itemRefsRef.current.includes(id)) fetchItemText(id)
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  /** an item's text, or its note when it has none; undefined while it's still being read (asked for now if it wasn't) */
+  const itemTextOf = (ref: string): string | undefined => {
+    const r = itemTexts.current.get(ref)
+    if (!r) {
+      fetchItemText(ref)
+      return undefined
+    }
+    return r.text ? r.text : r.note ? `(${r.note})` : ''
+  }
   const writeNote = async (ref: string, title: string, { text, append }: { text: string; append: boolean }) => {
     const cur = await get<{ text: string; mtime: number }>(`/api/notes/file?p=${encodeURIComponent(ref)}`)
     const next = append ? `${cur.text.replace(/\s+$/, '')}${cur.text.trim() ? '\n\n' : ''}${text.trim()}\n` : text
@@ -939,7 +1003,14 @@ export function BoardAgent() {
       return { ...rest, text }
     }
     const typed = c.type === 'item' ? board.items.find(x => x.id === c.ref)?.pageState : undefined
-    return { ...rest, ...(peek ? { text: peek } : {}), ...(typed && Object.keys(typed).length ? { typed } : {}) }
+    let text = peek
+    if (c.type === 'item') {
+      const whole = itemTextOf(c.ref)
+      // (still being read, just after it was put on the board or the window reloaded: what there is, and a word)
+      if (whole === undefined) text = `${peek ? `${peek}\n\n` : ''}(Its full text is still being read: read it again in a moment for all of it.)`
+      else if (whole) text = whole
+    }
+    return { ...rest, ...(text ? { text } : {}), ...(typed && Object.keys(typed).length ? { typed } : {}) }
   }
   // a list (Today, Later, Snippets) is readable when its card is; with "everything", unless that card is private
   const listOpen = (type: string) => {
@@ -1757,8 +1828,11 @@ export function BoardAgent() {
         aria-label="Board"
         className="sr-only"
         value={boardValue}
-        onSwitchSpace={s => {
-          if (!board.switchSpace(spaceId(s))) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
+        onSwitchSpace={(s, listed) => {
+          const to = listed ? board.spaces.find(x => x.name === s) : board.spaces.find(x => x.agents !== 'private' && x.name.trim().toLowerCase() === s.trim().toLowerCase())
+          if (!to) throw new Error(`No space "${s}" you can open. The spaces: ${openSpaces.map(x => `"${x.name}"`).join(', ') || 'none shared yet'}.`)
+          if (!board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
+          if (!listed) return `Showing "${to.name}". Nothing in it is shared with you yet: if the user wants you to work on it, askToShare(why).`
         }}
         onNewSpace={name => {
           if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')

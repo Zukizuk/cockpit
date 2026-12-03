@@ -111,6 +111,8 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   const [naming, setNaming] = useState(false)
   useEffect(() => onEvent('note-rename', (d: { id?: string }) => d.id === id && setNaming(true)), [id])
   const version = useBoardData(d => d.versions[data.ref])
+  // its name from the board's list while its contents are still being read (a Word file can take a few seconds)
+  const listedTitle = useBoardData(d => d.items.find(x => x.id === data.ref)?.title)
   const lastVersion = useRef<number | undefined>(undefined)
 
   const load = useCallback(async () => {
@@ -197,7 +199,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
       icon={e ? iconFor(e) : Globe}
       title={
         !e ? (
-          error ? 'Not found' : 'Loading…'
+          error ? 'Not found' : listedTitle || 'Loading…'
         ) : naming ? (
           <TitleInput
             value={e.title}

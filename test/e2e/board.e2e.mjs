@@ -155,6 +155,19 @@ test('the board menu: Undo and Redo greyed with nothing to undo; the rest of the
   await page.keyboard.press('Escape')
 })
 
+// (before any test writes in it: once written in, a note shows its editor, marks and all)
+test('a sticky note written in markdown, as agents write them, reads as it means: no ** on the board', async () => {
+  const plain = path.join(notesDir, 'stickies', 'plain.md')
+  const was = fs.readFileSync(plain, 'utf8')
+  fs.writeFileSync(plain, 'Plain list\n\n- **eggs** and *milk*\n')
+  const n = note('Plain list')
+  await n.locator('.lite-strong', { hasText: 'eggs' }).waitFor({ timeout: 8000 })
+  const text = await n.innerText()
+  assert.ok(!text.includes('**') && text.includes('• eggs and milk'), text)
+  fs.writeFileSync(plain, was)
+  await n.locator('.lite-strong').waitFor({ state: 'detached', timeout: 8000 })
+})
+
 test('agents see only what is shared or selected; read gives one card; a private card never shows', async () => {
   await clearSelection()
   assert.deepEqual(cardsSeen(await agent('snapshot')), ['Shared plan'], 'only the shared card')
@@ -1710,6 +1723,9 @@ const probeNote = async text => {
   await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [text] }] })
   const card = note(text)
   await card.waitFor()
+  // an agent's sticky shows as it reads: a click opens it for typing, as a person would
+  await card.locator('.note-edit').click()
+  await card.locator('.cm-content').waitFor()
   await page.keyboard.press('Escape')
   await page.mouse.click(SIDE.x, SIDE.y)
   await page.keyboard.press('0')
@@ -2505,6 +2521,36 @@ test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its sl
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 })
 
+test('Claude reads a Word file on the board as text, and can open a space it sees nothing in', async () => {
+  // a Word file: Claude's own tools can't open one, so its card's read() gives the text
+  const JSZip = (await import('jszip')).default
+  const docx = new JSZip()
+  docx.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  docx.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  docx.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Invoices are paid within 30 days.</w:t></w:r></w:p></w:body></w:document>')
+  const file = path.join(T, 'Contract.docx')
+  fs.writeFileSync(file, await docx.generateAsync({ type: 'nodebuffer' }))
+  await clearSelection()
+  const shown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [file] }] })
+  assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
+  let said = ''
+  const read = async () => {
+    said = JSON.stringify((await agent('act', { steps: [{ ref: 'Contract.docx', action: 'read' }] })).output)
+    return /paid within 30 days/.test(said)
+  }
+  assert.ok(await until(read, 12000), `its text comes back: ${said.slice(0, 400)}`)
+  const card = page.locator('.react-flow__node', { hasText: 'Contract.docx' }).first()
+  await card.click({ button: 'right', position: { x: 60, y: 14 } })
+  await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
+
+  // a space with nothing shared in it isn't listed to Claude, but it can still show it when the user names it
+  const there = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Work'] }] })
+  assert.match(JSON.stringify(there.output), /Nothing in it is shared with you yet/)
+  await page.getByRole('button', { name: /^Space: Work/ }).waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.getByRole('button', { name: /^Space: Main/ }).waitFor()
+})
+
 test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the real file, from the path the server reads off the clipboard', async t => {
   // (Playwright's WebKit can't stand in for the server's answer here)
   if (inWebKit) return t.skip('page.route')
@@ -2606,6 +2652,21 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   assert.ok(await until(async () => (await page.locator('.react-flow__node-note.selected', { hasText: 'Orb question' }).count()) > 0), 'the new note is selected')
   await orb.click()
   await page.locator('.orb-about').waitFor()
+  assert.equal(await page.locator('.orb-chip', { hasText: 'Orb question' }).count(), 1, 'the selected card shows as a chip')
+  // Tab after the box has lost focus (a click on the panel's words, then off): still the next agent, never the board's cards
+  const who = page.locator('.orb-who')
+  const before = await who.textContent()
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('Tab')
+  await page.waitForFunction(b => document.querySelector('.orb-who')?.textContent !== b, before, { timeout: 2000 }).catch(() => {})
+  assert.notEqual(await who.textContent(), before, 'Tab switched the agent though the box had lost focus')
+  assert.ok(await box.evaluate(el => el === document.activeElement), 'and the box has focus again')
+  assert.equal(await page.locator('.react-flow__node-note.selected', { hasText: 'Orb question' }).count(), 1, "the board's selection stayed put")
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForFunction(b => document.querySelector('.orb-who')?.textContent === b, before, { timeout: 2000 }).catch(() => {})
+  assert.equal(await who.textContent(), before, 'Shift+Tab goes back')
+  await page.locator('.orb-chip-name').first().click()
+  assert.ok(await box.evaluate(el => el === document.activeElement), "a click on the panel's words keeps you typing")
   await box.fill('what is this')
   await box.press('Enter')
   // (the stand-in repeats what it was told: the cards come first)
@@ -2626,6 +2687,26 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   assert.match(refused.error || '', /Only Cockpit's own window/)
   await api('/api/config', { method: 'POST', body: JSON.stringify({ chat: { agent: 'claude' } }) })
   await orbAside(true)
+})
+
+test("What's new: a window of every version, newest first, the installed one marked, older ones as you scroll", async () => {
+  await page.keyboard.press('Escape')
+  await clearSelection()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type("what's new")
+  // (Enter would make a sticky of the words: the first choice)
+  await page.getByRole('option', { name: "What's new", exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: "What's new in Cockpit" })
+  await dialog.waitFor()
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+  await dialog.getByText(`You're on ${version}`, { exact: false }).waitFor()
+  const releases = dialog.locator('.wn-release')
+  await releases.first().waitFor()
+  assert.equal(await releases.count(), 4, 'a few at a time')
+  assert.ok(await dialog.locator('.wn-group.is-new h4').first().isVisible(), 'New, Improved and Fixed are labelled')
+  await dialog.locator('[role=list]').evaluate(el => (el.scrollTop = el.scrollHeight))
+  assert.ok(await until(async () => (await releases.count()) > 4), 'older versions come in as you scroll')
+  await page.keyboard.press('Escape')
 })
 
 // (last: for a minute after it, no Allow is asked, which the tests above rely on)

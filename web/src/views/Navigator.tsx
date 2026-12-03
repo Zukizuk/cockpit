@@ -139,6 +139,8 @@ export function Navigator() {
       if (el?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .orb-panel, .card-body, .goto')) return
       if (board.expanded || board.palette || board.drawing || document.querySelector('[role="menu"], [role="dialog"]')) return
       if (e.getModifierState('AltGraph')) return
+      // the chat line is open: Tab is its (the next agent), even when focus has slipped off its box onto the page
+      if (e.key === 'Tab' && document.querySelector('.orb-panel')) return
       const ctrl = e.ctrlKey || e.metaKey
       const picked = (rf.getNodes() as CardNode[]).filter(n => n.selected)
       const cards = shown().filter(n => !isSection(n))

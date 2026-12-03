@@ -27,7 +27,7 @@ export const EVENTS = new Set([
   'snippet.add', 'snippet.copy',
   'quick.open', 'quick.pin',
   'board.tidy', 'board.together', 'board.undo', 'board.lock', 'board.foldall', 'board.menu',
-  'palette.open', 'keys.open', 'settings.open', 'feedback.open',
+  'palette.open', 'keys.open', 'settings.open', 'feedback.open', 'whatsnew.open',
   'outputs.open', 'mcp.show', 'mcp.snippet',
   'add.pick', 'add.sendto', 'card.folder',
   'dictionary.lookup', 'table.new', 'card.table',

@@ -304,6 +304,10 @@ export function startAgentBridge(asker: Ask) {
     try {
       // the board shows this agent only what its access allows (agent/view.ts)
       await setAgentAccess(accessOf(c), c.agent || '')
+      // the board's agent parts load after the page: a call that comes just after a reload waits a moment for them,
+      // instead of finding nothing on the page
+      for (let i = 0; i < 50 && !(agent.snapshot() as { component?: string }[]).some(x => x?.component === 'board'); i++)
+        await new Promise(r => setTimeout(r, 100))
       saw = agentView().titles
       if (c.tool === 'query') what = `looked for "${String((c.input as { text?: unknown })?.text ?? '').slice(0, 80)}"`
       if (c.tool === 'act') {

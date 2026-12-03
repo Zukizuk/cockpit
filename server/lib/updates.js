@@ -73,7 +73,7 @@ export function compareVersions(a, b) {
 }
 
 /** owner/repo from package.json's repository (https://github.com/owner/repo). */
-const repoPath = () => /github\.com\/([^/]+\/[^/#?]+)/i.exec(REPOSITORY)?.[1]?.replace(/\.git$/, '') || ''
+export const repoPath = () => /github\.com\/([^/]+\/[^/#?]+)/i.exec(REPOSITORY)?.[1]?.replace(/\.git$/, '') || ''
 
 /** The latest release: its version, the Windows zip and its fingerprint, and the page with its notes. */
 export function parseRelease(r) {

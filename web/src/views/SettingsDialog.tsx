@@ -1025,8 +1025,8 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
                       : `Install ${st.latest?.version}`}
             </Button>
           )}
-          {st.available && st.latest?.page && (
-            <Button size="sm" variant="ghost" onClick={() => board.openLink(st.latest!.page)}>
+          {st.available && (
+            <Button size="sm" variant="ghost" onClick={() => (board.setSettingsOpen(false), board.openChangelog())}>
               What's new
             </Button>
           )}

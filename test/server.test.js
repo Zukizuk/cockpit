@@ -983,6 +983,27 @@ test('office: Word, Excel and PowerPoint previews', async () => {
   assert.deepEqual((await readOffice(p)).slides, [{ n: 1, lines: ['Plan & scope', 'Point one'] }, { n: 2, lines: ['Second'] }])
   fs.writeFileSync(path.join(dir, 'broken.docx'), 'not a zip')
   assert.match((await readOffice(shown.addShown({ path: path.join(dir, 'broken.docx') }))).previewError, /Couldn't preview/)
+
+  // the same files as text, for an agent reading their cards on the board (its own tools can't open them)
+  const { shownText, htmlToText } = await import('../server/lib/shown-text.js')
+  assert.equal((await shownText(d.id)).text, 'Hello Word')
+  assert.equal((await shownText(x.id)).text, '## Sheet "Spend"\nSupplier\tSpend\nAcme\t1200\nGlobex\t300')
+  assert.equal((await shownText(p.id)).text, '## Slide 1\nPlan & scope\nPoint one\n\n## Slide 2\nSecond')
+  assert.match((await shownText(shown.addShown({ path: path.join(dir, 'broken.docx') }).id)).note, /Couldn't preview/)
+  const page = shown.addShown({ content: '<h1>Report</h1><p>Sales &amp; costs</p><ul><li>up</li></ul><script>x()</script>', format: 'html', title: 'Report' })
+  assert.equal((await shownText(page.id)).text, 'Report\n\nSales & costs\n\n- up')
+  const md = shown.addShown({ content: '# Notes\n\n' + 'word '.repeat(5000), format: 'markdown', title: 'Long' })
+  const long = await shownText(md.id)
+  assert.equal(long.truncated, true)
+  assert.equal(long.text.length, 20_001)
+  assert.equal(htmlToText('<td>a</td><td>b</td>'), 'a | b')
+})
+
+test('MCP: every chat is told when the board helps, without the user naming it', async () => {
+  const { INSTRUCTIONS } = await import('../server/mcp.js')
+  for (const w of ["even when they don't mention the board", 'study material', 'numbers to understand or present', 'only seen once you show it', 'snippet'])
+    assert.ok(INSTRUCTIONS.includes(w), w)
+  assert.ok(INSTRUCTIONS.length < 2000, 'kept short: it is in every chat')
 })
 
 test('slides as they look: with neither PowerPoint nor LibreOffice there is no PDF, and the reason says Text has it', async () => {
@@ -1423,7 +1444,7 @@ test('send to: a file and a folder sent with no window open come up when one con
       text += Buffer.from(got.value).toString('utf8')
     }
     assert.match(text, /event: opened\ndata: \{"folder":/)
-    assert.ok(text.includes(JSON.stringify({ id: entry.id })), 'the file comes up as its card')
+    assert.ok(text.includes(`{"id":${JSON.stringify(entry.id)}`), 'the file comes up as its card')
     assert.ok(text.includes(JSON.stringify(dir).slice(1, -1)), 'the folder comes up as a folder card')
   } finally {
     ac.abort()
@@ -2001,4 +2022,53 @@ test('tidy: spent update downloads go (install.log stays), and a long log keeps 
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['{"n":45}', '{"n":46}', '{"n":47}', '{"n":48}', '{"n":49}'])
   assert.equal(trimLog(log, { maxBytes: 100, keepLines: 5 }), false, 'small enough: left alone')
   fs.rmSync(root, { recursive: true, force: true })
+})
+
+test("What's new: the changelog as versions, newest first, and an update's notes before it's installed", async () => {
+  const { parseChangelog, whatsNew } = await import('../server/lib/whats-new.js')
+  const { VERSION, DATA_DIR } = await import('../server/lib/config.js')
+  const md = [
+    "# What's new in Cockpit",
+    '',
+    '## Coming next',
+    '**New**',
+    '- not out yet',
+    '',
+    '## 3 December 2026 (version 9.9.9)',
+    '',
+    '**New**',
+    '- **Bold** thing',
+    '  carried on',
+    '',
+    '**Fixed**',
+    '- a fix',
+    '',
+    '## 16 November 2026',
+    '- a first note',
+  ].join('\n')
+  const v = parseChangelog(md)
+  assert.equal(v.length, 2, 'Coming next is left out')
+  assert.deepEqual(v[0], { title: '3 December 2026 (version 9.9.9)', version: '9.9.9', date: '3 December 2026', notes: [], groups: [{ kind: 'new', items: ['**Bold** thing carried on'] }, { kind: 'fixed', items: ['a fix'] }] })
+  assert.equal(v[1].version, '')
+  assert.deepEqual(v[1].notes, ['a first note'])
+  // the real changelog parses, newest first
+  const real = parseChangelog(fs.readFileSync(path.join(here, '..', 'CHANGELOG.md'), 'utf8'))
+  assert.ok(real.length > 20 && real[0].groups.length)
+
+  // an update waiting: its CHANGELOG (kept from an earlier read) gives what it brings, on top, marked ahead
+  const next = VERSION.replace(/\d+$/, n => String(Number(n) + 1))
+  fs.mkdirSync(path.join(DATA_DIR, 'updates'), { recursive: true })
+  fs.writeFileSync(path.join(DATA_DIR, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: { version: next, page: 'https://example.test/r' } }))
+  fs.writeFileSync(path.join(DATA_DIR, 'updates', `CHANGELOG-${next}.md`), `## today (version ${next})\n\n**New**\n- the next thing\n\n## before (version ${VERSION})\n\n**Fixed**\n- old\n`)
+  const w = await whatsNew({}, { get: () => assert.fail('no GitHub read when it was kept') })
+  assert.equal(w.latest.version, next)
+  assert.equal(w.versions[0].version, next)
+  assert.equal(w.versions[0].ahead, true)
+  assert.ok(!w.versions.slice(1).some(r => r.ahead), 'only what the update brings is ahead')
+  // it can't be read: the installed versions still come, and why is said
+  fs.rmSync(path.join(DATA_DIR, 'updates', `CHANGELOG-${next}.md`))
+  const w2 = await whatsNew({}, { get: async () => ({ ok: false, status: 404 }) })
+  assert.match(w2.aheadError, /404/)
+  assert.ok(w2.versions.length > 20 && !w2.versions.some(r => r.ahead))
+  fs.rmSync(path.join(DATA_DIR, 'update.json'))
 })

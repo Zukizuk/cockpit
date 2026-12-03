@@ -568,6 +568,8 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     const type = r > 0 && isTotalRow(rows[r]) && (setting?.type === 'checkbox' || setting?.type === 'choice') ? 'text' : (setting?.type ?? 'text')
     const value = values ? values[r][c].value : v
     const formula = !!values && v.startsWith('=') && v.length > 1
+    // a blank first heading over row names, as an agent's comparison table has, stays blank, not "Column 1"
+    const cornerOverNames = r === 0 && c === 0 && rows[0].slice(1).some(Boolean)
     const common = {
       'data-cell': key,
       'aria-label': r === 0 ? `Column ${c + 1} heading` : `${rows[0][c] || `Column ${c + 1}`}, row ${r}`,
@@ -608,7 +610,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
         value={editing === key ? v : shows.text}
         title={formula ? v : undefined}
         className={cn(formula && 'is-formula', values?.[r][c].error && 'is-error', shows.right && 'is-number')}
-        placeholder={r === 0 ? `Column ${c + 1}` : ''}
+        placeholder={r === 0 && !cornerOverNames ? `Column ${c + 1}` : ''}
         spellCheck={false}
         onChange={e => set(r, c, e.target.value)}
         onBlur={e => {

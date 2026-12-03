@@ -4,11 +4,11 @@
 // each kind of work (looking at the board, arranging cards, writing, reading files…), then its whole answer slides in
 // at once (its words never stream in there: only the open conversation shows them as they come), stays long enough to
 // read, and goes. Right-click the orb for who answers, each one's model and the folder (the same as Settings > Agents);
-// the folder icon in the line picks the folder too. Tab sends one message to the other agent. No boxes: words carry a halo of the board's colour, and a light frosted haze,
+// the folder icon in the line picks the folder too. Tab (anywhere in the open line) switches this message to the next agent that can answer. No boxes: words carry a halo of the board's colour, and a light frosted haze,
 // feathered at its edges, keeps them off the cards behind.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
-import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, PenLine, Plus, Sparkles, Square, Terminal, type LucideIcon } from 'lucide-react'
+import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, Paperclip, PenLine, Plus, Sparkles, Square, Terminal, X, type LucideIcon } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -257,6 +257,15 @@ export function AgentHud() {
         e.preventDefault()
         show()
       } else if (e.key === 'Escape' && open) fold()
+      else if (e.key === 'Tab' && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Tab is "the next agent" anywhere in the open line, not only in its text box: after a click on the hint or a
+        // button, focus is on the page or the panel, and Tab would otherwise walk off onto the board's cards
+        const now = document.activeElement as HTMLElement | null
+        if (!now || now === document.body || now.closest?.('.orb-panel')) {
+          e.preventDefault()
+          switchAgent(e.shiftKey)
+        }
+      }
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
@@ -359,6 +368,17 @@ export function AgentHud() {
   const who = working ? chat!.agent : agent
   const info = agents?.find(a => a.id === agent)
   const ready = !agents || (!!info && info.found && info.signedIn)
+  // Tab goes round every agent that can answer here (installed and signed in), in order; Shift+Tab goes back
+  const usable = ORDER.filter(a => !agents || agents.some(x => x.id === a && x.found && x.signedIn))
+  const nextAgent = (back = false) => {
+    const list = usable.length ? usable : ORDER
+    const i = list.indexOf(agent)
+    return list[(i + (back ? -1 : 1) + list.length) % list.length]
+  }
+  const switchAgent = (back = false) => {
+    setAgent(nextAgent(back))
+    box.current?.focus()
+  }
   const lastWordsAt = Math.max(said?.at ?? 0, failed?.at ?? 0)
   const waitsOnYou = !working && !!(failed || (said && asks(said.text))) && lastWordsAt > seenAt
 
@@ -640,9 +660,19 @@ export function AgentHud() {
       )}
 
       {open && (
-        <div className={cn('orb-panel', `is-${agent}`)} onMouseEnter={() => (setHover(true), touch())} onMouseLeave={() => (setHover(false), touch())}>
+        <div
+          className={cn('orb-panel', `is-${agent}`)}
+          onMouseEnter={() => (setHover(true), touch())}
+          onMouseLeave={() => (setHover(false), touch())}
+          onMouseUp={e => {
+            // a click on the panel's words (not a button, not a drag to select text) keeps you typing: back to the box
+            const el = e.target as HTMLElement
+            if (el.closest('button, a, textarea, input, [role=menu]') || String(getSelection() ?? '')) return
+            box.current?.focus()
+          }}
+        >
           <div className="orb-input">
-            <span className="orb-who" title="Who answers is set in Settings > Agents; Tab sends this message to the other one">
+            <span className="orb-who" title={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; Tab switches to the next agent' : ''}.`}>
               {NAMES[agent]}
             </span>
             <textarea
@@ -660,10 +690,8 @@ export function AgentHud() {
                 touch()
               }}
               onKeyDown={e => {
-                if (e.key === 'Tab') {
-                  e.preventDefault()
-                  setAgent(ORDER[(ORDER.indexOf(agent) + 1) % ORDER.length])
-                } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                // (Tab, the next agent, is the window's: see the key handler above)
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   void send()
                 }
@@ -686,17 +714,47 @@ export function AgentHud() {
           </div>
           {askView}
           {about.length > 0 && (
-            <p className="orb-about">
-              About {about.length === 1 ? `"${about[0]}"` : `${about.length} cards: ${about.map(t => `"${t}"`).join(', ')}`}
-              <button type="button" onClick={() => setAbout([])} aria-label="Not about these cards" title="Not about these cards">
-                ×
-              </button>
-            </p>
+            <div className="orb-about" aria-label="The cards this message is about">
+              {about.slice(0, about.length > 4 ? 3 : 4).map((t, i) => (
+                <span key={`${i}:${t}`} className="orb-chip" title={t}>
+                  <Paperclip className="size-3" strokeWidth={2} />
+                  <span className="orb-chip-name">{t || 'Untitled'}</span>
+                  <button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`} title="Not about this card">
+                    <X className="size-3" strokeWidth={2} />
+                  </button>
+                </span>
+              ))}
+              {about.length > 4 && (
+                <span className="orb-chip is-more" title={about.slice(3).join('\n')}>
+                  +{about.length - 3} more
+                  <button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others" title="Not about these">
+                    <X className="size-3" strokeWidth={2} />
+                  </button>
+                </span>
+              )}
+            </div>
           )}
           {err && <p className="orb-err">{err}</p>}
           {newChatNext && <p className="orb-hint">Your next message starts a new chat in {folderName(folderNow)}.</p>}
           <div className="orb-log" role="log" aria-label="The conversation">
-            {turns.length === 0 && <p className="orb-hint">Enter sends, and this folds away while it works. Tab: this message to {NAMES[ORDER[(ORDER.indexOf(agent) + 1) % 2]]}.</p>}
+            {turns.length === 0 && (
+              <p className="orb-hint orb-keys">
+                <span>
+                  <kbd>Enter</kbd> send
+                </span>
+                <span>
+                  <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
+                </span>
+                {usable.length > 1 && (
+                  <span>
+                    <kbd>Tab</kbd> ask {NAMES[nextAgent()]} instead
+                  </span>
+                )}
+                <span>
+                  <kbd>Esc</kbd> close
+                </span>
+              </p>
+            )}
             {turns.map((t, i) => (
               <div key={t.at + ':' + i} className="orb-turn">
                 {t.you && (

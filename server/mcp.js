@@ -36,6 +36,16 @@ const BOARD_NOTE =
   'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
   "A step whose change doesn't take fails with why, and the steps after it don't run. " +
+  'Making it good: a new topic gets its own space (newSpace). Group cards in sections titled for what they hold, placed ' +
+  'in the order to read them, left to right then down. A sticky note is short: a first line as its title, then 2 to 5 ' +
+  'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. For ' +
+  'numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
+  'table (number and currency columns set with setColumnType, totals as formulas, what is off highlighted), and a chart ' +
+  'only when it shows a trend or a comparison at a glance; to present numbers to someone else, a page you write ' +
+  '(addPage) can look better than a table. For studying, keep the material in sections in learning order and test with ' +
+  "the Questions list's ask with choices and no guess (a guess is shown, and would give the answer away), one question " +
+  'at a time, then say whether they got it right. When you are done, the board shows what you made (it moves the view there by itself); fix anything the ' +
+  'answer says overlaps. ' +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
@@ -65,8 +75,9 @@ const BOARD_NOTE =
   '(card) named by its title ' +
   "(the cards of the lists are 'Today card', 'Later card', 'Snippets card' and 'Questions card'): " +
   'its value has kind, space, the section it is in, selected, inView, folded, color (sticky notes), shared, rowCount ' +
-  '(tables), how many comments it has and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
-  'the start of what it shows; a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
+  '(tables), how many comments it has, couldNotRead for a link whose page could not be read (say so, or remove the card), and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
+  'its text, a Word, Excel, PowerPoint or web article included, up to 20,000 characters (a PDF: read the file by its ' +
+  'path); a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
   'placeNextTo(otherCard, side?) to put it beside another card (side: right, left, below or above; right if not ' +
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
@@ -135,7 +146,9 @@ const BOARD_NOTE =
   'contenteditable keep their values by themselves (give each an id); for anything else the page keeps itself, call ' +
   "window.cockpit.set(key, value) and read it back with window.cockpit.get(key) inside a 'cockpit-ready' listener. " +
   "The page's card read() gives what's typed in it as typed. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. Pages run sealed off from Cockpit: no network to the " +
-  'board, no localStorage; style it for a dark board. Anything you would draw for the user to use or fill in (a chart ' +
+  'board, no localStorage; style it for a dark board. Its script is a classic one, so wrap it in a function: a ' +
+  "top-level const named top, name, status or parent breaks the whole page; and escape quotes inside JS strings (can't). " +
+  'Anything you would draw for the user to use or fill in (a chart ' +
   'with inputs, a calculator, a tracker), when they want it on their board, make with addPage: it lands there and ' +
   "keeps what they type. A card's putOnShelf(days?) puts it away on the shelf (bottom-left corner) for things the " +
   'user will not need for a while: back in the tray at the top after that many days, or when brought back with ' +
@@ -196,6 +209,23 @@ const BOARD_NOTE =
   '1,500 by 750. A shape card is then like any card: read() gives its words, setText or append changes them, setColor ' +
   'its fill, placeNextTo, connectTo, moveToSection and remove as usual.'
 
+// What every chat is told about Cockpit up front (the tools themselves may only be loaded when wanted): the eval of
+// 2 Dec 2026 found models used the board only when the user named it, so this says when it helps, unasked.
+export const INSTRUCTIONS =
+  "Cockpit is the user's board on this PC: they keep it open beside this chat, and what you put there stays, so they " +
+  'can look at it, steer it and come back to it. When your answer is more than a few lines, or something they will use ' +
+  "again, put it on the board as well as answering in the chat, even when they don't mention the board: " +
+  'a plan, schedule or checklist (a table with a checkbox column); numbers to understand or present, from a CSV, a ' +
+  'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
+  'material (revision notes, flashcards, a quiz through the Questions list, one question at a time); research and ' +
+  'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +
+  'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up). For a new topic, ' +
+  'make a space for it. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
+  'can decide something, ask on the board with your guess and carry on. Then say in one line what is on the board, and ' +
+  'keep the chat short. The board tools are board_snapshot, board_act and board_query; show puts a file, page or link ' +
+  'on the board. Use snippet for anything the user will copy (a command, a query, a connection string), and always ' +
+  'for a secret, key, token or password instead of writing it in the chat.'
+
 export const TOOLS = [
   {
     name: 'show',
@@ -206,7 +236,10 @@ export const TOOLS = [
       'an Open button); `url`, a web page, which Cockpit turns into a clean readable article and keeps; `content` you write now (markdown ' +
       'unless `format` says otherwise); or `path` plus `compare_with` to show two files side by side as before and after. Use it when the ' +
       'user asks to see, open, read, compare or review something, or for a long report, plan, table or diagram that reads better as a ' +
-      'page. It opens in Cockpit at once. A file shown by path refreshes as it changes on disk. Never use it for secrets: use `snippet`.',
+      'page, and for every file you write for the user to look at (a report, a guide, a page or chart in HTML): until you show ' +
+      'it, they never see it. It lands on their board as a card they keep, and opens at once. A file shown by path refreshes as ' +
+      'it changes on disk. A Word, Excel or PowerPoint file you can\'t open yourself: show it, then read its card on the ' +
+      'board (board_act read) for its text. Never use it for secrets: use `snippet`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -471,9 +504,7 @@ async function handle(msg) {
           protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'cockpit', title: 'Cockpit', version: VERSION },
-          instructions:
-            "Cockpit is the user's local app for reading things. Use the show tool to put a file or a long piece of writing there instead of pasting it into the chat when it reads better as a page. " +
-            'Use the snippet tool to leave something the user will copy (a command, a code snippet, a connection string), and always for a secret, key, token or password instead of writing it in the chat.',
+          instructions: INSTRUCTIONS,
         },
       })
     }

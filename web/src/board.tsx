@@ -12,6 +12,11 @@ import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
+
+/** Room round what a view is fitted to, so no card ends up under the controls: the space's name and Claude's face at
+ * the top left, the dock at the bottom, the zoom at the bottom right (found by the eval of 2 Dec 2026). */
+export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', left: '56px' } as const
+
 export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
 import { useData, useEvent } from './lib'
@@ -388,7 +393,7 @@ interface Ctx {
   setSettingsOpen: (open: boolean) => void
   prefs: Prefs
   reloadPrefs: () => void
-  /** What's new: the changelog, full screen. */
+  /** What's new: the dialog of every version's New / Improved / Fixed. */
   openChangelog: () => Promise<void>
   /** Send feedback: a new GitHub issue with the version and Windows build (macOS's Darwin version on a Mac) filled in. */
   sendFeedback: () => void
@@ -1884,7 +1889,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         setFocus(null)
         glide()
         persist()
-        requestAnimationFrame(() => rf.fitView({ duration: 320, padding: 0.15, maxZoom: 1 }))
+        requestAnimationFrame(() => rf.fitView({ duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1933,7 +1938,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         ),
       )
       persist()
-      requestAnimationFrame(() => rf.fitView({ nodes: targets.map(n => ({ id: n.id })), duration: 320, padding: 0.12, maxZoom: 1 }))
+      requestAnimationFrame(() => rf.fitView({ nodes: targets.map(n => ({ id: n.id })), duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, persist, toast, glide],
@@ -2005,14 +2010,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (dx || dy) for (const m of p.members) moveBy.set(m.id, { dx, dy })
     }
     if (!moveBy.size) {
-      rf.fitView({ duration: 320, padding: 0.08, maxZoom: 1 })
+      rf.fitView({ duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 })
       return toast('Already together')
     }
     remember()
     glide()
     rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
     persist()
-    setTimeout(() => rf.fitView({ nodes: rf.getNodes().filter(n => !n.hidden).map(n => ({ id: n.id })), duration: 360, padding: 0.14, maxZoom: 1 }), 480)
+    setTimeout(() => rf.fitView({ nodes: rf.getNodes().filter(n => !n.hidden).map(n => ({ id: n.id })), duration: 360, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }), 480)
     toast('Brought together', { label: 'Undo', run: undoThis() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, persist, toast, remember, glide])
@@ -2042,7 +2047,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       glide()
       rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
       persist()
-      setTimeout(() => rf.fitView({ nodes: chosen.map(n => ({ id: n.id })), duration: 360, padding: 0.14, maxZoom: 1 }), 420)
+      setTimeout(() => rf.fitView({ nodes: chosen.map(n => ({ id: n.id })), duration: 360, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }), 420)
       toast(`Lined up ${chosen.length} cards`, { label: 'Undo', run: undoThis() })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2090,7 +2095,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       cancelAnimationFrame(viewFrame.current)
       viewFrame.current = requestAnimationFrame(() => {
         if (target.viewport) rf.setViewport(target.viewport)
-        else if (rf.getNodes().some(n => spaceOf(n) === id)) rf.fitView({ padding: 0.15, maxZoom: 1 })
+        else if (rf.getNodes().some(n => spaceOf(n) === id)) rf.fitView({ padding: CLEAR_OF_CONTROLS, maxZoom: 1 })
         else rf.setViewport({ x: 0, y: 0, zoom: 1 })
       })
       persist()
@@ -2242,11 +2247,18 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // Something a chat showed (or the tray's Cockpit button sent) comes onto the board by itself.
   // A folder sent from Explorer (Send to > Cockpit) comes as a folder card.
-  useEvent('opened', (d: { id?: string; folder?: string }) => {
+  useEvent('opened', (d: { id?: string; folder?: string; from?: string }) => {
     if (d.folder) return void addCard('folder', d.folder)
     if (!d.id) return
-    addCard('item', d.id)
+    const id = addCard('item', d.id)
     items.reload()
+    // an agent's show (from "Claude · <folder>", "Codex · …"): shared with agents and marked as its own, like the cards it
+    // makes on the board, so it doesn't drop out of its sight once another card is selected
+    const agent = d.from && d.from !== 'you' && d.from !== 'Send to' ? d.from.split(' · ')[0].trim() : ''
+    if (id && agent) {
+      setCardAgents([id], 'shared')
+      rf.setNodes(ns => ns.map(n => (n.id === id && !n.data.madeBy ? { ...n, data: { ...n.data, madeBy: agent } } : n)))
+    }
   })
   useEvent('notice', (d: { text: string }) => toast(d.text))
   // Claude left something to copy: its card comes up
@@ -2402,16 +2414,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [toast],
   )
 
+  // What's new: a dialog of every version, newest first (views/WhatsNew.tsx listens for this)
   const openChangelog = useCallback(async () => {
-    try {
-      const path = prefsRef.current.changelog || (await get<Config>('/api/config')).changelog
-      const e = await post<ShownEntry>('/api/shown', { path, title: "What's new in Cockpit" })
-      items.reload()
-      expand({ type: 'item', ref: e.id })
-    } catch (err: any) {
-      toast(err.message)
-    }
-  }, [expand, items, toast])
+    track('whatsnew.open')
+    // (a moment later: the menu, Ctrl+K box or Settings it's opened from closes first, and would take it with it)
+    setTimeout(() => dispatchEvent(new Event('cockpit:whats-new')), 60)
+  }, [])
 
   const sendFeedback = useCallback(() => {
     const c = config.data

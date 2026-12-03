@@ -11,6 +11,7 @@ import { ArrowUp, X } from 'lucide-react'
 import { get, post } from '../api'
 import { emit, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
+import { CLEAR_OF_CONTROLS } from '../board'
 
 export type Verb = 'reading' | 'writing' | 'commenting' | 'arranging' | 'made' | 'removing' | 'rewriting'
 const SAY: Record<Verb, string> = { reading: 'reading', writing: 'writing', commenting: 'commenting', arranging: 'arranging', made: 'made this', removing: 'wants to remove', rewriting: 'wants to rewrite' }
@@ -37,11 +38,40 @@ export function AgentFrames() {
   // The view follows the agent: a card it changes, makes or asks about, on the space shown, that is mostly off the
   // screen, glides into view (the zoom stays). Not for reading: that would jump about.
   const follow = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // What it made or changed in this call: once the call is answered, the view takes it all in, when some of it is out of
+  // sight (the eval of 2 Dec 2026 left tables half off the screen). Not when the person moved the view meanwhile.
+  const worked = useRef(new Set<string>())
+  const handled = useRef(0)
+  useEffect(() => {
+    const mark = () => void (handled.current = Date.now())
+    addEventListener('wheel', mark, { passive: true })
+    addEventListener('pointerdown', mark, true)
+    return () => {
+      removeEventListener('wheel', mark)
+      removeEventListener('pointerdown', mark, true)
+    }
+  }, [])
+  const showWorked = () => {
+    const ids = [...worked.current]
+    worked.current = new Set()
+    if (!ids.length || Date.now() - handled.current < 4000) return
+    const nodes = ids.map(id => rf.getInternalNode(id)).filter(n => n && !n.hidden)
+    if (!nodes.length) return
+    const { x: vx, y: vy, zoom } = rf.getViewport()
+    const out = nodes.some(n => {
+      const { x, y } = n!.internals.positionAbsolute
+      const w = n!.measured?.width ?? n!.width ?? 0
+      const h = n!.measured?.height ?? n!.height ?? 0
+      return x * zoom + vx < 0 || y * zoom + vy < 80 || (x + w) * zoom + vx > innerWidth || (y + h) * zoom + vy > innerHeight - 100
+    })
+    if (out) void rf.fitView({ nodes: nodes.map(n => ({ id: n!.id })), duration: 420, padding: CLEAR_OF_CONTROLS, maxZoom: 1, minZoom: 0.35 })
+  }
   useEffect(
     () =>
       onEvent('agent-touch', (d: { id: string; verb: Verb }) => {
         setTouched(m => new Map(m).set(d.id, { verb: d.verb, until: Date.now() + LINGER, who }))
         if (d.verb === 'reading') return
+        worked.current.add(d.id)
         clearTimeout(follow.current)
         // the last one touched in a moment, once it has its place
         follow.current = setTimeout(() => {
@@ -69,6 +99,7 @@ export function AgentFrames() {
         setBusy(d.on)
         // answered: what it touched stays framed a moment longer, then fades
         if (!d.on) setTouched(m => new Map([...m].map(([id, t]) => [id, { ...t, until: Math.max(t.until, Date.now() + LINGER) }])))
+        if (!d.on) setTimeout(showWorked, 450)
       }),
     [],
   )
