@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 3 December 2026 (version 0.2.54)
 
 **New**
 - Select several cards (drag a box round them, or Shift+click) and a bar comes up with what to do with them together: Side by side, Line up (in a row where they are, and it stays), Group (a section round them) and Fold. No right-click or shortcut to know, and no dragging cards about one by one. Line up is in Ctrl+K too, and Claude can do it.
