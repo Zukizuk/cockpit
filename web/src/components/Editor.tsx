@@ -5,7 +5,7 @@ import { EditorState } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, indentOnInput, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap, searchPanelOpen } from '@codemirror/search'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
@@ -203,12 +203,16 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
           indentWithTab,
         ]),
         EditorView.domEventHandlers({ blur: e => (blurRef.current?.(e), false) }),
-        // a table copied from a terminal is written as a Markdown table, on a line of its own
+        // a table copied from a terminal is written as a Markdown table, on lines of its own (in a code block, it's
+        // kept as it was copied)
         EditorView.clipboardInputFilter.of((text, state) => {
+          const { from, to } = state.selection.main
+          for (let n: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(from, -1); n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') return text
           const table = boxTablesToMarkdown(text)
           if (table === null) return text
-          const at = state.selection.main.from
-          return state.sliceDoc(state.doc.lineAt(at).from, at).trim() ? `\n\n${table}` : table
+          const before = state.sliceDoc(state.doc.lineAt(from).from, from).trim() ? '\n\n' : ''
+          const after = state.sliceDoc(to, state.doc.lineAt(to).to).trim() ? '\n\n' : ''
+          return `${before}${table}${after}`
         }),
         EditorView.updateListener.of(u => {
           if (u.docChanged) changeRef.current(u.state.doc.toString())
@@ -219,7 +223,8 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
     view.current = v
     if (autoFocus || at !== undefined || typed !== undefined) {
       const pos = Math.min(at ?? v.state.doc.length, v.state.doc.length)
-      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length } } : { selection: { anchor: pos } })
+      // (scrolled to the cursor: a click low in a long formatted note lands below where the editor opens)
+      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length }, scrollIntoView: true } : { selection: { anchor: pos }, scrollIntoView: at !== undefined })
       v.focus()
       // (woken by a click on the plain text: the board gives its card the focus as that click ends, after this; the
       // cursor goes back in, so Esc and typing are the note's, as when the editor was there before the click)

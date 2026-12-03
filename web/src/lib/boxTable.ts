@@ -31,31 +31,30 @@ function cellsOf(line: string) {
 
 const cell = (c: string) => c.replace(/\|/g, '\\|')
 
-/** The run of lines as a Markdown table: the first row the header, rows between rules joined into one when the table
- *  rules off each of its rows (a cell wrapped onto two lines). */
+const widest = (rows: string[][]) => rows.reduce((w, r) => Math.max(w, r.length), 0)
+
+/** The run of lines as a Markdown table, the first row the header. When the table rules off each of its rows (two or
+ *  more rules between them, as Claude Code draws its tables), the lines between two rules are one row whose cells
+ *  wrapped; one rule alone below the header (above a totals row, say) leaves the rows each a line. */
 function toMarkdown(lines: string[]) {
   const ruled = lines.map(isRule)
-  const firstRow = ruled.indexOf(false)
-  const afterHeader = ruled.indexOf(true, firstRow)
-  // rules between its rows (not only under the header and at the bottom): each ruled-off group is one row
-  const rowsRuled = afterHeader >= 0 && ruled.slice(afterHeader + 1, ruled.lastIndexOf(true)).includes(true)
+  const afterHeader = ruled.indexOf(true, ruled.indexOf(false))
+  const between = afterHeader < 0 ? 0 : ruled.slice(afterHeader + 1, ruled.lastIndexOf(true)).filter(Boolean).length
+  const rowsRuled = between >= 2
   const rows: string[][] = []
   let group: string[][] = []
   const flush = () => {
     if (!group.length) return
-    const width = Math.max(...group.map(r => r.length))
-    rows.push(Array.from({ length: width }, (_, i) => group.map(r => r[i] || '').filter(Boolean).join(' ')))
+    rows.push(Array.from({ length: widest(group) }, (_, i) => group.map(r => r[i] || '').filter(Boolean).join(' ')))
     group = []
   }
   lines.forEach((line, i) => {
     if (ruled[i]) return flush()
     group.push(cellsOf(line))
-    // the header is always one row; elsewhere a row is one line unless the table rules off each row
-    if (i < afterHeader && !rowsRuled) flush()
-    else if (!rowsRuled) flush()
+    if (!rowsRuled) flush()
   })
   flush()
-  const width = Math.max(...rows.map(r => r.length))
+  const width = widest(rows)
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => cell(r[i] ?? '')).join(' | ')} |`
   return [line(rows[0]), `| ${Array(width).fill('---').join(' | ')} |`, ...rows.slice(1).map(line)].join('\n')
 }
@@ -70,12 +69,14 @@ export function boxTablesToMarkdown(text: string): string | null {
     let j = i
     while (j < lines.length && (isRule(lines[j]) || isRow(lines[j]))) j++
     const run = lines.slice(i, j)
-    if (run.length >= 3 && run.some(isRule) && run.some(l => !isRule(l))) {
+    // a table has columns: a box round one line (a banner, a prompt) is left as it is
+    const header = run.find(l => !isRule(l))
+    if (run.length >= 3 && run.some(isRule) && header && cellsOf(header).length >= 2) {
       out.push(toMarkdown(run))
       found = true
       i = j
     } else {
-      out.push(...(run.length ? run : [lines[i]]))
+      for (const l of run.length ? run : [lines[i]]) out.push(l)
       i = Math.max(j, i + 1)
     }
   }

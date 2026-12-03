@@ -1,7 +1,7 @@
 // What a sticky note with Markdown in it (a table, a heading, a list, code) shows until it's written in: formatted, as
 // Read shows other notes. Each block knows where it starts in the text, so a click on one brings the editor with the
 // cursor there. A selection, a link or a copy button is not a click to write. No CodeMirror here, as with NoteLite.
-import { useMemo, useRef } from 'react'
+import { useId, useMemo, useRef } from 'react'
 import { Markdown } from './Markdown'
 import { markdownBlocks } from '../lib/markdownBlocks'
 import './note-lite.css'
@@ -20,6 +20,7 @@ interface Props {
 export function NoteRich({ text, resolveAsset, onNoteLink, onWake }: Props) {
   const blocks = useMemo(() => markdownBlocks(text), [text])
   const downAt = useRef<{ x: number; y: number } | null>(null)
+  const hint = useId()
   const end = text.replace(/\r\n?/g, '\n').length
   return (
     <div className="editor is-rich">
@@ -27,10 +28,12 @@ export function NoteRich({ text, resolveAsset, onNoteLink, onWake }: Props) {
         className="note-rich"
         tabIndex={0}
         role="document"
-        aria-label="Note, formatted. Press Enter or click to write in it"
+        aria-label="Sticky note"
+        aria-describedby={hint}
         onMouseDown={e => {
           if (e.button === 0) downAt.current = { x: e.clientX, y: e.clientY }
         }}
+        onMouseLeave={() => (downAt.current = null)}
         onClick={e => {
           const d = downAt.current
           downAt.current = null
@@ -47,9 +50,12 @@ export function NoteRich({ text, resolveAsset, onNoteLink, onWake }: Props) {
           onWake(end)
         }}
       >
+        <span id={hint} className="sr-only">
+          Formatted. Press Enter or click to write in it.
+        </span>
         {blocks.map(b => (
           <div key={b.from} className="note-rich-block" data-from={b.from}>
-            <Markdown text={b.raw} className="md-compact" breaks resolveAsset={resolveAsset} onNoteLink={onNoteLink} />
+            <Markdown text={b.raw} className="md-compact" breaks onBoard resolveAsset={resolveAsset} onNoteLink={onNoteLink} />
           </div>
         ))}
       </div>

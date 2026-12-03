@@ -57,8 +57,15 @@ function frontMatter(text: string) {
   return `\`\`\`yaml\n${m[1]}\n\`\`\`\n\n${text.slice(m[0].length)}`
 }
 
-/** `breaks`: each line break in the text is one on the page too (a sticky note is written line by line). */
-export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null, breaks = false) {
+// One parser for each kind, made once (a board can show many notes, each several blocks). What a call needs of its
+// own (where a note's pictures are, whether pictures from the web may load) is set just for that call: parsing is
+// synchronous, so no other call can come between.
+let assetFor: ((href: string) => string | null) | undefined
+let webPictures = true
+
+const isWeb = (src: string) => /^(https?:)?\/\//i.test(src)
+
+function makeMarked(breaks: boolean) {
   const marked = new Marked({ gfm: true, breaks })
   marked.use({
     renderer: {
@@ -69,13 +76,39 @@ export function renderMarkdown(text: string, resolveAsset?: (href: string) => st
         return `<a href="#" class="note-ref" data-note="${escapeAttr(note)}">${this.parser.parseInline(tokens)}</a>`
       },
       image({ href, title, text: alt }) {
-        const src = (href && isRelative(href) && resolveAsset?.(href)) || href || ''
+        const src = (href && isRelative(href) && assetFor?.(href)) || href || ''
+        // (on the board, a picture from the web would load by itself, saying to that site the note was seen: a link)
+        if (!webPictures && isWeb(src)) return `<a href="${escapeAttr(src)}">Picture: ${escapeAttr(alt || src)}</a>`
         return `<img src="${escapeAttr(src)}" alt="${escapeAttr(alt || '')}"${title ? ` title="${escapeAttr(title)}"` : ''} loading="lazy">`
       },
     },
   })
-  const raw = marked.parse(frontMatter(text), { async: false }) as string
-  return DOMPurify.sanitize(raw, { ADD_ATTR: ['target', 'data-local', 'data-note'] })
+  return marked
+}
+const parsers = { lines: makeMarked(false), breaks: makeMarked(true) }
+
+export interface RenderOptions {
+  /** Each line break in the text is one on the page too (a sticky note is written line by line). */
+  breaks?: boolean
+  /** Shown on the board without being opened (a sticky note): pictures from the web are links, and no styles or
+   *  form parts in raw HTML, which could cover the board. */
+  onBoard?: boolean
+}
+
+export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null, { breaks = false, onBoard = false }: RenderOptions = {}) {
+  assetFor = resolveAsset
+  webPictures = !onBoard
+  let raw: string
+  try {
+    raw = parsers[breaks ? 'breaks' : 'lines'].parse(frontMatter(text), { async: false }) as string
+  } finally {
+    assetFor = undefined
+    webPictures = true
+  }
+  return DOMPurify.sanitize(raw, {
+    ADD_ATTR: ['target', 'data-local', 'data-note'],
+    ...(onBoard ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe'] } : {}),
+  })
 }
 
 let mermaidLoad: Promise<any> | null = null
@@ -140,10 +173,12 @@ interface Props {
   className?: string
   /** Each line break in the text is one on the page too. */
   breaks?: boolean
+  /** Shown on the board without being opened (see RenderOptions). */
+  onBoard?: boolean
 }
 
-export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className, breaks }: Props) {
-  const html = useMemo(() => renderMarkdown(text, resolveAsset, breaks), [text, resolveAsset, breaks])
+export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className, breaks, onBoard }: Props) {
+  const html = useMemo(() => renderMarkdown(text, resolveAsset, { breaks, onBoard }), [text, resolveAsset, breaks, onBoard])
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -166,9 +201,10 @@ export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, classNam
           return
         }
         const a = (e.target as HTMLElement).closest('a[data-local]') as HTMLAnchorElement | null
-        if (!a || !onLocalLink) return
+        if (!a) return
+        // (a link to a file beside the note: never followed by the page itself, which would leave the board)
         e.preventDefault()
-        onLocalLink(a.getAttribute('data-local') || '')
+        onLocalLink?.(a.getAttribute('data-local') || '')
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />

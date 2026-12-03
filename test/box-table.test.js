@@ -37,9 +37,11 @@ test('box tables: a cell wrapped onto a second line joins its row', () => {
     '│ orders/  │ rules │',
     '├──────────┼───────┤',
     '│ server/  │ Keys  │',
+    '├──────────┼───────┤',
+    '│ web/     │ Board │',
     '└──────────┴───────┘',
   ].join('\n')
-  assert.equal(boxTablesToMarkdown(wrapped), '| Folder | Job |\n| --- | --- |\n| src/lib/ orders/ | Order rules |\n| server/ | Keys |')
+  assert.equal(boxTablesToMarkdown(wrapped), '| Folder | Job |\n| --- | --- |\n| src/lib/ orders/ | Order rules |\n| server/ | Keys |\n| web/ | Board |')
 })
 
 test('box tables: a | in a cell is kept as a character', () => {
@@ -52,7 +54,24 @@ test('box tables: a short row is filled out', () => {
   assert.equal(boxTablesToMarkdown(t), '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 |  |')
 })
 
+test('box tables: a rule above a totals row leaves the rows before it apart', () => {
+  const t = ['┌───┬───┐', '│ a │ b │', '├───┼───┤', '│ 1 │ 2 │', '│ 3 │ 4 │', '├───┼───┤', '│ Σ │ 6 │', '└───┴───┘'].join('\n')
+  assert.equal(boxTablesToMarkdown(t), '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| Σ | 6 |')
+})
+
+test('box tables: header rules of double lines, empty cells, no outer border', () => {
+  const t = ['╒═══╤═══╕', '│ a │ b │', '╞═══╪═══╡', '│   │ 2 │', '│ 3 │   │', '╘═══╧═══╛'].join('\n')
+  assert.equal(boxTablesToMarkdown(t), '| a | b |\n| --- | --- |\n|  | 2 |\n| 3 |  |')
+  assert.equal(boxTablesToMarkdown(['│ a │ b │', '├───┼───┤', '│ 1 │ 2 │'].join('\n')), '| a | b |\n| --- | --- |\n| 1 | 2 |')
+})
+
+test('box tables: a very long paste is fine', () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) => `│ ${i} │ x │`)
+  const out = boxTablesToMarkdown(['┌───┬───┐', '│ a │ b │', '├───┼───┤', ...rows, '└───┴───┘'].join('\n'))
+  assert.equal(out.split('\n').length, 200_002)
+})
+
 test('box tables: anything else is left alone', () => {
-  for (const text of ['hello', 'const a = b │ c', '+--------+', '| just | one line |', '| a | b |\n|---|---|\n| 1 | 2 |', '│ a │\n│ b │', ''])
+  for (const text of ['hello', 'const a = b │ c', '+--------+', '| just | one line |', '| a | b |\n|---|---|\n| 1 | 2 |', '│ a │\n│ b │', '', '╭───────╮\n│ hello │\n╰───────╯', '+-----+\n| foo |\n+-----+'])
     assert.equal(boxTablesToMarkdown(text), null, JSON.stringify(text))
 })

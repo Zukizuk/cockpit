@@ -30,3 +30,16 @@ test('markdown blocks: which notes count as formatted', () => {
   for (const t of ['Shopping\n\neggs\nmilk', '', 'a | b', 'I am #1', 'Plain list\n\neggs\n', 'To do\n\n    indented line'])
     assert.equal(hasMarkdownBlocks(t), false, JSON.stringify(t))
 })
+
+test('markdown blocks: identical blocks each get their own place', () => {
+  assert.deepEqual(
+    markdownBlocks('# A\n\n# A\n').map(b => b.from),
+    [0, 5],
+  )
+})
+
+test('markdown blocks: a note too deep or too long to read safely is shown as plain lines', () => {
+  assert.equal(hasMarkdownBlocks(`${'> '.repeat(3000)}x`), false, 'quotes nested thousands deep')
+  assert.equal(hasMarkdownBlocks(`# Big\n\n${'word '.repeat(20_000)}`), false, 'over the size limit')
+  assert.equal(hasMarkdownBlocks('   \n\n'), false)
+})

@@ -1001,6 +1001,17 @@ test('pasting a terminal table: into a sticky it is written as a Markdown table,
   await pasteOn('active', BOX)
   const inNote = await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`Paste here\n\n${MD}`), 5000)
   assert.ok(inNote, `written as Markdown, on its own line: ${fs.readFileSync(path.join(notesDir, c.ref), 'utf8')}`)
+  // between words on a line: the table goes on lines of its own, the words either side of it kept apart
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type('\n\nabcdef')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+  await pasteOn('active', BOX)
+  assert.ok(await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`abc\n\n${MD}\n\ndef`), 5000), 'kept apart')
+  // in a code block it stays as it was copied
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type('\n\n```\n')
+  await pasteOn('active', BOX)
+  assert.ok(await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`\`\`\`\n${BOX}`), 5000), 'kept as copied in code')
   await page.keyboard.press('Escape')
 
   // onto the board: the + box opens with it, and a new sticky note takes it
@@ -2977,7 +2988,7 @@ test('a sticky with a Markdown table shows the table; a click edits it, Esc show
   const editing = card.locator('.cm-content[contenteditable="true"]')
   assert.ok(await until(async () => (await rich.count()) === 1), 'shown formatted')
   assert.equal(await card.locator('table th').first().innerText(), 'Folder')
-  assert.equal(await card.locator('br').count() > 0, true, 'a line break in the note is kept')
+  assert.ok((await card.locator('.md p', { hasText: 'next line' }).locator('br').count()) > 0, 'a line break in the note is kept')
 
   // selecting words with the mouse leaves it formatted
   const th = await card.locator('table th').first().boundingBox()
@@ -3017,6 +3028,48 @@ test('a sticky with a Markdown table shows the table; a click edits it, Esc show
   await clearSelection()
   assert.equal(await plain.locator('.cm-content').count(), 1)
   assert.equal(await plain.locator('.editor.is-rich').count(), 0)
+})
+
+test('a plain sticky turns formatted: when an agent writes a table into it, and when a heading is typed in it and the cursor leaves', async () => {
+  await clearSelection()
+  const { c, card } = await stickyMade('Groceries list\n\neggs')
+  await clearSelection()
+  const rich = card.locator('.editor.is-rich')
+  assert.equal(await rich.count(), 0, 'plain lines stay plain')
+  fs.writeFileSync(path.join(notesDir, c.ref), 'Groceries list\n\n| Item | Qty |\n|---|---|\n| eggs | 6 |\n')
+  // (once the note has it: a click elsewhere lets it rest, formatted)
+  assert.ok(await until(async () => (await card.innerText()).includes('Item'), 5000), 'the change came in')
+  await clearSelection()
+  assert.ok(await until(async () => (await card.locator('.editor.is-rich table').count()) === 1, 5000), 'the table an agent wrote shows formatted')
+
+  const todo = (await stickyMade('Todo for Friday\n\nfirst')).card
+  // (a new card can land on the usual empty spot: a click well to the right of every card instead)
+  const elsewhere = () => page.mouse.click(1340, 250)
+  await page.keyboard.press('Escape')
+  await elsewhere()
+  await todo.locator('.cm-content').click()
+  await page.waitForTimeout(150)
+  await page.keyboard.press('ControlOrMeta+End')
+  // (Enter in a list carries it on, as a person typing it sees)
+  await page.keyboard.type('\n\n# Title\n\n- a\nb')
+  await elsewhere()
+  assert.ok(await until(async () => (await todo.locator('.editor.is-rich h1').count()) === 1, 3000), 'formatted once the cursor left')
+  assert.equal(await todo.locator('.editor.is-rich h1').innerText(), 'Title')
+  assert.equal(await todo.locator('.editor.is-rich li').count(), 2)
+})
+
+test("on the board, a sticky's picture from the web is a link, and a link to a file beside it doesn't leave the board", async () => {
+  await clearSelection()
+  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)')
+  await clearSelection()
+  await card.locator('.editor.is-rich').waitFor()
+  assert.equal(await card.locator('img').count(), 0, 'nothing loaded from the web by itself')
+  assert.equal(await card.locator('a', { hasText: 'Picture: a chart' }).getAttribute('href'), 'https://example.invalid/chart.png')
+  const url = page.url()
+  await card.locator('a', { hasText: 'the plan' }).click()
+  await page.waitForTimeout(300)
+  assert.equal(page.url(), url, 'still on the board')
+  assert.equal(await card.locator('.editor.is-rich').count(), 1)
 })
 
 test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {
