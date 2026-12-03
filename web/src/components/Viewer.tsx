@@ -500,9 +500,35 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         saved.current = true
         post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
       }
+      // a picture pasted in the page: on the board, to the right of the page's card
+      else if (m.data.cockpitPage === 'pasteImage' && m.data.file instanceof Blob) {
+        const r = frame.current?.getBoundingClientRect()
+        const file = m.data.file instanceof File ? m.data.file : new File([m.data.file], 'Pasted picture.png', { type: m.data.file.type || 'image/png' })
+        dispatchEvent(new CustomEvent('cockpit:paste-image', { detail: { file, x: r ? r.right + 40 : innerWidth / 2, y: r ? r.top : innerHeight / 2 } }))
+      }
+      // a zoom over the page (which can't reach the board's own handlers): the board zooms, round the page's middle
+      else if (m.data.cockpitPage === 'zoom') {
+        // (open full screen, nothing zooms: the window's own zoom is still kept off)
+        if (!frame.current?.closest('.react-flow__node')) return
+        const r = frame.current.getBoundingClientRect()
+        const detail = { deltaY: Number(m.data.deltaY) || 0, key: typeof m.data.key === 'string' ? m.data.key : '', x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        dispatchEvent(new CustomEvent('cockpit:frame-zoom', { detail }))
+      }
     }
     addEventListener('message', on)
-    return () => removeEventListener('message', on)
+    // Claude filled in some of its boxes (the card's fill): kept here too, so a reload doesn't put the old ones back
+    const fill = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; fields: Record<string, unknown> }>).detail
+      if (d?.id !== id) return
+      const k = kept.current as { fields?: Record<string, unknown> }
+      kept.current = { ...k, fields: { ...(k.fields || {}), ...d.fields } }
+      frame.current?.contentWindow?.postMessage({ cockpitPage: 'fill', fields: d.fields }, '*')
+    }
+    addEventListener('cockpit:page-fill', fill)
+    return () => {
+      removeEventListener('message', on)
+      removeEventListener('cockpit:page-fill', fill)
+    }
   }, [id])
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }

@@ -91,6 +91,13 @@ const KEEPER = `(function () {
     set: function (k, v) { state.data = state.data || {}; state.data[k] = v; save() },
     onReady: function (fn) { ready ? fn() : readyFns.push(fn) },
   }
+  // Claude filling in boxes on the page as it is (its card's fill): put in, kept like anything typed
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'fill' || !e.data.fields || typeof e.data.fields !== 'object') return
+    for (var k in e.data.fields) pending[k] = e.data.fields[k]
+    apply(e.data.fields)
+    if (ready) flush()
+  })
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.cockpitPage !== 'state' || ready) return
     state = e.data.state && typeof e.data.state === 'object' ? e.data.state : {}
@@ -111,6 +118,28 @@ const KEEPER = `(function () {
   })
   document.addEventListener('input', save, true)
   document.addEventListener('change', save, true)
+  // a pinch or Ctrl+wheel, or Ctrl + / Ctrl − / Ctrl 0, over the page would zoom the whole window (Edge remembers it,
+  // pushing the tray and the pill off screen): it zooms the board instead, as everywhere else on it
+  addEventListener('wheel', function (e) {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'zoom', deltaY: e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY }, '*')
+  }, { passive: false })
+  addEventListener('keydown', function (e) {
+    if ((!e.ctrlKey && !e.metaKey) || e.altKey || ['=', '+', '-', '0'].indexOf(e.key) < 0) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'zoom', key: e.key }, '*')
+  }, true)
+  // a screenshot pasted here (a page has nowhere to keep a picture): it goes on the board, as a picture card beside it
+  addEventListener('paste', function (e) {
+    var cd = e.clipboardData
+    if (!cd || (cd.getData('text') || '').trim()) return
+    var img = Array.prototype.slice.call(cd.items || []).filter(function (i) { return i.kind === 'file' && i.type.indexOf('image/') === 0 })[0]
+    var file = img && img.getAsFile()
+    if (!file) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'pasteImage', file: file }, '*')
+  }, true)
   function hello() { parent.postMessage({ cockpitPage: 'hello' }, '*') }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello)
   else hello()

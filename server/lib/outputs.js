@@ -16,11 +16,21 @@ export const outputsDir = () => path.join(DATA_DIR, 'outputs')
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 const fileOf = id => path.join(outputsDir(), `${id}.json`)
+// cleared groups are kept (archived) in a folder of their own: the list, read every few minutes, never reads them again
+export const clearedDir = () => path.join(outputsDir(), 'cleared')
+const clearedOf = id => path.join(clearedDir(), `${id}.json`)
+/** A chat with nothing new for this long leaves the list by itself, archived as if cleared. */
+export const IDLE_DAYS = 30
 const keyOf = g => g.key || `${g.cwd || ''}|${g.from || ''}`
 const sig = i => `${i.kind}|${(i.target || i.text || '').toLowerCase()}`
 
 function save(g) {
-  writeFileAtomic(fileOf(g.id), JSON.stringify(g, null, 2) + '\n')
+  const [to, from] = g.hidden ? [clearedOf(g.id), fileOf(g.id)] : [fileOf(g.id), clearedOf(g.id)]
+  if (g.hidden) fs.mkdirSync(clearedDir(), { recursive: true })
+  writeFileAtomic(to, JSON.stringify(g, null, 2) + '\n')
+  try {
+    fs.rmSync(from, { force: true })
+  } catch {}
   outputsChanged()
   return g
 }
@@ -54,7 +64,10 @@ function readAll() {
     for (const n of names) {
       try {
         const g = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))
-        if (validId(g.id)) out.push(g)
+        if (!validId(g.id)) continue
+        // cleared before the archive folder existed: moved there, once
+        if (g.hidden) save(g)
+        else out.push(g)
       } catch {
         // half-written
       }
@@ -106,9 +119,13 @@ export function addOutputs(req, now = new Date()) {
   return save({ id: newId(now.getTime()), key, createdAt: at, updatedAt: at, from, project: str(req.project, 120), cwd, seen: false, seenAt: null, items })
 }
 
-export function listOutputs(limit = 80) {
-  return readAll()
-    .filter(g => !g.hidden)
+export function listOutputs(limit = 80, now = Date.now()) {
+  const idle = now - IDLE_DAYS * 86_400_000
+  const old = g => Date.parse(g.updatedAt || g.createdAt) < idle
+  const all = readAll()
+  for (const g of all) if (old(g)) save({ ...g, hidden: true, archivedAt: new Date(now).toISOString() })
+  return all
+    .filter(g => !g.hidden && !old(g))
     .map(g => ({ ...g, updatedAt: g.updatedAt || g.createdAt, items: g.items.map((i, n) => ({ ...i, at: i.at || g.createdAt, id: i.id || String(n) })) }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, limit)
@@ -116,11 +133,12 @@ export function listOutputs(limit = 80) {
 
 export function getOutputs(id) {
   if (!validId(id)) throw new UserError('Not an output', 404)
-  try {
-    return JSON.parse(fs.readFileSync(fileOf(id), 'utf8'))
-  } catch {
-    throw new UserError('That output is gone', 404)
+  for (const file of [fileOf(id), clearedOf(id)]) {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch {}
   }
+  throw new UserError('That output is gone', 404)
 }
 
 export function updateOutputs(id, patch) {

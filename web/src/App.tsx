@@ -97,6 +97,10 @@ whenIdle(() => {
 const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
 
+/** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few
+ * pixels at most, so its outer width over its inner one is the zoom. */
+const windowZoom = () => (innerWidth > 0 && outerWidth > 0 ? outerWidth / innerWidth : 1)
+
 export function App() {
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState('')
@@ -334,22 +338,48 @@ function Canvas({ initial }: { initial: Board }) {
   useEffect(() => {
     const el = document.querySelector('.board')
     if (!el) return
+    const zoomAt = (deltaY: number, clientX: number, clientY: number) => {
+      const { x, y, zoom } = rf.getViewport()
+      const delta = Math.max(-120, Math.min(120, deltaY))
+      const next = Math.min(2, Math.max(0.15, zoom * Math.pow(2, -delta * 0.006)))
+      if (next === zoom) return
+      const rect = (el as HTMLElement).getBoundingClientRect()
+      const px = clientX - rect.left
+      const py = clientY - rect.top
+      rf.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next })
+      board.persist()
+    }
     const onWheel = (e: Event) => {
       const w = e as WheelEvent
       if (!w.ctrlKey && !w.metaKey) return
       if ((w.target as HTMLElement | null)?.closest('[role="dialog"]')) return
       w.preventDefault()
       w.stopPropagation() // React Flow would otherwise pan with the same scroll
-      const { x, y, zoom } = rf.getViewport()
-      const delta = Math.max(-120, Math.min(120, w.deltaMode === 1 ? w.deltaY * 40 : w.deltaY))
-      const next = Math.min(2, Math.max(0.15, zoom * Math.pow(2, -delta * 0.006)))
-      if (next === zoom) return
-      const rect = (el as HTMLElement).getBoundingClientRect()
-      const px = w.clientX - rect.left
-      const py = w.clientY - rect.top
-      rf.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next })
+      zoomAt(w.deltaMode === 1 ? w.deltaY * 40 : w.deltaY, w.clientX, w.clientY)
+    }
+    // the same over a page card: its frame can't be reached from here, so the page says so (pages.js) and Viewer passes
+    // it on, with the page's middle as where to zoom round
+    const onFrameZoom = (e: Event) => {
+      const d = (e as CustomEvent<{ deltaY: number; key: string; x: number; y: number }>).detail
+      if (d.key === '0') rf.zoomTo(1, { duration: 200 })
+      else if (d.key === '-') rf.zoomOut({ duration: 200 })
+      else if (d.key) rf.zoomIn({ duration: 200 })
+      else return zoomAt(d.deltaY, d.x, d.y)
       board.persist()
     }
+    addEventListener('cockpit:frame-zoom', onFrameZoom)
+    // A window zoomed already (Edge keeps a zoom from before, or one from a place still out of reach, such as a PDF):
+    // say so once per zoom, and Ctrl 0 (see the keys below) puts it back
+    let toldAt = 1
+    const checkWindowZoom = () => {
+      const z = windowZoom()
+      if (Math.abs(z - 1) < 0.08) return void (toldAt = 1)
+      if (Math.abs(z - toldAt) < 0.04) return
+      toldAt = z
+      board.toast(`The window is zoomed to ${Math.round(z * 100)}%, so its edges are off screen: Ctrl+0 puts it back`)
+    }
+    const zoomCheck = setTimeout(checkWindowZoom, 1500)
+    addEventListener('resize', checkWindowZoom)
     // capture phase: React Flow's own wheel handler on the empty board stops the event before it bubbles here
     el.addEventListener('wheel', onWheel, { passive: false, capture: true })
     // A pinch (Ctrl+wheel) anywhere else (a page full screen, a panel, the side column) must never zoom the window
@@ -369,6 +399,9 @@ function Canvas({ initial }: { initial: Board }) {
       el.removeEventListener('wheel', onWheel, { capture: true })
       removeEventListener('wheel', noPageZoom)
       removeEventListener('keydown', noPageZoomKeys)
+      removeEventListener('cockpit:frame-zoom', onFrameZoom)
+      removeEventListener('resize', checkWindowZoom)
+      clearTimeout(zoomCheck)
     }
   }, [rf, board])
 
@@ -396,8 +429,11 @@ function Canvas({ initial }: { initial: Board }) {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (t?.closest('input, textarea, [contenteditable="true"], .cm-editor')) return
       const raw = e.clipboardData?.getData('text') || ''
+      // in a text box a paste is the box's, except a screenshot with no text: a box can't hold a picture, so it goes on
+      // the board as a picture card (selected, so a chat line open asks about it), instead of nothing happening
+      const picture = !raw.trim() && [...(e.clipboardData?.items || [])].some(i => i.kind === 'file' && i.type.startsWith('image/'))
+      if (t?.closest('input, textarea, [contenteditable="true"], .cm-editor') && !picture) return
       // the Snippets card selected: whatever is pasted is kept there, exactly as copied
       if (raw.trim() && rf.getNodes().some(n => n.selected && n.type === 'snippets')) {
         e.preventDefault()
@@ -454,7 +490,16 @@ function Canvas({ initial }: { initial: Board }) {
       else board.setPalette(true, text)
     }
     addEventListener('paste', onPaste)
-    return () => removeEventListener('paste', onPaste)
+    // a picture pasted inside a page card (its frame can't be reached from here: the page passes it on, Viewer.tsx)
+    const onFramePaste = (e: Event) => {
+      const d = (e as CustomEvent<{ file: File; x: number; y: number }>).detail
+      void board.showImage(d.file, { at: rf.screenToFlowPosition({ x: d.x, y: d.y }) })
+    }
+    addEventListener('cockpit:paste-image', onFramePaste)
+    return () => {
+      removeEventListener('paste', onPaste)
+      removeEventListener('cockpit:paste-image', onFramePaste)
+    }
   }, [board, rf])
 
   useEffect(() => {
@@ -522,7 +567,9 @@ function Canvas({ initial }: { initial: Board }) {
           return
         }
       }
-      // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%
+      // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%. With the window itself zoomed,
+      // Ctrl 0 is left to the browser, which puts the window back to 100%
+      if (ctrl && !alt && (e.key === '0' || digit === '0') && Math.abs(windowZoom() - 1) >= 0.08) return
       if (ctrl && !alt && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0' || digit === '0')) {
         e.preventDefault()
         if (e.key === '0' || digit === '0') rf.zoomTo(1, { duration: 200 })
@@ -1251,14 +1298,35 @@ function OutputsSheet() {
       return next
     })
   const [filters, setFilters] = useState<Record<string, KindFilter>>({})
+  // cleared ones leave the list at once (a click showed nothing until the list came back, so it got clicked again)
+  const [gone, setGone] = useState<Set<string>>(() => new Set())
+  const [clearing, setClearing] = useState(false)
+  const shownGroups = board.outputs.filter(g => !gone.has(g.id))
   const clear = async (id: string) => {
-    await post(`/api/outputs/${id}`, { hidden: true })
+    setGone(s => new Set([...s, id]))
+    try {
+      await post(`/api/outputs/${id}`, { hidden: true })
+    } catch (err) {
+      setGone(s => new Set([...s].filter(x => x !== id)))
+      board.toast((err as Error).message)
+    }
     board.reloadOutputs()
   }
   const clearAll = async () => {
-    const r = await post<{ cleared: number }>('/api/outputs/clear')
-    board.reloadOutputs()
-    board.toast(`Cleared ${r.cleared} ${r.cleared === 1 ? 'chat' : 'chats'} (kept on disk, just hidden)`)
+    if (clearing) return
+    setClearing(true)
+    const ids = board.outputs.map(g => g.id)
+    setGone(s => new Set([...s, ...ids]))
+    try {
+      const r = await post<{ cleared: number }>('/api/outputs/clear')
+      board.toast(`Cleared ${r.cleared} ${r.cleared === 1 ? 'chat' : 'chats'} (archived, not deleted)`)
+    } catch (err) {
+      setGone(s => new Set([...s].filter(x => !ids.includes(x))))
+      board.toast((err as Error).message)
+    } finally {
+      setClearing(false)
+      board.reloadOutputs()
+    }
   }
   return (
     <Sheet open={board.outputsOpen} onOpenChange={board.setOutputsOpen} modal={false}>
@@ -1266,14 +1334,14 @@ function OutputsSheet() {
         <SheetHeader className="pb-2">
           <SheetTitle>Outputs</SheetTitle>
           <SheetDescription className="sr-only">What Claude made, one group per chat, newest turn on top.</SheetDescription>
-          {board.outputs.length > 0 && (
-            <Button size="sm" variant="ghost" className="absolute top-3.5 right-12 h-7 text-[12.5px] text-muted-foreground" onClick={clearAll}>
-              Clear all
+          {(shownGroups.length > 0 || clearing) && (
+            <Button size="sm" variant="ghost" className="absolute top-3.5 right-12 h-7 text-[12.5px] text-muted-foreground" onClick={clearAll} disabled={clearing} aria-busy={clearing}>
+              {clearing ? 'Clearing…' : 'Clear all'}
             </Button>
           )}
         </SheetHeader>
         <div className="grid min-w-0 grid-cols-1 gap-3 overflow-x-hidden overflow-y-auto px-3 pb-6">
-          {!board.outputs.length && (
+          {!shownGroups.length && !clearing && (
             <div className="grid gap-3 px-2">
               <p className="text-[13.5px] text-muted-foreground">Nothing here yet. Each Claude Code chat's files, links, drafts and commands arrive as its turns end.</p>
               <p className="text-[13px] text-muted-foreground">Nothing arriving? Check that Cockpit is connected to Claude Code.</p>
@@ -1291,7 +1359,7 @@ function OutputsSheet() {
               </Button>
             </div>
           )}
-          {board.outputs.map((g, n) => (
+          {shownGroups.map((g, n) => (
             <section key={g.id} className={cn('out-group min-w-0', !isOpen(g.id, n) && 'is-folded')}>
               <header className="group/head flex items-center gap-2 px-2 pb-1">
                 <button type="button" className="out-fold" aria-expanded={isOpen(g.id, n)} onClick={() => toggle(g.id, n)}>
@@ -1393,7 +1461,6 @@ function UrlState() {
   return null
 }
 
-/** While focusing on one card: a small bar to bring everything back. */
 /** Two or more cards selected: what can be done with them together, in reach, so nobody needs to know a right-click
  * or a shortcut (or drag cards about one by one) to put them side by side, line them up or group them. */
 function SelectionBar() {

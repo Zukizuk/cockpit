@@ -13,6 +13,7 @@ import { readingOrder } from '../layout'
 import { fitEverything } from '../draw'
 import { emit, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
+import { X } from 'lucide-react'
 
 const KEY = 'cockpit.nav'
 const read = (): { map?: boolean; hinted?: boolean } => {
@@ -61,10 +62,18 @@ export function Navigator() {
   const future = useRef<Viewport[]>([])
   // where Z (or a section walk) came from: Z, Esc or Backspace goes back there
   const zoomedFrom = useRef<Viewport | null>(null)
+  // where Z went, and for which cards: Z goes back only from there; with other cards picked, or the board moved since,
+  // Z zooms to what's picked now (before, it went back first, and a second Z was needed)
+  const zoomedTo = useRef<{ key: string; v: Viewport } | null>(null)
   const sectionAt = useRef(-1)
   const nudging = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [goTo, setGoTo] = useState(false)
   const [map, setMap] = useState(() => !!read().map)
+  // (kept across reloads; M, Esc or its × closes it)
+  const showMap = (on: boolean) => {
+    keep({ map: on })
+    setMap(on)
+  }
   // another space: the way back (Z, Esc, Alt+arrows) was about the space left, never glided to in this one
   useEffect(() => {
     zoomedFrom.current = null
@@ -98,7 +107,9 @@ export function Navigator() {
     const x0 = Math.min(...bs.map(b => b.x))
     const y0 = Math.min(...bs.map(b => b.y))
     const bounds = { x: x0, y: y0, width: Math.max(...bs.map(b => b.x + b.w)) - x0, height: Math.max(...bs.map(b => b.y + b.h)) - y0 }
-    void rf.setViewport(getViewportForBounds(bounds, el.clientWidth, el.clientHeight, 0.15, 1.6, 0.08), { duration: 360 })
+    const v = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, 0.15, 1.6, 0.08)
+    zoomedTo.current = { key: [...ids].sort().join('|'), v }
+    void rf.setViewport(v, { duration: 360 })
     hint()
   }
   const back = () => {
@@ -186,13 +197,24 @@ export function Navigator() {
       if (key === 'z' || key === 'Z') {
         done()
         if (e.shiftKey) return board.toggleFocus(board.focusing ? undefined : picked.length ? picked.map(n => n.id) : undefined)
-        if (zoomedFrom.current) return back()
-        if (!picked.length) return board.toast('Select a card first, then Z zooms to it')
-        return zoomTo(picked.map(n => n.id))
+        const ids = picked.map(n => n.id)
+        const was = zoomedTo.current
+        const now = rf.getViewport()
+        const still = !!was && Math.abs(now.x - was.v.x) < 4 && Math.abs(now.y - was.v.y) < 4 && Math.abs(now.zoom - was.v.zoom) < 0.01
+        if (zoomedFrom.current && (!ids.length || (still && was!.key === [...ids].sort().join('|')))) return back()
+        if (!ids.length) return board.toast('Select a card first, then Z zooms to it')
+        // the board was moved since the last Z: the way back starts from here
+        if (!still) zoomedFrom.current = null
+        return zoomTo(ids)
       }
       if ((key === 'Escape' || (key === 'Backspace' && !board.pickedDrawings.length)) && zoomedFrom.current) {
         done()
         return back()
+      }
+      // Esc closes the map when nothing else is waiting on it (opened by M by mistake, it's not stuck there)
+      if (e.key === 'Escape' && map && !board.focusing && !picked.length) {
+        done()
+        return showMap(false)
       }
       if (e.key === 'Escape' && board.focusing) {
         done()
@@ -251,10 +273,7 @@ export function Navigator() {
       // M: a map of the space
       if ((key === 'm' || key === 'M') && !e.shiftKey && board.prefs.singleKeys) {
         done()
-        setMap(m => {
-          keep({ map: !m })
-          return !m
-        })
+        showMap(!map)
       }
     }
     // (before the board's own keys, so Esc goes back before it lets the selection go)
@@ -299,6 +318,14 @@ export function Navigator() {
 
   return (
     <>
+      {map && (
+        <div className="board-map-bar nokey">
+          <span>Map: drag to move around</span>
+          <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
+            <X size={14} strokeWidth={2} />
+          </button>
+        </div>
+      )}
       {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>

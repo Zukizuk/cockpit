@@ -609,7 +609,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const layoutRef = useRef<() => { cards: BoardCard[]; links: BoardLink[]; drawings: Drawing[] }>(() => ({ cards: [], links: [], drawings: [] }))
   const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const outputs = useData(() => get<OutputGroup[]>('/api/outputs'), [], { refreshEvery: 60_000 })
+  // (the server says when it changes: the check every five minutes is only a safety net)
+  const outputs = useData(() => get<OutputGroup[]>('/api/outputs'), [], { refreshEvery: 300_000 })
   const items = useData(() => get<ShownEntry[]>('/api/shown'), [], { refreshOn: ['shown'] })
   const notes = useData(() => get<NotesList>('/api/notes'), [], { refreshOn: ['notes'] })
   const trackers = useData(() => get<Tracker[]>('/api/trackers'), [], { refreshEvery: 300_000, refreshOn: ['trackers'] })

@@ -1041,6 +1041,14 @@ test('outputs: a turn kept as one group; only listed targets can be opened', asy
   assert.throws(() => outputs.addOutputs({ items: [] }), /Nothing/)
   outputs.updateOutputs(g.id, { hidden: true })
   assert.ok(!outputs.listOutputs().some(x => x.id === g.id))
+  // cleared: archived in a folder of its own (never deleted, never read for the list), still found by its id
+  assert.ok(fs.existsSync(path.join(outputs.clearedDir(), `${g.id}.json`)), 'archived')
+  assert.ok(!fs.existsSync(path.join(outputs.outputsDir(), `${g.id}.json`)), 'out of the list folder')
+  assert.equal(outputs.getOutputs(g.id).id, g.id)
+  // a chat with nothing new for IDLE_DAYS leaves the list by itself, archived the same way
+  const old = outputs.addOutputs({ from: 'Claude · old', items: [{ kind: 'link', target: 'https://example.org', text: 'https://example.org' }] }, new Date(Date.now() - (outputs.IDLE_DAYS + 1) * 86_400_000))
+  assert.ok(!outputs.listOutputs().some(x => x.id === old.id), 'an idle chat is not listed')
+  assert.ok(fs.existsSync(path.join(outputs.clearedDir(), `${old.id}.json`)), 'and is archived')
 })
 
 test('board: cards saved and read back, bad ones dropped, sizes kept sane', async () => {

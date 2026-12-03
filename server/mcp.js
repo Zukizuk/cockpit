@@ -94,7 +94,8 @@ const BOARD_NOTE =
   "names the card it's about; choices, an array of 2 to 8 short answers, shows them as buttons to pick from (make the " +
   "guess one of them), for a question with a few likely answers. read() gives every question with your guess and the user's answer when they've given " +
   'one (no answer yet: your guess stands); look again before you rely on a guess for something that matters. ' +
-  'remove(question) waits for Allow. Ask this way, not in the chat, when you are working on the board and only the ' +
+  'remove(question) waits for Allow. When the user is on the board (a Tell Claude message, or working on cards you made), ' +
+  'ask there, never only in the chat: they are looking at the board, not the chat. Ask this way, not in the chat, when you are working on the board and only the ' +
   'user can say, but a sensible guess lets you go on); propose(plan, about?) leaves a plan for a change to the board ' +
   "with Do it and Don't buttons (Approve on the board): the user's click wakes you if you are listening (wait-ping, " +
   "below); read() shows a plan with kind 'plan' and its answer). " +
@@ -143,7 +144,9 @@ const BOARD_NOTE =
   "Pages: Board's addPage(title, html, space?) puts a small page you write (HTML with its own CSS and script, or just " +
   'what goes in its body) on the board as a card that keeps what the user types or ticks in it: use it for a ' +
   'checklist, a calculator, a planner or a form to fill in. Its inputs, text boxes, choices, checkboxes and ' +
-  'contenteditable keep their values by themselves (give each an id); for anything else the page keeps itself, call ' +
+  'contenteditable keep their values by themselves (give each an id). To change what is in its boxes later, call ' +
+  "fill({ '#id': text, '#tick': true }) on the page's card (keys as its read() gives under typed.fields), never a second " +
+  'copy of the page to change a few boxes. For anything else the page keeps itself, call ' +
   "window.cockpit.set(key, value) and read it back with window.cockpit.get(key) inside a 'cockpit-ready' listener. " +
   "The page's card read() gives what's typed in it as typed. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. Pages run sealed off from Cockpit: no network to the " +
   'board, no localStorage; style it for a dark board. Its script is a classic one, so wrap it in a function: a ' +

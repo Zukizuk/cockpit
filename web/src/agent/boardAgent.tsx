@@ -373,6 +373,7 @@ type CardOptions = {
   onMoveToSection?: (section: string) => void | Promise<void>
   /** a picture: marks drawn on it (as the user's Draw on it) */
   onMarkUp?: (marks: unknown) => Promise<void>
+  onFillPage?: (fields: unknown) => Promise<void>
   /** the sections it can go into (for moveToSection) */
   sections?: string[]
   onDisconnect?: (other: string) => void
@@ -397,7 +398,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -481,6 +482,9 @@ const cardPrimitive = definePrimitive({
       disconnect: (other: string) => call('onDisconnect')(pick(context.options().others || [], other, x => x, x => x, 'card')),
       // a picture: arrows, boxes, circles, labels and blurs drawn on it (places as fractions of its width and height)
       markUp: (marks: unknown) => track(call('onMarkUp')(marks)),
+      // a working page (a form Claude made): fill in its boxes as it is, no second copy. { "#id": text, "#box": true },
+      // keys as read() gives them under typed.fields
+      fill: (fields: unknown) => track(call('onFillPage')(fields)),
     }
     // only what this kind of card does: an agent sees a note's, a table's or a sticky note's own actions, not all of
     // them on every card (UI SDK lists each function the api has)
@@ -491,12 +495,13 @@ const cardPrimitive = definePrimitive({
       [!!o.onColor || !!o.onFill, ['setColor']],
       [!!o.onRename, ['rename']],
       [!!o.onMarkUp, ['markUp']],
+      [!!o.onFillPage, ['fill']],
     ]
     for (const [has, names] of only) if (!has) for (const n of names) delete (api as Partial<typeof api>)[n]
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -1748,6 +1753,18 @@ export function BoardAgent() {
    * { shape: 'arrow', from: [x, y], to: [x, y] }, { shape: 'box' | 'circle' | 'blur', x, y, w, h },
    * { shape: 'text', x, y, text }; each may give color (red, yellow, green, blue, white, black; red if not).
    */
+  // a working page's boxes filled in where they are: kept with the card (as if typed), and put in the page when it's open
+  const fillPage = async (c: Built, raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length)
+      throw new Error('Give the boxes to fill as { "#id": "text" } (for a tick box, true or false): the keys read() shows under typed.fields.')
+    const fields = Object.fromEntries(
+      Object.entries(raw as Record<string, unknown>).map(([k, v]) => [/^(#|n:)|:d+$/.test(k) ? k : `#${k}`, typeof v === 'boolean' ? v : String(v ?? '')]),
+    )
+    const now = (board.items.find(x => x.id === c.ref)?.pageState || {}) as { fields?: Record<string, unknown> }
+    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { pageState: { ...now, fields: { ...(now.fields || {}), ...fields } } })
+    dispatchEvent(new CustomEvent('cockpit:page-fill', { detail: { id: c.ref, fields } }))
+    said(`Claude filled in ${c.title}`)
+  }
   const markUp = async (ref: string, title: string, raw: unknown) => {
     const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []
     if (!list.length) throw new Error('Give the marks: an array like [{ shape: "arrow", from: [0.2, 0.3], to: [0.5, 0.5] }, { shape: "box", x: 0.1, y: 0.1, w: 0.3, h: 0.2 }].')
@@ -2028,6 +2045,7 @@ export function BoardAgent() {
             onFill={c.type === 'shape' ? f => (touchCard(c.id, 'arranging'), board.setShape(c.id, { color: f as ShapeColor, hollow: undefined })) : undefined}
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
+            onFillPage={c.type === 'item' && /.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '') ? f => (touchCard(c.id, 'writing'), fillPage(c, f)) : undefined}
             onMarkUp={c.value.image ? marks => (touchCard(c.id, 'writing'), markUp(c.ref, c.title, marks)) : undefined}
           />
         </div>

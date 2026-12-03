@@ -35,7 +35,16 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Claude reading a Word or PDF card no longer gets "still being read" over and over: each card's text is read once and kept, instead of all of them again whenever anything was shown.
 - A sticky note Claude writes shows as it reads, instead of opening for typing with its ** marks showing.
 - A comparison table's blank top-left heading stays blank, instead of showing "Column 1".
+- Ctrl+scroll, a pinch, or Ctrl + / Ctrl − over a page card zooms the board, as everywhere else, instead of the whole window (which Edge then remembered, pushing the tray and Claude's pill off screen). If the window is zoomed anyway, Cockpit says so, and Ctrl+0 puts it back to 100%.
+- Z zooms to the card you have selected now, even after you picked another card or moved the board since the last Z (before, that Z went back first, and a second Z was needed). Z goes back only when nothing changed since it zoomed in.
+- The map (M) says it can be dragged, with a hand over it, and has a × to close it; Esc closes it too, so a map opened by mistake is never stuck there.
+- In Focus, sections are out of sight instead of faded frames round empty space; Bring back shows them again as they were.
 - Pages Claude makes are less likely to come up blank: it is told how its page scripts can break (a name like `top` at the top level, an unescaped quote).
+- A screenshot pasted while you're in a page card, or in a text box on the board, goes on the board as a picture card beside it, instead of nothing happening (you had to paste it into the chat).
+- Claude can fill in the boxes and ticks of a page it made, in place: the page works itself out again at once. Before, it made a second copy of the page with the new values.
+- When you're working on the board, Claude asks its questions there (on a card, with buttons) instead of only in the chat you aren't looking at.
+- Clear all in Claude outputs says "Clearing…" and empties the list at once, instead of looking as if nothing happened until you clicked again. Cleared chats are archived, not deleted, and chats untouched for 30 days are archived by themselves, so the list loads faster and is checked less often.
+- Claude no longer stops seeing new cards after the computer's clock is set back (a time sync, or a change by hand): it kept seeing the board as it was until the clock caught up again.
 
 ## 2 December 2026 (version 0.2.53)
 
