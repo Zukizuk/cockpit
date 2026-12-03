@@ -35,7 +35,7 @@ const widest = (rows: string[][]) => rows.reduce((w, r) => Math.max(w, r.length)
 
 /** The run of lines as a Markdown table, the first row the header. When the table rules off each of its rows (two or
  *  more rules between them, as Claude Code draws its tables), the lines between two rules are one row whose cells
- *  wrapped; one rule alone below the header (above a totals row, say) leaves the rows each a line. */
+ *  wrapped; otherwise each line is a row (one rule above a totals row, say), unless its first cell is empty. */
 function toMarkdown(lines: string[]) {
   const ruled = lines.map(isRule)
   const afterHeader = ruled.indexOf(true, ruled.indexOf(false))
@@ -50,8 +50,11 @@ function toMarkdown(lines: string[]) {
   }
   lines.forEach((line, i) => {
     if (ruled[i]) return flush()
-    group.push(cellsOf(line))
-    if (!rowsRuled) flush()
+    const cells = cellsOf(line)
+    // a line goes on with the row above when the table rules off each row, or when its first cell is empty (the
+    // others wrapped onto it)
+    if (!(group.length && (rowsRuled || !cells[0]))) flush()
+    group.push(cells)
   })
   flush()
   const width = widest(rows)

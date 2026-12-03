@@ -38,6 +38,12 @@ export { hljs }
 const isRelative = (href: string) => !!href && !/^([a-z][a-z0-9+.-]*:|#|\/\/|\/)/i.test(href)
 
 DOMPurify.addHook('afterSanitizeAttributes', node => {
+  // on the board, nothing is fetched from the web by itself (raw HTML's pictures, video posters and the like too)
+  if (!webPictures)
+    for (const attr of ['src', 'srcset', 'poster', 'background']) {
+      const v = node.getAttribute(attr)
+      if (v && (attr === 'srcset' ? /(^|[\s,])(https?:)?\/\//i.test(v) : isWeb(v))) node.removeAttribute(attr)
+    }
   if (node.tagName === 'A') {
     const href = node.getAttribute('href') || ''
     if (!href || href.startsWith('#')) return
@@ -98,17 +104,18 @@ export interface RenderOptions {
 export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null, { breaks = false, onBoard = false }: RenderOptions = {}) {
   assetFor = resolveAsset
   webPictures = !onBoard
-  let raw: string
   try {
-    raw = parsers[breaks ? 'breaks' : 'lines'].parse(frontMatter(text), { async: false }) as string
+    const raw = parsers[breaks ? 'breaks' : 'lines'].parse(frontMatter(text), { async: false }) as string
+    return DOMPurify.sanitize(raw, {
+      ADD_ATTR: ['target', 'data-local', 'data-note'],
+      ...(onBoard
+        ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'video', 'audio', 'source', 'picture', 'object', 'embed'] }
+        : {}),
+    })
   } finally {
     assetFor = undefined
     webPictures = true
   }
-  return DOMPurify.sanitize(raw, {
-    ADD_ATTR: ['target', 'data-local', 'data-note'],
-    ...(onBoard ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe'] } : {}),
-  })
 }
 
 let mermaidLoad: Promise<any> | null = null

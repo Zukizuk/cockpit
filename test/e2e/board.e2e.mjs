@@ -3060,10 +3060,10 @@ test('a plain sticky turns formatted: when an agent writes a table into it, and 
 
 test("on the board, a sticky's picture from the web is a link, and a link to a file beside it doesn't leave the board", async () => {
   await clearSelection()
-  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)')
+  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)\n\n<img src="https://example.invalid/pixel.gif" alt="pixel"> <video poster="https://example.invalid/p.jpg"></video>')
   await clearSelection()
   await card.locator('.editor.is-rich').waitFor()
-  assert.equal(await card.locator('img').count(), 0, 'nothing loaded from the web by itself')
+  assert.equal(await card.locator('img[src], video').count(), 0, 'nothing loaded from the web by itself, raw HTML neither')
   assert.equal(await card.locator('a', { hasText: 'Picture: a chart' }).getAttribute('href'), 'https://example.invalid/chart.png')
   const url = page.url()
   await card.locator('a', { hasText: 'the plan' }).click()

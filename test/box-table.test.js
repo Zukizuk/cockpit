@@ -54,6 +54,11 @@ test('box tables: a short row is filled out', () => {
   assert.equal(boxTablesToMarkdown(t), '| a | b | c |\n| --- | --- | --- |\n| 1 | 2 |  |')
 })
 
+test('box tables: two rows, one with a wrapped cell (a first cell left empty carries the row on)', () => {
+  const t = ['┌──────┬──────────┐', '│ Name │ Note     │', '├──────┼──────────┤', '│ Ada  │ a long   │', '│      │ wrapped  │', '├──────┼──────────┤', '│ Bob  │ short    │', '└──────┴──────────┘'].join('\n')
+  assert.equal(boxTablesToMarkdown(t), '| Name | Note |\n| --- | --- |\n| Ada | a long wrapped |\n| Bob | short |')
+})
+
 test('box tables: a rule above a totals row leaves the rows before it apart', () => {
   const t = ['┌───┬───┐', '│ a │ b │', '├───┼───┤', '│ 1 │ 2 │', '│ 3 │ 4 │', '├───┼───┤', '│ Σ │ 6 │', '└───┴───┘'].join('\n')
   assert.equal(boxTablesToMarkdown(t), '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| Σ | 6 |')
