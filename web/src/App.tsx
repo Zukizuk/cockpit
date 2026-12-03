@@ -26,6 +26,7 @@ import { FolderCard } from './cards/FolderCard'
 import { UpdateWatcher } from './views/UpdateWatcher'
 import { isPath, isUrl } from './views/paste'
 import { ago, emit, useData } from './lib'
+import { boxTablesToMarkdown } from './lib/boxTable'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -446,7 +447,8 @@ function Canvas({ initial }: { initial: Board }) {
           () => board.toast('Kept in Snippets as a secret: hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
           (err: Error) => board.toast(err.message),
         )
-      else board.setPalette(true, text)
+      // (a table copied from a terminal goes in as a Markdown table, so the note shows it as one)
+      else board.setPalette(true, boxTablesToMarkdown(text) ?? text)
     }
     addEventListener('paste', onPaste)
     return () => removeEventListener('paste', onPaste)
