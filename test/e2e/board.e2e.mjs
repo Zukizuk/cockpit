@@ -3012,9 +3012,11 @@ test('a sticky with a Markdown table shows the table; a click edits it, Esc show
   assert.ok(await until(async () => (await rich.count()) === 1, 3000), 'formatted again')
   assert.equal(await card.locator('table').count(), 1)
 
-  // a sticky of plain lines is shown as before
-  assert.equal(await note('Plain list').locator('.editor.is-lite').count(), 1)
-  assert.equal(await note('Plain list').locator('.editor.is-rich').count(), 0)
+  // a sticky of plain lines is shown as before: its lines (or its editor), never formatted
+  const plain = (await stickyMade('Groceries\n\neggs\nmilk')).card
+  await clearSelection()
+  assert.equal(await plain.locator('.cm-content').count(), 1)
+  assert.equal(await plain.locator('.editor.is-rich').count(), 0)
 })
 
 test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {
