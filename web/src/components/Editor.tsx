@@ -13,6 +13,7 @@ import { tags as t } from '@lezer/highlight'
 import { autocompletion, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { onEvent } from '../lib'
 import { NOTE_LINK, noteLink, notePathOf } from '../noteRefs'
+import { boxTablesToMarkdown } from '../lib/boxTable'
 
 /** A note that can be referred to: [[ in the editor lists them. */
 export type NoteChoice = { path: string; title: string; detail?: string }
@@ -202,6 +203,13 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
           indentWithTab,
         ]),
         EditorView.domEventHandlers({ blur: e => (blurRef.current?.(e), false) }),
+        // a table copied from a terminal is written as a Markdown table, on a line of its own
+        EditorView.clipboardInputFilter.of((text, state) => {
+          const table = boxTablesToMarkdown(text)
+          if (table === null) return text
+          const at = state.selection.main.from
+          return state.sliceDoc(state.doc.lineAt(at).from, at).trim() ? `\n\n${table}` : table
+        }),
         EditorView.updateListener.of(u => {
           if (u.docChanged) changeRef.current(u.state.doc.toString())
         }),

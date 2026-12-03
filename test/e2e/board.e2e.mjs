@@ -962,6 +962,60 @@ test('pasting: a link becomes a card, Ctrl+Shift+V keeps one on Later, a short p
   assert.ok(secret, 'kept in Snippets as a secret')
 })
 
+test('pasting a terminal table: into a sticky it is written as a Markdown table, onto the board a new sticky gets one', async () => {
+  const BOX = '┌──────┬─────┐\n│ Name │ Age │\n├──────┼─────┤\n│ Ada  │ 36  │\n└──────┴─────┘'
+  const MD = '| Name | Age |\n| --- | --- |\n| Ada | 36 |'
+  const pasteOn = (selector, t) =>
+    page.evaluate(
+      ([sel, t]) => {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', t)
+        const el = sel ? document.activeElement : document.body
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      },
+      [selector, t],
+    )
+  const stickyWith = () =>
+    until(async () => {
+      const dir = path.join(notesDir, 'stickies')
+      return fs.readdirSync(dir).find(f => fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
+    }, 5000)
+
+  // into a note
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Paste here\n\n'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const c = await until(async () => {
+    for (const x of (await api('/api/board')).cards.filter(x => x.type === 'note' && x.ref.startsWith('stickies/'))) {
+      try {
+        if (fs.readFileSync(path.join(notesDir, x.ref), 'utf8').startsWith('Paste here')) return x
+      } catch {}
+    }
+  })
+  assert.ok(c, 'the sticky')
+  const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+  await card.scrollIntoViewIfNeeded()
+  await card.locator('.cm-content').click()
+  await page.waitForTimeout(150)
+  await page.keyboard.press('ControlOrMeta+End')
+  await pasteOn('active', BOX)
+  const inNote = await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`Paste here\n\n${MD}`), 5000)
+  assert.ok(inNote, `written as Markdown, on its own line: ${fs.readFileSync(path.join(notesDir, c.ref), 'utf8')}`)
+  await page.keyboard.press('Escape')
+
+  // onto the board: the + box opens with it, and a new sticky note takes it
+  for (const f of fs.readdirSync(path.join(notesDir, 'stickies'))) if (f !== path.basename(c.ref) && fs.readFileSync(path.join(notesDir, 'stickies', f), 'utf8').includes(MD)) assert.fail('none yet')
+  await clearSelection()
+  await pasteOn(null, BOX)
+  await page.locator('.palette').waitFor()
+  await page.keyboard.press('Enter')
+  const others = await until(async () => {
+    const dir = path.join(notesDir, 'stickies')
+    return fs.readdirSync(dir).find(f => f !== path.basename(c.ref) && fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
+  }, 5000)
+  assert.ok(others, 'a new sticky note with the Markdown table')
+})
+
 test('Ctrl+K shows a few recent things, Show more opens up the rest, and typing searches all of them', async () => {
   await clearSelection()
   // a long history: 30 kept links, the oldest first
