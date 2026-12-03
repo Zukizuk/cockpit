@@ -7,6 +7,8 @@ import { get, post, put, type NoteRead, type NoteSaved } from '../api'
 import { clock, onEvent } from '../lib'
 import type { NoteChoice } from './Editor'
 import { NoteLite } from './NoteLite'
+import { NoteRich } from './NoteRich'
+import { hasMarkdownBlocks } from '../lib/markdownBlocks'
 import { useBoardActions, useBoardData } from '../board'
 import { refsIn } from '../noteRefs'
 import { Markdown } from './Markdown'
@@ -311,7 +313,9 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   // The editor comes up when the note is first written in (a click, Tab, typing on the selected card), is open in
   // full screen, or was just made; then it stays for this card.
   const [wake, setWake] = useState<{ at?: number; typed?: string } | null>(null)
-  const live = !!wake || !compact || !!autoFocus
+  // (a note just made has the cursor at once; a formatted sticky goes back to formatted once the cursor leaves it)
+  const [rested, setRested] = useState(false)
+  const live = !!wake || !compact || (!!autoFocus && !rested)
   const liveRef = useRef(live)
   liveRef.current = live
   useEffect(() => {
@@ -325,6 +329,18 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
       flushSync(() => setWake({ typed }))
     })
   }, [focusId])
+  // A sticky note with Markdown in it shows it formatted until it's written in, and again once the cursor leaves it
+  // (not for its own search box, nor while the window is away: coming back, the cursor is where it was)
+  const rich = useMemo(() => !!compact && path.startsWith('stickies/') && hasMarkdownBlocks(note.text), [compact, path, note.text])
+  const editRef = useRef<HTMLDivElement>(null)
+  const restAgain = useCallback(() => {
+    setTimeout(() => {
+      if (!document.hasFocus() || editRef.current?.contains(document.activeElement)) return
+      setWake(null)
+      setRested(true)
+    }, 0)
+  }, [])
+  const resolveAsset = useCallback((href: string) => `/api/notes/asset?p=${encodeURIComponent(joinRel(path, href))}`, [path])
   const hint = placeholder || (journal ? 'Start writing… Type [[ to refer to a note' : 'Start writing…')
   if (note.status === 'loading') return <p className="text-muted-foreground">Loading…</p>
   return (
@@ -343,9 +359,9 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
       {note.status === 'error' && <p className="text-[13px] text-destructive">{note.error}</p>}
       <div className={cn('note-body', `mode-${mode}`)}>
         {mode !== 'read' && (
-          <div className="note-edit nokey">
+          <div ref={editRef} className="note-edit nokey">
             {live ? (
-              <Suspense fallback={<NoteLite text={note.text} placeholder={hint} onWake={() => {}} />}>
+              <Suspense fallback={rich ? <NoteRich text={note.text} resolveAsset={resolveAsset} onNoteLink={openNote} onWake={() => {}} /> : <NoteLite text={note.text} placeholder={hint} onWake={() => {}} />}>
                 <Editor
                   docKey={path}
                   value={note.text}
@@ -358,8 +374,11 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
                   focusId={focusId}
                   notes={journal ? choices : undefined}
                   onOpenNote={journal ? openNote : undefined}
+                  onBlur={rich ? restAgain : undefined}
                 />
               </Suspense>
+            ) : rich ? (
+              <NoteRich text={note.text} resolveAsset={resolveAsset} onNoteLink={openNote} onWake={at => flushSync(() => setWake(w => w ?? { at }))} />
             ) : (
               <NoteLite text={note.text} placeholder={hint} onWake={at => flushSync(() => setWake(w => w ?? { at }))} />
             )}
@@ -370,7 +389,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
             <Markdown
               text={note.text}
               className={cn(compact && 'md-compact')}
-              resolveAsset={href => `/api/notes/asset?p=${encodeURIComponent(joinRel(path, href))}`}
+              resolveAsset={resolveAsset}
               onNoteLink={openNote}
             />
           </div>

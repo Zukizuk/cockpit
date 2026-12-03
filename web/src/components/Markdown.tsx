@@ -57,8 +57,9 @@ function frontMatter(text: string) {
   return `\`\`\`yaml\n${m[1]}\n\`\`\`\n\n${text.slice(m[0].length)}`
 }
 
-export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null) {
-  const marked = new Marked({ gfm: true, breaks: false })
+/** `breaks`: each line break in the text is one on the page too (a sticky note is written line by line). */
+export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null, breaks = false) {
+  const marked = new Marked({ gfm: true, breaks })
   marked.use({
     renderer: {
       // a link to another note (a journal page referring to a sticky note): opens the note in Cockpit
@@ -137,10 +138,12 @@ interface Props {
   /** A link to another note was clicked. */
   onNoteLink?: (path: string) => void
   className?: string
+  /** Each line break in the text is one on the page too. */
+  breaks?: boolean
 }
 
-export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className }: Props) {
-  const html = useMemo(() => renderMarkdown(text, resolveAsset), [text, resolveAsset])
+export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className, breaks }: Props) {
+  const html = useMemo(() => renderMarkdown(text, resolveAsset, breaks), [text, resolveAsset, breaks])
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {

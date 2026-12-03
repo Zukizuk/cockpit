@@ -141,9 +141,11 @@ interface Props {
   /** Notes to refer to: [[ lists them, and Ctrl+click on a link to one opens it. */
   notes?: () => NoteChoice[]
   onOpenNote?: (path: string) => void
+  /** The cursor left the editor. */
+  onBlur?: (e: FocusEvent) => void
 }
 
-export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, typed, focusId, notes, onOpenNote }: Props) {
+export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, typed, focusId, notes, onOpenNote, onBlur }: Props) {
   const notesRef = useRef(notes)
   const openRef = useRef(onOpenNote)
   notesRef.current = notes
@@ -152,8 +154,10 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
   const view = useRef<EditorView | null>(null)
   const changeRef = useRef(onChange)
   const saveRef = useRef(onSave)
+  const blurRef = useRef(onBlur)
   changeRef.current = onChange
   saveRef.current = onSave
+  blurRef.current = onBlur
 
   useEffect(() => {
     if (!host.current) return
@@ -197,6 +201,7 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
           ...searchKeymap,
           indentWithTab,
         ]),
+        EditorView.domEventHandlers({ blur: e => (blurRef.current?.(e), false) }),
         EditorView.updateListener.of(u => {
           if (u.docChanged) changeRef.current(u.state.doc.toString())
         }),

@@ -2896,6 +2896,73 @@ test('a note changed elsewhere while you type: closing it keeps both (what you t
   assert.match(kept, /changed elsewhere/, 'and the other version')
 })
 
+/** A sticky note made the way Claude makes one; its card once it's on the board. */
+async function stickyMade(text) {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [text] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const first = text.split('\n')[0]
+  const c = await until(async () => {
+    for (const x of (await api('/api/board')).cards.filter(x => x.type === 'note' && x.ref.startsWith('stickies/'))) {
+      try {
+        if (fs.readFileSync(path.join(notesDir, x.ref), 'utf8').startsWith(first)) return x
+      } catch {}
+    }
+  })
+  assert.ok(c, `the sticky "${first}"`)
+  const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+  await card.scrollIntoViewIfNeeded()
+  return { c, card }
+}
+
+test('a sticky with a Markdown table shows the table; a click edits it, Esc shows the table again; a plain sticky stays plain', async () => {
+  await clearSelection()
+  const { card } = await stickyMade(`Folders\n\n| Folder | Job |\n|---|---|\n| src/lib | rules |\n\nSee [health](${base}/api/health)\nnext line`)
+  // just made, it may have the cursor: elsewhere on the board, it shows formatted
+  await clearSelection()
+  const rich = card.locator('.editor.is-rich')
+  const editing = card.locator('.cm-content[contenteditable="true"]')
+  assert.ok(await until(async () => (await rich.count()) === 1), 'shown formatted')
+  assert.equal(await card.locator('table th').first().innerText(), 'Folder')
+  assert.equal(await card.locator('br').count() > 0, true, 'a line break in the note is kept')
+
+  // selecting words with the mouse leaves it formatted
+  const th = await card.locator('table th').first().boundingBox()
+  await page.mouse.move(th.x + 2, th.y + th.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(th.x + th.width - 2, th.y + th.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await rich.count(), 1, 'a selection is not a click to write')
+
+  // a link opens, and isn't a click to write either
+  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }), card.locator('a', { hasText: 'health' }).click()])
+  await popup.close()
+  await page.bringToFront()
+  assert.equal(await rich.count(), 1, 'the link opened; still formatted')
+
+  // a click writes, with the cursor in the table it was on
+  await card.locator('td', { hasText: 'rules' }).click()
+  assert.ok(await until(async () => (await editing.count()) === 1, 3000), 'the editor came')
+  // (it takes the cursor back from the board a moment after it comes: no one types sooner than that)
+  await page.waitForTimeout(150)
+  assert.equal(await rich.count(), 0)
+  const line = await page.evaluate(() => getSelection()?.anchorNode?.parentElement?.closest('.cm-line')?.textContent || '')
+  assert.match(line, /^\| Folder/, 'the cursor is at the table')
+
+  // its own search keeps the editor; Esc closes the search, Esc again leaves the note, formatted
+  await page.keyboard.press('ControlOrMeta+f')
+  assert.ok(await until(async () => (await card.locator('.cm-search').count()) === 1, 2000), 'search opened')
+  assert.equal(await editing.count(), 1, 'still writing while searching')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await rich.count()) === 1, 3000), 'formatted again')
+  assert.equal(await card.locator('table').count(), 1)
+
+  // a sticky of plain lines is shown as before
+  assert.equal(await note('Plain list').locator('.editor.is-lite').count(), 1)
+  assert.equal(await note('Plain list').locator('.editor.is-rich').count(), 0)
+})
+
 test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {
   await clearSelection()
   // (a card of its own, in the space shown)

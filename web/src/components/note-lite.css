@@ -59,3 +59,41 @@
   color: var(--ed-faint);
   pointer-events: none;
 }
+
+/* A sticky note with Markdown in it, shown formatted until it's written in (NoteRich): the same box and spacing as the
+   editor, so it doesn't jump when the editor takes its place, in the note's own ink. */
+.editor.is-rich {
+  height: 100%;
+  font-size: var(--ed-size, 16.5px);
+  color: var(--ed-text);
+}
+.editor.is-rich .note-rich {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 4px 0 26px;
+  cursor: text;
+  border-radius: 4px;
+  outline: none;
+}
+.editor.is-rich .note-rich:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.editor.is-rich .md {
+  color: inherit;
+}
+.card.is-sticky .editor.is-rich .md,
+.card.is-sticky .editor.is-rich .md :is(h1, h2, h3, h4, strong, th, td) {
+  color: var(--ink);
+}
+.editor.is-rich .note-rich-block + .note-rich-block {
+  margin-top: 0.7em;
+}
+.editor.is-rich .note-rich-block .md > :last-child {
+  margin-bottom: 0;
+}
+/* a wide table scrolls inside the note rather than widening it */
+.editor.is-rich .note-rich-block:has(> .md > table) {
+  overflow-x: auto;
+}
