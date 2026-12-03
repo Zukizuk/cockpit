@@ -12,6 +12,7 @@ import { Markdown, highlightIn } from './Markdown'
 import { CodeView, CsvView, DiffView, JsonView } from './Views'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { Marked } from './Marked'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -458,6 +459,8 @@ export interface ViewerProps {
   read: ShownRead
   /** In a card: tighter type, frames fill the card. Full screen: reading sizes. */
   compact?: boolean
+  /** Passages marked in it, as they are now (the read is kept a while; marks change under it) */
+  marks?: ShownEntry['marks']
   onOpenNative: () => void
   onOpenPath?: (entry: ShownEntry) => void
   onReadAgain?: () => void
@@ -533,7 +536,7 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }
 
-export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {
+export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
   const [fit, setFit] = useState(true)
@@ -559,7 +562,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
 
   switch (e.format) {
     case 'article':
-      return <SafeHtml html={text} className={cn('article', md)} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <SafeHtml html={text} className={cn('article', md)} />
+        </Marked>
+      )
     case 'link':
       return (
         <div className="grid gap-3">
@@ -583,7 +590,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
         </div>
       )
     case 'docx':
-      return <SafeHtml html={read.html || ''} className={cn('docx', md)} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <SafeHtml html={read.html || ''} className={cn('docx', md)} />
+        </Marked>
+      )
     case 'sheet':
       return <SheetView read={read} />
     case 'slides':
@@ -591,7 +602,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
     case 'compare':
       return <CompareView before={text} after={read.text2 ?? ''} leftName={basename(e.path)} rightName={basename(e.path2 || '')} />
     case 'markdown':
-      return <Markdown text={text} className={md} resolveAsset={e.kind === 'file' ? resolveAsset : undefined} onLocalLink={onLocalLink} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <Markdown text={text} className={md} resolveAsset={e.kind === 'file' ? resolveAsset : undefined} onLocalLink={onLocalLink} />
+        </Marked>
+      )
     case 'mermaid':
       return <Markdown text={'```mermaid\n' + text + '\n```'} className={md} />
     case 'code':

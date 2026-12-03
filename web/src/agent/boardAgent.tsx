@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useThrottledStore } from '../flowMemo'
+import { foundIn, walkTo } from '../marks'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
@@ -328,6 +329,8 @@ export type CardValue = {
   selection?: string
   /** a table: a walk-through of yours is showing, and the step the user is on */
   walkThrough?: string
+  /** a document: how many passages you marked in it (markText) */
+  marked?: number
 }
 /** What read() gives: a card's contents, asked for one card at a time. */
 export type CardContent = {
@@ -374,6 +377,9 @@ type CardOptions = {
   /** a picture: marks drawn on it (as the user's Draw on it) */
   onMarkUp?: (marks: unknown) => Promise<void>
   onFillPage?: (fields: unknown) => Promise<void>
+  /** a document (Word, article, markdown): passages lit up, with notes, and maybe walked through */
+  onMarkText?: (passages: unknown, walk?: boolean) => Promise<string>
+  onClearMarks?: () => Promise<void>
   /** the sections it can go into (for moveToSection) */
   sections?: string[]
   onDisconnect?: (other: string) => void
@@ -398,7 +404,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -410,7 +416,7 @@ const cardPrimitive = definePrimitive({
       if (typeof fn !== 'function') throw new Error(`A ${v().kind} card can't do that.`)
       return fn as Extract<NonNullable<CardOptions[K]>, (...a: never[]) => unknown>
     }
-    const track = (p: Promise<void>) => {
+    const track = <T,>(p: Promise<T>) => {
       context.store.set({ pending: true, error: null })
       p.then(
         () => context.store.set({ pending: false }),
@@ -485,6 +491,10 @@ const cardPrimitive = definePrimitive({
       // a working page (a form Claude made): fill in its boxes as it is, no second copy. { "#id": text, "#box": true },
       // keys as read() gives them under typed.fields
       fill: (fields: unknown) => track(call('onFillPage')(fields)),
+      // a document: passages lit up where they are (words copied from read(), a sentence or a few each), each with an
+      // optional note, in reading order; walk: true goes through them one by one with the person
+      markText: (passages: unknown, walk?: boolean) => track(call('onMarkText')(passages, walk)),
+      clearMarks: () => track(call('onClearMarks')()),
     }
     // only what this kind of card does: an agent sees a note's, a table's or a sticky note's own actions, not all of
     // them on every card (UI SDK lists each function the api has)
@@ -496,12 +506,13 @@ const cardPrimitive = definePrimitive({
       [!!o.onRename, ['rename']],
       [!!o.onMarkUp, ['markUp']],
       [!!o.onFillPage, ['fill']],
+      [!!o.onMarkText, ['markText', 'clearMarks']],
     ]
     for (const [has, names] of only) if (!has) for (const n of names) delete (api as Partial<typeof api>)[n]
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -813,6 +824,7 @@ export function BoardAgent() {
         ...(chartOf ? { ofTable: chartOf } : {}),
         ...(picture ? { image: true } : {}),
         ...(picture === 'drawn' ? { drawnOn: true } : {}),
+        ...(type === 'item' && board.items.find(x => x.id === ref)?.marks?.length ? { marked: board.items.find(x => x.id === ref)!.marks!.length } : {}),
         ...(veiled ? { hidden: true } : {}),
         ...(sticky ? { color: color === 'ink' || !color ? 'charcoal' : color } : {}),
         ...(shape ? { shape: shape.kind, ...(shape.kind !== 'text' ? { fill: shape.hollow ? 'none' : (shape.color ?? 'white') } : {}) } : {}),
@@ -1758,12 +1770,37 @@ export function BoardAgent() {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length)
       throw new Error('Give the boxes to fill as { "#id": "text" } (for a tick box, true or false): the keys read() shows under typed.fields.')
     const fields = Object.fromEntries(
-      Object.entries(raw as Record<string, unknown>).map(([k, v]) => [/^(#|n:)|:d+$/.test(k) ? k : `#${k}`, typeof v === 'boolean' ? v : String(v ?? '')]),
+      Object.entries(raw as Record<string, unknown>).map(([k, v]) => [/^(#|n:)|:\d+$/.test(k) ? k : `#${k}`, typeof v === 'boolean' ? v : String(v ?? '')]),
     )
     const now = (board.items.find(x => x.id === c.ref)?.pageState || {}) as { fields?: Record<string, unknown> }
     await post(`/api/shown/${encodeURIComponent(c.ref)}`, { pageState: { ...now, fields: { ...(now.fields || {}), ...fields } } })
     dispatchEvent(new CustomEvent('cockpit:page-fill', { detail: { id: c.ref, fields } }))
     said(`Claude filled in ${c.title}`)
+  }
+  /** A card whose words can be marked: a Word file, a saved article, markdown. */
+  const isDocument = (c: Built) => c.type === 'item' && ['docx', 'article', 'markdown'].includes(board.items.find(x => x.id === c.ref)?.format || '')
+  // passages in a document lit up where they are, with notes; then, if asked, walked through one by one
+  const markText = async (c: Built, raw: unknown, walk?: boolean) => {
+    const list = (Array.isArray(raw) ? raw : [raw])
+      .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? (m as { text?: unknown; note?: unknown }) : null))
+      .filter((m): m is { text?: unknown; note?: unknown } => !!m && typeof m.text === 'string' && m.text.trim().length >= 3)
+      .map(m => ({ text: String(m.text).trim(), ...(typeof m.note === 'string' && m.note.trim() ? { note: m.note.trim() } : {}) }))
+    if (!list.length)
+      throw new Error('Give the passages as [{ text: "words exactly as read() gives them", note: "why it matters" }, ...], in reading order: a sentence or a few each.')
+    const since = Date.now()
+    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks: list })
+    if (walk) walkTo(c.ref, 0)
+    said(`Claude marked ${list.length} passage${list.length === 1 ? '' : 's'} in ${c.title}`)
+    // what the open card found (it says which passages aren't in its words, to be copied again from read())
+    for (let i = 0; i < 40; i++) {
+      const f = foundIn(c.ref, since)
+      // (said as the step failing: what an action answers doesn't reach Claude, a failure does; the rest stay marked)
+      if (f?.missing.length)
+        throw new Error(`Marked ${f.count} of ${list.length}. Not found in the document's words (copy them again exactly from read(), or shorter): ${f.missing.map(m => JSON.stringify(m.slice(0, 80))).join('; ')}`)
+      if (f) return `Marked all ${list.length}.`
+      await new Promise(r => setTimeout(r, 100))
+    }
+    return `Kept ${list.length} passages with the card; they light up when it is open (it is folded or out of sight now).`
   }
   const markUp = async (ref: string, title: string, raw: unknown) => {
     const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []
@@ -2045,7 +2082,17 @@ export function BoardAgent() {
             onFill={c.type === 'shape' ? f => (touchCard(c.id, 'arranging'), board.setShape(c.id, { color: f as ShapeColor, hollow: undefined })) : undefined}
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
-            onFillPage={c.type === 'item' && /.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '') ? f => (touchCard(c.id, 'writing'), fillPage(c, f)) : undefined}
+            onMarkText={isDocument(c) ? (p, walk) => (touchCard(c.id, 'reading'), markText(c, p, walk)) : undefined}
+            onClearMarks={
+              isDocument(c)
+                ? async () => {
+                    walkTo(c.ref, null)
+                    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks: null })
+                    said(`Claude took its marks off ${c.title}`)
+                  }
+                : undefined
+            }
+            onFillPage={c.type === 'item' && /\.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '') ? f => (touchCard(c.id, 'writing'), fillPage(c, f)) : undefined}
             onMarkUp={c.value.image ? marks => (touchCard(c.id, 'writing'), markUp(c.ref, c.title, marks)) : undefined}
           />
         </div>

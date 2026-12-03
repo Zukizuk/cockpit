@@ -17,10 +17,8 @@ const { checkApiRequest } = await import('../server/lib/security.js')
 const { detect, macOpenArgs } = await import('../server/lib/files.js')
 const shown = await import('../server/lib/shown.js')
 const notes = await import('../server/lib/notes.js')
-const sessions = await import('../server/lib/sessions.js')
 const tracker = await import('../server/lib/tracker.js')
 const todoist = await import('../server/lib/todoist.js')
-const { summarizeProject } = await import('../server/lib/projects.js')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
@@ -265,6 +263,11 @@ test('shown: files and content; a file can only reach files beside it', () => {
   assert.throws(() => shown.addShown({ path: path.join(T, 'missing.md') }), /No file/)
   assert.throws(() => shown.getShown('../../config'))
 
+  // passages marked in it: kept tidy (spaces, a note), empty ones dropped; null takes them off
+  const marked = shown.updateShown(e.id, { marks: [{ text: '  Invoices are\n paid ', note: ' why ' }, 'ok', 'A whole sentence', { note: 'no text' }] })
+  assert.deepEqual(marked.marks, [{ text: 'Invoices are paid', note: 'why' }, { text: 'A whole sentence' }])
+  assert.equal(shown.updateShown(e.id, { marks: null }).marks, undefined)
+
   shown.updateShown(e.id, { hidden: true })
   assert.ok(!shown.listShown().some(x => x.id === e.id))
   assert.ok(shown.listShown({ includeHidden: true }).some(x => x.id === e.id))
@@ -285,6 +288,7 @@ test('notes: journal, jotting, conflicts, drafts, archive', () => {
   assert.match(notes.readNote(cfg, rel).text, /^# Sunday, 15 November 2026/)
   notes.appendJournal(cfg, 'first thought', at)
   assert.match(notes.readNote(cfg, rel).text, /- 09:05 first thought\n$/)
+  assert.throws(() => notes.appendJournal(cfg, '   '), 'nothing to add')
 
   const loaded = notes.readNote(cfg, rel)
   const abs = notes.resolveNote(cfg, rel)
@@ -356,51 +360,6 @@ test('board: the first launch gets welcome sticky notes, once', async () => {
   fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
 })
 
-test('sessions: whose turn it is', () => {
-  const said = (tools = [], text = '') => ({ role: 'assistant', text, tools: tools.map(name => ({ name, summary: '' })) })
-  assert.equal(sessions.stateOf(said([], 'done'), 60_000), 'your-turn')
-  assert.equal(sessions.stateOf(said([], 'done'), 5_000), 'working', 'may still be mid-reply')
-  assert.equal(sessions.stateOf(said(['AskUserQuestion']), 3_600_000), 'question')
-  assert.equal(sessions.stateOf(said(['Bash']), 60_000), 'working')
-  assert.equal(sessions.stateOf(said(['Bash']), 3_600_000), 'quiet')
-  assert.equal(sessions.stateOf({ role: 'user', text: '[Request interrupted by user]' }, 3_600_000), 'your-turn')
-})
-
-test('sessions: reading a transcript', () => {
-  const dir = path.join(T, '.claude', 'projects', 'C--work')
-  fs.mkdirSync(dir, { recursive: true })
-  const work = path.join(path.parse(T).root, 'work') // C:\work on Windows, /work elsewhere
-  const lines = [
-    { type: 'user', origin: { kind: 'task-notification', subkind: 'scheduled-trigger' }, cwd: work, message: { role: 'user', content: '<scheduled-task name="daily">do it</scheduled-task>' } },
-    { type: 'custom-title', customTitle: 'My chat' },
-    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Looking.' }] } },
-    { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls -la' } }] } },
-    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } },
-    { type: 'user', message: { role: 'user', content: 'real question <system-reminder>noise</system-reminder>' } },
-    { type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'Answer.' }] } },
-    { type: 'assistant', isSidechain: true, message: { id: 's', content: [{ type: 'text', text: 'a sub-agent' }] } },
-  ]
-  fs.writeFileSync(path.join(dir, 'abc-123.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
-  fs.writeFileSync(path.join(dir, 'agent-xyz.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
-  const cfg = loadConfig()
-
-  const s = sessions.summarizeSession(cfg, 'C--work', 'abc-123', Date.now() + 3_600_000)
-  assert.equal(s.title, 'My chat')
-  assert.equal(s.automatic, true)
-  assert.equal(s.state, 'your-turn')
-  assert.equal(s.project, 'work')
-  assert.equal(s.lastPrompt, 'real question')
-  assert.deepEqual(sessions.listSessions(cfg).map(x => x.id), ['abc-123'], 'sub-agent transcripts are left out')
-
-  const t = sessions.readTranscript(cfg, 'C--work~abc-123')
-  assert.deepEqual(t.messages.map(m => m.role), ['user', 'assistant', 'tool-result', 'user', 'assistant'])
-  assert.equal(t.messages[0].text, '⏰ Scheduled task: daily')
-  assert.equal(t.messages[1].text, 'Looking.')
-  assert.equal(t.messages[1].tools[0].summary, 'ls -la')
-  assert.throws(() => sessions.readTranscript(cfg, '..~x'))
-  assert.throws(() => sessions.readTranscript(cfg, 'C--work~../../x'))
-})
-
 test('trackers: open items, mine first, archived hidden, a missing file reported', () => {
   const hub = path.join(T, 'hub')
   fs.mkdirSync(hub, { recursive: true })
@@ -468,11 +427,6 @@ test('todoist: tasks shaped, overdue first, calls made the documented way', asyn
   assert.deepEqual([calls.at(-1).url, JSON.parse(calls.at(-1).body)], ['https://api.todoist.com/api/v1/tasks/new', { due_string: 'today' }], 'no date: today')
   await assert.rejects(todoist.closeTask('tok', 'bad id!', fake), /Not a task id/)
   assert.deepEqual(await todoist.todayTasks(''), { configured: false, tasks: [] })
-})
-
-test('projects: title, in-short line and last update read from a page', () => {
-  const s = summarizeProject('<!-- picture -->\n# Acme\n## In short\nThe line.\nMore.\n\nUpdated 2026-11-05 16:46 UTC by x.\nUpdated 2026-11-06 10:00 UTC by y.\n')
-  assert.deepEqual(s, { title: 'Acme', inShort: 'The line.', updated: '2026-11-06 10:00' })
 })
 
 function rpc(child) {
@@ -640,15 +594,6 @@ test('compare: two text files side by side; refuses a missing or binary file', (
   assert.throws(() => shown.addCompare({ left: a, right: path.join(T, 'nope.txt') }), /No file/)
   fs.writeFileSync(path.join(T, 'bin.dat'), Buffer.from([0, 1, 2]))
   assert.throws(() => shown.addCompare({ left: a, right: path.join(T, 'bin.dat') }), /isn't text/)
-})
-
-test('thoughts go into the journal of the day', () => {
-  const cfg = loadConfig()
-  const at = new Date(2026, 10, 16, 8, 30)
-  const r = notes.appendJournal(cfg, 'Save links into the library', at)
-  assert.equal(r.path, 'journal/2026-11-16.md')
-  assert.match(notes.readNote(cfg, r.path).text, /- 08:30 Save links into the library\n$/)
-  assert.throws(() => notes.appendJournal(cfg, '   '))
 })
 
 test('journal sync: pushes pages, pulls phone entries, keeps both on a clash, never deletes', async () => {

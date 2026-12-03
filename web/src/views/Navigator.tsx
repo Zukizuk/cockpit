@@ -7,11 +7,12 @@
 //   Home: everything.
 // - Alt+drag anywhere on a card moves it, even over a table's cells. M shows or hides a map of the space.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MiniMap, getViewportForBounds, useReactFlow, type Viewport } from '@xyflow/react'
+import { MiniMap, getViewportForBounds, useReactFlow, type MiniMapNodeProps, type Viewport } from '@xyflow/react'
 import { useBoard, isSection, type CardNode } from '../board'
 import { readingOrder } from '../layout'
 import { fitEverything } from '../draw'
 import { emit, onEvent } from '../lib'
+import { useThrottledStore } from '../flowMemo'
 import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
 
@@ -316,17 +317,65 @@ export function Navigator() {
     return () => removeEventListener('pointerdown', down, true)
   })
 
+  // The map names each section, so you can tell what you're dragging over, and a click on one goes there. Its words
+  // are sized to the map: the map is about 200 px across whatever the space's width, so 11 px on it is this many units.
+  const mapFont = useThrottledStore(s => {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const n of s.nodes as CardNode[]) {
+      if (n.hidden) continue
+      const w = n.measured?.width ?? n.width ?? 0
+      const h = n.measured?.height ?? n.height ?? 0
+      x0 = Math.min(x0, n.position.x)
+      y0 = Math.min(y0, n.position.y)
+      x1 = Math.max(x1, n.position.x + w)
+      y1 = Math.max(y1, n.position.y + h)
+    }
+    // (the map takes in what's on screen too)
+    const [tx, ty, z] = s.transform
+    x0 = Math.min(x0, -tx / z)
+    y0 = Math.min(y0, -ty / z)
+    x1 = Math.max(x1, (s.width - tx) / z)
+    y1 = Math.max(y1, (s.height - ty) / z)
+    if (!Number.isFinite(x0)) return 11
+    // (the map is 200 by 150, and fits the wider way)
+    return Math.round((Math.max(x1 - x0, ((y1 - y0) * 200) / 150) / 200) * 11)
+    // (the screen moves on a pan: looked at a few times a second)
+  }, { onlyCards: false, ms: 200 })
+  const MapNode = useMemo(
+    () =>
+      function MapNode({ id, x, y, width, height, color, strokeColor, strokeWidth, borderRadius, className, shapeRendering, style, onClick }: MiniMapNodeProps) {
+        const n = rf.getNode(id) as CardNode | undefined
+        const title = n && isSection(n) ? String(n.data.title || 'Section') : ''
+        // (above the section, as its title stands on the board: a section is small on the map, its name isn't cut to it)
+        const words = title.length > 16 ? `${title.slice(0, 15)}…` : title
+        return (
+          <g>
+            <rect className={className} x={x} y={y} rx={borderRadius} ry={borderRadius} width={width} height={height} fill={color} stroke={strokeColor} strokeWidth={strokeWidth} shapeRendering={shapeRendering} style={style} />
+            {!!words && (
+              <text className="board-map-label" x={x} y={y - mapFont * 0.35} fontSize={mapFont} onClick={e => onClick?.(e, id)}>
+                {words}
+              </text>
+            )}
+          </g>
+        )
+      },
+    [rf, mapFont],
+  )
+
   return (
     <>
       {map && (
         <div className="board-map-bar nokey">
-          <span>Map: drag to move around</span>
+          <span title="Drag to move around; click a card or section to go to it; G finds one by name">Click to go · G finds</span>
           <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
             <X size={14} strokeWidth={2} />
           </button>
         </div>
       )}
-      {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>
   )

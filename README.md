@@ -284,6 +284,7 @@ Cockpit opens in a Chrome or Edge window instead). Closing its window keeps the 
 | `npm run build` | builds the web app into `web/dist`, which the server serves |
 | `npm test` | server tests, against a temporary home folder |
 | `npm run test:e2e` | browser tests: the board in Edge against a throwaway Cockpit (after `npm run build`) |
+| `npm run test:e2e:fast` | the same in 3 parts side by side (about half the time; `-- 2` for 2 parts on a slower machine) |
 | `npm run typecheck` | type-checks the web app |
 | `npm run package` | builds the release zip in `release/` |
 

@@ -4,7 +4,7 @@
 // Run with `npm run test:e2e` (after `npm run build`). Never touches the real notes, board or Claude settings.
 // COCKPIT_E2E_BROWSER=webkit runs them in WebKit instead, the engine of the Mac app's window (Playwright's build of it:
 // npx playwright-core install webkit).
-import { after, afterEach, before, test } from 'node:test'
+import { after, afterEach, before, test as nodeTest } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,7 +18,13 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-e2e-'))
 const home = path.join(T, 'home')
 const data = path.join(home, '.cockpit')
 const notesDir = path.join(home, 'Documents', 'Cockpit')
-const port = 4900 + Math.floor(Math.random() * 80)
+// COCKPIT_E2E_SHARD=2/3 runs the second third of the tests, in order (npm run test:e2e:fast runs the parts side by side,
+// each with its own server, folder and browser): later tests build on cards earlier ones in the same part made
+const [shardAt, shards] = (process.env.COCKPIT_E2E_SHARD || '1/1').split('/').map(Number)
+const total = (fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').match(/^test\(/gm) || []).length
+let nth = 0
+const test = (...a) => (Math.floor((nth++ * shards) / total) === shardAt - 1 ? nodeTest(...a) : undefined)
+const port = 4900 + (shardAt - 1) * 20 + Math.floor(Math.random() * 20)
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
 const inWebKit = process.env.COCKPIT_E2E_BROWSER === 'webkit'
@@ -31,7 +37,12 @@ let page
 /** Links the board asked to open in the browser: noted here, never opened, so a test can't open the user's browser. */
 const opened = []
 
-const api = (p, init = {}) => fetch(base + p, { ...init, headers: { ...H, ...(init.headers || {}) } }).then(r => r.json())
+const api = (p, init = {}) => {
+  const go = () => fetch(base + p, { ...init, headers: { ...H, ...(init.headers || {}) } }).then(r => r.json())
+  // a read whose kept-alive connection the server closed just then (more likely while parts run side by side) is
+  // asked again; a change never is
+  return init.method && init.method !== 'GET' ? go() : go().catch(err => (/fetch failed/.test(err?.message) ? go() : Promise.reject(err)))
+}
 /** One board-tool call, as Claude Code's makes it. */
 const agent = (tool, input = {}) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · e2e' }) })
 const cardsSeen = out => (Array.isArray(out.output) ? out.output : []).filter(c => c.component === 'card').map(c => c.label).sort()
@@ -299,15 +310,6 @@ test("a card's menu: everything it does, with only what its strip has too under 
   await page.keyboard.press('Escape')
 })
 
-test('the board menu closes where it was opened, not at the top-left corner', async () => {
-  await clearSelection()
-  await page.mouse.click(EMPTY.x, EMPTY.y, { button: 'right' })
-  await page.locator('[role=menu]').last().waitFor()
-  await page.keyboard.press('Escape')
-  const anchor = await page.locator('span[data-anchor="board"]').evaluate(el => ({ left: el.style.left, top: el.style.top }))
-  assert.deepEqual(anchor, { left: `${EMPTY.x}px`, top: `${EMPTY.y}px` })
-})
-
 test('a quick right-click opens the menu and picks nothing: on the board, on a card, low on the screen', async () => {
   await clearSelection()
   const board = async () => JSON.stringify((await api('/api/board')).cards)
@@ -324,6 +326,9 @@ test('a quick right-click opens the menu and picks nothing: on the board, on a c
     assert.ok(await until(async () => (await page.locator('[role=menu]').count()) === 0), 'and closes')
   }
   await opens(EMPTY.x, EMPTY.y)
+  // it closes where it was opened, not at the top-left corner
+  const anchor = await page.locator('span[data-anchor="board"]').evaluate(el => ({ left: el.style.left, top: el.style.top }))
+  assert.deepEqual(anchor, { left: `${EMPTY.x}px`, top: `${EMPTY.y}px` })
   const card = await note('Shared plan').boundingBox()
   await opens(card.x + 60, card.y + 12)
   // low on the screen: the menu moves up to fit, over the pointer
@@ -922,9 +927,15 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   // several in one call: one question for all of them, before any runs; not allowed, none run
   const two = [{ ref: 'Questions list', action: 'remove', args: ['How many are coming?'] }, { ref: 'Questions list', action: 'remove', args: ['Which room?'] }]
   const left = async () => (await api('/api/questions')).map(q => q.question)
+  // (the 20 s the Allow waits is cut to a second here: what's checked is what Claude is told, not the wait)
+  await page.evaluate(() => {
+    const real = (window.__realSetTimeout = window.setTimeout)
+    window.setTimeout = (f, ms, ...a) => real(f, ms >= 20_000 && ms <= 30_000 ? 1000 : ms, ...a)
+  })
   const refused = agent('act', { steps: two })
   assert.ok(await until(async () => /Claude wants to do 2 things/.test(await page.locator('body').innerText())), 'one question for both')
   const no = (await refused).output
+  await page.evaluate(() => (window.setTimeout = window.__realSetTimeout))
   assert.equal(no.ok, false, 'not allowed (it timed out): nothing ran')
   assert.match(no.error?.message || '', /Nobody pressed Allow/, 'Claude is told nobody answered, not only "refused"')
   assert.ok((await left()).includes('How many are coming?') && (await left()).includes('Which room?'))
@@ -1758,7 +1769,8 @@ const probeNote = async text => {
   await card.locator('.cm-content').waitFor()
   await page.keyboard.press('Escape')
   await page.mouse.click(SIDE.x, SIDE.y)
-  await page.keyboard.press('0')
+  // (brought into view on its own: with everything in view, another card can lie over it)
+  await agent('act', { steps: [{ ref: text, action: 'focus' }] })
   await page.waitForTimeout(700)
   return { card, ...(await where(card)) }
 }
@@ -1887,6 +1899,14 @@ const sketch = async () => {
   const b = await api('/api/board')
   const id = b.spaces.find(s => s.name === 'Sketch')?.id
   return (b.drawings || []).filter(d => d.space === id)
+}
+/** On the "Sketch" space, made if it isn't there yet (a test run on its own, or a part run side by side, starts without it). */
+const inSketch = async () => {
+  const b = await api('/api/board')
+  const id = b.spaces.find(s => s.name === 'Sketch')?.id
+  if (id && b.space === id) return
+  await agent('act', { steps: [{ ref: 'Board', ...(id ? { action: 'switchSpace', args: ['Sketch'] } : { action: 'newSpace', args: ['Sketch'] }) }] })
+  await page.waitForTimeout(600)
 }
 const sketchCount = async n => (await until(async () => (await sketch()).length === n, 4000)) && (await sketch())
 const outlines = () => page.locator('[data-testid=draw-outlines] rect')
@@ -2037,13 +2057,15 @@ test('drawings: a click picks one with a dashed outline, Delete takes it off, a 
 })
 
 test('drawings: text is written in draw mode (T), written again by a double-click, moved, recoloured, and the eraser takes it', async () => {
+  await inSketch()
   const texts = async () => (await sketch()).filter(d => d.kind === 'text')
   const box = page.getByTestId('draw-text')
   await drawMode()
   await page.keyboard.press('t')
   assert.equal(await page.getByRole('button', { name: 'Text', exact: true }).getAttribute('aria-pressed'), 'true', 'T picks the Text tool')
   await page.mouse.click(700, 500)
-  await box.waitFor()
+  // (typed once the box has the cursor: a busy machine can be slower than a fixed wait)
+  await until(async () => await box.evaluate(el => el === document.activeElement || el.contains(document.activeElement)))
   await page.waitForTimeout(150)
   await page.keyboard.type('Plan A')
   await page.keyboard.press('Enter')
@@ -2130,6 +2152,7 @@ test('drawings: text is written in draw mode (T), written again by a double-clic
 const rectOf = title => page.locator('.react-flow__node', { hasText: title }).first().boundingBox()
 
 test('drawings: a loop round cards offers a section of them; it and the drawing going are one Undo; the menu offers it later', async () => {
+  await inSketch()
   for (const t of ['Loop A', 'Loop B', 'Loop C']) await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [t] }] })
   await page.waitForTimeout(400)
   // lined up as wanted: B right of A, C below A
@@ -2195,6 +2218,7 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
 })
 
 test('Claude sees a loop with the cards inside it, draws a box, a line and a label, and erasing waits for Allow', async () => {
+  await inSketch()
   const snap = async () => (await agent('snapshot')).output.find(c => c.component === 'board').value
   const loops = (await snap()).drawings.filter(d => d.shape === 'loop')
   assert.equal(loops.length, 1, JSON.stringify((await snap()).drawings))
@@ -2470,21 +2494,9 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   assert.ok(await until(async () => (await table.count()) === 1, 15000), 'the table is on the board')
   assert.ok(fs.existsSync(path.join(notesDir, 'tables', 'cloud', 'From the VPS.csv')), 'a file here too')
 
-  // a card moved here: its new place goes up (everything in view first: the table came down where it was placed there)
-  await page.mouse.click(1300, 450)
-  await page.keyboard.press('0')
-  await page.waitForTimeout(600)
-  const box = await table.locator('.card-drag').first().boundingBox()
-  await page.mouse.move(box.x + 40, box.y + 8)
-  await page.mouse.down()
-  await page.mouse.move(box.x + 140, box.y + 108, { steps: 8 })
-  await page.mouse.up()
-  assert.ok(await until(async () => {
-    const c = standin()?.layout.cards.find(x => x.id === 'tvps')
-    return c && c.x !== 600
-  }, 15000), 'the new place is on the VPS')
+  // (a card moved here going up is checked in test/cloud.test.js)
 
-  // made there while the space is open and idle: Sync now (the space menu) brings it
+  // made there (by Claude or Mira) while the space is open and idle: Sync now (the space menu) brings it
   await editStandin(
     db => {
       db.notes.nvps = { id: 'nvps', rev: 1, updated: new Date().toISOString(), by: 'Claude', text: 'From Claude on the VPS\n\nhello' }
@@ -2493,9 +2505,14 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   )
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
-  assert.ok(await until(async () => (await page.locator('.react-flow__node-note', { hasText: 'From Claude on the VPS' }).count()) === 1, 10000), 'Sync now brings it')
-  // and it stays as it was made there: the card coming in never saves it back (empty, or as yours)
-  await page.waitForTimeout(3500)
+  const vps = page.locator('.react-flow__node-note', { hasText: 'From Claude on the VPS' })
+  assert.ok(await until(async () => (await vps.count()) === 1, 10000), 'Sync now brings it')
+  await page.waitForTimeout(500)
+  assert.ok(!(await vps.evaluate(el => el.classList.contains('selected') || el.contains(document.activeElement))), 'not selected, no cursor in it')
+  // and it stays as it was made there: the card coming in never saves it back (empty, or as yours), and a key pressed
+  // meanwhile (a letter: it would have gone into the note) goes nowhere near it
+  await page.keyboard.press('x')
+  await page.waitForTimeout(3000)
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
   await page.waitForTimeout(2500)
@@ -2503,31 +2520,6 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   assert.equal(kept.text, 'From Claude on the VPS\n\nhello', 'its text, unchanged on the VPS')
   assert.equal(kept.by, 'Claude', 'still by Claude')
   assert.equal(kept.rev, 1, 'never saved again')
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(400)
-})
-
-test('the cloud space: a note Mira made there comes in unselected, with no cursor in it, and stays as she wrote it', async () => {
-  const file = path.join(data, 'cloud', 'standin', 'space.json')
-  await editStandin(
-    db => {
-      db.notes.nmira = { id: 'nmira', rev: 1, updated: new Date().toISOString(), by: 'Mira', text: 'Mira test, 30 Nov' }
-    },
-    db => !!db.notes.nmira,
-  )
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
-  const card = page.locator('.react-flow__node-note', { hasText: 'Mira test, 30 Nov' })
-  assert.ok(await until(async () => (await card.count()) === 1, 15000), 'it came in')
-  await page.waitForTimeout(500)
-  assert.ok(!(await card.evaluate(el => el.classList.contains('selected') || el.contains(document.activeElement))), 'not selected, no cursor in it')
-  // a key pressed meanwhile (a letter: it would have gone into the note) goes nowhere near it
-  await page.keyboard.press('x')
-  await page.waitForTimeout(3500)
-  await page.locator('.space-switch').click()
-  await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
-  await page.waitForTimeout(2500)
-  const now = JSON.parse(fs.readFileSync(file, 'utf8')).notes.nmira
-  assert.deepEqual([now.text, now.by, now.rev], ['Mira test, 30 Nov', 'Mira', 1], 'as she wrote it')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -2573,6 +2565,23 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   }
   assert.ok(await until(read, 12000), `its text comes back: ${said.slice(0, 400)}`)
   const card = page.locator('.react-flow__node', { hasText: 'Contract.docx' }).first()
+
+  // Claude marks what matters in it: lit up where it is; a passage that isn't there is said
+  const markedOf = async () => page.evaluate(() => (typeof CSS !== 'undefined' && CSS.highlights?.get('cockpit-mark')?.size) || 0)
+  const twoMarks = await agent('act', { steps: [{ ref: 'Contract.docx', action: 'markText', args: [[{ text: 'Invoices are paid within 30 days.', note: 'When you get paid' }, { text: 'A clause that is not in it at all' }]] }] })
+  assert.equal(twoMarks.output?.ok, false, 'a passage not found fails the step')
+  assert.match(JSON.stringify(twoMarks.output), /Marked 1 of 2.*not in it at all/, JSON.stringify(twoMarks.output).slice(0, 400))
+  assert.ok(await until(async () => (await markedOf()) === 1), 'one passage lit up')
+  // walked through: the bar says where and why, Done ends it
+  const walked = await agent('act', { steps: [{ ref: 'Contract.docx', action: 'markText', args: [[{ text: 'invoices are PAID   within 30 days', note: 'When you get paid' }], true] }] })
+  assert.notEqual(walked.output?.ok, false, `case and spaces needn't match: ${JSON.stringify(walked.output).slice(0, 300)}`)
+  const bar = card.locator('.doc-marks')
+  assert.ok(await until(async () => /1 of 1\s*When you get paid/.test(await bar.innerText().catch(() => ''))), `the walk-through bar: ${await bar.innerText().catch(() => '')}`)
+  assert.equal(await page.evaluate(() => CSS.highlights?.get('cockpit-mark-now')?.size || 0), 1, 'the passage shown now, lit up more')
+  await bar.getByRole('button', { name: 'Done' }).click()
+  assert.ok(await until(async () => /1 passage marked · Walk through/.test(await bar.innerText())), 'Done ends it; the person can start it again')
+  await agent('act', { steps: [{ ref: 'Contract.docx', action: 'clearMarks' }] })
+  assert.ok(await until(async () => (await markedOf()) === 0 && (await bar.count()) === 0), 'clearMarks takes them off')
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 
@@ -2887,6 +2896,14 @@ test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back
   await page.keyboard.press('m')
   await page.locator('.board-map').waitFor()
   assert.equal(await page.locator('.board-map svg').evaluate(el => getComputedStyle(el).cursor), 'grab', 'a hand over the map')
+  // it names the sections, and a click on one goes there
+  const label = page.locator('.board-map .board-map-label', { hasText: 'Nav section' })
+  assert.equal(await label.count(), 1, `the map names the section: ${await page.locator('.board-map .board-map-label').allInnerTexts()}`)
+  const beforeMapClick = await vp()
+  const lb = await label.boundingBox()
+  await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2)
+  assert.ok(await until(async () => (await vp()) !== beforeMapClick), 'a click on it on the map went there')
+  await page.waitForTimeout(450)
   await page.getByRole('button', { name: 'Close the map' }).click()
   assert.ok(await until(async () => (await page.locator('.board-map, .board-map-bar').count()) === 0), 'its × closed the map')
   await clearSelection()

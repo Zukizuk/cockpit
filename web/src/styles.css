@@ -5418,12 +5418,13 @@ body.col-resizing .reader-divider::after {
 .goto-item.is-at { background: oklch(var(--contrast) / 0.09); }
 .goto-kind { margin-left: auto; font-size: 11px; color: var(--muted-foreground); }
 .goto-none { padding: 10px; font-size: 13px; color: var(--muted-foreground); }
-.board-map.react-flow__minimap { right: 16px; bottom: 84px; border-radius: 0 0 10px 10px; overflow: hidden; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); }
+.board-map.react-flow__minimap { margin: 0; right: 16px; bottom: 84px; border-radius: 0 0 10px 10px; overflow: hidden; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); }
 /* the map can be dragged (and scrolled to zoom): the hand says so */
 .board-map svg { cursor: grab; }
 .board-map svg:active { cursor: grabbing; }
 /* its name and a way to close it, on top of it (the map is 200 × 150, React Flow's default) */
 .board-map-bar { position: absolute; z-index: 6; right: 16px; bottom: calc(84px + 150px); width: 200px; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px 0 10px; border-radius: 10px 10px 0 0; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); font-size: 11.5px; color: var(--muted-foreground); }
+.board-map-label { fill: oklch(0.93 0 0); font-weight: 600; cursor: pointer; }
 .board-map-x { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted-foreground); }
 .board-map-x:hover { background: oklch(var(--contrast) / 0.1); color: var(--foreground); }
 .board-map-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
@@ -5473,3 +5474,16 @@ body.col-resizing .reader-divider::after {
 .wn-group li strong { font-weight: 600; color: var(--foreground); }
 .wn-group code, .wn-note code { padding: 0 4px; border-radius: 4px; font-size: 12px; background: color-mix(in oklch, var(--foreground) 8%, transparent); }
 .wn-group a, .wn-note a { color: var(--wn-improved); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Passages Claude marked in a document (marks.ts, Marked.tsx): lit up where they are; the one being walked through stronger */
+::highlight(cockpit-mark) { background-color: oklch(0.93 0.11 95 / 0.6); color: inherit; }
+::highlight(cockpit-mark-now) { background-color: oklch(0.86 0.16 85); color: oklch(0.2 0 0); }
+.doc-marks { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 6px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1), 0 4px 14px oklch(0 0 0 / 0.12); font-size: 12.5px; color: var(--foreground); }
+.doc-marks button { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 7px; color: var(--muted-foreground); }
+.doc-marks button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.doc-marks button:disabled { opacity: 0.35; }
+.doc-marks button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.doc-marks .doc-marks-start { flex: 1; justify-items: start; color: var(--foreground); font-weight: 500; }
+.doc-marks .doc-marks-done { color: var(--foreground); font-weight: 600; }
+.doc-marks-at { flex: none; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.doc-marks-note { flex: 1; min-width: 0; line-height: 1.35; }

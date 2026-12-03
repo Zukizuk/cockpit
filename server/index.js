@@ -13,8 +13,6 @@ import * as journalSync from './lib/journal-sync.js'
 import * as pinned from './lib/pinned.js'
 import * as usage from './lib/usage.js'
 import * as snippets from './lib/snippets.js'
-import { listProjects, projectFile, readProject } from './lib/projects.js'
-import { listSessions, readTranscript } from './lib/sessions.js'
 import { readTrackers } from './lib/tracker.js'
 import * as todoist from './lib/todoist.js'
 import * as tasks from './lib/tasks.js'
@@ -649,7 +647,6 @@ function resolveOpenTarget(cfg, body) {
   if (body.kind === 'note') return notes.resolveNote(cfg, body.path)
   if (body.kind === 'table') return tables.resolveTable(cfg, body.path)
   if (body.kind === 'notes-folder') return notes.ensureNotes(cfg)
-  if (body.kind === 'project') return projectFile(cfg, body.id)
   // a file or folder on a folder card: any full path that is there
   if (body.kind === 'path') {
     const p = String(body.path || '')
@@ -1122,8 +1119,6 @@ async function api(req, res, url) {
     }
   }
 
-  if (area === 'projects' && method === 'GET') return json(res, 200, a ? readProject(cfg, a) : listProjects(cfg))
-  if (area === 'sessions' && method === 'GET') return json(res, 200, a ? readTranscript(cfg, a) : listSessions(cfg))
   if (area === 'trackers' && method === 'GET') return json(res, 200, readTrackers(cfg))
   // taken off the list: no longer read, and not added back by a chat or the scan
   if (area === 'trackers' && a === 'remove' && method === 'POST') {

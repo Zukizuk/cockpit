@@ -167,19 +167,23 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
   // note saved elsewhere, a list refreshed), and a long document or a wide sheet is slow to draw for nothing.
   const latest = useRef({ native, readAgain, fitImage, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) })
   latest.current = { native, readAgain, fitImage, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) }
+  // (as text: a card hears only when its own marks change)
+  const marksKey = useBoardData(d => JSON.stringify(d.items.find(x => x.id === data.ref)?.marks ?? null))
+  const marks = useMemo(() => (JSON.parse(marksKey) as ShownEntry['marks'] | null) ?? undefined, [marksKey])
   const viewer = useMemo(
     () =>
       read && (
         <Viewer
           read={read}
           compact
+          marks={marks}
           onOpenNative={() => latest.current.native('default')}
           onOpenPath={n => latest.current.near(n)}
           onReadAgain={() => latest.current.readAgain()}
           onImageLoad={img => latest.current.fitImage(img)}
         />
       ),
-    [read],
+    [read, marksKey], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const all: CardAction[] = [
     { label: 'Open full screen', icon: Maximize2, run: () => board.expand({ type: 'item', ref: data.ref }), more: true },

@@ -166,6 +166,15 @@ export function cleanTags(tags) {
   if (!Array.isArray(tags)) return []
   return [...new Set(tags.map(t => String(t).trim().toLowerCase().replace(/^#/, '')).filter(t => /^[\p{L}\p{N}_-]{1,30}$/u.test(t)))].slice(0, 12)
 }
+/** Passages marked in a document: each its words as written (a sentence or a few), with a short note; 60 at most. */
+export function cleanMarks(marks) {
+  return marks
+    .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? m : null))
+    .filter(Boolean)
+    .map(m => ({ text: String(m.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500), ...(m.note ? { note: String(m.note).trim().slice(0, 400) } : {}) }))
+    .filter(m => m.text.length >= 3)
+    .slice(0, 60)
+}
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{16}$/
 const MAX_CONTENT = 5 * 1024 * 1024
 const MAX_TEXT_READ = 8 * 1024 * 1024
@@ -292,6 +301,9 @@ export function updateShown(id, patch) {
   // what's typed in a page on the board (pages.js); null starts it over
   if (patch.pageState === null) delete entry.pageState
   else if (patch.pageState !== undefined) entry.pageState = cleanState(patch.pageState)
+  // passages marked in a document (Claude's highlights, each with an optional note, in reading order); null or [] clears
+  if (patch.marks === null || (Array.isArray(patch.marks) && !patch.marks.length)) delete entry.marks
+  else if (Array.isArray(patch.marks)) entry.marks = cleanMarks(patch.marks)
   // a note kept on Later is edited in place: its first line is its name
   if (typeof patch.text === 'string') {
     if (entry.kind !== 'content' || !entry.later) throw new UserError('Only notes kept on Later can be edited here')

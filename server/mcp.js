@@ -37,7 +37,10 @@ const BOARD_NOTE =
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
   "A step whose change doesn't take fails with why, and the steps after it don't run. " +
   'Making it good: a new topic gets its own space (newSpace). Group cards in sections titled for what they hold, placed ' +
-  'in the order to read them, left to right then down. A sticky note is short: a first line as its title, then 2 to 5 ' +
+  'in the order to read them, left to right then down. Not everything is a sticky note (a board of a dozen stickies reads ' +
+  'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
+  "section's title), a step, a part or a stage is a shape joined to the next by an arrow with a label, a list of like " +
+  'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
   'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. For ' +
   'numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
   'table (number and currency columns set with setColumnType, totals as formulas, what is off highlighted), and a chart ' +
@@ -78,6 +81,10 @@ const BOARD_NOTE =
   '(tables), how many comments it has, couldNotRead for a link whose page could not be read (say so, or remove the card), and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
   'its text, a Word, Excel, PowerPoint or web article included, up to 20,000 characters (a PDF: read the file by its ' +
   'path); a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
+  'markText(passages, walk?) on a Word file, article or markdown card to light up what matters in it, for a long document ' +
+  'the user asks you to go through (terms, a contract, a report): passages [{ text, note }] in reading order, each text a ' +
+  'sentence or a few copied exactly from read(), each note why it matters in a line; walk: true steps the user through ' +
+  'them with Next; a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
   'placeNextTo(otherCard, side?) to put it beside another card (side: right, left, below or above; right if not ' +
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
@@ -235,7 +242,8 @@ export const TOOLS = [
     title: 'Show in Cockpit',
     description:
       "Show something to the user in Cockpit, their own app for reading and looking at things, which renders far better than the chat. " +
-      'Give one of: `path`, the absolute path of a file (markdown, code, image, PDF, HTML, CSV, JSON, diff or any text; Office files get ' +
+      'Give one of: `path`, the absolute path of a file (markdown, code, image, PDF, HTML, CSV, JSON, diff or any text; a video or ' +
+      'sound file plays in its card; Office files get ' +
       'an Open button); `url`, a web page, which Cockpit turns into a clean readable article and keeps; `content` you write now (markdown ' +
       'unless `format` says otherwise); or `path` plus `compare_with` to show two files side by side as before and after. Use it when the ' +
       'user asks to see, open, read, compare or review something, or for a long report, plan, table or diagram that reads better as a ' +

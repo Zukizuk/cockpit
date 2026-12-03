@@ -127,6 +127,8 @@ export type PinInput = { path?: string; url?: string; note?: string; title?: str
 export interface ShownEntry {
   /** What's typed in a page on the board (fields and what the page keeps itself), kept by the board for it. */
   pageState?: Record<string, unknown>
+  /** Passages Claude marked in a document (Word, article, markdown), in reading order, each with an optional note. */
+  marks?: { text: string; note?: string }[]
   /** An image drawn on: the image it started from (kept; one that lives in Cockpit is removed 30 days after the edit). */
   original?: { path: string; cockpit?: boolean; at: string; editedAt: string }
   id: string
@@ -412,7 +414,7 @@ export const EDITORS: { value: Editor; label: string }[] = [
 /** The menu line for opening in the chosen editor. */
 export const editorLabel = (e: Editor) => (e === 'notepad' ? (mac ? 'Open in TextEdit' : linux ? 'Open in Text Editor' : 'Open in Notepad') : e === 'vscode' ? 'Open in VS Code' : 'Open in its own program')
 
-export const openOutside = (body: { kind: 'shown' | 'note' | 'table' | 'project' | 'notes-folder' | 'output' | 'path'; id?: string; path?: string; index?: number | string; side?: 'left' | 'right'; how?: 'default' | 'reveal' | 'vscode' | 'notepad' | 'editor' }) =>
+export const openOutside = (body: { kind: 'shown' | 'note' | 'table' | 'notes-folder' | 'output' | 'path'; id?: string; path?: string; index?: number | string; side?: 'left' | 'right'; how?: 'default' | 'reveal' | 'vscode' | 'notepad' | 'editor' }) =>
   post<{ ok: true }>('/api/open', body)
 
 export type OutputKind = 'file' | 'link' | 'draft' | 'command' | 'prompt'

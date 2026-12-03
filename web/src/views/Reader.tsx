@@ -593,7 +593,7 @@ function ItemPage({ id }: { id: string }) {
             </p>
           </>
         )}
-        <Viewer read={read} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
+        <Viewer read={read} marks={board.items.find(x => x.id === read.entry.id)?.marks} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
       </div>
     </div>
   )
