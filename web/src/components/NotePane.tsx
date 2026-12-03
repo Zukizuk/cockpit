@@ -340,6 +340,19 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
       setRested(true)
     }, 0)
   }, [])
+  // (and when a click or Tab lands anywhere else: a note just made may never have had the cursor to lose)
+  useEffect(() => {
+    if (!rich || !live || !compact) return
+    const away = (e: Event) => {
+      if (!editRef.current?.contains(e.target as Node)) restAgain()
+    }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('focusin', away, true)
+    return () => {
+      document.removeEventListener('pointerdown', away, true)
+      document.removeEventListener('focusin', away, true)
+    }
+  }, [rich, live, compact, restAgain])
   const resolveAsset = useCallback((href: string) => `/api/notes/asset?p=${encodeURIComponent(joinRel(path, href))}`, [path])
   const hint = placeholder || (journal ? 'Start writing… Type [[ to refer to a note' : 'Start writing…')
   if (note.status === 'loading') return <p className="text-muted-foreground">Loading…</p>
