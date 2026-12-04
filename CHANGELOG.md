@@ -2,6 +2,23 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 4 December 2026 (version 0.2.55)
+
+**New**
+- Flashcards and quizzes on one card: flip a card, press Got it or Missed it, or pick from choices, and see how you're doing. Ask Claude for flashcards from your notes and it makes a study card; it can read which ones you missed and help with those. You can start one yourself from Ctrl+K (New flashcards).
+- Let a chat go ahead: when Claude asks before changing something, "Go ahead in this chat" (or "Don't ask again" by the orb) lets that chat carry on without asking. Each change it then makes says so, with Undo and Ask again beside it. Sharing a space with Claude is always asked. This replaces "Allow for a minute".
+- Each space keeps its own chats: a chat stays with the space it started in, switching space shows that space's chat, and Past chats lists this space's first, then the others with their space's name.
+- Settings > Storage: pages, pasted pictures, drawings and outputs that no card uses any more, with their size, and one press to archive them to a folder you can open (and empty when you like). Nothing is deleted, nothing from the last day is touched, and saved links no card shows are only archived when you ask for them too.
+
+**Improved**
+- Claude no longer asks before changing or removing cards it made itself.
+
+**Fixed**
+- Claude reading a Word, Excel or PowerPoint file it has just shown you gets its text, instead of "still being read" until it gives up.
+- Pictures in a page Claude shows you (a mock beside a screenshot, say) show, instead of broken-picture icons, when they sit in the page's own folder.
+- Claude filling in a page's boxes no longer puts back what was in another box a moment before.
+- The map keeps a section's name at the top inside the map, instead of cut off.
+
 ## 3 December 2026 (version 0.2.54)
 
 **New**
