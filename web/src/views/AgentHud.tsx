@@ -33,12 +33,15 @@ import { cn } from '@/lib/utils'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
-type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string }
+/** space: the board space it was started in (none: an older chat, taken as Main's) */
+type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string; space?: string }
+const spaceOfChat = (c: { space?: string } | null | undefined) => c?.space || 'main'
 type Turn = { agent: AgentId; model?: string; at: number; first: number; text: number; done: number }
 type Chat = {
   id: string
   agent: AgentId
   cwd: string
+  space?: string
   edit: boolean
   title: string
   state: 'working' | 'ready' | 'stopped' | 'failed'
@@ -150,6 +153,8 @@ export const asks = (text: string) => /\?\s*$/.test(plain(text))
 export function AgentHud() {
   const board = useBoard()
   const space = board.spaces.find(s => s.id === board.space)?.name || ''
+  const spaceNow = useRef(board.space)
+  spaceNow.current = board.space
   const [open, setOpen] = useState(false)
   const [hover, setHover] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -204,18 +209,7 @@ export function AgentHud() {
       () => {},
     )
     void loadSettings()
-    // the newest chat, whichever window it was in (so every window shows the same one)
-    get<ChatSummary[]>('/api/chats').then(
-      list => {
-        const last = list[0]?.id || remembered().open
-        if (last)
-          get<Chat>(`/api/chats/${last}`).then(
-            c => setChat(cur => cur ?? c),
-            () => {},
-          )
-      },
-      () => {},
-    )
+    // (the chat it opens with: the newest of the space shown, below, whichever window it was in)
   }, [])
   // a chat changed; one started or working in another window is followed here too
   // (but only taken over when this window's chat is new and empty: never the conversation someone has open or is typing)
@@ -230,6 +224,34 @@ export function AgentHud() {
       ),
     [],
   )
+
+  // Chats belong to the space they were started in: another space shown, its own newest chat shows (or a new one
+  // starts there). A chat still working stays till it's done, and nothing typed is lost (the draft isn't the chat's).
+  const chatNow = useRef(chat)
+  chatNow.current = chat
+  useEffect(() => {
+    const cur = chatNow.current
+    if (cur && (spaceOfChat(cur) === board.space || cur.state === 'working')) return
+    let gone = false
+    get<ChatSummary[]>('/api/chats').then(
+      list => {
+        if (gone) return
+        const mine = list.find(c => spaceOfChat(c) === board.space)
+        if (!mine) return setChat(null), setNewChatNext(false), setLastTurn(null)
+        get<Chat>(`/api/chats/${mine.id}`).then(
+          c => {
+            if (gone || spaceNow.current !== spaceOfChat(c)) return
+            setChat(c)
+            setNewChatNext(false)
+            setLastTurn(null)
+          },
+          () => {},
+        )
+      },
+      () => {},
+    )
+    return () => void (gone = true)
+  }, [board.space])
 
   const show = () => {
     // cards selected on the board: the message is about them
@@ -345,7 +367,7 @@ export function AgentHud() {
   }
   const loadPast = () =>
     void get<ChatSummary[]>('/api/chats').then(
-      l => setPastChats(l.slice(0, 12)),
+      l => setPastChats(l),
       () => setPastChats([]),
     )
   const openChat = (id: string) =>
@@ -439,7 +461,7 @@ export function AgentHud() {
     // sent: it all folds back into the orb, which shows what happens next
     fold()
     try {
-      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, about })
+      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
       setAbout([])
       setNewChatNext(false)
       setChat(cur => newer(cur, c, false))
@@ -518,8 +540,8 @@ export function AgentHud() {
           {asking.button}
         </button>
         {!asking.strict && (
-          <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
-            For a minute
+          <button type="button" onClick={asking.goAhead} title="This chat stops asking before it changes things (sharing is still asked); each change says so, with Undo">
+            Don't ask again
           </button>
         )}
         <button type="button" onClick={asking.deny}>
@@ -588,12 +610,25 @@ export function AgentHud() {
         <ContextMenuSub>
           <ContextMenuSubTrigger disabled={!pastChats?.length}>Past chats</ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-w-80">
-            {(pastChats || []).map(p => (
+            {/* this space's chats first; another space's opens with its space */}
+            {(pastChats || []).filter(p => spaceOfChat(p) === board.space).slice(0, 12).map(p => (
               <ContextMenuItem key={p.id} onSelect={() => openChat(p.id)} className={cn(p.id === chat?.id && 'font-medium')}>
                 <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
                 <span className="pl-3 text-xs text-muted-foreground">{ago(p.updatedAt)}</span>
               </ContextMenuItem>
             ))}
+            {(pastChats || []).some(p => spaceOfChat(p) !== board.space) && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuLabel className="text-xs font-normal text-muted-foreground">In other spaces</ContextMenuLabel>
+                {(pastChats || []).filter(p => spaceOfChat(p) !== board.space && board.spaces.some(s => s.id === spaceOfChat(p))).slice(0, 8).map(p => (
+                  <ContextMenuItem key={p.id} onSelect={() => (board.switchSpace(spaceOfChat(p)), openChat(p.id))}>
+                    <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
+                    <span className="pl-3 text-xs text-muted-foreground">{board.spaces.find(s => s.id === spaceOfChat(p))?.name}</span>
+                  </ContextMenuItem>
+                ))}
+              </>
+            )}
           </ContextMenuSubContent>
         </ContextMenuSub>
         </ContextMenuContent>
@@ -680,7 +715,7 @@ export function AgentHud() {
               rows={1}
               value={text}
               spellCheck={false}
-              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about the board`}
+              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about ${space ? `"${space}"` : 'the board'}`}
               aria-label={`Message to ${NAMES[agent]}`}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}

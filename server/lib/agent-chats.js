@@ -20,7 +20,8 @@ import * as telemetry from './telemetry.js'
  * Cockpit's board tools for a chat's agent: this Cockpit's own (its server, its port, its home), whatever the agent's
  * own settings name, so a dev copy's chat moves the dev copy's cards, and a chat works without Connect.
  */
-export const boardTools = () => ({ command: process.execPath, args: [appPath('server', 'mcp.js')], env: { COCKPIT_PORT: String(PORT), COCKPIT_HOME: HOME, COCKPIT_DATA: DATA_DIR } })
+// (with the chat's id, so the board knows which chat a call comes from: one the person lets go ahead, say)
+export const boardTools = (chat = '') => ({ command: process.execPath, args: [appPath('server', 'mcp.js')], env: { COCKPIT_PORT: String(PORT), COCKPIT_HOME: HOME, COCKPIT_DATA: DATA_DIR, ...(chat ? { COCKPIT_CHAT: chat } : {}) } })
 
 export const AGENTS = [
   { id: 'claude', name: 'Claude' },
@@ -264,7 +265,7 @@ export const chatFolder = () => path.join(HOME, 'Cockpit')
  * Starts a chat in a folder, with its first message to an agent. A chat isn't tied to one agent: each message goes to
  * the agent picked for it, Claude or Codex, and each keeps a session of its own in the chat.
  */
-export async function startChat({ agent, model = '', cwd, text, edit = false, space = '', about = [] }) {
+export async function startChat({ agent, model = '', cwd, text, edit = false, space = '', spaceId = '', about = [] }) {
   // (what Settings > Agents says, where the message doesn't: the agent, its model, the folder)
   const set = loadConfig().chat
   agent ||= set.agent
@@ -282,6 +283,8 @@ export async function startChat({ agent, model = '', cwd, text, edit = false, sp
     models: {},
     cwd: folder,
     edit: !!edit,
+    // the board space it was started in: the orb shows a space's own chats there (the chat still works anywhere)
+    space: /^[a-z0-9-]{1,40}$/.test(String(spaceId)) ? String(spaceId) : '',
     title: String(text).trim().split('\n')[0].slice(0, 80),
     sessions: {},
     state: 'ready',
@@ -611,7 +614,7 @@ async function launchClaude(c, chat, { session, model, edit, space }) {
       allowedTools: ['mcp__cockpit', ...READ_TOOLS, ...(edit ? EDIT_TOOLS : [])],
       disallowedTools: edit ? [] : EDIT_TOOLS,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: chatNote({ space, edit }) },
-      mcpServers: { cockpit: { type: 'stdio', ...boardTools() } },
+      mcpServers: { cockpit: { type: 'stdio', ...boardTools(chat.id) } },
       // only Cockpit's board tools unless Settings says all of the person's own: Claude starts every turn by starting
       // each MCP server it has, which with many takes half a minute
       ...(loadConfig().chat.allTools ? {} : { strictMcpConfig: true }),
@@ -739,7 +742,7 @@ async function codexTurn({ chat, text, first, session, model, edit, space, signa
   const { Codex } = await import('@openai/codex-sdk')
   // (code mode off: through it, Codex once failed to reach the board tools and, remembering that, stopped trying for
   // the rest of the chat; called directly they work every time)
-  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv(), config: { features: { code_mode: false }, mcp_servers: { cockpit: boardTools() } } })
+  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv(), config: { features: { code_mode: false }, mcp_servers: { cockpit: boardTools(chat.id) } } })
   const options = { workingDirectory: chat.cwd, sandboxMode: edit ? 'workspace-write' : 'read-only', approvalPolicy: 'never', skipGitRepoCheck: true, ...(model ? { model } : {}) }
   const thread = session ? codex.resumeThread(session, options) : codex.startThread(options)
   const { events } = await thread.runStreamed(first ? `${chatNote({ space, edit })}\n\n${text}` : text, { signal })

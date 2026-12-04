@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { AlignStartHorizontal, BookA, BookOpenText, Bookmark, ChevronDown, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { AlignStartHorizontal, BookA, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -10,6 +10,7 @@ import { basename, iconFor, kindLabel } from '../components/Viewer'
 import { isPath, isUrl, unquote } from './paste'
 import { openDictionary } from './Dictionary'
 import { looksTabular, newTable, rowsFromText } from '../cards/TableCard'
+import { newStudy } from '../cards/StudyCard'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { shortcut } from '../platform'
 
@@ -215,6 +216,10 @@ function PaletteBody() {
                   Table
                 </CommandItem>
               )}
+              <CommandItem value="new flashcards study quiz cards deck learn" onSelect={() => (close(), newStudy(board).catch((e: Error) => board.toast(e.message)))}>
+                <GraduationCap strokeWidth={1.5} />
+                New flashcards
+              </CommandItem>
               {board.prefs.extras.dictionary && (
                 <CommandItem value="dictionary define word meaning look up" onSelect={() => (close(), openDictionary())}>
                   <BookA strokeWidth={1.5} />

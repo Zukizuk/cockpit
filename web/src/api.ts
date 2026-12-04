@@ -467,6 +467,23 @@ export interface TableData {
   mtime: number
 }
 
+/** A study card's deck: flashcards and quiz questions (choices: 2 to 6, the answer among them), and how the person did. */
+export interface StudyCardData {
+  id: string
+  q: string
+  a: string
+  choices?: string[]
+  hint?: string
+}
+export interface StudyDeck {
+  path: string
+  title: string
+  cards: StudyCardData[]
+  /** by card id: times right, times missed, and the last answer */
+  results: Record<string, { right: number; missed: number; last?: { right: boolean; answer?: string; at: string } }>
+  mtime: number
+}
+
 /** One word's meanings (the Dictionary extra): by part of speech, each [definition, examples, same, opposite]. */
 export interface DictEntry {
   w: string
@@ -480,7 +497,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions' | 'chart' | 'shape'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'section' | 'questions' | 'chart' | 'shape'
 
 /** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
 export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'

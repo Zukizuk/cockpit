@@ -3,6 +3,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -201,6 +202,40 @@ test('tables: csv in the notes folder, quotes and commas kept, renamed by title,
   assert.ok(fs.existsSync(path.join(cfg.notesDir, '.archive', 'tables', '.cockpit', 'Budget 2027.json')), 'archived with its table')
 })
 
+test('study decks: cards checked, results counted per card and read back, cleared, archived rather than deleted', async () => {
+  const study = await import('../server/lib/study.js')
+  const cfg = loadConfig()
+  const d = study.newDeck(cfg, 'Spanish – preterite: or imperfect?', [{ q: 'hablar, yo', a: 'hablé' }, { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'], hint: 'once' }])
+  assert.equal(d.path, 'study/Spanish – preterite or imperfect.json')
+  assert.deepEqual(d.cards.map(c => c.id), ['c1', 'c2'])
+  assert.deepEqual(d.cards[1].choices, ['fue', 'era', 'fui'])
+  assert.equal(study.newDeck(cfg, 'Spanish – preterite: or imperfect?').path, 'study/Spanish – preterite or imperfect 2.json', 'never over another')
+  assert.equal(study.readDeck(cfg, study.newDeck(cfg, 'Blank').path).cards.length, 1, 'a blank deck has one card to type into')
+  // what an agent got wrong is said
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['p', 'q'] }]), /must include the answer/)
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['y'] }]), /2 to 6 choices/)
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x' }]), /Card 1.*both q/)
+  // added to, then answered
+  const more = study.addCards(cfg, d.path, [{ q: 'ir, nosotros', a: 'fuimos' }])
+  assert.deepEqual(more.cards.map(c => c.id), ['c1', 'c2', 'c3'])
+  study.recordResult(cfg, d.path, 'c1', true)
+  study.recordResult(cfg, d.path, 'c2', false, 'era')
+  const r = study.recordResult(cfg, d.path, 'c2', true, 'fue')
+  assert.deepEqual([r.results.c1.right, r.results.c1.missed, r.results.c2.right, r.results.c2.missed], [1, 0, 1, 1])
+  assert.equal(r.results.c2.last.answer, 'fue')
+  assert.ok(r.results.c2.last.at)
+  assert.throws(() => study.recordResult(cfg, d.path, 'c9', true), /not in the deck/)
+  // edited by the person: results stay with the cards that stay
+  const kept = study.saveDeck(cfg, d.path, { title: 'Spanish', cards: r.cards.filter(c => c.id !== 'c1') })
+  assert.equal(kept.title, 'Spanish')
+  assert.deepEqual(Object.keys(kept.results), ['c2'])
+  assert.equal(study.resetResults(cfg, d.path).results.c2, undefined)
+  assert.throws(() => study.readDeck(cfg, 'tables/x.csv'), /study/)
+  assert.ok(study.listDecks(cfg).some(x => x.path === d.path && x.cards === 2))
+  const gone = study.archiveDeck(cfg, d.path)
+  assert.ok(gone.archivedTo.startsWith('.archive/study/') && fs.existsSync(path.join(cfg.notesDir, gone.archivedTo)) && !fs.existsSync(path.join(cfg.notesDir, d.path)))
+})
+
 test('security: only Cockpit itself may read or change anything', () => {
   assert.equal(checkApiRequest(req({}), 4790), null, 'a local client without browser headers')
   assert.equal(checkApiRequest(req({ host: 'evil.example:4790' }), 4790), 'host', 'DNS rebinding')
@@ -254,6 +289,16 @@ test('shown: files and content; a file can only reach files beside it', () => {
   assert.throws(() => shown.resolveShownFile(e, '../secret.txt'))
   assert.throws(() => shown.resolveShownFile(e, '..%2Fsecret.txt'))
 
+  // a page's file:/// pictures in its own folder load through Cockpit; anything outside it is left alone
+  const page = path.join(dir, 'page.html')
+  const url = f => `file:///${f.replace(/\\/g, '/').replace(/^\//, '')}`
+  const html = `<img src="${url(path.join(dir, 'img', 'x.png'))}"><div style="background:url(${url(path.join(dir, 'my pic.png')).replace(/ /g, '%20')})"></div><img src="${url(path.join(T, 'secret.txt'))}"><a href="https://x.test/a">x</a>`
+  const out = shown.localLinksRelative(html, page)
+  assert.match(out, /<img src="img\/x\.png">/)
+  assert.match(out, /url\(my%20pic\.png\)/)
+  assert.ok(out.includes(url(path.join(T, 'secret.txt'))), 'outside the folder stays as it was')
+  assert.ok(out.includes('https://x.test/a'))
+
   const c = shown.addShown({ content: '# Report\n\nbody', from: 'test' })
   assert.equal(c.title, 'Report')
   assert.equal(shown.readShown(c.id).text, '# Report\n\nbody')
@@ -267,6 +312,9 @@ test('shown: files and content; a file can only reach files beside it', () => {
   const marked = shown.updateShown(e.id, { marks: [{ text: '  Invoices are\n paid ', note: ' why ' }, 'ok', 'A whole sentence', { note: 'no text' }] })
   assert.deepEqual(marked.marks, [{ text: 'Invoices are paid', note: 'why' }, { text: 'A whole sentence' }])
   assert.equal(shown.updateShown(e.id, { marks: null }).marks, undefined)
+  // Claude's fill goes over what a page keeps, never wiping the rest
+  shown.updateShown(e.id, { pageState: { fields: { '#cost': '300', '#people': '4' }, data: { items: ['a'] } } })
+  assert.deepEqual(shown.updateShown(e.id, { pageFields: { '#people': '6' } }).pageState, { fields: { '#cost': '300', '#people': '6' }, data: { items: ['a'] } })
 
   shown.updateShown(e.id, { hidden: true })
   assert.ok(!shown.listShown().some(x => x.id === e.id))
@@ -474,6 +522,61 @@ test('mcp: initialize, list and show over stdio', async () => {
   }
 })
 
+test('mcp: show waits for a Word file\'s text; a read still being read is asked again, a change never', async () => {
+  // a stand-in Cockpit: the Word text takes a moment, and the first two reads of the card aren't ready
+  const seen = { text: [], calls: [] }
+  let reads = 0
+  const fake = http.createServer((req, res) => {
+    const send = body => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    if (req.url === '/api/health') return send({ ok: true })
+    if (/^\/api\/shown\/[^/]+\/text$/.test(req.url)) {
+      seen.text.push(Date.now())
+      return setTimeout(() => (seen.textDone = Date.now(), send({ text: 'the contract' })), 600)
+    }
+    if (req.url === '/api/agent/call') {
+      let s = ''
+      req.on('data', c => (s += c))
+      req.on('end', () => {
+        const steps = JSON.parse(s).input.steps
+        seen.calls.push(steps.map(x => x.action).join(','))
+        const ready = ++reads > 2
+        send({ output: { ok: true, steps: steps.map((x, i) => ({ step: i, result: { text: ready ? 'the contract' : '(Its full text is still being read: read it again in a moment for all of it.)' } })) } })
+      })
+      return
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise(r => fake.listen(0, '127.0.0.1', r))
+  const docx = path.join(T, 'contract.docx')
+  fs.writeFileSync(docx, 'PK')
+  const child = spawn(process.execPath, [path.join(here, '..', 'server', 'mcp.js')], {
+    env: { ...process.env, COCKPIT_NO_AUTOSTART: '1', COCKPIT_PORT: String(fake.address().port) },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const send = rpc(child)
+  try {
+    await send(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } })
+    const shown = await send(2, 'tools/call', { name: 'show', arguments: { path: docx } })
+    assert.match(shown.result.content[0].text, /Shown in Cockpit/)
+    assert.equal(seen.text.length, 1, 'show asked for the text')
+    assert.ok(seen.textDone, 'show answered only once the text was ready')
+
+    const read = await send(3, 'tools/call', { name: 'board_act', arguments: { steps: [{ ref: 'contract.docx', action: 'read' }] } })
+    assert.match(read.result.content[0].text, /the contract/)
+    assert.deepEqual(seen.calls, ['read', 'read', 'read'])
+
+    reads = 0
+    seen.calls = []
+    const mixed = await send(4, 'tools/call', { name: 'board_act', arguments: { steps: [{ ref: 'contract.docx', action: 'read' }, { ref: 'Board', action: 'addSticky', args: ['x'] }] } })
+    assert.match(mixed.result.content[0].text, /still being read/)
+    assert.deepEqual(seen.calls, ['read,addSticky'], 'a call that changes something runs once')
+  } finally {
+    child.stdin.end()
+    child.kill()
+    fake.close()
+  }
+})
+
 test('http: health, refusals, a note made through the API, and no way out of a shown folder', async () => {
   const port = 4800 + Math.floor(Math.random() * 150)
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], {
@@ -498,6 +601,16 @@ test('http: health, refusals, a note made through the API, and no way out of a s
     const raw = await fetch(`${base}/api/shown/${entry.id}/files/${entry.id}.txt`)
     assert.equal(raw.status, 200)
     assert.match(raw.headers.get('content-security-policy') || '', /^sandbox/)
+    // a page's file:/// picture beside it comes through Cockpit, so it shows
+    const pageDir = path.join(T, 'page-pics')
+    fs.mkdirSync(pageDir, { recursive: true })
+    fs.writeFileSync(path.join(pageDir, 'shot.png'), 'png')
+    const pagePath = path.join(pageDir, 'compare.html')
+    fs.writeFileSync(pagePath, `<img src="file:///${path.join(pageDir, 'shot.png').replace(/\\/g, '/').replace(/^\//, '')}">`)
+    const page = shown.addShown({ path: pagePath })
+    const served = await (await fetch(`${base}/api/shown/${page.id}/files/compare.html`)).text()
+    assert.match(served, /<img src="shot\.png">/)
+    assert.equal((await fetch(`${base}/api/shown/${page.id}/files/shot.png`)).status, 200)
   } finally {
     child.kill()
   }
@@ -2024,4 +2137,55 @@ test("What's new: the changelog as versions, newest first, and an update's notes
   assert.match(w2.aheadError, /404/)
   assert.ok(w2.versions.length > 20 && !w2.versions.some(r => r.ahead))
   fs.rmSync(path.join(DATA_DIR, 'update.json'))
+})
+
+test('storage: what no card uses is found and archived; cards, Later, user files and anything under a day old stay', async () => {
+  const storage = await import('../server/lib/storage.js')
+  const { DATA_DIR } = await import('../server/lib/config.js')
+  const cfg = loadConfig()
+  const root = path.join(T, 'storage-case')
+  fs.rmSync(shown.shownDir(), { recursive: true, force: true })
+  fs.mkdirSync(shown.shownDir(), { recursive: true })
+  fs.mkdirSync(shown.pastedDir(), { recursive: true })
+  const pages = path.join(notes.notesRoot(cfg), 'pages')
+  fs.mkdirSync(pages, { recursive: true })
+  fs.mkdirSync(root, { recursive: true })
+  const make = (file, extra = {}) => {
+    fs.writeFileSync(file, 'x'.repeat(100))
+    const id = shown.newId()
+    fs.writeFileSync(path.join(shown.shownDir(), `${id}.json`), JSON.stringify({ id, kind: 'file', path: file, format: 'image', title: path.basename(file), createdAt: new Date().toISOString(), ...extra }))
+    return id
+  }
+  const pic = make(path.join(shown.pastedDir(), 'loose.png'))
+  const page = make(path.join(pages, 'loose.html'))
+  const onCard = make(path.join(shown.pastedDir(), 'card.png'))
+  make(path.join(shown.pastedDir(), 'later.png'), { later: 'todo' })
+  const mine = make(path.join(root, 'mine.png'))
+  fs.writeFileSync(path.join(DATA_DIR, 'board.json'), JSON.stringify({ cards: [{ id: 'c1', type: 'item', ref: onCard }] }))
+  shown.shownChanged()
+
+  // everything was made just now: nothing is offered
+  assert.equal(storage.unused(cfg).groups.length, 0)
+
+  const later3 = Date.now() + 3 * 86_400_000
+  const found = storage.unused(cfg, later3)
+  const ids = found.groups.flatMap(g => g.items.map(i => i.id))
+  assert.deepEqual(new Set(ids), new Set([pic, page, mine]), 'a card and Later keep theirs')
+  assert.deepEqual(found.groups.map(g => g.kind).sort(), ['pages', 'pictures', 'shown'])
+  assert.equal(found.groups.find(g => g.kind === 'pictures').bytes, 100)
+
+  const r = storage.archiveUnused(cfg, undefined, later3)
+  assert.equal(r.count, 2, 'the files; shown items wait to be asked for by name')
+  assert.equal(!!shown.getShown(mine).hidden, false)
+  assert.equal(storage.archiveUnused(cfg, ['shown'], later3).count, 1)
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'loose.png')), false, 'the picture moved')
+  assert.equal(fs.existsSync(path.join(pages, 'loose.html')), false, 'the page moved')
+  assert.equal(fs.existsSync(path.join(root, 'mine.png')), true, 'a file you own never moves')
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'card.png')), true)
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'later.png')), true)
+  for (const id of [pic, page, mine]) assert.equal(shown.getShown(id).hidden, true)
+  assert.equal(!!shown.getShown(onCard).hidden, false)
+  assert.equal(storage.unused(cfg, later3).groups.length, 0)
+  assert.ok(storage.unused(cfg, later3).archive.bytes >= 200)
+  fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
 })

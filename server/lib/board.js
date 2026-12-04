@@ -7,7 +7,7 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'section', 'questions', 'chart', 'shape'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'section', 'questions', 'chart', 'shape'])
 const SHAPE_KINDS = new Set(['rect', 'rounded', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text'])
 const SHAPE_COLORS = new Set(['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'])
 const INKS = new Set(['ink', 'orange', 'blue', 'green', 'purple', 'red'])

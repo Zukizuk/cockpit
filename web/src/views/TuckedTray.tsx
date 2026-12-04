@@ -25,6 +25,7 @@ export function tuckedTitle(board: ReturnType<typeof useBoard>, type: string, re
   }
   if (type === 'folder') return ref.split(/[\\/]/).filter(Boolean).pop() || 'Folder'
   if (type === 'table') return ref.split('/').pop()?.replace(/\.csv$/i, '') || 'Table'
+  if (type === 'study') return ref.split('/').pop()?.replace(/\.json$/i, '') || 'Flashcards'
   return { tasks: 'Today', later: 'Later', snippets: 'Snippets', outputs: 'Outputs', tracker: `Tracker: ${ref}`, command: 'Command' }[type] || 'Card'
 }
 

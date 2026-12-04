@@ -10,10 +10,11 @@ import { agentView, setAgentAccess } from './view'
 import { emit, lastEvent, onEvent } from '../lib'
 import { awake } from './awake'
 
-type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string }
+type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string; /** which chat (each asks on its own: one can be let go ahead) */ chat?: string }
 /** Puts a question to the person (a toast with a button); true when they press it. */
 /** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
-export type Ask = (text: string, button?: string, opts?: { strict?: boolean }) => Promise<boolean | 'no'>
+/** chat and agent: whose call it is; action: what it would do (a removal can be taken back with Undo) */
+export type Ask = (text: string, button?: string, opts?: { strict?: boolean; chat?: string; agent?: string; action?: string }) => Promise<boolean | 'no'>
 
 /** The question for the board's askToShare (the space shown, and why), or null when it's shared already. */
 let shareQuestion: ((why: string) => string | null) | null = null
@@ -114,11 +115,11 @@ export function startAgentBridge(asker: Ask) {
   if (started) return
   started = true
   stayUnfrozen()
-  const ask = async (text: string, button?: string, opts?: { strict?: boolean }): Promise<boolean> => {
+  const ask = async (text: string, button?: string, opts?: { strict?: boolean; action?: string }): Promise<boolean> => {
     // (the agent gave up on this call, or its chat was stopped: nothing more is asked or done for it)
     if (current && cancelled.has(current.id)) return false
     const away = document.hidden
-    const said = await asker(text, button, opts)
+    const said = await asker(text, button, { ...opts, chat: current?.chat, agent: current?.agent })
     if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
     return said === true
   }
@@ -129,6 +130,15 @@ export function startAgentBridge(asker: Ask) {
       : unanswered?.away
       ? "Nobody pressed Allow: Cockpit's window was minimised or behind others, so the user likely didn't see it (its taskbar button flashed). Nothing was changed. Ask the user in the chat to bring Cockpit up, then try again."
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'
+  /** Whether the one card of that title on the page is one Claude made (its madeBy). */
+  const madeByClaude = (label: unknown) => {
+    try {
+      const same = (agent.snapshot() as { component?: string; label?: string; value?: { madeBy?: string } }[]).filter(c => c.component === 'card' && c.label === String(label ?? ''))
+      return same.length === 1 && same[0].value?.madeBy === 'Claude'
+    } catch {
+      return false
+    }
+  }
   const agent = createAgent({
     allow: ({ component, action, args, label }) => {
       if (current && cancelled.has(current.id)) return false
@@ -148,7 +158,9 @@ export function startAgentBridge(asker: Ask) {
         allowed.set(action, left - 1)
         return true
       }
-      return ask(`Claude wants to ${what}`)
+      // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking
+      if (component === 'card' && madeByClaude(label)) return true
+      return ask(`Claude wants to ${what}`, undefined, { action })
     },
   })
 
@@ -223,7 +235,7 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const what = c && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label)
+      const what = c && !(c.component === 'card' && madeByClaude(c.label)) && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label)
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
     if (asks.length < 2) return true
@@ -238,7 +250,7 @@ export function startAgentBridge(asker: Ask) {
       ...asks.slice(0, asks.length > SHOWN + 1 ? SHOWN : asks.length).map((a, i) => `${i + 1}. ${line(a.what)}`),
       ...(asks.length > SHOWN + 1 ? [`…and ${asks.length - SHOWN} more like these`] : []),
     ].join('\n')
-    const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all')
+    const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all', { action: 'several' })
     if (ok) for (const a of asks) allowed.set(a.action, (allowed.get(a.action) ?? 0) + 1)
     return ok
   }

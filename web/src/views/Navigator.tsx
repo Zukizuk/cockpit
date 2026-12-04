@@ -375,7 +375,8 @@ export function Navigator() {
           </button>
         </div>
       )}
-      {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {/* (offsetScale: room round the edge, so a section at the very top keeps its name on the map) */}
+      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this space" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>
   )

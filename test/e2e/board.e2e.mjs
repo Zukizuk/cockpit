@@ -24,6 +24,8 @@ const [shardAt, shards] = (process.env.COCKPIT_E2E_SHARD || '1/1').split('/').ma
 const total = (fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').match(/^test\(/gm) || []).length
 let nth = 0
 const test = (...a) => (Math.floor((nth++ * shards) / total) === shardAt - 1 ? nodeTest(...a) : undefined)
+// a test that builds on the one before it (what that one drew, say): always in the same part as it
+const withPrevious = (...a) => (nth--, test(...a))
 const port = 4900 + (shardAt - 1) * 20 + Math.floor(Math.random() * 20)
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
@@ -227,7 +229,7 @@ test("Claude asks to see a space that isn't shared: Not now leaves it, Share sha
   let asked = agent('act', { steps: [{ ref: 'Board', action: 'askToShare', args: ['tidy the board'] }] })
   assert.ok(await until(async () => (await share.count()) > 0), 'the question, with Share')
   await page.getByText(/Claude asks to see the space "Main" to tidy the board/).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Allow for a minute' }).count(), 0, 'no "for a minute" on a share')
+  assert.equal(await page.getByRole('button', { name: 'Go ahead in this chat' }).count(), 0, 'no "go ahead" on a share')
   await notNow.click()
   const no = await asked
   assert.equal(no.output.ok, false, 'refused')
@@ -1276,15 +1278,19 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   assert.ok(
     await until(async () => {
       const st = (await entry())?.pageState
-      return st?.fields?.['#cost'] === '300' && st?.fields?.['#paid'] === true && st?.data?.items?.length === 2 && st?.fields?.['#it-1'] === true
+      return st?.fields?.['#people'] === '4' && st?.fields?.['#cost'] === '300' && st?.fields?.['#paid'] === true && st?.data?.items?.length === 2 && st?.fields?.['#it-1'] === true
     }, 5000),
-    'saved with the card',
+    `saved with the card: ${JSON.stringify((await entry())?.pageState)}`,
   )
 
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   await page.reload()
-  const again = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' }).frameLocator('iframe')
-  assert.ok(await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000), 'the cost is back')
+  const cardAgain = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
+  const again = cardAgain.frameLocator('iframe')
+  assert.ok(
+    await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
+    `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)})`,
+  )
   assert.equal(await again.locator('#people').inputValue(), '4')
   assert.equal(await again.locator('#paid').isChecked(), true)
   assert.equal(await again.locator('#each').innerText(), '75.00', 'and the page worked it out again')
@@ -1556,11 +1562,10 @@ test("a card taken off isn't in what Claude sees any more", async () => {
   assert.equal(made.output.ok, true)
   const titles = async () => (await agent('snapshot')).output.filter(c => c.component === 'card').map(c => c.label)
   assert.ok(await until(async () => (await titles()).includes('Gone soon')), 'there')
-  const off = agent('act', { steps: [{ ref: 'Gone soon', action: 'remove' }] })
-  const allow = page.getByRole('button', { name: 'Allow', exact: true })
-  assert.ok(await until(async () => (await allow.count()) === 1))
-  await allow.click()
-  assert.equal((await off).output.ok, true)
+  // (a card Claude made itself: taken off without asking)
+  const off = await agent('act', { steps: [{ ref: 'Gone soon', action: 'remove' }] })
+  assert.equal(off.output.ok, true, JSON.stringify(off.output))
+  assert.equal(await page.getByRole('button', { name: 'Allow', exact: true }).count(), 0, 'nothing to allow')
   assert.ok(await until(async () => !(await titles()).includes('Gone soon')), 'not listed, not even as off the page')
   assert.deepEqual((await agent('query', { text: 'Gone soon' })).output, [], 'not found either')
 })
@@ -2217,7 +2222,7 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
   assert.ok(await until(async () => (await sketch()).length === before + 1), 'the loop is back')
 })
 
-test('Claude sees a loop with the cards inside it, draws a box, a line and a label, and erasing waits for Allow', async () => {
+withPrevious('Claude sees a loop with the cards inside it, draws a box, a line and a label, and erasing waits for Allow', async () => {
   await inSketch()
   const snap = async () => (await agent('snapshot')).output.find(c => c.component === 'board').value
   const loops = (await snap()).drawings.filter(d => d.shape === 'loop')
@@ -2692,9 +2697,11 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   // (a card made comes selected)
   await note('Orb question').waitFor()
   assert.ok(await until(async () => (await page.locator('.react-flow__node-note.selected', { hasText: 'Orb question' }).count()) > 0), 'the new note is selected')
+  // (the chips come from what Claude sees selected, which follows the board a beat later)
+  assert.ok(await until(async () => JSON.stringify((await agent('snapshot')).output?.find?.(c => c.component === 'board')?.value?.selected || []).includes('Orb question')), 'Claude sees it selected')
   await orb.click()
   await page.locator('.orb-about').waitFor()
-  assert.equal(await page.locator('.orb-chip', { hasText: 'Orb question' }).count(), 1, 'the selected card shows as a chip')
+  assert.equal(await page.locator('.orb-chip', { hasText: 'Orb question' }).count(), 1, `the selected card shows as a chip (chips: ${await page.locator('.orb-chip').allInnerTexts()})`)
   // Tab after the box has lost focus (a click on the panel's words, then off): still the next agent, never the board's cards
   const who = page.locator('.orb-who')
   const before = await who.textContent()
@@ -2731,6 +2738,65 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   await orbAside(true)
 })
 
+test('Settings > Storage: a picture no card uses (and days old) is offered, and archived on a press, never deleted', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+  const e = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data: png, type: 'image/png', name: 'Old screenshot' }) })
+  // (two days old: anything newer is left alone, a card may be on its way)
+  const old = new Date(Date.now() - 2 * 86_400_000)
+  fs.utimesSync(e.path, old, old)
+  fs.utimesSync(path.join(data, 'shown', `${e.id}.json`), old, old)
+  await clearSelection()
+  await page.getByRole('button', { name: /^Settings/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Storage', exact: true }).click()
+  await dialog.getByText(/^Pasted pictures · 1 · /).waitFor()
+  await dialog.getByRole('button', { name: /^Archive 1 file/ }).click()
+  await dialog.getByText(/^Archived 1 file/).waitFor()
+  assert.equal(fs.existsSync(e.path), false, 'moved out of the pasted pictures')
+  const day = new Date().toISOString().slice(0, 10)
+  assert.equal(fs.existsSync(path.join(data, 'archive', day, 'pictures', path.basename(e.path))), true, 'into the archive folder')
+  await page.keyboard.press('Escape')
+})
+
+test("a chat belongs to its space: another space shows its own chat (or a new one), past chats say where", async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const panel = page.locator('.orb-panel')
+  const go = async name => {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [name] }] })
+    if (r.output?.ok === false) await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+    await page.waitForTimeout(400)
+  }
+  await go('Trip chat')
+  await orb.click()
+  assert.match((await box.getAttribute('placeholder')) || '', /anything about "Trip chat"/, 'a new chat, in this space')
+  await box.fill('plan the trip')
+  await box.press('Enter')
+  await page.locator('.orb-whisper').getByText('You said: plan the trip').waitFor()
+  // back in Main: Main's own chat, not this one
+  await go('Main')
+  await orb.click()
+  assert.ok(await until(async () => (await panel.getByText('plan the trip').count()) === 0), "Main's chat shows there")
+  await page.keyboard.press('Escape')
+  // and back: the trip chat again
+  await go('Trip chat')
+  await orb.click()
+  assert.ok(await until(async () => (await panel.getByText('plan the trip').count()) > 0), 'the space shows its chat again')
+  await page.keyboard.press('Escape')
+  // past chats: this space's first; others under "In other spaces"
+  await go('Main')
+  await orb.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Past chats' }).hover()
+  await page.getByRole('menuitem', { name: /plan the trip.*Trip chat/ }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  const chats = await api('/api/chats')
+  assert.equal(chats.find(c => c.title === 'plan the trip')?.space !== undefined && chats.find(c => c.title === 'plan the trip').space !== 'main', true, 'kept with its space')
+  await orbAside(true)
+})
+
 test("What's new: a window of every version, newest first, the installed one marked, older ones as you scroll", async () => {
   await page.keyboard.press('Escape')
   await clearSelection()
@@ -2752,16 +2818,36 @@ test("What's new: a window of every version, newest first, the installed one mar
 })
 
 // (last: for a minute after it, no Allow is asked, which the tests above rely on)
-test('Allow for a minute: changes asked one call at a time go ahead after one press, without asking again', async () => {
-  const first = agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nfirst rewrite'] }] })
-  const minute = page.getByRole('button', { name: 'Allow for a minute' })
-  assert.ok(await until(async () => (await minute.count()) > 0), 'the Allow toast offers a minute')
-  await minute.click()
+test('Go ahead in this chat: one press and that chat stops asking (each change says so, Ask again ends it); another chat still asks', async () => {
+  const from = chat => (tool, input) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · e2e', chat }) })
+  const a = from('e2e-chat-a')
+  const b = from('e2e-chat-b')
+  const rewrite = (who, words) => who('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: [`Shared plan\n\n${words}`] }] })
+  const goAhead = page.getByRole('button', { name: 'Go ahead in this chat' })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  const first = rewrite(a, 'first rewrite')
+  assert.ok(await until(async () => (await goAhead.count()) > 0), 'the Allow toast offers to go ahead in this chat')
+  await goAhead.click()
   assert.equal((await first).output.ok, true)
-  // the next one, a separate call, goes through without a toast to press
-  const second = await agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nsecond rewrite'] }] })
+  // the same chat's next call goes through without a toast to press, and says so
+  const second = await rewrite(a, 'second rewrite')
   assert.equal(second.output.ok, true)
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
+  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite the note').count()) > 0), 'what it did is said')
+  // another chat still asks
+  const other = rewrite(b, 'third rewrite')
+  assert.ok(await until(async () => (await allow.count()) > 0), 'another chat asks')
+  await allow.click()
+  assert.equal((await other).output.ok, true)
+  // Ask again: the first chat asks once more
+  await rewrite(a, 'fourth rewrite')
+  const again = page.getByRole('button', { name: 'Ask again' })
+  assert.ok(await until(async () => (await again.count()) > 0), 'Ask again on what it said')
+  await again.click()
+  const fifth = rewrite(a, 'fifth rewrite')
+  assert.ok(await until(async () => (await allow.count()) > 0), 'asked again')
+  await allow.click()
+  assert.equal((await fifth).output.ok, true)
 })
 
 test('diagram shapes: an agent draws a diagram in the whiteboard format; its sections carry their shapes, a shape takes typing, Undo takes it back', async () => {
@@ -3002,7 +3088,7 @@ test('a working card comes with its name and a line for a note to Claude; F2 ren
     return b && b.height < 80 && b.x < focusX
   }), 'folded, in the column left of the card in focus')
   await page.keyboard.press('Escape')
-  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.boundingBox()).height > 120), 'everything back, and it opened')
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.boundingBox()).height > 120), `everything back, and it opened (focus bar: ${await page.locator('.focus-bar[role=status]').count()}, height ${(await late.boundingBox())?.height})`)
 })
 
 test('two windows: a save from a board another window has changed since is merged into it, never written over', async () => {
@@ -3096,6 +3182,9 @@ test('full screen: Ctrl+F finds in the text (across bold and links, é for e), E
   assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
   const card = page.locator('.react-flow__node-item', { hasText: 'find-me.md' }).first()
   await card.waitFor()
+  // (a full board by now: brought into view, where its buttons can be pressed)
+  await agent('act', { steps: [{ ref: 'find-me.md', action: 'focus' }] })
+  await page.waitForTimeout(500)
   await card.hover()
   await card.getByRole('button', { name: 'Open full screen' }).click()
   const reader = page.locator('.reader')
@@ -3127,4 +3216,56 @@ test('full screen: Ctrl+F finds in the text (across bold and links, é for e), E
   assert.ok(await until(async () => !(await api('/api/shown')).find(e => e.id === id)?.starred), 'and the star taken off')
   await page.keyboard.press('Escape')
   await reader.waitFor({ state: 'hidden' })
+})
+
+test('study cards: Claude makes a deck, the user flips and answers, Claude reads back what was missed', async () => {
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addStudy', args: ['Spanish test', [
+    { q: 'hablar, yo (preterite)', a: 'hablé' },
+    { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'] },
+    { q: 'ir, nosotros', a: 'fuimos' },
+  ]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-study', { hasText: 'Spanish test' })
+  await card.getByText('hablar, yo (preterite)').waitFor()
+  assert.equal(await card.getByText('1 of 3').count(), 1, 'the first of three')
+  // a flashcard: flip, then Missed it
+  await card.getByRole('button', { name: /Click to see the answer/ }).click()
+  await card.getByText('hablé').waitFor()
+  await card.getByRole('button', { name: 'Missed it' }).click()
+  // a quiz question: a wrong choice shows the answer, then Next
+  await card.getByRole('button', { name: 'era' }).click()
+  await card.getByText(/Not quite\. The answer: fue/).waitFor()
+  await card.getByRole('button', { name: 'Next' }).click()
+  // the last: flipped with Space (the card kept the keyboard), then Got it
+  await card.getByText('ir, nosotros').waitFor()
+  await page.keyboard.press('Space')
+  await card.getByText('fuimos').waitFor()
+  await card.getByRole('button', { name: 'Got it' }).click()
+  await card.getByText('Done: 1 of 3 right').waitFor()
+  await card.getByRole('button', { name: 'Just the missed ones (2)' }).waitFor()
+  // Claude reads what went wrong
+  let results
+  let said
+  assert.ok(await until(async () => {
+    const read = await agent('act', { steps: [{ ref: 'Spanish test', action: 'read' }] })
+    said = JSON.stringify(read).slice(0, 600)
+    results = read.output?.steps?.[0]?.result?.results
+    return results?.length === 3
+  }, 8000), `the results reach Claude: ${said}`)
+  const by = Object.fromEntries(results.map(r => [r.q, r]))
+  assert.deepEqual([by['hablar, yo (preterite)'].right, by['hablar, yo (preterite)'].missed], [0, 1])
+  assert.deepEqual([by['ser, ayer'].right, by['ser, ayer'].missed, by['ser, ayer'].last.answer], [0, 1, 'era'])
+  assert.deepEqual([by['ir, nosotros'].right, by['ir, nosotros'].missed], [1, 0])
+  // more cards, and the results cleared
+  const more = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'comer, ella', a: 'comió' }]] }, { ref: 'Spanish test', action: 'resetResults' }] })
+  assert.notEqual(more.output?.ok, false, JSON.stringify(more).slice(0, 300))
+  let last
+  assert.ok(await until(async () => {
+    last = (await agent('act', { steps: [{ ref: 'Spanish test', action: 'read' }] })).output?.steps?.[0]?.result
+    return last?.cards?.length === 4 && !last.results?.length
+  }, 8000), `four cards, no results: ${JSON.stringify(last).slice(0, 300)}`)
+  // a card that is wrong is refused with why
+  const bad = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'x', a: 'y', choices: ['p', 'q'] }]] }] })
+  assert.match(JSON.stringify(bad), /must include the answer/)
 })

@@ -33,6 +33,7 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   snippets: { w: 400, h: 140 },
   folder: { w: 420, h: 520 },
   table: { w: 520, h: 320 },
+  study: { w: 460, h: 400 },
   section: { w: 640, h: 420 },
   questions: { w: 440, h: 460 },
   chart: { w: 470, h: 360 },
@@ -289,7 +290,7 @@ export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; 
 /** ms: how long it stays (default 5 s with a button) */
 /** A toast's button (and, rarely, a second one beside it). */
 /** An agent's change waiting for the person's Allow, offered to the chat's orb first (it sets claimed to show it itself). */
-export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; allowMinute: () => void; deny: () => void; /** only its own button says yes (no For a minute) */ strict?: boolean }
+export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; /** yes, and this chat stops asking */ goAhead: () => void; deny: () => void; /** only its own button says yes (no Go ahead) */ strict?: boolean }
 export type ToastAction ={ label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
@@ -668,17 +669,31 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const clearToast = askBack
 
   // Cockpit's board tools (experimental): an agent's call is run here; a removal waits for the person's Allow
-  // Allow for a minute: the person let agents go ahead without asking, until then (an agent removing cards one call at a
-  // time asks once, not six times)
-  const allowUntil = useRef(0)
+  // Go ahead in this chat: the person let one chat do what it would ask about without asking (an agent tidying up asks
+  // once, not six times), till the window reloads or they say Ask again. Each thing it then does says so, with Undo where
+  // Undo takes it back. Sharing is asked every time all the same: going ahead never lets a chat see more.
+  const goingAhead = useRef(new Map<string, string>())
+  // (the toast's Undo for it: the board's undoThis, made further down)
+  const undoThisRef = useRef<() => () => void>(() => () => {})
   useEffect(() => {
+    // a removal, a section or a drawing taken away, an arrow: the board's Undo takes those back (not words rewritten)
+    const UNDOABLE = new Set(['remove', 'removeSection', 'eraseDrawing', 'disconnect'])
     startAgentBridge(
       (text, button = 'Allow', opts) =>
         new Promise<boolean | 'no'>(resolve => {
-          // (letting agents go ahead for a minute never lets them see more: sharing is asked every time)
-          if (Date.now() < allowUntil.current && !opts?.strict) {
-            toast('Allowed: you let agents go ahead for a minute')
-            return resolve(true)
+          const chat = opts?.chat || ''
+          if (chat && goingAhead.current.has(chat) && !opts?.strict) {
+            const what = text.replace(/^Claude wants to /, '').split('\n')[0].replace(/:$/, '')
+            const stop = { label: 'Ask again', run: () => (goingAhead.current.delete(chat), toast('This chat asks again before taking things away')) }
+            resolve(true)
+            // said once it's done (a beat later), so Undo takes back that change and nothing before it
+            setTimeout(() => {
+              toast(
+                `Claude went ahead: ${what}`,
+                opts?.action && UNDOABLE.has(opts.action) ? { label: 'Undo', run: undoThisRef.current(), ms: 8000, second: stop } : { ...stop, ms: 6000 },
+              )
+            }, 500)
+            return
           }
           let answered = false
           // minimised or behind other windows: the person can't see the toast, so the taskbar button flashes and the
@@ -715,8 +730,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             button,
             claimed: false,
             allow: () => done(true),
-            allowMinute: () => {
-              allowUntil.current = Date.now() + 60_000
+            goAhead: () => {
+              if (chat) goingAhead.current.set(chat, opts?.agent || '')
               done(true)
             },
             deny: () => done('no'),
@@ -737,12 +752,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
               done(true)
               toast(opts?.strict ? 'Done' : button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
             },
-            second: opts?.strict ? { label: 'Not now', run: () => done('no') } : {
-              label: 'Allow for a minute',
+            second: opts?.strict || !chat ? { label: 'Not now', run: () => done('no') } : {
+              label: 'Go ahead in this chat',
               run: () => {
-                allowUntil.current = Date.now() + 60_000
+                goingAhead.current.set(chat, opts?.agent || '')
                 done(true)
-                toast('Allowed. For the next minute agents go ahead without asking')
+                toast('Allowed. This chat goes ahead without asking now; each change says so, with Undo')
               },
             },
             },
@@ -990,6 +1005,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const n = lastStep()
     return () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since: Ctrl+Z takes back one change at a time'))
   }
+  undoThisRef.current = undoThis
 
   const focus = useCallback(
     (id: string) => {

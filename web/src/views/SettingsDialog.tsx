@@ -2,7 +2,7 @@
 // It keeps one size whichever section is open, and everything it shows is loaded before it's drawn (and kept
 // between openings), so nothing jumps in after it opens.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ago, onEvent, useData } from '../lib'
+import { ago, bytes, onEvent, useData } from '../lib'
 import { BookA, ChevronRight, Cloud, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
@@ -28,7 +28,7 @@ const GAPS = [
   { value: 40, label: 'Roomy' },
 ]
 
-type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'updates' | 'privacy'
+type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'storage' | 'updates' | 'privacy'
 
 /** One setting: its name (and a short line under it) on the left, the control on the right. */
 function Row({ name, hint, children }: { name: string; hint?: string; children: React.ReactNode }) {
@@ -110,6 +110,7 @@ export function SettingsDialog() {
     { id: 'claude', label: 'Claude' },
     { id: 'activity', label: 'Activity' },
     { id: 'extras', label: 'Extras' },
+    { id: 'storage', label: 'Storage' },
     { id: 'updates', label: 'Updates', dot: !!upd?.available },
     ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy' }] : []),
   ]
@@ -162,6 +163,8 @@ export function SettingsDialog() {
                 <ActivitySection />
               ) : section === 'extras' ? (
                 <ExtrasSection cfg={cfg} save={save} />
+              ) : section === 'storage' ? (
+                <StorageSection setMsg={setMsg} />
               ) : section === 'updates' ? (
                 <Updates st={upd} setSt={setUpd} />
               ) : (
@@ -951,6 +954,84 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
             : 'Nothing sent yet. Each day is sent once it has ended.'}
         </p>
       )}
+    </section>
+  )
+}
+
+interface StorageGroup {
+  kind: string
+  label: string
+  count: number
+  bytes: number
+}
+interface StorageInfo {
+  groups: StorageGroup[]
+  totalBytes: number
+  archive: { dir: string; bytes: number }
+}
+
+/** Storage: files no card uses any more, archived on one press (moved to a folder you can open and empty). */
+function StorageSection({ setMsg }: { setMsg: SetMsg }) {
+  const [info, setInfo] = useState<StorageInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState('')
+  useEffect(() => {
+    get<StorageInfo>('/api/storage').then(setInfo, e => setMsg({ t: e.message, bad: true }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (!info) return <Heading>Storage</Heading>
+  // the files (pictures, pages, drawings, old Outputs) go on the main press; shown items (links, articles) on their own
+  const files = info.groups.filter(g => g.kind !== 'shown')
+  const shownGroup = info.groups.find(g => g.kind === 'shown')
+  const count = files.reduce((n, g) => n + g.count, 0)
+  const size = files.reduce((n, g) => n + g.bytes, 0)
+  const archive = async (kinds?: string[]) => {
+    setBusy(true)
+    try {
+      const r = await post<{ count: number; bytes: number }>('/api/storage/archive', kinds ? { kinds } : {})
+      setDone(`Archived ${r.count} ${r.count === 1 ? 'file' : 'files'} (${bytes(r.bytes)}).`)
+      setInfo(await get<StorageInfo>('/api/storage'))
+    } catch (e: any) {
+      setMsg({ t: e.message, bad: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="grid gap-3">
+      <Heading>Storage</Heading>
+      {count ? (
+        <>
+          <ul className="grid gap-1 text-[13.5px]">
+            {files.map(g => (
+              <li key={g.kind}>
+                {g.label} · {g.count} · {bytes(g.bytes)}
+              </li>
+            ))}
+          </ul>
+          <p className="text-[12.5px] text-muted-foreground">No card uses these. Archiving moves them to a folder you can open and empty yourself; nothing is deleted.</p>
+          <Button className="w-fit" disabled={busy} onClick={() => archive()}>
+            Archive {count} {count === 1 ? 'file' : 'files'} ({bytes(size)})
+          </Button>
+        </>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">Nothing to clean up: every file Cockpit keeps is in use.</p>
+      )}
+      {shownGroup && (
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          {shownGroup.count} shown {shownGroup.count === 1 ? 'item' : 'items'} (links, articles) on no card · {bytes(shownGroup.bytes)}
+          <Button variant="ghost" size="sm" className="px-2" disabled={busy} onClick={() => archive(['shown'])}>
+            Archive these too
+          </Button>
+        </div>
+      )}
+      {done && <p className="text-[12.5px]">{done}</p>}
+      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        Archive folder: {bytes(info.archive.bytes)}
+        <Button variant="ghost" size="sm" className="px-2" onClick={() => post('/api/storage/open-archive').catch(e => setMsg({ t: e.message, bad: true }))}>
+          Open
+        </Button>
+      </div>
     </section>
   )
 }

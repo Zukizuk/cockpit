@@ -42,6 +42,7 @@ import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
 import { TableCard } from './cards/TableCard'
+import { StudyCard } from './cards/StudyCard'
 import { ChartCard } from './cards/ChartCard'
 import { ShapeCard } from './cards/ShapeCard'
 import { QuestionsPanel } from './cards/QuestionsCard'
@@ -94,7 +95,7 @@ whenIdle(() => {
   for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
 })
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
 
 /** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few

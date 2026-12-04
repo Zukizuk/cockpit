@@ -45,9 +45,14 @@ const BOARD_NOTE =
   'numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
   'table (number and currency columns set with setColumnType, totals as formulas, what is off highlighted), and a chart ' +
   'only when it shows a trend or a comparison at a glance; to present numbers to someone else, a page you write ' +
-  '(addPage) can look better than a table. For studying, keep the material in sections in learning order and test with ' +
-  "the Questions list's ask with choices and no guess (a guess is shown, and would give the answer away), one question " +
-  'at a time, then say whether they got it right. When you are done, the board shows what you made (it moves the view there by itself); fix anything the ' +
+  '(addPage) can look better than a table. For studying, keep the material in sections in learning order. Flashcards ' +
+  'and quizzes go on a study card: Board\'s addStudy(title, cards, space?) with cards = [{ q, a, choices?, hint? }] ' +
+  '(a question and its answer; choices, 2 to 6 with the answer among them and in no fixed place, make it a quiz ' +
+  'question the user answers by picking one; a hint is optional). The user flips and answers on the card themselves: do ' +
+  "not ask the questions in the chat or the Questions list. The study card's read() gives its cards and the results " +
+  '(per card: right, missed, the last answer and when): read it to see what they got wrong and go over exactly those, ' +
+  'with addCards(cards) for more, or resetResults() to start fresh. For a single question to settle a plan, not study, the Questions ' +
+  "list's ask is still right. When you are done, the board shows what you made (it moves the view there by itself); fix anything the " +
   'answer says overlaps. ' +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
@@ -227,7 +232,7 @@ export const INSTRUCTIONS =
   "again, put it on the board as well as answering in the chat, even when they don't mention the board: " +
   'a plan, schedule or checklist (a table with a checkbox column); numbers to understand or present, from a CSV, a ' +
   'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
-  'material (revision notes, flashcards, a quiz through the Questions list, one question at a time); research and ' +
+  'material (revision notes in sections; flashcards and quizzes on a study card, addStudy); research and ' +
   'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +
   'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up). For a new topic, ' +
   'make a space for it. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
@@ -345,6 +350,39 @@ function postJson(p, body, signal) {
   })
 }
 
+/** A GET of Cockpit's own API: its JSON, or null when it fails or takes longer than `timeout` ms. */
+function getJson(p, timeout) {
+  return new Promise(resolve => {
+    const req = http.get({ host: HOST, port: PORT, path: p, timeout, headers: { host: `${HOST}:${PORT}`, 'x-cockpit': '1' } }, res => {
+      let s = ''
+      res.setEncoding('utf8')
+      res.on('data', c => (s += c))
+      res.on('end', () => {
+        try {
+          resolve(res.statusCode === 200 ? JSON.parse(s) : null)
+        } catch {
+          resolve(null)
+        }
+      })
+    })
+    req.on('error', () => resolve(null))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(null)
+    })
+  })
+}
+
+// A Word file, workbook or deck takes seconds to read the first time (the Word reader alone loads in about 5 s):
+// show waits for its text (up to OFFICE_WAIT), so a read() of the card straight after gets it. The 3 Dec eval: Claude
+// showed a contract, read it four times in 10 s, got "still being read" each time and gave up.
+const OFFICE = new Set(['docx', 'sheet', 'slides'])
+const OFFICE_WAIT = 25_000
+// a read() answered "read it again in a moment" (a file or note still being read) is asked again here, for a while,
+// instead of the agent spending its turns on it
+const STILL_READING = /read it again in a moment/
+const READ_WAIT = 15_000
+
 /** Set once this process has started the server and it hasn't answered yet: "starting", not "isn't running". */
 let starting = null
 const STARTING_FOR = 20_000
@@ -382,6 +420,10 @@ export async function ensureServer() {
 // the agent this server was started by, as it named itself when it connected (Codex, Gemini, Cursor…)
 let client = ''
 
+/** Which chat this is: a Cockpit chat says (COCKPIT_CHAT); any other agent runs this server once per chat, so the
+ * process that started it tells its chats apart (two Claude Code chats in one folder have the same label). */
+const chatId = () => process.env.COCKPIT_CHAT || `run-${process.ppid}`
+
 function fromLabel() {
   const where = path.basename(process.cwd()) || process.cwd()
   if (process.env.CLAUDECODE) return `Claude · ${where}`
@@ -393,7 +435,7 @@ function fromLabel() {
  * is taken as that one step; no steps at all is an error, not an empty "ok" (an agent then thinks it did something).
  */
 // the actions whose arguments include a list (cards, rows), which some clients send as text
-const LIST_ACTIONS = new Set(['addSection', 'addRows', 'setRows', 'addTable', 'compare', 'drawingToSection'])
+const LIST_ACTIONS = new Set(['addSection', 'addRows', 'setRows', 'addTable', 'addStudy', 'addCards', 'compare', 'drawingToSection'])
 const asList = v => {
   if (typeof v !== 'string' || !/^\s*\[[^]*\]\s*$/.test(v)) return v
   try {
@@ -468,7 +510,14 @@ export async function callTool(name, args = {}, signal) {
       // a query written as a step ({ ref, action: "read" }) is what act does: it goes there
       if (name === 'board_query' && args?.action && args?.ref) name = 'board_act'
       if (name === 'board_act') args = actSteps(args)
-      const r = await postJson('/api/agent/call', { tool: name.slice(6), input: args, agent: process.env.CLAUDECODE ? 'claude-code' : 'other', label: fromLabel() }, signal)
+      const call = () => postJson('/api/agent/call', { tool: name.slice(6), input: args, agent: process.env.CLAUDECODE ? 'claude-code' : 'other', label: fromLabel(), chat: chatId() }, signal)
+      let r = await call()
+      // only reads are asked again: a call that also changes something must not run twice
+      const onlyReads = name === 'board_act' && Array.isArray(args?.steps) && args.steps.length > 0 && args.steps.every(s => s?.action === 'read')
+      for (const from = Date.now(); onlyReads && r.status === 200 && STILL_READING.test(JSON.stringify(r.body?.output ?? '')) && Date.now() - from < READ_WAIT && !signal?.aborted; ) {
+        await sleep(1500)
+        r = await call()
+      }
       if (r.status !== 200) throw new Error(r.body?.error || `Cockpit answered ${r.status}`)
       return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }, ...picturesRead(r.body.output)] }
     } catch (e) {
@@ -484,6 +533,7 @@ export async function callTool(name, args = {}, signal) {
         ? addCompare({ left: args.path, right: args.compare_with, title: args.title, note: args.note, from })
         : addShown({ ...args, from })
     const running = await ensureServer()
+    if (running && OFFICE.has(entry.format)) await getJson(`/api/shown/${encodeURIComponent(entry.id)}/text`, OFFICE_WAIT)
     const link = `http://${HOST}:${PORT}/#/shown/${entry.id}`
     const text = running
       ? `Shown in Cockpit: "${entry.title}" (${entry.format})${entry.readError ? `; the page could not be read (${entry.readError}), so only the link was kept` : ''}. Link: ${link}`

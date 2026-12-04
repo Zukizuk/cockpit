@@ -17,8 +17,9 @@ import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, 
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
 import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
-import { get, post, put, recentFailures, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData } from '../api'
+import { get, post, put, recentFailures, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
+import { newStudy, studySummary } from '../cards/StudyCard'
 import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
@@ -120,6 +121,8 @@ type BoardOptions = {
   onJot?: (text: string) => void
   onShow?: (target: string, space?: string) => Promise<void>
   onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
+  /** a study deck: flashcards and quiz questions (the cards are checked by the server) */
+  onAddStudy?: (title: string, cards: unknown[], space?: string) => Promise<void>
   onTidy?: (section?: string) => void
   onBringTogether?: () => void
   /** shares the space shown with Claude, once the user has pressed Share (the bridge asks first); what came of it */
@@ -154,9 +157,15 @@ function rowsOf(rows: unknown): string[][] {
   return out
 }
 
+/** Study cards as given: a list of { q, a, choices?, hint? } (the server checks each card and says what to fix). */
+function cardsOf(cards: unknown): unknown[] {
+  if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint? }, where choices (2 to 6, including a) makes it a quiz question.')
+  return cards
+}
+
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -277,10 +286,12 @@ const boardPrimitive = definePrimitive({
       addTable: (title: string, rows: unknown, s?: string) => {
         return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
       },
+      // flashcards and quiz questions on a study card: [{ q, a, choices?, hint? }] (choices: 2 to 6, the answer among them)
+      addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -325,6 +336,8 @@ export type CardValue = {
   drawnOn?: boolean
   /** arrows to and from the other cards you can see: "→ Title" points to it, "← Title" from it, a label after a colon */
   arrows?: string[]
+  /** a study card: how the user did, by each card's last answer ("9 of 12 right, 3 missed"); read() gives the results */
+  studied?: string
   /** a table: the block of cells the user has selected in it ("B2:C4"); read() gives them */
   selection?: string
   /** a table: a walk-through of yours is showing, and the step the user is on */
@@ -346,6 +359,10 @@ export type CardContent = {
   rows?: string[][]
   /** a table with formulas: what each cell shows (a formula's result), beside rows (what's written in it) */
   values?: string[][]
+  /** a study card: its cards (a question, its answer, choices for a quiz question) */
+  cards?: { q: string; a: string; choices?: string[]; hint?: string }[]
+  /** a study card: how each card went, by its question: times right, times missed, and the last answer (what was picked, if a quiz question) and when */
+  results?: { q: string; right: number; missed: number; last?: { right: boolean; answer?: string; at: string } }[]
   /** a table: its columns' types and highlight rules, by heading */
   columns?: unknown[]
   /** a table: the cells the user has selected (what's written in them, and what they show) */
@@ -369,6 +386,8 @@ type CardOptions = {
   onShelf?: (days?: number) => void
   onVeil?: (veil: boolean) => void
   onTable?: (change: TableChange) => Promise<void>
+  /** a study card: cards added, or the results cleared */
+  onStudy?: (change: { add?: unknown[]; reset?: boolean }) => Promise<void>
   onPlaceNextTo?: (other: string, side: Side) => void
   onWrite?: (change: { text: string; append: boolean }) => Promise<void>
   onRead?: () => CardContent
@@ -404,7 +423,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -472,6 +491,9 @@ const cardPrimitive = definePrimitive({
       walkThrough: (steps: unknown) => track(call('onTable')({ guide: steps })),
       // a chart card beside the table, of a block ("A1:C6": labels in its first column), bar, line or pie
       makeChart: (range: unknown, kind?: unknown) => track(call('onTable')({ chart: [range, kind] })),
+      // a study card: more cards at the end, or the results wiped (read() shows the results: what was got right and missed)
+      addCards: (cards: unknown) => track(call('onStudy')({ add: cardsOf(cards) })),
+      resetResults: () => track(call('onStudy')({ reset: true })),
       // a note: add to its end, or write all of it anew (that waits for the user's Allow)
       append: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: true })),
       setText: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: false })),
@@ -501,6 +523,7 @@ const cardPrimitive = definePrimitive({
     const o = context.options()
     const only: [boolean, (keyof typeof api)[]][] = [
       [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
+      [!!o.onStudy, ['addCards', 'resetResults']],
       [!!o.onWrite, ['append', 'setText']],
       [!!o.onColor || !!o.onFill, ['setColor']],
       [!!o.onRename, ['rename']],
@@ -512,7 +535,7 @@ const cardPrimitive = definePrimitive({
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -627,7 +650,7 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 // ---- on the page -------------------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', questions: 'questions', chart: 'chart' }
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', questions: 'questions', chart: 'chart' }
 /** The title of the section a card is in ("Section" for one with no title), or '' for none. */
 const sectionTitle = (n: CardNode, all: CardNode[]) => {
   // held by a folded or tucked section: that one
@@ -702,6 +725,13 @@ export function BoardAgent() {
     () => Promise.all(tableRefs.map(p => get<TableData>(`/api/tables?p=${encodeURIComponent(p)}`).catch(() => null))),
     [tableRefs.join('|')],
     { refreshOn: ['tables'] },
+  )
+  // the study decks on the board, read so an agent sees their cards and how the user did
+  const studyRefs = useMemo(() => [...new Set((JSON.parse(cardsKey) as Row[]).filter(r => r[1] === 'study').map(r => r[2]))].sort(), [cardsKey])
+  const decks = useData(
+    () => Promise.all(studyRefs.map(p => get<StudyDeck>(`/api/study?p=${encodeURIComponent(p)}`).catch(() => null))),
+    [studyRefs.join('|')],
+    { refreshOn: ['study'] },
   )
   const notes = board.notes
   const sep = notes?.root.includes('\\') ? '\\' : '/'
@@ -788,6 +818,10 @@ export function BoardAgent() {
         const t = tables.data?.find(x => x?.path === ref)
         title = t?.title || ref.split('/').pop()?.replace(/\.csv$/i, '') || 'Table'
         if (notes) file = notes.root + sep + ref.split('/').join(sep)
+      } else if (type === 'study') {
+        const d = decks.data?.find(x => x?.path === ref)
+        title = d?.title || ref.split('/').pop()?.replace(/\.json$/i, '') || 'Flashcards'
+        if (notes) file = notes.root + sep + ref.split('/').join(sep)
       } else if (type === 'chart') {
         const p = parseChartRef(ref)
         const t = tables.data?.find(x => x?.path === p.path)
@@ -840,6 +874,14 @@ export function BoardAgent() {
         ...(peek ? { peek: peek.length > PEEK ? `${peek.slice(0, PEEK)}…` : peek } : {}),
         ...(thread?.length ? { comments: thread.slice(-20).map(c => ({ by: c.by, text: c.text })) } : {}),
       }
+      if (type === 'study') {
+        const d = decks.data?.find(x => x?.path === ref)
+        if (d) {
+          value.studied = studySummary(d)
+          content.cards = d.cards.filter(c => c.q && c.a).map(({ q, a, choices, hint }) => ({ q, a, ...(choices ? { choices } : {}), ...(hint ? { hint } : {}) }))
+          content.results = d.cards.filter(c => d.results[c.id]).map(c => ({ q: c.q, ...d.results[c.id] }))
+        }
+      }
       if (type === 'table') {
         const t = tables.data?.find(x => x?.path === ref)
         if (t) {
@@ -875,7 +917,7 @@ export function BoardAgent() {
       seen.set(c.title, k)
       return { ...c, title: `${c.title} (${k})`, content: { ...c.content, title: `${c.title} (${k})` } }
     })
-  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, live])
+  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, decks.data, live])
 
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
@@ -1328,6 +1370,16 @@ export function BoardAgent() {
     rf.setNodes(ns => ns.map(n => (n.id === id ? foldNode(n, f) : n)))
     board.persist()
   }
+  // a change Claude makes to a study card: cards added, or the results cleared (the card reads it again)
+  const changeStudy = async (ref: string, title: string, ch: { add?: unknown[]; reset?: boolean }) => {
+    if (ch.reset) {
+      await post('/api/study/reset', { path: ref })
+      said(`Claude cleared the results of ${title}`)
+    } else if (ch.add) {
+      await post('/api/study/cards', { path: ref, cards: ch.add })
+      said(`Claude added ${ch.add.length === 1 ? 'a card' : `${ch.add.length} cards`} to ${title}`)
+    }
+  }
   // a change Claude makes to a table: read it, change it, save it (the card reads it again)
   const changeTable = async (ref: string, title: string, ch: TableChange, cardId?: string) => {
     const t = await get<TableData>(`/api/tables?p=${encodeURIComponent(ref)}`)
@@ -1772,8 +1824,8 @@ export function BoardAgent() {
     const fields = Object.fromEntries(
       Object.entries(raw as Record<string, unknown>).map(([k, v]) => [/^(#|n:)|:\d+$/.test(k) ? k : `#${k}`, typeof v === 'boolean' ? v : String(v ?? '')]),
     )
-    const now = (board.items.find(x => x.id === c.ref)?.pageState || {}) as { fields?: Record<string, unknown> }
-    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { pageState: { ...now, fields: { ...(now.fields || {}), ...fields } } })
+    // (merged by the server into what it keeps now: the board's copy of it can be a beat behind what was typed)
+    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { pageFields: fields })
     dispatchEvent(new CustomEvent('cockpit:page-fill', { detail: { id: c.ref, fields } }))
     said(`Claude filled in ${c.title}`)
   }
@@ -2013,6 +2065,13 @@ export function BoardAgent() {
           said(`Claude fitted the section "${name}" to what's in it`)
         }}
         onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), ready(id)))}
+        onAddStudy={(title, cards, s) =>
+          newStudy(board, { title, cards }).then(id => {
+            if (id && !s) said(`Claude made the study cards "${title}"`)
+            place(id, s)
+            return ready(id)
+          })
+        }
         onAddTable={(title, rows, s) => {
           let turned = false
           return turnOn('tables')
@@ -2067,6 +2126,7 @@ export function BoardAgent() {
             }}
             onVeil={v => board.setVeiled([c.id], v)}
             onTable={c.type === 'table' ? ch => (touchCard(c.id, 'writing'), changeTable(c.ref, c.title, ch, c.id)) : undefined}
+            onStudy={c.type === 'study' ? ch => (touchCard(c.id, 'writing'), changeStudy(c.ref, c.title, ch)) : undefined}
             onWrite={
               c.type === 'note'
                 ? ch => (touchCard(c.id, 'writing'), writeNote(c.ref, c.title, ch))

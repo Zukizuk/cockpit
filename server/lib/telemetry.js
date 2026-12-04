@@ -30,7 +30,7 @@ export const EVENTS = new Set([
   'palette.open', 'keys.open', 'settings.open', 'feedback.open', 'whatsnew.open',
   'outputs.open', 'mcp.show', 'mcp.snippet',
   'add.pick', 'add.sendto', 'card.folder',
-  'dictionary.lookup', 'table.new', 'card.table',
+  'dictionary.lookup', 'table.new', 'card.table', 'study.new', 'card.study',
   'board.drawmenu', 'board.section', 'board.arrow', 'board.lineup', 'section.fold', 'section.unfold', 'section.tidy', 'section.remove',
   'card.questions', 'card.chart', 'card.shape', 'card.section',
   'tip.shown', 'tip.used', 'tips.off', 'claude.turnon', 'claude.health',

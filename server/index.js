@@ -19,6 +19,7 @@ import * as tasks from './lib/tasks.js'
 import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
+import * as study from './lib/study.js'
 import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
@@ -34,6 +35,7 @@ import * as outputs from './lib/outputs.js'
 import { hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
 import * as telemetry from './lib/telemetry.js'
 import { tidyUpdates, trimLog } from './lib/tidy.js'
+import * as storage from './lib/storage.js'
 import * as updates from './lib/updates.js'
 import * as runs from './lib/runs.js'
 import { changesFor } from './lib/changes.js'
@@ -282,7 +284,7 @@ async function windowSoon(ms = 6000) {
   }
   return windowForAgent()
 }
-async function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}) {
+async function callBoard(tool, input, { agent = 'other', label = '', chat = '', res = null } = {}) {
   if (!AGENT_TOOLS.has(tool)) throw new UserError(`No board tool ${tool}`)
   const who = AGENTS.includes(agent) ? agent : 'other'
   const name = label || (who === 'claude-code' ? 'Claude Code' : 'An agent')
@@ -321,7 +323,7 @@ async function callBoard(tool, input, { agent = 'other', label = '', res = null 
     agentCalls.set(id, { resolve: out => resolve(withLateNews(name, out)), reject, timer, target, name, tool, what })
     // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
     if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name)
-    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name })}\n\n`)
+    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name })}\n\n`)
   })
 }
 
@@ -732,7 +734,7 @@ async function api(req, res, url) {
   // board tools (experimental): the MCP server's call, a window's answer, and which window was used last
   if (area === 'agent' && method === 'POST') {
     const body = await readBody(req)
-    if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), res }) })
+    if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), chat: String(body.chat || '').slice(0, 60), res }) })
     if (a === 'result') {
       const c = agentCalls.get(String(body.id || ''))
       // a call the agent had stopped waiting for: it hears that it went through on its next call
@@ -826,6 +828,19 @@ async function api(req, res, url) {
     }
   }
 
+  if (area === 'storage') {
+    if (!a && method === 'GET') return json(res, 200, storage.unused(cfg))
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, storage.archiveUnused(cfg, body?.kinds))
+    }
+    if (a === 'open-archive' && method === 'POST') {
+      fs.mkdirSync(storage.archiveDir(), { recursive: true })
+      openOutside(storage.archiveDir(), 'default')
+      return json(res, 200, { ok: true })
+    }
+  }
+
   if (area === 'shown') {
     // a pasted or dropped image (the browser has its bytes, not a path): kept as a file, shown as a card
     if (a === 'image' && !b && method === 'POST') {
@@ -903,7 +918,7 @@ async function api(req, res, url) {
         } catch {
           return json(res, 404, { error: 'That file is no longer there' })
         }
-        return send(res, 200, pages.withKeeper(html, { note: pages.isWorkingPage(loadConfig(), file) }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
+        return send(res, 200, pages.withKeeper(shown.localLinksRelative(html, file), { note: pages.isWorkingPage(loadConfig(), file) }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
       }
       return sendFile(req, res, file, { ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
     }
@@ -1314,6 +1329,49 @@ async function api(req, res, url) {
       const body = await readBody(req)
       const r = tables.renameTable(cfg, body.path, body.title)
       broadcast('tables', { path: body.path, to: r.path })
+      return json(res, 200, r)
+    }
+  }
+
+  // a study deck (flashcards and quiz questions, with how the person did): a .json in the notes folder's study/
+  if (area === 'study') {
+    if (!a && method === 'GET') return json(res, 200, study.readDeck(cfg, url.searchParams.get('p')))
+    if (!a && method === 'PUT') {
+      const body = await readBody(req)
+      const d = study.saveDeck(cfg, body.path, body)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'new' && method === 'POST') {
+      const body = await readBody(req)
+      counted('study.new')
+      const d = study.newDeck(cfg, body.title, body.cards)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'list' && method === 'GET') return json(res, 200, study.listDecks(cfg))
+    if (a === 'cards' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.addCards(cfg, body.path, body.cards)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'result' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.recordResult(cfg, body.path, body.id, body.right === true, body.answer)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'reset' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.resetResults(cfg, body.path)
+      broadcast('study', { path: d.path, reset: true })
+      return json(res, 200, d)
+    }
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      const r = study.archiveDeck(cfg, body.path)
+      broadcast('study', { path: body.path, gone: true })
       return json(res, 200, r)
     }
   }
