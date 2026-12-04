@@ -2,6 +2,20 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 4 December 2026 (version 0.2.56)
+
+**New**
+- Claude's diagrams come out laid out: for a flow, a cycle, an org chart, a roadmap (Now / Next / Later) or an architecture in layers, Claude says what the parts are and how they join, and Cockpit sizes every block to its words and places it, evenly spaced, nothing overlapping, arrows running short and straight. No more cut-off words or boxes on top of each other.
+
+**Improved**
+- Ask Claude how something fits together (an app, a team, a plan) and it draws it on your board, instead of text art in the chat. A roadmap comes as columns, not a table.
+- Tidy and Bring together keep a diagram whole: its blocks move as one piece instead of being packed apart.
+- A second diagram Claude draws goes under the first, so they read top to bottom.
+- A block that says "2. Triage" shows 2, not 1.
+
+**Fixed**
+- Your answer to a question Claude left on the board reaches Claude in its next step, even when that chat wasn't listening, and the Questions card says Claude has it.
+
 ## 4 December 2026 (version 0.2.55)
 
 **New**
