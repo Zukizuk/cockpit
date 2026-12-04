@@ -240,37 +240,69 @@ function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
   if (!all.length) throw new Error('The groups have no items: give each { title, items: [ … ] }.')
   const out: Element[] = []
   // (a section's title stands above it: room for it under the heading)
-  const top = heading(spec, out) + 30
+  const top = heading(spec, out) + (spec.bare ? 0 : 30)
   const { w, h } = evenSize(all)
   const extra = arrowsOf(spec.arrows, all)
   const between = extra.some(a => a.label) ? LABEL_GAP : extra.length ? ARROW_GAP : GAP * 2
+  // where each item sits along its group (x in a lane, y in a column): in order, unless arrows join the groups; then
+  // each item goes over the ones it joins in the groups before it, so arrows run short and straight
+  const step = lanes ? w + between : h + GAP * 2
+  const groupOf = new Map(gs.flatMap((g, gi) => g.items.map(it => [it.id, gi] as const)))
+  const along = new Map<string, number>()
+  gs.forEach((g, gi) => {
+    const wanted = g.items.map((it, i) => {
+      const near = extra.flatMap(a => (a.from === it.id ? [a.to] : a.to === it.id ? [a.from] : [])).filter(id => (groupOf.get(id) ?? gi) < gi && along.has(id))
+      return { it, i, at: near.length ? near.reduce((n, id) => n + along.get(id)!, 0) / near.length : null as number | null }
+    })
+    if (wanted.every(x => x.at === null)) return g.items.forEach((it, i) => along.set(it.id, i * step))
+    // (an item joined to nothing earlier goes after the item before it in the list)
+    wanted.forEach((x, k) => {
+      if (x.at === null) x.at = k ? wanted[k - 1].at! + step / 2 : Math.min(...wanted.filter(y => y.at !== null).map(y => y.at!)) - step / 2
+    })
+    const order = [...wanted].sort((a, b) => a.at! - b.at! || a.i - b.i)
+    const placed: number[] = []
+    order.forEach((x, k) => placed.push(k ? Math.max(x.at!, placed[k - 1] + step) : x.at!))
+    // (pushed apart to fit, then centred back on where they wanted to be)
+    const shift = (order.reduce((n, x) => n + x.at!, 0) - placed.reduce((n, v) => n + v, 0)) / order.length
+    order.forEach((x, k) => along.set(x.it.id, placed[k] + shift))
+    g.items.sort((a, b) => along.get(a.id)! - along.get(b.id)!)
+  })
+  const low = Math.min(...along.values())
+  for (const [id, v] of along) along.set(id, Math.round(v - low))
+  const span = Math.max(...along.values()) + (lanes ? w : h)
   if (lanes) {
     // each lane a wide section, its items in a row; every lane as wide as the widest
-    const most = Math.max(...gs.map(g => g.items.length), 1)
-    const laneW = SECTION_PAD * 2 + most * w + (most - 1) * between
+    const laneW = SECTION_PAD * 2 + span
     let y = top
     for (const g of gs) {
       const laneH = SECTION_PAD * 2 + h
-      out.push({ id: g.id, type: 'container', x: 0, y, w: laneW, h: laneH, text: g.title })
-      g.items.forEach((it, i) => out.push(shape(it, SECTION_PAD + i * (w + between), y + SECTION_PAD, w, h)))
-      y += laneH + 64
+      if (!spec.bare) out.push({ id: g.id, type: 'container', x: 0, y, w: laneW, h: laneH, text: g.title })
+      g.items.forEach(it => out.push(shape(it, SECTION_PAD + along.get(it.id)!, y + SECTION_PAD, w, h)))
+      y += laneH + (extra.length ? between : 64)
     }
   } else {
     // each column a tall section, its items one under another; every column as tall as the tallest
-    const most = Math.max(...gs.map(g => g.items.length), 1)
     const colW = SECTION_PAD * 2 + w
-    const colH = SECTION_PAD * 2 + most * h + (most - 1) * GAP
+    const colH = SECTION_PAD * 2 + span
     gs.forEach((g, gi) => {
       const x = gi * (colW + Math.max(48, between))
-      out.push({ id: g.id, type: 'container', x, y: top, w: colW, h: colH, text: g.title })
-      g.items.forEach((it, i) => out.push(shape(it, x + SECTION_PAD, top + SECTION_PAD + i * (h + GAP), w, h)))
+      if (!spec.bare) out.push({ id: g.id, type: 'container', x, y: top, w: colW, h: colH, text: g.title })
+      g.items.forEach(it => out.push(shape(it, x + SECTION_PAD, top + SECTION_PAD + along.get(it.id)!, w, h)))
     })
+  }
+  // arrows leave and arrive across the gap between groups (down the lanes, right across the columns)
+  for (const a of extra) {
+    const ga = groupOf.get(a.from)!
+    const gb = groupOf.get(a.to)!
+    const [fwd, back, side1, side2] = lanes ? ['bottom', 'top', 'right', 'left'] : ['right', 'left', 'bottom', 'top']
+    if (ga !== gb) Object.assign(a, ga < gb ? { fromSide: fwd, toSide: back } : { fromSide: back, toSide: fwd })
+    else Object.assign(a, along.get(a.from)! < along.get(a.to)! ? { fromSide: side1, toSide: side2 } : { fromSide: side2, toSide: side1 })
   }
   extra.forEach((a, i) => out.push(arrowEl(a, i)))
   return out
 }
 
-const KINDS: Record<string, LayoutKind> = { flow: 'flow', process: 'flow', steps: 'flow', line: 'flow', cycle: 'cycle', loop: 'cycle', tree: 'tree', org: 'tree', 'org chart': 'tree', orgchart: 'tree', hierarchy: 'tree', breakdown: 'tree', columns: 'columns', stages: 'columns', roadmap: 'columns', kanban: 'columns', lanes: 'lanes', swimlanes: 'lanes', layers: 'lanes', tiers: 'lanes', architecture: 'lanes' }
+const KINDS: Record<string, LayoutKind> = { flow: 'flow', process: 'flow', steps: 'flow', line: 'flow', cycle: 'cycle', loop: 'cycle', tree: 'tree', org: 'tree', 'org chart': 'tree', orgchart: 'tree', hierarchy: 'tree', breakdown: 'tree', columns: 'columns', stages: 'columns', roadmap: 'columns', kanban: 'columns', lanes: 'lanes', swimlanes: 'lanes', layers: 'lanes', tiers: 'lanes', architecture: 'lanes', graph: 'lanes', network: 'lanes' }
 
 /** The structure an agent gives, laid out as whiteboard elements for drawDiagram. */
 /**
@@ -287,7 +319,43 @@ function readAliases(raw: Record<string, unknown>): Record<string, unknown> {
     else if (Array.isArray(spec.lanes)) (spec.groups = spec.lanes), (spec.kind ||= 'lanes')
   }
   const nodes = spec.nodes ?? spec.blocks
-  if (Array.isArray(nodes) && !spec.root && !spec.steps) {
+  const field = (n: unknown, k: string) => (n && typeof n === 'object' ? words((n as Record<string, unknown>)[k]) : '')
+  const across = /^(right|left|lr|rl|horizontal|across|left to right)$/i.test(words(spec.direction ?? spec.rankdir))
+  if (Array.isArray(nodes) && !spec.root && !spec.steps && !spec.groups && !/^(flow|cycle|tree|process|loop)$/i.test(words(spec.kind))) {
+    const gname = (n: unknown) => field(n, 'group') || field(n, 'lane') || field(n, 'layer') || field(n, 'column') || field(n, 'tier')
+    const edges = spec.arrows
+    if (nodes.some(gname)) {
+      // nodes that say their group (a layer, a lane): the groups in the order first met
+      const gs: { title: string; items: unknown[] }[] = []
+      for (const n of nodes) {
+        const t = gname(n) || 'Other'
+        ;(gs.find(g => g.title === t) ?? (gs.push({ title: t, items: [] }), gs[gs.length - 1])).items.push(n)
+      }
+      spec.groups = gs
+      if (!KINDS[words(spec.kind).toLowerCase()] || /^(graph|network|architecture)$/i.test(words(spec.kind))) spec.kind = across ? 'columns' : 'lanes'
+    } else if (Array.isArray(edges) && edges.length && !nodes.some(n => field(n, 'parent'))) {
+      // a graph with no groups: each node in a row by how many arrows lead down to it, no sections round them
+      const idOf = (n: unknown, i: number) => field(n, 'id') || `n${i + 1}`
+      const ids = nodes.map(idOf)
+      const name = (x: unknown) => {
+        const q = words(x).toLowerCase()
+        return ids.find(id => id.toLowerCase() === q) ?? ids[nodes.findIndex(n => [field(n, 'text'), field(n, 'label'), field(n, 'name'), field(n, 'title')].some(t => t && t.toLowerCase() === q))]
+      }
+      const ends = (edges as unknown[]).map(e => [name(field(e, 'from')), name(field(e, 'to'))]).filter((e): e is [string, string] => !!e[0] && !!e[1] && e[0] !== e[1])
+      const rank = new Map(ids.map(id => [id, 0]))
+      // (longest path from a node nothing leads to; a loop stops after as many rounds as there are nodes)
+      for (let round = 0; round < ids.length; round++) {
+        let moved = false
+        for (const [a, b] of ends) if (rank.get(b)! < rank.get(a)! + 1 && rank.get(a)! + 1 < ids.length) (rank.set(b, rank.get(a)! + 1), (moved = true))
+        if (!moved) break
+      }
+      const rows = Math.max(...rank.values()) + 1
+      spec.groups = Array.from({ length: rows }, (_, r) => ({ title: `Row ${r + 1}`, items: nodes.filter((_, i) => rank.get(ids[i]) === r).map(n => (n && typeof n === 'object' ? { id: idOf(n, nodes.indexOf(n)), ...(n as object) } : n)) }))
+      spec.bare = true
+      if (!KINDS[words(spec.kind).toLowerCase()] || /^(graph|network|architecture)$/i.test(words(spec.kind))) spec.kind = across ? 'columns' : 'lanes'
+    }
+  }
+  if (Array.isArray(nodes) && !spec.root && !spec.steps && !spec.groups) {
     const parentOf = (n: unknown) => (n && typeof n === 'object' ? words((n as Record<string, unknown>).parent) : '')
     if (nodes.some(parentOf)) {
       const byId = new Map<string, Record<string, unknown> & { children: unknown[] }>()

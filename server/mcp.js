@@ -39,7 +39,7 @@ const BOARD_NOTE =
   'Making it good: a new topic gets its own space (newSpace). Group cards in sections titled for what they hold, placed ' +
   'in the order to read them, left to right then down. Not everything is a sticky note (a board of a dozen stickies reads ' +
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
-  "section's title), steps, parts or stages are a diagram drawn with drawLayout (a flow, a tree, columns: Cockpit places " +
+  "section's title), steps, parts, stages or a roadmap are a diagram drawn with drawLayout (a roadmap is columns, what waits on what an arrow; a table only to track statuses) (a flow, a tree, columns: Cockpit places " +
   'the blocks, so you never work out coordinates), a list of like ' +
   'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
   'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. For ' +
@@ -212,7 +212,8 @@ const BOARD_NOTE =
   'with, by kind: flow (a process in order, left to right, wrapping when long): steps; cycle (steps that come round ' +
   'again): steps; tree (an org chart, what is made of what): root { text, children: [ same shape ] }; columns (stages, a ' +
   'roadmap Now / Next / Later, lists side by side): groups [{ title, items }]; lanes (who does what, layers of an ' +
-  'architecture): groups [{ title, items }]. A step or item is text ("**Title**\\n- a point") or { id?, text, color?, ' +
+  'architecture: apps, gateway, services, data, outside, a lane each, arrows between them; each block is set over what ' +
+  'it joins): groups [{ title, items }]. A step or item is text ("**Title**\\n- a point") or { id?, text, color?, ' +
   'kind? } (kind and color as below: one strong colour on what matters); arrows [{ from, to, label?, dash? }] name ' +
   'blocks by id or first words (a flow and a tree join theirs already; give arrows for the extra ones, a labelled one ' +
   'replacing the plain one between the same two). Use drawDiagram only for a shape none of those fit. drawDiagram' +
@@ -242,7 +243,9 @@ export const INSTRUCTIONS =
   "Cockpit is the user's board on this PC: they keep it open beside this chat, and what you put there stays, so they " +
   'can look at it, steer it and come back to it. When your answer is more than a few lines, or something they will use ' +
   "again, put it on the board as well as answering in the chat, even when they don't mention the board: " +
-  'a plan, schedule or checklist (a table with a checkbox column); numbers to understand or present, from a CSV, a ' +
+  'a diagram of how things fit together or go (an architecture, a flow, an org chart, a roadmap Now / Next / Later: ' +
+  'drawn on the board with drawLayout, never as text art in the chat); a schedule or checklist to work through (a table ' +
+  'with a checkbox column); numbers to understand or present, from a CSV, a ' +
   'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
   'material (revision notes in sections; flashcards and quizzes on a study card, addStudy); research and ' +
   'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +

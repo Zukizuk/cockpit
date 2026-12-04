@@ -126,3 +126,32 @@ test('layout: the other shapes an agent reaches for are read too (nodes with par
   assert.equal(layoutDiagram({ lanes: [{ title: 'Desk', items: ['a'] }] }).kind, 'lanes')
   assert.throws(() => layoutDiagram({ nodes: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }, { id: 'c', text: 'C', parent: 'a' }] }), /one block at the top.*A, B/)
 })
+
+test('layout: an architecture given as grouped nodes and edges is lanes, each block over what it joins, arrows between lanes', () => {
+  const arch = {
+    title: 'Food delivery', nodes: [
+      { id: 'cust', label: 'Customer app', group: 'Clients' }, { id: 'rider', label: 'Rider app', group: 'Clients' },
+      { id: 'gw', label: 'API gateway', group: 'Entry' },
+      { id: 'orders', label: 'Orders', group: 'Services' }, { id: 'pay', label: 'Payments', group: 'Services' }, { id: 'riders', label: 'Riders', group: 'Services' },
+      { id: 'pg', label: 'Postgres', group: 'Data' }, { id: 'redis', label: 'Redis', group: 'Data' }],
+    edges: [{ from: 'cust', to: 'gw' }, { from: 'rider', to: 'gw' }, { from: 'gw', to: 'orders' }, { from: 'gw', to: 'pay' }, { from: 'gw', to: 'riders' },
+      { from: 'orders', to: 'pg' }, { from: 'pay', to: 'pg' }, { from: 'riders', to: 'redis' }],
+  }
+  const { kind, elements } = layoutDiagram(arch)
+  assert.equal(kind, 'lanes')
+  assert.equal(elements.filter(e => e.type === 'container').length, 4)
+  assert.equal(elements.filter(e => e.type === 'arrow').length, 8, 'only the arrows given: no chain of steps')
+  const at = id => elements.find(e => e.id === id)
+  const mid = e => e.x + e.w / 2
+  assert.ok(Math.abs(mid(at('gw')) - (mid(at('cust')) + mid(at('rider'))) / 2) < 2, 'the gateway sits between the two apps')
+  assert.ok(Math.abs(mid(at('redis')) - mid(at('riders'))) < 2, 'Redis under Riders')
+  assert.ok(mid(at('pg')) < mid(at('redis')), 'Postgres on the Orders and Payments side')
+  assert.ok(elements.filter(e => e.type === 'arrow').every(a => a.fromSide === 'bottom' && a.toSide === 'top'), 'arrows go down between lanes')
+  assert.ok(noneOverlap(blocks(elements)), "no blocks overlap")
+  // across: the same as columns
+  assert.equal(layoutDiagram({ ...arch, direction: 'right' }).kind, 'columns')
+  // a graph with no groups: rows by the arrows, no sections
+  const g = layoutDiagram({ nodes: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }, { id: 'c', text: 'C' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'c' }] })
+  assert.equal(g.elements.filter(e => e.type === 'container').length, 0)
+  assert.ok(g.elements.find(e => e.id === 'c').y > g.elements.find(e => e.id === 'b').y, 'C below B below A')
+})
