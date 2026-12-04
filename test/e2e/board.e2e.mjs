@@ -1227,6 +1227,21 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
       document.getElementById('add').onclick = () => { cockpit.set('items', [...(cockpit.get('items') || []), 'Item ' + ((cockpit.get('items') || []).length + 1)]); draw() }
       addEventListener('cockpit-ready', draw)
     </script>`
+  // (every board save the page sends during this test, and console errors: said if it fails)
+  const saves = []
+  const onSave = async res => {
+    const req = res.request()
+    if (new URL(res.url()).pathname !== '/api/board' || req.method() === 'GET') return
+    let n = '?'
+    try { n = JSON.parse(req.postData() || '{}').cards?.length } catch {}
+    saves.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${req.method()} ${res.status()} cards:${n}${res.status() >= 300 ? ' ' + (await res.text().catch(() => '')).slice(0, 80) : ''}`)
+  }
+  const onFail = req => req.url().includes('/api/board') && saves.push(`failed ${req.method()} ${req.failure()?.errorText}`)
+  const onConsole = m => m.type() === 'error' && saves.push('console: ' + m.text().slice(0, 120))
+  const t0 = Date.now()
+  page.on('response', onSave)
+  page.on('requestfailed', onFail)
+  page.on('console', onConsole)
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Trip splitter', html] }] })
   assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
   const card = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
@@ -1291,13 +1306,15 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   }
   const shownCards = () => page.evaluate(() => JSON.stringify({ nodes: document.querySelectorAll('.react-flow__node').length, items: document.querySelectorAll('.react-flow__node-item').length, space: document.querySelector('.space-switch, [class*=space]')?.textContent?.slice(0, 40), toasts: [...document.querySelectorAll('[class*=toast]')].map(t => t.textContent.slice(0, 80)) }))
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  saves.push('reload')
   await page.reload()
   const cardAgain = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
   const again = cardAgain.frameLocator('iframe')
   assert.ok(
     await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
-    `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)}; saved: ${await savedCard()}; on the page: ${await shownCards()})`,
+    `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)}; saved: ${await savedCard()}; on the page: ${await shownCards()}; saves: ${saves.slice(-25).join(' | ')})`,
   )
+  page.off('response', onSave).off('requestfailed', onFail).off('console', onConsole)
   assert.equal(await again.locator('#people').inputValue(), '4')
   assert.equal(await again.locator('#paid').isChecked(), true)
   assert.equal(await again.locator('#each').innerText(), '75.00', 'and the page worked it out again')
@@ -3084,11 +3101,19 @@ test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back
 
   // Alt+drag on its body moves it too
   const body = await table.locator('.card-body').boundingBox()
+  // (a point on the body nothing lies over: low on a small screen, the dock can cover its middle)
+  const grab = await page.evaluate(({ x, y, width, height }) => {
+    for (const fy of [0.5, 0.3, 0.15, 0.7]) for (const fx of [0.5, 0.2, 0.8, 0.1]) {
+      const px = x + width * fx, py = y + height * fy
+      if (document.elementFromPoint(px, py)?.closest('.card-body')) return { x: px, y: py }
+    }
+    return { x: x + width / 2, y: y + height / 2 }
+  }, body)
   await page.keyboard.down('Alt')
-  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2)
+  await page.mouse.move(grab.x, grab.y)
   await page.mouse.down()
-  await page.mouse.move(body.x + body.width / 2 + 30, body.y + body.height / 2 + 10, { steps: 4 })
-  await page.mouse.move(body.x + body.width / 2 + 110, body.y + body.height / 2 + 40, { steps: 6 })
+  await page.mouse.move(grab.x + 30, grab.y + 10, { steps: 4 })
+  await page.mouse.move(grab.x + 110, grab.y + 40, { steps: 6 })
   await page.mouse.up()
   await page.keyboard.up('Alt')
   assert.ok(await until(async () => (await table.boundingBox()).x - b1.x > 60), 'Alt+drag on its cells moved it')
