@@ -1283,13 +1283,20 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
     `saved with the card: ${JSON.stringify((await entry())?.pageState)}`,
   )
 
+  // (when it fails on a slow machine: where the board file has the card, and what the page shows)
+  const savedCard = async () => {
+    const id = (await entry())?.id
+    const b = await api('/api/board')
+    return JSON.stringify({ rev: b.rev, count: b.cards?.length, card: b.cards?.find(c => id && c.ref?.includes(id)) ?? null, space: b.space })
+  }
+  const shownCards = () => page.evaluate(() => JSON.stringify({ nodes: document.querySelectorAll('.react-flow__node').length, items: document.querySelectorAll('.react-flow__node-item').length, space: document.querySelector('.space-switch, [class*=space]')?.textContent?.slice(0, 40), toasts: [...document.querySelectorAll('[class*=toast]')].map(t => t.textContent.slice(0, 80)) }))
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   await page.reload()
   const cardAgain = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
   const again = cardAgain.frameLocator('iframe')
   assert.ok(
     await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
-    `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)})`,
+    `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)}; saved: ${await savedCard()}; on the page: ${await shownCards()})`,
   )
   assert.equal(await again.locator('#people').inputValue(), '4')
   assert.equal(await again.locator('#paid').isChecked(), true)
