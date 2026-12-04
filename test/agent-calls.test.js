@@ -131,3 +131,36 @@ test('approvals: Do it goes to the agent that proposed the plan, not to every li
     assert.equal((await old).ping.answer.answer, 'sure')
   })
 })
+
+test('answers: a question answered while its chat was not listening comes once in that chat\'s next board call', async () => {
+  await withServer(async ({ post, get, window }) => {
+    const w = await window()
+    await w.until(/event: hello/)
+    // the window answers every call with a plain result
+    const callAs = async label => {
+      w.clear()
+      const answer = post('/api/agent/call', { ...ACT, label }).then(r => r.json())
+      const asked = asCall(await w.until(/event: agent-call\ndata: ({.*})/))
+      await post('/api/agent/result', { id: asked.id, output: { ok: true, steps: [] }, what: 'x' })
+      return (await answer).output
+    }
+    const q = await post('/api/questions', { question: 'Which record makes an alias?', guess: 'A', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
+    const other = await post('/api/questions', { question: 'Which port?', by: 'Claude', label: 'Claude · beta' }).then(r => r.json())
+    const plan = await post('/api/questions', { question: 'Move X', kind: 'proposal', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
+    await post('/api/questions/' + q.id, { answer: 'CNAME' })
+    await post('/api/questions/' + other.id, { answer: '53' })
+    await post('/api/questions/' + plan.id, { answer: 'Do it' })
+
+    const first = await callAs('Claude · alpha')
+    assert.deepEqual(first.answeredOnTheBoard, [{ question: 'Which record makes an alias?', answer: 'CNAME', yourGuess: 'A' }], "alpha's answer, not beta's, and not the plan (that waits for its listener)")
+    assert.equal(first.ok, true)
+    const again = await callAs('Claude · alpha')
+    assert.equal(again.answeredOnTheBoard, undefined, 'once only')
+    const list = await get('/api/questions').then(r => r.json())
+    assert.equal(list.find(x => x.id === q.id).told, 'Claude · alpha', 'the card says Claude has it')
+    assert.equal(list.find(x => x.id === other.id).told, undefined)
+    const beta = await callAs('Claude · beta')
+    assert.equal(beta.answeredOnTheBoard[0].answer, '53')
+    w.close()
+  })
+})

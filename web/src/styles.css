@@ -5380,7 +5380,8 @@ body.col-resizing .reader-divider::after {
 .shape.is-selected .shape-outline path { stroke: var(--primary); stroke-width: 2; }
 .shape.is-words.is-selected { outline: 1.5px dashed oklch(var(--contrast) / 0.4); outline-offset: 4px; border-radius: 4px; }
 .shape-words { position: relative; width: 100%; max-height: 100%; overflow: hidden; padding: 12px 14px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-.shape.is-words .shape-words { padding: 0; }
+/* words with no box: nothing to keep them inside, so a big title's descenders are never clipped */
+.shape.is-words .shape-words { padding: 0; overflow: visible; }
 .shape-words p { margin: 0; }
 .shape-words p.shape-gap { height: 0.5em; }
 .shape-words b { font-weight: 650; }
@@ -5400,7 +5401,8 @@ body.col-resizing .reader-divider::after {
 .shape-pad-person { padding: 0 4px 2px; }
 .shape-size-small .shape-words { font-size: 12px; }
 .shape-size-large .shape-words { font-size: 24px; font-weight: 600; line-height: 1.2; }
-.shape-size-title .shape-words { font-size: 42px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+/* (1.2, not tighter: at 1.1 the line box was shorter than the bold glyphs and a title's last 5 px were clipped) */
+.shape-size-title .shape-words { font-size: 42px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .shape-size-huge .shape-words { font-size: 84px; font-weight: 700; line-height: 1.05; }
 .shape-ink-orange { color: var(--ink-orange); } .shape-ink-blue { color: var(--ink-blue); } .shape-ink-green { color: var(--ink-green); } .shape-ink-purple { color: var(--ink-purple); } .shape-ink-red { color: var(--ink-red); }
 .shape-edit { width: 100%; height: 100%; min-height: 3em; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; }

@@ -39,7 +39,8 @@ const BOARD_NOTE =
   'Making it good: a new topic gets its own space (newSpace). Group cards in sections titled for what they hold, placed ' +
   'in the order to read them, left to right then down. Not everything is a sticky note (a board of a dozen stickies reads ' +
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
-  "section's title), a step, a part or a stage is a shape joined to the next by an arrow with a label, a list of like " +
+  "section's title), steps, parts or stages are a diagram drawn with drawLayout (a flow, a tree, columns: Cockpit places " +
+  'the blocks, so you never work out coordinates), a list of like ' +
   'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
   'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. For ' +
   'numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
@@ -106,6 +107,8 @@ const BOARD_NOTE =
   "names the card it's about; choices, an array of 2 to 8 short answers, shows them as buttons to pick from (make the " +
   "guess one of them), for a question with a few likely answers. read() gives every question with your guess and the user's answer when they've given " +
   'one (no answer yet: your guess stands); look again before you rely on a guess for something that matters. ' +
+  'An answer the user gives also comes once in your next board call (answeredOnTheBoard, or a note first in a snapshot): ' +
+  'take it in, and for a quiz question tell them whether they were right. ' +
   'remove(question) waits for Allow. When the user is on the board (a Tell Claude message, or working on cards you made), ' +
   'ask there, never only in the chat: they are looking at the board, not the chat. Ask this way, not in the chat, when you are working on the board and only the ' +
   'user can say, but a sensible guess lets you go on); propose(plan, about?) leaves a plan for a change to the board ' +
@@ -203,8 +206,17 @@ const BOARD_NOTE =
   'for a short label, not for content to keep: that is a sticky note. eraseDrawing(ref) takes a drawing off (it waits ' +
   'for the user\'s Allow). drawingToSection(ref, title?) turns a loop or box with cards in it into a section round ' +
   'those cards, and the drawing is gone. ' +
-  'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, use Board\'s ' +
-  'drawDiagram(elements, at?), never a page or a table. It takes the Claude whiteboard\'s elements, in their own ' +
+  'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, draw it on ' +
+  'the board, never as a page or a table. Most go with Board\'s drawLayout(spec, at?): you give the structure and ' +
+  'Cockpit sizes every block to its words and places it, nothing overlapping. spec is { kind, title?, takeaway?, arrows? } ' +
+  'with, by kind: flow (a process in order, left to right, wrapping when long): steps; cycle (steps that come round ' +
+  'again): steps; tree (an org chart, what is made of what): root { text, children: [ same shape ] }; columns (stages, a ' +
+  'roadmap Now / Next / Later, lists side by side): groups [{ title, items }]; lanes (who does what, layers of an ' +
+  'architecture): groups [{ title, items }]. A step or item is text ("**Title**\\n- a point") or { id?, text, color?, ' +
+  'kind? } (kind and color as below: one strong colour on what matters); arrows [{ from, to, label?, dash? }] name ' +
+  'blocks by id or first words (a flow and a tree join theirs already; give arrows for the extra ones, a labelled one ' +
+  'replacing the plain one between the same two). Use drawDiagram only for a shape none of those fit. drawDiagram' +
+  '(elements, at?) takes the Claude whiteboard\'s elements, in their own ' +
   'coordinates, and puts them on the board as cards in open ground in the space shown (or to the right of the card named ' +
   'in at), in one Undo: { type: "shape", id, kind, x, y, w, h, color, text, textAlign?, stroke?, hollow?, size? } a block ' +
   '(kind rounded | rect | pill | ellipse | diamond | hexagon | parallelogram | database | document | cloud | person; color ' +

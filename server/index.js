@@ -215,6 +215,27 @@ function withLateNews(label, output) {
   if (output && typeof output === 'object') return { earlierCalls: text, ...output }
   return output
 }
+/**
+ * The user's answers to this agent's board questions that no listener took yet, put in its next board call's answer,
+ * once each. A chat that isn't listening never heard them otherwise: in the 3 Dec eval Claude never read the Questions
+ * card again and twice called an answered question still open. (A plan's Do it / Don't is left out: it waits for the
+ * chat's next listener, and told twice it could be done twice.)
+ */
+function withAnswers(label, output) {
+  let fresh
+  try {
+    fresh = questions.listQuestions().filter(q => q.answeredAt && !q.told && q.kind !== 'proposal' && q.by !== 'you' && (!q.label || q.label === label))
+  } catch {
+    return output
+  }
+  if (!fresh.length) return output
+  for (const q of fresh) questions.markTold(q.id, label)
+  broadcast('questions', {})
+  const answered = fresh.map(q => ({ question: q.question, answer: q.answer, ...(q.guess ? { yourGuess: q.guess } : {}) }))
+  if (Array.isArray(output)) return [{ component: 'note', text: 'The user answered on the board since you last looked.', answered }, ...output]
+  if (output && typeof output === 'object') return { answeredOnTheBoard: answered, ...output }
+  return output
+}
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
 const pingWaiters = new Set()
 const listeningLabels = () => [...new Set([...pingWaiters].map(w => w.label))]
@@ -320,7 +341,7 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
         }),
       wait,
     )
-    agentCalls.set(id, { resolve: out => resolve(withLateNews(name, out)), reject, timer, target, name, tool, what })
+    agentCalls.set(id, { resolve: out => resolve(withAnswers(name, withLateNews(name, out))), reject, timer, target, name, tool, what })
     // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
     if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name)
     target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name })}\n\n`)

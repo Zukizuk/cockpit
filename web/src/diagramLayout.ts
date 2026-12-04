@@ -1,0 +1,332 @@
+// Diagrams laid out by Cockpit: an agent gives the structure (steps in order, a tree, groups of items) and this works
+// out every block's size and place, as the Claude whiteboard's elements that drawDiagram draws. Models place boxes
+// badly by hand: in the 3 Dec eval a five-step DNS diagram came back with its title on top of its first step.
+// Pure (no React, no board): tested on its own (test/diagram-layout.test.js).
+
+export type LayoutKind = 'flow' | 'cycle' | 'tree' | 'columns' | 'lanes'
+type Item = { id: string; text: string; color?: string; kind?: string }
+type TreeNode = Item & { children: TreeNode[] }
+export type Element = Record<string, unknown> & { id: string; type: 'shape' | 'container' | 'text' | 'arrow' }
+
+// as a shape card draws its words: 13 px, about 6.8 px a letter, 17.5 a line, 14 each side and 12 above and below
+const LETTER = 6.8
+const LINE = 17.5
+const SIDE_PAD = 28
+const END_PAD = 24
+const MIN_W = 150
+const MAX_W = 300
+const MIN_H = 60
+// how much of a block's width its words get, by outline (a diamond's middle is narrow)
+const INSET: Record<string, number> = { diamond: 0.56, ellipse: 0.7, cloud: 0.7, hexagon: 0.64, parallelogram: 0.64 }
+const GAP = 24 // between neighbours
+const ARROW_GAP = 64 // where an arrow runs between two
+const LABEL_GAP = 144 // where it carries a label
+const SECTION_PAD = 28 // a section's edge to what it holds
+const MAX_ACROSS = 1500 // wider than this and a flow wraps, a tree stacks its leaves
+
+const words = (s: unknown) => String(s ?? '').trim()
+const plain = (s: string) => s.replace(/\*\*|__|[*`]/g, '').replace(/^\s*([-•]|\d+[.)])\s+/, '').trim()
+
+/** The lines a block's words take at a given width, as the card wraps them. */
+function linesAt(text: string, w: number, kind: string): number {
+  const across = Math.max(20, w * (INSET[kind] ?? 1) - SIDE_PAD)
+  const per = Math.max(4, Math.floor(across / LETTER))
+  return text.split('\n').reduce((n, l) => {
+    const bullet = /^\s*([-*•]|\d+[.)])\s+/.test(l)
+    const len = l.replace(/^\s*([-*•]|\d+[.)])\s+/, '').replace(/[*`]/g, '').length
+    return n + Math.max(1, Math.ceil(len / (bullet ? per - 2 : per)))
+  }, 0)
+}
+
+/** A block just big enough for its words: as wide as its longest line wants (within bounds), then as tall as needed. */
+export function sizeFor(text: string, kind = 'rounded'): { w: number; h: number } {
+  const inset = INSET[kind] ?? 1
+  const longest = Math.max(1, ...text.split('\n').map(l => l.replace(/[*`]/g, '').length))
+  const w = Math.min(MAX_W / (inset < 1 ? 0.8 : 1), Math.max(MIN_W, Math.ceil((longest * LETTER + SIDE_PAD + 10) / inset)))
+  return { w: Math.round(w), h: heightAt(text, Math.round(w), kind) }
+}
+
+/** How tall a block of this width must be for its words. */
+function heightAt(text: string, w: number, kind: string): number {
+  // the words' height plus the outline's share, as the card judges it (a diamond loses 36% of its height, a document
+  // 18% and 10 px, a database 40 px), and 8 to spare
+  const body = linesAt(text, w, kind) * LINE + 8
+  const h = kind === 'diamond' ? body / 0.64 : kind === 'document' ? (body + 10) / 0.82 : body + (kind === 'database' ? 40 : END_PAD)
+  return Math.max(MIN_H, Math.ceil(h))
+}
+
+let counter = 0
+function itemOf(raw: unknown, what: string): Item {
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    const text = words(raw)
+    if (!text) throw new Error(`An empty ${what}: give its words.`)
+    return { id: `n${++counter}`, text }
+  }
+  if (!raw || typeof raw !== 'object') throw new Error(`A ${what} is text, or { text, id?, color?, kind? }.`)
+  const r = raw as Record<string, unknown>
+  const text = words(r.text ?? r.title ?? r.name ?? r.label)
+  if (!text) throw new Error(`A ${what} needs its words: { text }.`)
+  return { id: words(r.id) || `n${++counter}`, text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
+}
+const listOf = (raw: unknown, what: string): unknown[] => {
+  if (!Array.isArray(raw) || !raw.length) throw new Error(`Give the ${what}: an array.`)
+  return raw
+}
+
+/** Every block in a set the same size (the biggest any of them needs), as blocks that belong together should be. */
+function evenSize(items: Item[]): { w: number; h: number } {
+  const w = Math.max(...items.map(i => sizeFor(i.text, i.kind).w))
+  // each at the shared width, the tallest
+  return { w, h: Math.max(...items.map(i => heightAt(i.text, w, i.kind ?? 'rounded'))) }
+}
+
+const shape = (it: Item, x: number, y: number, w: number, h: number): Element => ({
+  id: it.id,
+  type: 'shape',
+  kind: it.kind ?? 'rounded',
+  x: Math.round(x),
+  y: Math.round(y),
+  w,
+  h,
+  color: it.color ?? 'white',
+  text: it.text,
+})
+
+type Arrow = { from: string; to: string; label?: string; dash?: boolean; fromSide?: string; toSide?: string }
+
+/** The arrows an agent gave: from and to by an item's id, or by its words (its first line). */
+function arrowsOf(raw: unknown, items: Item[]): Arrow[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new Error('arrows is an array of { from, to, label?, dash? }.')
+  const find = (which: unknown) => {
+    const q = words(which).toLowerCase()
+    const it = items.find(i => i.id.toLowerCase() === q) ?? items.find(i => plain(i.text.split('\n')[0]).toLowerCase() === plain(q)) ?? items.find(i => plain(i.text).toLowerCase().includes(plain(q)))
+    if (!q || !it) throw new Error(`No block "${words(which)}" to join an arrow to: name one by its id or its first words.`)
+    return it.id
+  }
+  return raw.map(a => {
+    const r = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>
+    return { from: find(r.from), to: find(r.to), ...(words(r.label) ? { label: words(r.label) } : {}), ...(r.dash === true ? { dash: true } : {}) }
+  })
+}
+
+/** The title and the line to take away, above the diagram; returns where the diagram starts. */
+function heading(spec: Record<string, unknown>, out: Element[]): number {
+  let y = 0
+  if (words(spec.title)) {
+    out.push({ id: 'title', type: 'text', x: 0, y, size: 'title', text: plain(words(spec.title)) })
+    y += 78
+  }
+  if (words(spec.takeaway)) {
+    out.push({ id: 'takeaway', type: 'text', x: 0, y, size: 'large', text: plain(words(spec.takeaway)), wrap: 900 })
+    y += 26 + 40 * Math.ceil((words(spec.takeaway).length * 28 * 0.55) / 900)
+  }
+  return y ? y + 40 : 0
+}
+
+const arrowEl = (a: Arrow, i: number): Element => ({ id: `a${i + 1}`, type: 'arrow', ...a })
+
+function flow(spec: Record<string, unknown>, cycle: boolean): Element[] {
+  const items = listOf(spec.steps ?? spec.items, 'steps (in order)').map(s => itemOf(s, 'step'))
+  const extra = arrowsOf(spec.arrows, items)
+  const labelled = extra.some(a => a.label)
+  const out: Element[] = []
+  const top = heading(spec, out)
+  const { w, h } = evenSize(items)
+  if (cycle) {
+    if (items.length < 3) throw new Error('A cycle needs 3 or more steps (two would only go back and forth).')
+    // round a circle, starting at the top, clockwise; the ring big enough that neighbours keep an arrow's gap
+    const n = items.length
+    const step = (2 * Math.PI) / n
+    const need = Math.max(w, h) + ARROW_GAP + 20
+    const r = Math.max(need / (2 * Math.sin(step / 2)), w)
+    const cx = r + w / 2
+    const cy = top + r * 0.75 + h / 2
+    items.forEach((it, i) => {
+      const a = -Math.PI / 2 + i * step
+      out.push(shape(it, cx + r * Math.cos(a) - w / 2, cy + r * 0.75 * Math.sin(a) - h / 2, w, h))
+    })
+    const ring: Arrow[] = items.map((it, i) => ({ from: it.id, to: items[(i + 1) % n].id }))
+    ;[...ring, ...extra].forEach((a, i) => out.push(arrowEl(a, i)))
+    return out
+  }
+  // a line, left to right; too long for one row, it snakes: the next row runs back right to left, below
+  const gap = labelled ? LABEL_GAP : ARROW_GAP
+  const perRow = Math.max(2, Math.min(items.length, Math.floor((MAX_ACROSS + gap) / (w + gap))))
+  const rowGap = ARROW_GAP + 16
+  items.forEach((it, i) => {
+    const row = Math.floor(i / perRow)
+    const col = i % perRow
+    const across = row % 2 === 0 ? col : perRow - 1 - col
+    out.push(shape(it, across * (w + gap), top + row * (h + rowGap), w, h))
+  })
+  const seq: Arrow[] = items.slice(1).map((it, i) => {
+    const turn = Math.floor(i / perRow) !== Math.floor((i + 1) / perRow)
+    const goingRight = Math.floor(i / perRow) % 2 === 0
+    return turn ? { from: items[i].id, to: it.id, fromSide: 'bottom', toSide: 'top' } : { from: items[i].id, to: it.id, fromSide: goingRight ? 'right' : 'left', toSide: goingRight ? 'left' : 'right' }
+  })
+  // an arrow the agent gave between neighbours replaces the plain one (it carries the label)
+  const plainOnes = seq.filter(s => !extra.some(e => e.from === s.from && e.to === s.to))
+  ;[...plainOnes, ...extra.map(e => ({ ...seq.find(s => s.from === e.from && s.to === e.to), ...e }))].forEach((a, i) => out.push(arrowEl(a, i)))
+  return out
+}
+
+function treeOf(raw: unknown, depth = 0): TreeNode {
+  if (depth > 6) throw new Error('A tree goes at most 6 levels deep.')
+  const it = itemOf(raw, 'block in the tree')
+  const kids = raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).children) ? ((raw as Record<string, unknown>).children as unknown[]) : []
+  return { ...it, children: kids.map(k => treeOf(k, depth + 1)) }
+}
+
+function tree(spec: Record<string, unknown>): Element[] {
+  if (!spec.root) throw new Error('Give the tree: root: { text, children: [ … ] } (each child the same shape).')
+  const root = treeOf(spec.root)
+  const all: TreeNode[] = []
+  const walk = (n: TreeNode) => (all.push(n), n.children.forEach(walk))
+  walk(root)
+  const out: Element[] = []
+  const top = heading(spec, out)
+  const { w, h } = evenSize(all)
+  const levelGap = ARROW_GAP + 16
+  // leaves under a parent that has only leaves are stacked in a column below it when the tree would be too wide
+  const leafParent = (n: TreeNode) => n.children.length > 1 && n.children.every(c => !c.children.length)
+  const width = (n: TreeNode, stack: boolean): number =>
+    !n.children.length ? w : stack && leafParent(n) ? w + 32 : Math.max(w, n.children.reduce((s, c) => s + width(c, stack), 0) + GAP * 2 * (n.children.length - 1))
+  const stack = width(root, false) > MAX_ACROSS
+  const arrows: Arrow[] = []
+  /** Places a subtree in the span starting at left; returns where the node itself went (its x). */
+  const place = (n: TreeNode, left: number, y: number): number => {
+    const span = width(n, stack)
+    if (stack && leafParent(n)) {
+      // the parent, then its leaves in a column, set in a little, each joined from the parent's left side
+      const px = left + (span - w - 32) / 2
+      out.push(shape(n, px, y, w, h))
+      n.children.forEach((c, i) => {
+        out.push(shape(c, px + 32, y + h + GAP + i * (h + GAP), w, h))
+        arrows.push({ from: n.id, to: c.id, fromSide: 'bottom', toSide: 'left' })
+      })
+      return px
+    }
+    if (!n.children.length) {
+      out.push(shape(n, left + (span - w) / 2, y, w, h))
+      return left + (span - w) / 2
+    }
+    // the children first, then the parent centred over the first and last of them
+    let at = left + (span - (n.children.reduce((s, c) => s + width(c, stack), 0) + GAP * 2 * (n.children.length - 1))) / 2
+    const xs: number[] = []
+    for (const c of n.children) {
+      xs.push(place(c, at, y + h + levelGap))
+      arrows.push({ from: n.id, to: c.id, fromSide: 'bottom', toSide: 'top' })
+      at += width(c, stack) + GAP * 2
+    }
+    const x = (xs[0] + xs[xs.length - 1]) / 2
+    out.push(shape(n, x, y, w, h))
+    return x
+  }
+  place(root, 0, top)
+  ;[...arrows, ...arrowsOf(spec.arrows, all)].forEach((a, i) => out.push(arrowEl(a, i)))
+  return out
+}
+
+/** Groups of items as sections: side by side (columns: stages, a roadmap, a board of lists) or stacked (lanes). */
+function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
+  const gs = listOf(spec.groups ?? spec.columns ?? spec.lanes, lanes ? 'lanes: [{ title, items }]' : 'columns: [{ title, items }]').map((g, i) => {
+    const r = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>
+    const title = words(r.title ?? r.name) || `Group ${i + 1}`
+    const items = (Array.isArray(r.items) ? r.items : []).map(x => itemOf(x, `item in "${title}"`))
+    return { id: words(r.id) || `g${i + 1}`, title, items }
+  })
+  const all = gs.flatMap(g => g.items)
+  if (!all.length) throw new Error('The groups have no items: give each { title, items: [ … ] }.')
+  const out: Element[] = []
+  // (a section's title stands above it: room for it under the heading)
+  const top = heading(spec, out) + 30
+  const { w, h } = evenSize(all)
+  const extra = arrowsOf(spec.arrows, all)
+  const between = extra.some(a => a.label) ? LABEL_GAP : extra.length ? ARROW_GAP : GAP * 2
+  if (lanes) {
+    // each lane a wide section, its items in a row; every lane as wide as the widest
+    const most = Math.max(...gs.map(g => g.items.length), 1)
+    const laneW = SECTION_PAD * 2 + most * w + (most - 1) * between
+    let y = top
+    for (const g of gs) {
+      const laneH = SECTION_PAD * 2 + h
+      out.push({ id: g.id, type: 'container', x: 0, y, w: laneW, h: laneH, text: g.title })
+      g.items.forEach((it, i) => out.push(shape(it, SECTION_PAD + i * (w + between), y + SECTION_PAD, w, h)))
+      y += laneH + 64
+    }
+  } else {
+    // each column a tall section, its items one under another; every column as tall as the tallest
+    const most = Math.max(...gs.map(g => g.items.length), 1)
+    const colW = SECTION_PAD * 2 + w
+    const colH = SECTION_PAD * 2 + most * h + (most - 1) * GAP
+    gs.forEach((g, gi) => {
+      const x = gi * (colW + Math.max(48, between))
+      out.push({ id: g.id, type: 'container', x, y: top, w: colW, h: colH, text: g.title })
+      g.items.forEach((it, i) => out.push(shape(it, x + SECTION_PAD, top + SECTION_PAD + i * (h + GAP), w, h)))
+    })
+  }
+  extra.forEach((a, i) => out.push(arrowEl(a, i)))
+  return out
+}
+
+const KINDS: Record<string, LayoutKind> = { flow: 'flow', process: 'flow', steps: 'flow', line: 'flow', cycle: 'cycle', loop: 'cycle', tree: 'tree', org: 'tree', 'org chart': 'tree', orgchart: 'tree', hierarchy: 'tree', breakdown: 'tree', columns: 'columns', stages: 'columns', roadmap: 'columns', kanban: 'columns', lanes: 'lanes', swimlanes: 'lanes', layers: 'lanes', tiers: 'lanes', architecture: 'lanes' }
+
+/** The structure an agent gives, laid out as whiteboard elements for drawDiagram. */
+/**
+ * The other shapes an agent reaches for, read as the ones above: a flat list of nodes (each naming its parent makes a
+ * tree, otherwise they are steps), edges or links for arrows, columns or lanes for groups, and no kind when the
+ * fields say it (root is a tree, groups are columns, steps a flow); type or layout for kind.
+ */
+function readAliases(raw: Record<string, unknown>): Record<string, unknown> {
+  const spec = { ...raw }
+  spec.kind ??= spec.type ?? spec.layout
+  spec.arrows ??= spec.edges ?? spec.links ?? spec.connections
+  if (!spec.groups) {
+    if (Array.isArray(spec.columns)) spec.groups = spec.columns
+    else if (Array.isArray(spec.lanes)) (spec.groups = spec.lanes), (spec.kind ||= 'lanes')
+  }
+  const nodes = spec.nodes ?? spec.blocks
+  if (Array.isArray(nodes) && !spec.root && !spec.steps) {
+    const parentOf = (n: unknown) => (n && typeof n === 'object' ? words((n as Record<string, unknown>).parent) : '')
+    if (nodes.some(parentOf)) {
+      const byId = new Map<string, Record<string, unknown> & { children: unknown[] }>()
+      nodes.forEach((n, i) => {
+        const r = (n && typeof n === 'object' ? n : { text: n }) as Record<string, unknown>
+        byId.set(words(r.id) || `n${i + 1}`, { ...r, children: [] })
+      })
+      const tops: unknown[] = []
+      for (const node of byId.values()) {
+        const up = byId.get(parentOf(node))
+        if (up) up.children.push(node)
+        else tops.push(node)
+      }
+      if (tops.length !== 1) throw new Error(`A tree has one block at the top (no parent): these have none: ${tops.map(t => words((t as Record<string, unknown>).text ?? (t as Record<string, unknown>).label ?? (t as Record<string, unknown>).id)).join(', ')}.`)
+      spec.root = tops[0]
+      spec.kind ||= 'tree'
+    } else spec.steps = nodes
+  }
+  if (!words(spec.kind)) spec.kind = spec.root ? 'tree' : spec.groups ? 'columns' : spec.steps || spec.items ? 'flow' : ''
+  return spec
+}
+
+export function layoutDiagram(input: unknown): { kind: LayoutKind; elements: Element[] } {
+  // (some clients send an object argument as JSON text)
+  if (typeof input === 'string' && /^\s*\{/.test(input)) {
+    try {
+      input = JSON.parse(input)
+    } catch {
+      throw new Error("The layout isn't valid JSON: give it as an object.")
+    }
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Give the layout: { kind: "flow" | "cycle" | "tree" | "columns" | "lanes", … }.')
+  const spec = readAliases(input as Record<string, unknown>)
+  const kind = KINDS[words(spec.kind).toLowerCase()]
+  if (!kind) throw new Error(`A layout's kind is flow (steps in order), cycle (steps that come round again), tree (root with children), columns (groups side by side: stages, a roadmap) or lanes (groups stacked: who does what, layers), not "${words(spec.kind)}".`)
+  counter = 0
+  const elements = kind === 'flow' || kind === 'cycle' ? flow(spec, kind === 'cycle') : kind === 'tree' ? tree(spec) : groups(spec, kind === 'lanes')
+  const ids = elements.filter(e => e.type !== 'arrow').map(e => e.id)
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i)
+  if (twice) throw new Error(`Two blocks share the id "${twice}": give each its own.`)
+  return { kind, elements }
+}

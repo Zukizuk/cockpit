@@ -2908,6 +2908,59 @@ test('diagram shapes: an agent draws a diagram in the whiteboard format; its sec
   assert.equal(small.output.steps[0].result.cutOff?.length, 1, `the cut-off shape is named: ${JSON.stringify(small.output.steps[0].result)}`)
 })
 
+test('laid-out diagrams: an agent gives a tree and a flow by their structure; Cockpit places them, words fitting, nothing to fix', async () => {
+  await page.keyboard.press('Escape')
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Layouts'] }] })
+  await page.waitForTimeout(400)
+  const tree = { kind: 'org chart', title: 'Who runs the shop', root: { text: '**Owner**\n- Ama Mensah', children: [{ text: '**Kitchen**\n- Head cook', children: ['Prep cook', 'Dishwasher'] }, { text: '**Front**\n- Manager', children: ['Waiter', 'Cashier', 'Host'] }] } }
+  const t = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [tree] }] })
+  assert.equal(t.output.ok, true, JSON.stringify(t.output))
+  const said = t.output.steps[0].result
+  assert.equal(said.layout, 'tree')
+  assert.deepEqual(said.drawn, { sections: 0, shapes: 9, arrows: 7 }, 'eight blocks and the title; seven arrows')
+  assert.ok(!said.cutOff && !said.overlaps && !said.crosses, `nothing to fix: ${JSON.stringify(said)}`)
+
+  const flow = { kind: 'flow', takeaway: 'Order to table in five steps', steps: ['**Order**\n- at the counter', '**Ticket**\n- to the kitchen', { id: 'cook', text: '**Cook**\n- head cook checks it', color: 'yellow' }, '**Plate**', '**Serve**\n- waiter takes it'], arrows: [{ from: 'cook', to: 'Plate', label: 'when ready' }] }
+  const f = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [JSON.stringify(flow), 'Owner'] }] })
+  assert.equal(f.output.ok, true, JSON.stringify(f.output))
+  assert.ok(!f.output.steps[0].result.cutOff && !f.output.steps[0].result.overlaps && !f.output.steps[0].result.crosses, JSON.stringify(f.output.steps[0].result))
+  assert.ok(await until(async () => (await page.locator('.arrow-label', { hasText: 'when ready' }).count()) === 1), 'the labelled arrow')
+  // as the board draws them: no block's words run past its edge
+  await page.waitForTimeout(900)
+  // (blocks only: words with no box, a title, aren't kept inside anything)
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.react-flow__node-shape .shape:not(.is-words) .shape-words')].filter(el => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2).map(el => [el.textContent, el.scrollWidth, el.clientWidth, el.scrollHeight, el.clientHeight].join(' ')))
+  assert.deepEqual(cut, [], 'every block shows all its words')
+
+  const bad = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [{ kind: 'mind map', steps: ['a'] }] }] })
+  assert.match(JSON.stringify(bad.output), /flow .* cycle .* tree .* columns .* lanes/, 'an unknown kind says which there are')
+
+  // drawDiagram also takes the whiteboard's own { title, elements } form; placed by hand into an overlap, it points at drawLayout
+  const wrapped = await agent('act', { steps: [{ ref: 'Board', action: 'drawDiagram', args: [{ title: 'Hand placed', elements: [
+    { type: 'shape', id: 'a', text: '1. First', x: 0, y: 0, w: 200, h: 80 }, { type: 'shape', id: 'b', text: '2. Second', x: 100, y: 20, w: 200, h: 80 }] }] }] })
+  const drew = wrapped.output.steps[0].result
+  assert.equal(drew.drawn.shapes, 3, 'two blocks and the title: ' + JSON.stringify(wrapped.output))
+  assert.match(drew.easier, /drawLayout/)
+  // drawn soon after the flow, it goes under it, to read in order; a block saying "2. Second" reads 2
+  const fat = f.output.steps[0].result.at
+  assert.ok(drew.at.y >= fat.y + fat.h, `under the flow: ${JSON.stringify(drew.at)} vs ${JSON.stringify(fat)}`)
+  assert.ok(await until(async () => (await page.locator('.shape-words ol[start="2"]', { hasText: 'Second' }).count()) === 1), 'numbered as given')
+
+  // Tidy moves a drawn diagram as one piece: its blocks keep their places relative to each other
+  const gaps = () => page.evaluate(() => {
+    // (in board coordinates, as the node's own transform says: the view may zoom meanwhile)
+    const at = t => {
+      const m = /translate\((-?[\d.]+)px, *(-?[\d.]+)px\)/.exec([...document.querySelectorAll('.react-flow__node-shape')].find(n => n.textContent.includes(t))?.style.transform || '')
+      return { x: Number(m[1]), y: Number(m[2]) }
+    }
+    const [a, b, c] = ['at the counter', 'to the kitchen', 'head cook checks it'].map(at)
+    return [Math.round(b.x - a.x), Math.round(b.y - a.y), Math.round(c.x - a.x), Math.round(c.y - a.y)]
+  })
+  const before = await gaps()
+  await agent('act', { steps: [{ ref: 'Board', action: 'tidy' }] })
+  await page.waitForTimeout(900)
+  assert.deepEqual(await gaps(), before, 'the flow is still laid out as drawn')
+})
+
 test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back, Ctrl+arrows nudge, G finds a card, Alt+← goes back, a long title drags without renaming, Alt+drag moves', async () => {
   await page.keyboard.press('Escape')
   await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Nav test'] }] })

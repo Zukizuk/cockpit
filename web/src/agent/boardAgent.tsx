@@ -30,6 +30,7 @@ import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
 import { touchCard } from './presence'
+import { layoutDiagram } from '../diagramLayout'
 
 const words = (s: unknown) => String(s ?? '').trim()
 const PEEK = 2000
@@ -67,7 +68,7 @@ export function wordsOverflow(text: string, w: number, h: number, kind: string):
 export const mentionsAgent = (text: string) => /(^|[^\w@])@(claude|codex|agent)\b/i.test(text)
 
 /** What drawDiagram says back: what it drew and where, and anything to fix. */
-type DiagramResult = { drawn: { sections: number; shapes: number; arrows: number }; at: { x: number; y: number; w: number; h: number }; cutOff?: string[]; fixCutOff?: string; overlaps?: string[]; crosses?: string[]; fixCrosses?: string; skipped?: string[] }
+type DiagramResult = { drawn: { sections: number; shapes: number; arrows: number }; at: { x: number; y: number; w: number; h: number }; cutOff?: string[]; fixCutOff?: string; overlaps?: string[]; crosses?: string[]; fixCrosses?: string; skipped?: string[]; easier?: string }
 
 /** A drawing on the board, as an agent reads it. */
 type DrawingValue = {
@@ -272,6 +273,13 @@ const boardPrimitive = definePrimitive({
         if (!elements || typeof elements !== 'object') throw new Error('Give the elements: an array of { type: "shape" | "container" | "text" | "arrow", … } as on the Claude whiteboard.')
         return call('onDiagram')(elements, at)
       },
+      // a diagram Cockpit lays out from its structure (a flow, a cycle, a tree, columns or lanes): every block sized to
+      // its words and placed, then drawn as drawDiagram draws
+      drawLayout: (spec: unknown, at?: unknown) => {
+        const { kind, elements } = layoutDiagram(spec)
+        const { easier: _, ...drawn } = call('onDiagram')(elements, at) as DiagramResult
+        return { layout: kind, ...drawn }
+      },
       // a drawing taken off (it waits for the user's Allow)
       eraseDrawing: (ref: string) => call('onEraseDrawing')(pick(v().drawings || [], ref, d => d.ref, d => d.ref, 'drawing').ref),
       // a section round the cards a loop or box holds, and the drawing gone
@@ -291,7 +299,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -1134,6 +1142,9 @@ export function BoardAgent() {
   // What is drawn on the space shown, as the agent reads it. Only cards it may see are named (the rule for "in it" is
   // the board's: a card whose middle lies inside, not a section, not in one already).
   const drawingRefs = useRef(new Map<string, string>())
+  // the last diagram drawn here (where, one of its cards, when): the next one soon after, while it is still in the
+  // space shown (or in the same breath, its cards not yet on the board), goes under it, to read in order
+  const lastDiagram = useRef<{ x: number; y: number; w: number; h: number; card: string; at: number } | null>(null)
   const refOfDrawing = (id: string) => {
     if (!drawingRefs.current.has(id)) drawingRefs.current.set(id, `d${drawingRefs.current.size + 1}`)
     return drawingRefs.current.get(id)!
@@ -1642,6 +1653,17 @@ export function BoardAgent() {
    */
   const diagram = (input: unknown, at?: unknown): DiagramResult => {
     type El = Record<string, unknown> & { id: string }
+    // (as the whiteboard's own call takes them: { title?, elements: [ … ] }, the title words above it)
+    const wrapped = input && typeof input === 'object' && !Array.isArray(input) && Array.isArray((input as { elements?: unknown }).elements)
+      ? input as { title?: unknown; elements: unknown[] } : null
+    if (wrapped) {
+      const els = wrapped.elements
+      const title = words(wrapped.title)
+      const placed = els.filter(e => e && typeof e === 'object' && Number.isFinite(Number((e as { y?: unknown }).y))) as { x?: unknown; y?: unknown }[]
+      const top = placed.length ? Math.min(...placed.map(e => Number(e.y))) : 0
+      const left = placed.length ? Math.min(...placed.map(e => Number(e.x) || 0)) : 0
+      input = title ? [{ type: 'text', id: 'title', text: title, size: 'title', x: left, y: top - 90 }, ...els] : els
+    }
     const list: El[] = (Array.isArray(input) ? input : Object.entries(input as Record<string, unknown>).map(([id, e]) => ({ id, ...(e as object) })))
       .map((e, i) => {
         const raw = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>
@@ -1685,6 +1707,9 @@ export function BoardAgent() {
     if (nearNode) {
       const b = boxOf(nearNode as CardNode)
       want = { x: b.x + b.w + 144, y: b.y }
+    } else if (lastDiagram.current && Date.now() - lastDiagram.current.at < 5 * 60_000 && (Date.now() - lastDiagram.current.at < 10_000 || nodes.some(n => n.id === lastDiagram.current?.card))) {
+      const l = lastDiagram.current
+      want = { x: l.x, y: l.y + l.h + 120 }
     } else {
       const c = rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
       want = { x: c.x - W / 2, y: c.y - H / 2 }
@@ -1724,8 +1749,9 @@ export function BoardAgent() {
         ...(align ? { align } : {}),
         ...(SIZE_OF[words(e.size)] && words(e.size) !== 'body' ? { size: SIZE_OF[words(e.size)] } : {}),
       }
-      cards.push({ id, type: 'shape', ref: id, ...at, sized: true, shape, madeBy: 'Claude', agents: 'shared' } as BoardCard)
+      cards.push({ id, type: 'shape', ref: id, ...at, sized: true, shape, madeBy: 'Claude', agents: 'shared', diagram: `diagram-${stamp}` } as BoardCard)
     }
+    if (cards.length) lastDiagram.current = { x: spot.x, y: spot.y + 40, w: W, h: H, card: cards[cards.length - 1].id, at: Date.now() }
     const SIDE = new Set(['top', 'right', 'bottom', 'left'])
     const links: BoardLink[] = []
     for (const e of list) {
@@ -1803,6 +1829,7 @@ export function BoardAgent() {
       ...(overlaps.length ? { overlaps } : {}),
       ...(crosses.length ? { crosses, fixCrosses: 'Move a shape out of the way, or join different sides (fromSide, toSide).' } : {}),
       ...(skipped.length ? { skipped } : {}),
+      ...(cutOff.length || overlaps.length || crosses.length ? { easier: 'If it is a flow, a cycle, a tree, columns or lanes, remove its cards (in one board_act) and give drawLayout the structure instead: it sizes and places every block, nothing overlapping.' } : {}),
     }
   }
   const drawingId = (ref: string) => {

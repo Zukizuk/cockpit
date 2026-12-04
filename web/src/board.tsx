@@ -67,7 +67,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -85,7 +85,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -113,6 +113,7 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
   ...(n.type === 'section' && n.data.title ? { title: n.data.title } : {}),
   ...(n.data.inside ? { inside: n.data.inside } : {}),
+  ...(n.data.diagram ? { diagram: n.data.diagram } : {}),
   ...(n.data.shape ? { shape: n.data.shape } : {}),
 })
 
@@ -1963,6 +1964,23 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const toggleFocus = useCallback((id?: string | string[]) => (focusSaved.current ? exitFocus() : enterFocus(id)), [exitFocus, enterFocus])
   toggleFocusRef.current = toggleFocus
 
+  // the box round some cards
+  const boundsOf = (ns: CardNode[]) => {
+    const bs = ns.map(n => ({ x: n.position.x, y: n.position.y, ...sizeOf(n) }))
+    const x = Math.min(...bs.map(b => b.x))
+    const y = Math.min(...bs.map(b => b.y))
+    return { x, y, w: Math.max(...bs.map(b => b.x + b.w)) - x, h: Math.max(...bs.map(b => b.y + b.h)) - y }
+  }
+  // cards as the pieces Tidy packs: one each, but the blocks of a diagram drawn at once together
+  const piecesOf = (ns: CardNode[]) => {
+    const groups = new Map<string, CardNode[]>()
+    for (const n of ns) {
+      const key = n.data.diagram ? `d:${n.data.diagram}` : n.id
+      groups.set(key, [...(groups.get(key) || []), n])
+    }
+    return [...groups.values()].map(members => ({ members, box: { ...boundsOf(members), id: members[0].id } }))
+  }
+
   // Tidy, the way design tools do it (Figma's Tidy up): nothing is resized and nothing zooms. Cards are packed from
   // the top-left of the screen as it is now, in the order they're read on the board, each at the highest spot it
   // fits; locked cards stay put and the rest flow around them. Undo puts everything back.
@@ -1977,12 +1995,19 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (!free.length) return toast(nodes.length ? 'Every card is locked in place' : 'Nothing on the board yet')
     remember()
     const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+    // a diagram drawn at once moves as one piece, its blocks keeping their places
+    const pieces = piecesOf(free)
     const { zoom } = rf.getViewport()
     const margin = 28
     const topLeft = rf.screenToFlowPosition({ x: margin, y: margin })
-    const spots = pack(free.map(box), nodes.filter(kept).map(box), { x: topLeft.x, y: topLeft.y, w: (innerWidth - margin * 2) / zoom }, prefsRef.current.tidyGap)
+    const spots = pack(pieces.map(p => p.box), nodes.filter(kept).map(box), { x: topLeft.x, y: topLeft.y, w: (innerWidth - margin * 2) / zoom }, prefsRef.current.tidyGap)
+    const moveBy = new Map<string, { dx: number; dy: number }>()
+    for (const p of pieces) {
+      const to = spots.get(p.box.id)
+      if (to) for (const m of p.members) moveBy.set(m.id, { dx: to.x - p.box.x, dy: to.y - p.box.y })
+    }
     glide()
-    rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
+    rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
     persist()
     toast('Tidied', { label: 'Undo', run: undoThis() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1999,14 +2024,24 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (!nodes.length) return toast('Nothing on the board yet')
     // the pieces: each outermost section with all it holds, and each card in no section
     const pieces: { id: string; members: CardNode[] }[] = []
+    const drawn = new Map<string, { id: string; members: CardNode[] }>()
     for (const n of nodes) {
       if (sectionOf(n, nodes)) continue
+      // (a diagram drawn at once is one piece)
+      const d = !isSection(n) && n.data.diagram
+      if (d && drawn.has(d)) {
+        drawn.get(d)!.members.push(n)
+        continue
+      }
       const members = isSection(n) ? [n, ...contentsOf(n, nodes), ...heldBy(n.id, all)] : [n]
-      pieces.push({ id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] })
+      const piece = { id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] }
+      if (d) drawn.set(d, piece)
+      pieces.push(piece)
     }
+    // (a section's box is its own, what it holds lies inside it; a diagram's is round all its blocks)
     const box = (p: { id: string; members: CardNode[] }) => {
       const head = p.members[0]
-      return { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) }
+      return isSection(head) ? { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) } : { ...boundsOf(p.members), id: p.id }
     }
     const fixed = pieces.filter(p => p.members.some(m => m.data.locked))
     const free = pieces.filter(p => !fixed.includes(p))
@@ -2022,8 +2057,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     for (const p of free) {
       const to = spots.get(p.id)
       if (!to) continue
-      const dx = to.x - p.members[0].position.x
-      const dy = to.y - p.members[0].position.y
+      const dx = to.x - box(p).x
+      const dy = to.y - box(p).y
       if (dx || dy) for (const m of p.members) moveBy.set(m.id, { dx, dy })
     }
     if (!moveBy.size) {

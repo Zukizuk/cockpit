@@ -84,15 +84,16 @@ function inline(text: string): ReactNode[] {
 
 /** A shape's words: lines, with "- " and "1. " lines as lists. */
 export function ShapeWords({ text }: { text: string }) {
-  const blocks: { list?: 'ul' | 'ol'; lines: string[] }[] = []
+  const blocks: { list?: 'ul' | 'ol'; lines: string[]; start?: number }[] = []
   for (const line of text.split('\n')) {
     const bullet = /^\s*[-*•]\s+(.*)$/.exec(line)
-    const num = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+    const num = /^\s*(\d+)[.)]\s+(.*)$/.exec(line)
     const list = bullet ? 'ul' : num ? 'ol' : undefined
-    const words = bullet ? bullet[1] : num ? num[1] : line
+    const words = bullet ? bullet[1] : num ? num[2] : line
     const last = blocks[blocks.length - 1]
     if (list && last?.list === list) last.lines.push(words)
-    else blocks.push({ list, lines: [words] })
+    // (a list keeps the number it starts with: a block saying "2. Triage" reads 2, not 1)
+    else blocks.push({ list, lines: [words], ...(num ? { start: Number(num[1]) } : {}) })
   }
   return (
     <>
@@ -100,7 +101,7 @@ export function ShapeWords({ text }: { text: string }) {
         b.list === 'ul' ? (
           <ul key={i}>{b.lines.map((l, j) => <li key={j}>{inline(l)}</li>)}</ul>
         ) : b.list === 'ol' ? (
-          <ol key={i}>{b.lines.map((l, j) => <li key={j}>{inline(l)}</li>)}</ol>
+          <ol key={i} start={b.start}>{b.lines.map((l, j) => <li key={j}>{inline(l)}</li>)}</ol>
         ) : (
           <Fragment key={i}>{b.lines.map((l, j) => (l.trim() ? <p key={j}>{inline(l)}</p> : <p key={j} className="shape-gap" />))}</Fragment>
         ),

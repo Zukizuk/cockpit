@@ -579,6 +579,8 @@ export interface BoardCard {
   shelf?: Shelf
   /** Held by a section that's folded or tucked away (its id): hidden where it was until the section opens again. */
   inside?: string
+  /** One of the cards of a diagram drawn at once (its id): Tidy and Bring together move them as one piece. */
+  diagram?: string
   /** Its contents hidden (blurred), as when sharing the screen. */
   veiled?: boolean
   /** Shared with agents, or private (agents never see it); left out: as its space and Settings say. */
