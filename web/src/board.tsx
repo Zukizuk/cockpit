@@ -787,6 +787,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const { cards, links, drawings } = layoutRef.current()
     return { cards, viewport, spaces: spacesNow, space: spaceRef.current, links, drawings }
   }, [rf])
+  // (what saving is doing, for a test that finds a change missing after a reload: window.__cockpitSave())
+  const saveLog = useRef({ startedAt: 0, okAt: 0, sent: 0, ok: 0, error: '' })
+  useEffect(() => {
+    ;(window as unknown as { __cockpitSave?: () => unknown }).__cockpitSave = () => ({
+      ...saveLog.current,
+      saving: saving.current,
+      waiting: saveAgain.current || !!saveTimer.current,
+      rev: savedRev.current,
+      visible: document.visibilityState,
+    })
+  }, [])
   const save = useCallback(async () => {
     if (saving.current) {
       saveAgain.current = true
@@ -794,13 +805,24 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     }
     saving.current = true
     const body = bodyNow()
+    saveLog.current.startedAt = Date.now()
+    saveLog.current.sent++
     try {
-      const r = await put<{ rev: number }>('/api/board', { ...body, baseRev: savedRev.current })
+      // A save that hears nothing back for 15 s is given up and tried again: one stuck request must never stop every
+      // save after it (the page would look fine and lose what changed at its next reload)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const r = await Promise.race([
+        put<{ rev: number }>('/api/board', { ...body, baseRev: savedRev.current }),
+        new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('The save got no answer')), 15_000))),
+      ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
       savedBoard.current = body
+      saveLog.current.okAt = Date.now()
+      saveLog.current.ok++
       if (saveFailed.current) toast('The board is saved again')
       saveFailed.current = false
     } catch (e) {
+      saveLog.current.error = e instanceof Error ? e.message : String(e)
       const theirs = e instanceof ApiError && e.status === 409 ? (e.data?.board as Board | undefined) : undefined
       if (theirs) {
         // (what's on the board now, including anything changed while that save was out)
@@ -836,12 +858,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       void saveRef.current()
     }, 600)
   }, [])
-  // the page going (closed, or reloaded for an update) with a change still waiting: sent as it goes
+  // the page going (closed, or reloaded for an update) with a change still waiting: sent as it goes. That includes a
+  // change made while a save was out (it waits for that one to come back): the page won't be there when it does
   useEffect(() => {
     const flush = () => {
-      if (!saveTimer.current) return
-      clearTimeout(saveTimer.current)
+      if (!saveTimer.current && !saveAgain.current) return
+      if (saveTimer.current) clearTimeout(saveTimer.current)
       saveTimer.current = null
+      saveAgain.current = false
       const text = JSON.stringify({ ...bodyNow(), baseRev: savedRev.current })
       try {
         // (keepalive carries it past the page's end, up to 64 KB)

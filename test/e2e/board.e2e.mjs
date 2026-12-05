@@ -1254,9 +1254,12 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
     saves.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${req.method()} ${res.status()} cards:${n}${res.status() >= 300 ? ' ' + (await res.text().catch(() => '')).slice(0, 80) : ''}`)
   }
   const onFail = req => req.url().includes('/api/board') && saves.push(`failed ${req.method()} ${req.failure()?.errorText}`)
+  // (sent, as well as answered: a save sent and never answered looks different from one never sent)
+  const onSend = req => new URL(req.url()).pathname === '/api/board' && req.method() !== 'GET' && saves.push(`${((Date.now() - t0) / 1000).toFixed(1)}s sent ${req.method()}`)
   const onConsole = m => m.type() === 'error' && saves.push('console: ' + m.text().slice(0, 120))
   const t0 = Date.now()
   page.on('response', onSave)
+  page.on('request', onSend)
   page.on('requestfailed', onFail)
   page.on('console', onConsole)
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Trip splitter', html] }] })
@@ -1323,6 +1326,8 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   }
   const shownCards = () => page.evaluate(() => JSON.stringify({ nodes: document.querySelectorAll('.react-flow__node').length, items: document.querySelectorAll('.react-flow__node-item').length, space: document.querySelector('.space-switch, [class*=space]')?.textContent?.slice(0, 40), toasts: [...document.querySelectorAll('[class*=toast]')].map(t => t.textContent.slice(0, 80)) }))
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  // (what saving was doing as the page went: a save out and unanswered, a change waiting, the last one that came back)
+  saves.push(`before reload: ${await page.evaluate(() => JSON.stringify(window.__cockpitSave?.() ?? null)).catch(e => e.message)}`)
   saves.push('reload')
   await page.reload()
   const cardAgain = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
@@ -1331,7 +1336,7 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
     await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
     `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)}; saved: ${await savedCard()}; on the page: ${await shownCards()}; saves: ${saves.slice(-25).join(' | ')})`,
   )
-  page.off('response', onSave).off('requestfailed', onFail).off('console', onConsole)
+  page.off('response', onSave).off('request', onSend).off('requestfailed', onFail).off('console', onConsole)
   assert.equal(await again.locator('#people').inputValue(), '4')
   assert.equal(await again.locator('#paid').isChecked(), true)
   assert.equal(await again.locator('#each').innerText(), '75.00', 'and the page worked it out again')
@@ -1343,6 +1348,33 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   const typed = read.output?.steps?.[0]?.result?.typed
   assert.equal(typed?.fields?.['#people'], '4', `Claude reads what's typed: ${JSON.stringify(read).slice(0, 300)}`)
   assert.deepEqual(typed?.data?.items, ['Item 1', 'Item 2'])
+})
+
+test('a board save that never gets an answer is given up and tried again: what changed still reaches the server', async () => {
+  await clearSelection()
+  // the next save hangs (sent, never answered), as a stuck connection would
+  let stuck = null
+  await page.route('**/api/board', route => {
+    if (route.request().method() === 'PUT' && !stuck) return void (stuck = route)
+    return route.continue()
+  })
+  // (the 15 s it waits for an answer is cut to a second here)
+  await page.evaluate(() => {
+    const real = (window.__realSetTimeout = window.setTimeout)
+    window.setTimeout = (f, ms, ...a) => real(f, ms === 15_000 ? 1000 : ms, ...a)
+  })
+  const notes = async () => (await api('/api/board')).cards.filter(c => c.type === 'note').length
+  const before = await notes()
+  try {
+    await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['After a stuck save'] }] })
+    const saved = async () => (await notes()) === before + 1
+    assert.ok(await until(async () => !!stuck, 5000), 'the save went out and hangs')
+    assert.ok(await until(saved, 12000), `saved all the same: ${await page.evaluate(() => JSON.stringify(window.__cockpitSave?.()))}`)
+  } finally {
+    await page.evaluate(() => (window.setTimeout = window.__realSetTimeout))
+    await page.unroute('**/api/board')
+    await stuck?.abort().catch(() => {})
+  }
 })
 
 test("a page's Send: each answer read back with its question (on a page its script drew too), and it goes to the chat that made it", async () => {
@@ -3142,8 +3174,9 @@ test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back
   const beforeMapClick = await vp()
   // (laid out a moment after the map opens on a slow machine)
   await label.waitFor({ state: 'visible' })
-  assert.ok(await until(async () => !!(await label.boundingBox())), 'the label has a place on the map')
-  const lb = await label.boundingBox()
+  // (the place it was found at: asked again, a re-draw of the map in between can leave it with none for a moment)
+  let lb = null
+  assert.ok(await until(async () => !!(lb = await label.boundingBox())), 'the label has a place on the map')
   await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2)
   assert.ok(await until(async () => (await vp()) !== beforeMapClick), 'a click on it on the map went there')
   await page.waitForTimeout(450)
