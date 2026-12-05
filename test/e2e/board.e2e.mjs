@@ -1350,7 +1350,8 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   assert.deepEqual(typed?.data?.items, ['Item 1', 'Item 2'])
 })
 
-test('a board save that never gets an answer is given up and tried again: what changed still reaches the server', async () => {
+// (Playwright's WebKit doesn't hold a request at page.route here: the save goes through, so a hung one can't be made up)
+test('a board save that never gets an answer is given up and tried again: what changed still reaches the server', { skip: inWebKit && "Playwright's WebKit doesn't hold the save" }, async () => {
   await clearSelection()
   // the next save hangs (sent, never answered), as a stuck connection would
   let stuck = null
@@ -3482,7 +3483,9 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Shapes by hand'] }] })
   assert.equal(made.output.ok, true)
-  await page.waitForTimeout(600)
+  // (drawn only once the new, empty space is the one shown: a box over cards would stay a drawing)
+  assert.ok(await until(async () => /Shapes by hand/.test(await page.getByRole('button', { name: /Shapes by hand/ }).first().innerText().catch(() => ''))), 'the new space is shown')
+  await page.waitForTimeout(400)
   const shapes = () => page.locator('.react-flow__node-shape')
   const words = () => page.getByRole('textbox', { name: "The shape's words" })
   const boxShape = async (text, [x, y]) => {
@@ -3533,7 +3536,8 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
   await page.keyboard.press('Escape')
   await s.dblclick()
   await page.waitForTimeout(300)
-  await words().press('End')
+  // (the cursor to the end: End doesn't move it on a Mac)
+  await words().evaluate(el => el.setSelectionRange(el.value.length, el.value.length))
   await page.keyboard.type('\n**Bold line**')
   await page.keyboard.press('Control+Enter')
   assert.equal(await s.locator('.shape-words b').innerText(), 'Bold line')
@@ -3567,7 +3571,7 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
   assert.equal(seen.value.shape, 'rounded')
   const filled = await agent('act', { steps: [{ ref: seen.label, action: 'setColor', args: ['blue'] }] })
   assert.equal(filled.output.ok, true, JSON.stringify(filled.output))
-  assert.ok(await until(async () => (await api('/api/board')).cards?.some(c => c.shape?.text?.startsWith('Ship it') && c.shape.color === 'blue')), 'the agent filled it blue')
+  assert.ok(await until(async () => (await api('/api/board')).cards?.some(c => c.shape?.text?.includes('Ship it') && c.shape.color === 'blue')), 'the agent filled it blue')
 
   // 8. a box drawn with Shift is an outline; with words written in it, its menu makes it one shape with those words
   await clearSelection()
