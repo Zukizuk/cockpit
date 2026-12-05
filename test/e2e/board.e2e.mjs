@@ -1778,12 +1778,14 @@ test('drawing: a pen stroke and a box on the board, the eraser, Undo, Esc gives 
   await page.mouse.move(950, 240, { steps: 10 })
   await page.mouse.move(1000, 200, { steps: 10 })
   await page.mouse.up()
-  // the box: drag from one corner to the other
+  // the box with Shift: an outline only (without it, on empty board, it's a shape to type in)
   await tool('Box')
+  await page.keyboard.down('Shift')
   await page.mouse.move(900, 300)
   await page.mouse.down()
   await page.mouse.move(1100, 380, { steps: 8 })
   await page.mouse.up()
+  await page.keyboard.up('Shift')
   const two = await count(2)
   assert.ok(two, `two drawings saved, got ${(await saved()).length}`)
   const pen = two.find(d => d.kind === 'pen')
@@ -2051,6 +2053,12 @@ const pen = async (...pts) => {
   for (const p of pts.slice(1)) await page.mouse.move(p[0], p[1], { steps: 8 })
   await page.mouse.up()
 }
+/** A box drawn with Shift held: an outline only, not a shape card. */
+const outlineBox = async (from, to) => {
+  await page.keyboard.down('Shift')
+  await pen(from, to)
+  await page.keyboard.up('Shift')
+}
 const undo = async () => {
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
   await page.keyboard.press('Control+z')
@@ -2070,7 +2078,7 @@ test('drawings: a click picks one with a dashed outline, Delete takes it off, a 
   await drawMode()
   await pen([400, 200], [500, 260], [600, 200])
   await page.getByRole('button', { name: 'Box', exact: true }).click()
-  await pen([400, 350], [600, 430])
+  await outlineBox([400, 350], [600, 430])
   assert.ok(await sketchCount(2), 'a stroke and a box')
   await page.keyboard.press('Escape')
   await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
@@ -2412,7 +2420,7 @@ test('Show everything (0) takes in the drawings too: in a space with no cards, t
   await drawMode()
   await pen([200, 150], [300, 200], [380, 160])
   await page.getByRole('button', { name: 'Box', exact: true }).click()
-  await pen([220, 260], [360, 330])
+  await outlineBox([220, 260], [360, 330])
   await page.keyboard.press('Escape')
   await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
   // the new space is saved a moment after the last change, so it's looked up each time
@@ -3466,4 +3474,158 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   // a card that is wrong is refused with why
   const bad = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'x', a: 'y', choices: ['p', 'q'] }]] }] })
   assert.match(JSON.stringify(bad), /must include the answer/)
+})
+
+// A box with words (the evaluation of 5 Dec 2026, docs/shapes-evaluation.md): the six tasks done in every whiteboard
+// tool, by hand. The Box tool makes the same shape card an agent makes; a drawn box with words written in it becomes one
+test('a box with words: the Box tool makes a shape to type in, centred, filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Shapes by hand'] }] })
+  assert.equal(made.output.ok, true)
+  await page.waitForTimeout(600)
+  const shapes = () => page.locator('.react-flow__node-shape')
+  const words = () => page.getByRole('textbox', { name: "The shape's words" })
+  const boxShape = async (text, [x, y]) => {
+    await drawMode()
+    await page.getByRole('button', { name: 'Box', exact: true }).click()
+    await pen([x - 100, y - 50], [x + 100, y + 50])
+    await words().waitFor()
+    await page.keyboard.type(text)
+    await page.keyboard.press('Control+Enter')
+    await words().waitFor({ state: 'detached' })
+    return shapes().filter({ hasText: text }).first()
+  }
+
+  // 1. a box that says X: the Box tool on empty board, ready to type; saved as a shape card, made by the user
+  const s = await boxShape('Ship it', [450, 300])
+  assert.equal(await page.getByTestId('draw-sheet').count(), 0, 'draw mode ends so the words can be typed')
+  const saved = await until(async () => (await api('/api/board')).cards?.find(c => c.type === 'shape' && c.shape?.text === 'Ship it'))
+  assert.ok(saved, 'a shape card with its words')
+  assert.equal(saved.madeBy, undefined, 'made by the user')
+  const b1 = await api('/api/board')
+  const here = b1.spaces.find(x => x.name === 'Shapes by hand')?.id
+  assert.ok(here && !(b1.drawings || []).some(d => d.space === here), 'no drawing left behind')
+
+  // 2. centred both ways without doing anything
+  const box = await s.boundingBox()
+  const line = await s.locator('.shape-words p').first().evaluate(el => {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    const b = r.getBoundingClientRect()
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+  })
+  assert.ok(Math.abs(line.x - (box.x + box.width / 2)) < 6 && Math.abs(line.y - (box.y + box.height / 2)) < 6, 'in the middle')
+
+  // 3. fill it green: right-click, Green
+  await s.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Green' }).click()
+  const green = await page.evaluate(() => {
+    const d = document.createElement('div')
+    d.style.color = 'var(--shape-green)'
+    document.body.append(d)
+    const c = getComputedStyle(d).color
+    d.remove()
+    return c
+  })
+  assert.equal(await s.locator('.shape-outline path').evaluate(el => getComputedStyle(el).fill), green)
+
+  // 4. a bold line (a double-click opens the words and they stay open: the card taking the focus doesn't close them)
+  await page.keyboard.press('Escape')
+  await s.dblclick()
+  await page.waitForTimeout(300)
+  await words().press('End')
+  await page.keyboard.type('\n**Bold line**')
+  await page.keyboard.press('Control+Enter')
+  assert.equal(await s.locator('.shape-words b').innerText(), 'Bold line')
+
+  // 5. joined to another box: drag from its side dot
+  const other = await boxShape('Another box with a good many more words in it than fit', [900, 300])
+  await s.hover()
+  const dot = await s.locator('.link-handle.link-right').boundingBox()
+  const o = await other.boundingBox()
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2, { steps: 10 })
+  await page.mouse.up()
+  assert.ok(await until(async () => (await page.locator('.react-flow__edge').count()) >= 1), 'an arrow joins them')
+
+  // 6. made narrower: the words wrap and the shape grows to hold them, nothing cut off
+  await other.click()
+  const corner = await page.locator('.react-flow__node-shape.selected .rz-handle.bottom.right').boundingBox()
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(corner.x - 110, corner.y - 40, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  const cut = await other.locator('.shape-words').evaluate(el => el.scrollHeight - el.clientHeight)
+  assert.ok(cut <= 1, `the words fit (${cut}px past the bottom)`)
+
+  // 7. the agent sees it with its words (selected) and can fill it
+  await s.click()
+  const seen = (await agent('snapshot')).output.find(c => c.component === 'card' && /Ship it/.test(c.label))
+  assert.ok(seen, 'in the snapshot by its words')
+  assert.equal(seen.value.shape, 'rounded')
+  const filled = await agent('act', { steps: [{ ref: seen.label, action: 'setColor', args: ['blue'] }] })
+  assert.equal(filled.output.ok, true, JSON.stringify(filled.output))
+  assert.ok(await until(async () => (await api('/api/board')).cards?.some(c => c.shape?.text?.startsWith('Ship it') && c.shape.color === 'blue')), 'the agent filled it blue')
+
+  // 8. a box drawn with Shift is an outline; with words written in it, its menu makes it one shape with those words
+  await clearSelection()
+  await drawMode()
+  await page.getByRole('button', { name: 'Box', exact: true }).click()
+  await outlineBox([400, 560], [700, 720])
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
+  await page.mouse.click(430, 600)
+  const written = page.getByRole('textbox', { name: 'Text on the board' })
+  // (typed once the box has the cursor, as in the text test)
+  await until(async () => await written.evaluate(el => el === document.activeElement).catch(() => false))
+  await page.waitForTimeout(150)
+  await page.keyboard.type('Drawn words')
+  await page.keyboard.press('Escape')
+  await page.getByRole('toolbar', { name: 'Draw' }).getByRole('button', { name: 'Done' }).click()
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+  assert.ok(await until(async () => (await api('/api/board')).drawings?.some(d => d.text === 'Drawn words')), 'an outline and a text')
+  await page.mouse.click(400, 640, { button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make it a shape' }).click()
+  assert.ok(await until(async () => (await shapes().filter({ hasText: 'Drawn words' }).count()) === 1), 'one shape with the words')
+  assert.ok(await until(async () => !(await api('/api/board')).drawings?.some(d => d.text === 'Drawn words')), 'the drawings went into it')
+  await undo()
+  assert.ok(await until(async () => (await shapes().filter({ hasText: 'Drawn words' }).count()) === 0), 'one Undo brings the drawings back')
+  await page.keyboard.press('Escape')
+})
+
+test('the words on a shape read on every fill, in the dark theme and the light (4.5:1 or more)', async () => {
+  const fills = ['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple']
+  for (const theme of ['dark', 'light']) {
+    const ratios = await page.evaluate(
+      ({ theme, fills }) => {
+        const was = document.documentElement.dataset.theme
+        document.documentElement.dataset.theme = theme
+        const rgb = css => {
+          const d = document.createElement('div')
+          d.style.color = css
+          document.body.append(d)
+          const m = getComputedStyle(d).color.match(/[\d.]+/g).map(Number)
+          d.remove()
+          return m
+        }
+        const probe = document.createElement('div')
+        probe.className = 'shape'
+        document.body.append(probe)
+        const ink = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+        probe.remove()
+        const lum = c => c.slice(0, 3).map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0)
+        const ratio = (a, b) => {
+          const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
+          return (x + 0.05) / (y + 0.05)
+        }
+        const out = Object.fromEntries(fills.map(f => [f, Math.round(ratio(ink, rgb(`var(--shape-${f})`)) * 10) / 10]))
+        if (was) document.documentElement.dataset.theme = was
+        else delete document.documentElement.dataset.theme
+        return out
+      },
+      { theme, fills },
+    )
+    for (const [f, r] of Object.entries(ratios)) assert.ok(r >= 4.5, `${theme}: words on ${f} are ${r}:1`)
+  }
 })

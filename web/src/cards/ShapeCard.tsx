@@ -2,8 +2,8 @@
 // kinds (rounded box, diamond, database, cloud…) in a soft fill. It is a card like any other: it sits alone or in a
 // section, arrows join it, Tidy and Undo know it, and agents read and draw it (Board's drawDiagram takes the Claude
 // whiteboard's format). Double-click to type in it; right-click for its fill, kind and alignment; drag a corner to size it.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { SHAPE_COLORS, SHAPE_KINDS, type ShapeData, type ShapeKind } from '../api'
 import { useBoardActions, type CardNode } from '../board'
@@ -141,6 +141,19 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
   const words = kind === 'text'
   const locked = !!data.locked
   const fill = shape.hollow ? 'none' : `var(--shape-${shape.color ?? 'white'})`
+  // words are never cut off: a shape too short for its words grows to fit them (and can't be made shorter than them)
+  const rf = useReactFlow()
+  const wordsBox = useRef<HTMLDivElement>(null)
+  const resizing = useRef(false)
+  const [settled, setSettled] = useState(0)
+  useLayoutEffect(() => {
+    const el = wordsBox.current
+    if (words || editing || !el || resizing.current) return
+    const need = Math.ceil(el.scrollHeight) + 8
+    if (need <= h + 1) return
+    rf.setNodes(ns => (ns.some(n => n.id === id && (n.height ?? 0) < need) ? ns.map(n => (n.id === id ? { ...n, height: need } : n)) : ns))
+    board.persist()
+  }, [words, editing, shape.text, shape.size, w, h, settled]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -148,7 +161,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
       {SIDES.map(([side, pos]) => (
         <Handle key={side} id={side} type="source" position={pos} className={`link-handle link-${side}`} title="Drag to another card for an arrow" />
       ))}
-      {!locked && <NodeResizer minWidth={24} minHeight={20} isVisible={!!selected && !editing} lineClassName="rz-line" handleClassName="rz-handle" onResizeStart={() => board.remember()} onResizeEnd={() => board.persist()} />}
+      {!locked && <NodeResizer minWidth={24} minHeight={20} isVisible={!!selected && !editing} lineClassName="rz-line" handleClassName="rz-handle" onResizeStart={() => ((resizing.current = true), board.remember())} onResizeEnd={() => ((resizing.current = false), board.persist(), setSettled(t => t + 1))} />}
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
@@ -168,7 +181,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
                 <path d={`M${w / 2 - Math.min(h, w) * 0.28},${Math.min(h, w) * 0.62} Q${w / 2},${Math.min(h, w) * 0.28} ${w / 2 + Math.min(h, w) * 0.28},${Math.min(h, w) * 0.62} Z`} style={{ fill }} />
               </svg>
             )}
-            <div className={cn('shape-words', `shape-pad-${kind}`)}>
+            <div ref={wordsBox} className={cn('shape-words', `shape-pad-${kind}`)}>
               {editing ? (
                 <textarea
                   ref={box}
@@ -177,7 +190,12 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
                   aria-label="The shape's words"
                   placeholder="Type here. **Bold**, - bullets"
                   onChange={e => setDraft(e.target.value)}
-                  onBlur={() => done(true)}
+                  onBlur={e => {
+                    // (React Flow focuses the card itself just after a double-click picks it: that isn't leaving the words)
+                    const to = e.relatedTarget as HTMLElement | null
+                    if (to && to.contains(e.currentTarget)) return void e.currentTarget.focus()
+                    done(true)
+                  }}
                   onKeyDown={e => {
                     e.stopPropagation()
                     if (e.key === 'Escape') done(false)

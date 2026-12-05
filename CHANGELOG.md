@@ -2,6 +2,18 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Make a shape yourself: in Draw (B), the Box tool now makes a shape you type in, the same kind Claude makes. Fill it (right-click, pick a colour), make words **bold**, drag an arrow from its side to another card. A box drawn over or round cards still marks them (and offers a section); hold Shift for just an outline.
+- A box you drew earlier with words written in it becomes one shape: right-click its edge, Make it a shape. The words go inside, centred.
+
+**Improved**
+- A shape's words are never cut off: when they need more room, the shape grows to hold them, and it can't be made shorter than they are.
+
+**Fixed**
+- Double-clicking a shape to change its words no longer closes the box again straight away.
+
 ## 5 December 2026 (version 0.2.57)
 
 **New**

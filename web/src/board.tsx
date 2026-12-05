@@ -471,6 +471,9 @@ interface Ctx {
   setShape: (id: string, change: Partial<ShapeData>) => void
   /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown, as one Undo. */
   addDiagram: (cards: BoardCard[], links: BoardLink[]) => void
+  /** A shape card made by hand, at a box on the board (or 200×100 round a spot), the same object an
+   * agent makes. Opens ready to type when it has no words. `erase`: drawings it replaces, in the same Undo. */
+  addShape: (box?: { x: number; y: number; w: number; h: number } | { at: { x: number; y: number } }, shape?: Partial<ShapeData>, erase?: string[]) => string
   /** Changes an arrow: its label, dashes, heads, or which way it points (reverse). */
   setLink: (id: string, change: Partial<LinkData> | 'reverse') => void
   removeLink: (id: string) => void
@@ -1728,6 +1731,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     },
     [rf, remember, persist],
   )
+  const addShape = useCallback(
+    (where?: { x: number; y: number; w: number; h: number } | { at: { x: number; y: number } }, shape: Partial<ShapeData> = {}, erase: string[] = []) => {
+      track('board.shape')
+      remember()
+      const spot = !where ? { at: rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 }) } : where
+      const box = 'at' in spot ? { x: spot.at.x - 100, y: spot.at.y - 50, w: 200, h: 100 } : spot
+      const id = `shape-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
+      const data: CardData = { ref: id, born: Date.now(), sized: true, shape: { kind: 'rounded', text: '', ...shape }, ...here }
+      rf.setNodes(ns => [
+        ...ns.map(n => (n.selected ? { ...n, selected: false } : n)),
+        { id, type: 'shape', position: { x: Math.round(box.x), y: Math.round(box.y) }, width: Math.max(24, Math.round(box.w)), height: Math.max(20, Math.round(box.h)), selected: true, dragHandle: '.card-drag', data },
+      ])
+      if (erase.length) setDrawings(drawingsRef.current.filter(d => !erase.includes(d.id)))
+      persist()
+      return id
+    },
+    [rf, remember, persist, setDrawings],
+  )
   const setLink = useCallback(
     (id: string, change: Partial<LinkData> | 'reverse') => {
       remember()
@@ -2516,7 +2538,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram,
+    addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

@@ -429,6 +429,14 @@ export function DrawTools() {
     const last = d.points[d.points.length - 1]
     if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= THIN) keep({ kind: 'pen', points: [...d.points, p] })
   }
+  // whether a box touches a card of this space (not a section: a shape can be drawn in one)
+  const overCards = (r: Rect) =>
+    rf.getNodes().some(n => {
+      if (n.hidden || n.type === 'section') return false
+      const w = n.measured?.width ?? n.width ?? 0
+      const h = n.measured?.height ?? n.height ?? 0
+      return n.position.x < r.x + r.w && n.position.x + w > r.x && n.position.y < r.y + r.h && n.position.y + h > r.y
+    })
   const up = (e: React.PointerEvent) => {
     const d = draftRef.current
     keep(null)
@@ -446,6 +454,14 @@ export function DrawTools() {
       end = d.to
     }
     if (!made) return
+    // a box on empty board is a shape card, ready to type: the same card an agent makes, one text in it, filled and
+    // joined by arrows. A box over or round cards stays a drawing (a mark on them; round them, it offers a section),
+    // and so does one drawn with Shift held (an outline only)
+    if (made.kind === 'box' && made.rect && !e.shiftKey && made.rect.w >= 24 && made.rect.h >= 20 && !overCards(made.rect)) {
+      board.setDrawing(false)
+      board.addShape(made.rect)
+      return
+    }
     const id = board.addDrawing(made)
     // a closed shape with cards in it: offer to make them a section
     const cards = board.cardsIn(made, zoom)
@@ -519,6 +535,7 @@ export function DrawTools() {
             <TooltipContent side="top" sideOffset={8}>
               {t.label}
               {t.id === 'text' && <span className="ml-2 opacity-60">T</span>}
+              {t.id === 'box' && <span className="ml-2 opacity-60">a shape to type in · Shift: outline only</span>}
             </TooltipContent>
           </Tooltip>
         ))}
@@ -534,4 +551,16 @@ export function DrawTools() {
       </div>
     </>
   )
+}
+
+/** A drawn box (from before the Box tool made shapes) becomes a shape card where it is, with the words of the texts written inside it (top to
+ * bottom), and those drawings go: one Undo. */
+export function toShape(board: { drawings: Drawing[]; space: string; addShape: (box: { x: number; y: number; w: number; h: number }, shape?: { text?: string }, erase?: string[]) => string }, id: string) {
+  const box = board.drawings.find(d => d.id === id)
+  if (!box?.rect) return
+  const r = box.rect
+  const inside = board.drawings
+    .filter(d => d.kind === 'text' && d.space === box.space && d.at && d.at.x >= r.x - 4 && d.at.x <= r.x + r.w && d.at.y >= r.y - 4 && d.at.y <= r.y + r.h)
+    .sort((a, b) => a.at!.y - b.at!.y || a.at!.x - b.at!.x)
+  return board.addShape(r, { text: inside.map(d => (d.text ?? '').trim()).filter(Boolean).join('\n\n') }, [id, ...inside.map(d => d.id)])
 }

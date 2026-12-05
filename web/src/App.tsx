@@ -4,7 +4,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { Shapes, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
@@ -37,7 +37,7 @@ import { TuckedTray } from './views/TuckedTray'
 import { PutAwayDialog, ShelfClock, ShelfCorner } from './views/Shelf'
 import { looksSecret } from './cards/SnippetsCard'
 import { AgentFrames, AgentPill } from './agent/presence'
-import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit } from './draw'
+import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit, toShape } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
@@ -1109,7 +1109,13 @@ function DrawingMenu() {
           <DropdownMenuItem key={c} aria-label={NAMES[c]} title={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} />
         ))}
       </div>
-      {(held.length > 0 || one?.kind === 'text') && <DropdownMenuSeparator />}
+      {(held.length > 0 || one?.kind === 'text' || (one?.kind === 'box' && !held.length)) && <DropdownMenuSeparator />}
+      {one?.kind === 'box' && !held.length && (
+        <DropdownMenuItem onSelect={() => toShape(board, one.id)}>
+          <Shapes strokeWidth={1.75} />
+          Make it a shape
+        </DropdownMenuItem>
+      )}
       {held.length > 0 && (
         <DropdownMenuItem onSelect={() => board.drawingToSection(one!.id)}>
           <SquareDashed strokeWidth={1.75} />
