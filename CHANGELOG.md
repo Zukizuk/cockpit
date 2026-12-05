@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 5 December 2026 (version 0.2.60)
+
+**Fixed**
+- A diagram Claude draws in layers stays whole: a table or note added after it no longer lands inside one of its layers, and Bring together moves the diagram as one piece instead of leaving its boxes behind.
+
 ## 5 December 2026 (version 0.2.59)
 
 **New**
