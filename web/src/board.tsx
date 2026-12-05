@@ -1237,8 +1237,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           })()
       // a new card goes where nothing else is: the nearest free spot to where it was meant to go, in rings
       // around it, so it never lands on top of a card already there
-      // (a section isn't in the way: a card can go in one)
-      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && !isSection(n)))
+      // (a section isn't in the way: a card can go in one; but not into a diagram's, where it would sit among the blocks)
+      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && (!isSection(n) || !!n.data.diagram)))
       const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
       const id = moving ? moving.id : `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       if (moving) {
@@ -2076,13 +2076,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const drawn = new Map<string, { id: string; members: CardNode[] }>()
     for (const n of nodes) {
       if (sectionOf(n, nodes)) continue
-      // (a diagram drawn at once is one piece)
-      const d = !isSection(n) && n.data.diagram
+      // (a diagram drawn at once is one piece, its sections and all)
+      const d = n.data.diagram
+      const members = isSection(n) ? [n, ...contentsOf(n, nodes), ...heldBy(n.id, all)] : [n]
       if (d && drawn.has(d)) {
-        drawn.get(d)!.members.push(n)
+        const piece = drawn.get(d)!
+        piece.members = [...new Map([...piece.members, ...members].map(m => [m.id, m])).values()]
         continue
       }
-      const members = isSection(n) ? [n, ...contentsOf(n, nodes), ...heldBy(n.id, all)] : [n]
       const piece = { id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] }
       if (d) drawn.set(d, piece)
       pieces.push(piece)
@@ -2090,7 +2091,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // (a section's box is its own, what it holds lies inside it; a diagram's is round all its blocks)
     const box = (p: { id: string; members: CardNode[] }) => {
       const head = p.members[0]
-      return isSection(head) ? { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) } : { ...boundsOf(p.members), id: p.id }
+      return isSection(head) && !head.data.diagram ? { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) } : { ...boundsOf(p.members), id: p.id }
     }
     const fixed = pieces.filter(p => p.members.some(m => m.data.locked))
     const free = pieces.filter(p => !fixed.includes(p))

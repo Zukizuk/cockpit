@@ -3882,3 +3882,57 @@ test('small things: cells pasted from Excel make a table, a block of cells shows
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test("a diagram in layers stays whole: a table or note made after it doesn't land in its layers, and Bring together moves it as one", async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Layers'] }] })
+  assert.equal(made.output.ok, true)
+  assert.ok(await until(async () => /Layers/.test(await page.locator('.space-switch').first().innerText().catch(() => ''))), 'the new space is shown')
+  const drawn = await agent('act', {
+    steps: [
+      {
+        ref: 'Board',
+        action: 'drawLayout',
+        args: [
+          {
+            kind: 'lanes',
+            title: 'Layered',
+            groups: [
+              { title: 'Top', items: [{ id: 'a', text: '**Alpha**' }, { id: 'b', text: '**Beta**' }] },
+              { title: 'Middle', items: [{ id: 'c', text: '**Gamma**' }, { id: 'd', text: '**Delta**' }, { id: 'e', text: '**Epsilon**' }] },
+              { title: 'Bottom', items: [{ id: 'f', text: '**Zeta**' }] },
+            ],
+            arrows: [{ from: 'a', to: 'c' }, { from: 'd', to: 'f' }],
+          },
+        ],
+      },
+    ],
+  })
+  assert.notEqual(drawn.output?.ok, false, JSON.stringify(drawn).slice(0, 300))
+  // its layers belong to it, as its blocks do (so it moves, and is kept clear of, as one)
+  assert.ok(await until(async () => {
+    const cards = (await api('/api/board')).cards.filter(c => c.space === 'layers')
+    const tags = new Set(cards.filter(c => c.type === 'section' || c.type === 'shape').map(c => c.diagram))
+    return cards.filter(c => c.type === 'section').length === 3 && tags.size === 1 && !tags.has(undefined)
+  }), 'the layers carry the diagram they belong to')
+  const after = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Layer list', [['Layer', 'Done'], ['Top', ''], ['Middle', '']]] }, { ref: 'Board', action: 'addSticky', args: ['Layer notes\n- one\n- two'] }] })
+  assert.notEqual(after.output?.ok, false, JSON.stringify(after).slice(0, 300))
+  assert.ok(!after.output?.layout?.stickingOut, `nothing sticks out of a layer: ${JSON.stringify(after.output?.layout)}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringTogether' }] })
+  await page.waitForTimeout(900)
+  let check
+  assert.ok(
+    await until(async () => {
+      const cards = (await api('/api/board')).cards.filter(c => c.space === 'layers')
+      const layers = cards.filter(c => c.type === 'section')
+      const inside = (s, c) => c.x >= s.x - 1 && c.y >= s.y - 1 && c.x + c.w <= s.x + s.w + 1 && c.y + c.h <= s.y + s.h + 1
+      const overlaps = (s, c) => c.x < s.x + s.w && c.x + c.w > s.x && c.y < s.y + s.h && c.y + c.h > s.y
+      const blocks = cards.filter(c => c.type === 'shape' && /Alpha|Beta|Gamma|Delta|Epsilon|Zeta/.test(c.shape?.text ?? ''))
+      const others = cards.filter(c => c.type === 'table' || c.type === 'note')
+      check = { layers: layers.length, blocks: blocks.map(b => [b.shape.text, layers.some(s => inside(s, b))]), others: others.map(o => [o.type, layers.some(s => overlaps(s, o))]) }
+      return layers.length === 3 && blocks.length === 6 && blocks.every(b => layers.some(s => inside(s, b))) && others.length === 2 && others.every(o => !layers.some(s => overlaps(s, o)))
+    }),
+    `every block still in its layer, the table and note outside them: ${JSON.stringify(check)}`,
+  )
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

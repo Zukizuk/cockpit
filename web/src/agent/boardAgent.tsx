@@ -1765,7 +1765,7 @@ export function BoardAgent() {
       if (t === 'container') {
         // (a section's title is plain: marks would show as typed)
         const title = String(e.text ?? '').split('\n')[0].replace(/\*\*|__|[*`]/g, '').trim().slice(0, 120)
-        cards.push({ id, type: 'section', ref: id, ...at, ...(title ? { title } : {}), madeBy: 'Claude', agents: 'shared' } as BoardCard)
+        cards.push({ id, type: 'section', ref: id, ...at, ...(title ? { title } : {}), madeBy: 'Claude', agents: 'shared', diagram: `diagram-${stamp}` } as BoardCard)
         continue
       }
       const kind = (t === 'text' ? 'text' : KINDS.has(words(e.kind)) ? words(e.kind) : 'rounded') as ShapeKind
