@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 5 December 2026 (version 0.2.61)
+
+**Fixed**
+- The orb works in the space you're in. Asked to clean up, its Claude could take cards from another space you weren't looking at; now it sees and changes only the space shown, and switches the board in plain sight when you ask for work in another space.
+- When an agent asks to remove or rewrite a card in a space you aren't looking at, the Allow says which space.
+- The orb's answer shows in full beside it, from its first words, instead of only its last few lines.
+- A table or note Claude places next to a card keeps clear of a layered diagram's sections.
+
 ## 5 December 2026 (version 0.2.60)
 
 **Fixed**
