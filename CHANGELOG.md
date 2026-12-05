@@ -2,6 +2,19 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 5 December 2026 (version 0.2.57)
+
+**New**
+- Every page Claude makes for you to fill in has a Send button. Press it when you're done and what you put in goes back to the very chat that made the page: a Cockpit chat starts its next step on it, a listening chat hears it at once, and any other gets it with its next look at the board (the page tells you how to let it know). Claude reads your answers with the questions they sit under.
+- Answers go together: while Claude still has questions open for you, your answers wait and go to it as one message when you answer the last, instead of waking it once per answer. Send now on the Questions card sends what you've answered so far.
+
+**Improved**
+- What you do on the board gets its reply on the board: a follow-up comes as a question on the Questions card or a comment on the card, not in the chat. Changes beyond the board (files, commands) are still asked in the chat.
+- Settings > Activity reads plainly: "Claude added rows to Cockpit roadmap" instead of "did: addRows on Cockpit roadmap", your answers and the questions they answer on their own lines, who got them, and a step that didn't go through in red with the reason.
+
+**Fixed**
+- The orb gets its colour back within seconds of signing Claude in again, instead of staying grey.
+
 ## 4 December 2026 (version 0.2.56)
 
 **New**
