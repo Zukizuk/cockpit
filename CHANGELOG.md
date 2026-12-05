@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Not released yet
+## 5 December 2026 (version 0.2.59)
 
 **New**
 - Totals by a column, straight from your rows: right-click a cell in a column whose values repeat (a team, a category, a month) and pick Chart totals by Team. You get a bar per team with each number column added up, with no summary table to build first. From the chart's menu, switch to averages or a count of the rows. Claude can make one too.
