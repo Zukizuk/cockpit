@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 5 December 2026 (version 0.2.58)
 
 **New**
 - Make a shape yourself: in Draw (B), the Box tool now makes a shape you type in, the same kind Claude makes. Fill it (right-click, pick a colour), make words **bold**, drag an arrow from its side to another card. A box drawn over or round cards still marks them (and offers a section); hold Shift for just an outline.
@@ -13,6 +13,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Double-clicking a shape to change its words no longer closes the box again straight away.
+- Your board is always saved: a save that gets no answer is tried again after 15 seconds, and a change still waiting when you close the window goes too. Before, one stuck save could quietly stop every save after it.
 
 ## 5 December 2026 (version 0.2.57)
 
