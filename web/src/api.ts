@@ -607,6 +607,14 @@ export interface AgentLogEntry {
   what?: string
   saw?: string[]
   refused?: string
+  /** what an act did, card by card */
+  steps?: { action: string; card: string }[]
+  /** the step it stopped at (the ones after it never ran) */
+  failed?: { action: string; card: string; why: string }
+  /** what the user did: answered, approved, turnedDown, sentPage, told, stopped */
+  kind?: string
+  subject?: string
+  to?: string[]
 }
 
 /** A board of its own: cards in other spaces stay saved, out of view. Each keeps where its view was. */

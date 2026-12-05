@@ -7,6 +7,7 @@ import { BookA, ChevronRight, Cloud, MessageSquare, NotebookPen, Sparkles, Table
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
+import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
 import { placeOf } from '../components/Viewer'
 import { Button } from '@/components/ui/button'
@@ -833,25 +834,35 @@ function ActivitySection() {
         )}
       </div>
       {log && log.length > 0 ? (
-        <ul className="grid">
-          {log.slice(0, 100).map((e, i) => (
-            <li key={`${e.at}-${i}`} className="border-b border-ink/[0.06] py-1.5 text-[12.5px] last:border-0">
-              <span className="text-muted-foreground">{ago(e.at)} · </span>
-              {/* (a ping is the person's Tell Claude: "You told Claude: …", nothing seen) */}
-              {e.agent}{' '}
-              {e.refused
-                ? `was refused (${e.refused})`
-                : e.tool === 'act'
-                ? `did: ${e.what || 'something'}`
-                : e.tool === 'query'
-                ? e.what || 'looked'
-                : e.tool === 'ping'
-                ? e.what || 'told Claude'
-                : 'looked at the board'}
-              {e.saw?.length ? <span className="text-muted-foreground"> · could see {e.saw.length === 1 ? e.saw[0] : `${e.saw.length} cards: ${e.saw.slice(0, 6).join(', ')}${e.saw.length > 6 ? '…' : ''}`}</span> : null}
-              {!e.refused && e.tool !== 'act' && e.tool !== 'ping' && !e.saw?.length ? <span className="text-muted-foreground"> · could see no cards</span> : null}
-            </li>
-          ))}
+        <ul className="grid" aria-label="Activity">
+          {log.slice(0, 100).map((e, i) => {
+            const r = describeActivity(e)
+            return (
+              <li key={`${e.at}-${i}`} className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 border-b border-ink/[0.06] py-2.5 last:border-0">
+                <time className="pt-px text-[12px] tabular-nums text-muted-foreground" dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+                  {ago(e.at)}
+                </time>
+                <div className="grid min-w-0 gap-1">
+                  <p className="text-[13px] font-normal leading-snug">
+                    <span className="font-medium">{r.who}</span>
+                    {r.from && <span className="text-muted-foreground"> · {r.from}</span>} {r.says}
+                  </p>
+                  {r.details.length > 0 && (
+                    <div className="grid gap-0.5 border-l-2 border-ink/[0.08] pl-2.5">
+                      {r.details.slice(0, 6).map((d, j) => (
+                        <p key={j} className="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
+                          {d}
+                        </p>
+                      ))}
+                      {r.details.length > 6 && <p className="text-[12px] text-muted-foreground">and {r.details.length - 6} more</p>}
+                    </div>
+                  )}
+                  {r.stopped && <p className="text-[12.5px] leading-snug text-destructive">{r.stopped}</p>}
+                  {r.to && <p className="text-[12px] text-muted-foreground">{r.to.charAt(0).toUpperCase() + r.to.slice(1)}</p>}
+                </div>
+              </li>
+            )
+          })}
         </ul>
       ) : log ? (
         <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">When an agent uses the board, it shows here.</p>

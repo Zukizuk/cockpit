@@ -2745,9 +2745,13 @@ test("Settings > Claude > Other agents: the agents on this computer, the others 
   await row.getByRole('button', { name: 'Disconnect' }).click()
   await row.getByText(/Not connected/).waitFor()
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(cursor, 'utf8')).mcpServers), ['github'])
-  // what agents looked at has a page of its own now
+  // what agents looked at has a page of its own now, in plain words: a step that failed says so, with why
+  await agent('act', { steps: [{ ref: 'No such card here', action: 'read' }] })
   await dialog.getByRole('button', { name: 'Activity', exact: true }).click()
   await dialog.getByText('What your agents looked at and did on the board, newest first.').waitFor()
+  const activity = dialog.getByRole('list', { name: 'Activity' })
+  await activity.getByText(/Stopped at "read No such card here": /).first().waitFor()
+  assert.doesNotMatch(await activity.innerText(), /did: |addRows on|setCell on/, 'no raw action names')
   await page.keyboard.press('Escape')
 })
 

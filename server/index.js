@@ -282,7 +282,7 @@ function sendAnswers(q) {
   const who = [...new Set(sent)].join(', ')
   for (const x of ready) questions.markTold(x.id, who)
   broadcast('questions', {})
-  logAgentCall({ agent: 'You', tool: 'ping', what: `${ready.length === 1 ? `answered "${ready[0].question.slice(0, 60)}"` : `${ready.length} answers`} for ${who}` })
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'answered', subject: ready.map(x => x.question).join('\n'), to: [...new Set(sent)], what: `${ready.length === 1 ? `answered "${ready[0].question.slice(0, 60)}"` : `${ready.length} answers`} for ${who}` })
   return sent
 }
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
@@ -399,7 +399,7 @@ function sendPage(entry) {
   const ping = { text: pageSentText(entry), at: new Date().toISOString(), about: entry.title, page: { id: entry.id, title: entry.title } }
   const back = handBack(maker, ping)
   if (back.how !== 'waiting') pageTold(entry.id, back.to.join(', '))
-  logAgentCall({ agent: 'You', tool: 'ping', what: `sent the page "${String(entry.title).slice(0, 60)}" to ${back.to.join(', ') || `${maker.label || 'its chat'} (not listening: waits for it)`}` })
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'sentPage', subject: String(entry.title || ''), to: back.to, what: `sent the page "${String(entry.title).slice(0, 60)}" to ${back.to.join(', ') || `${maker.label || 'its chat'} (not listening: waits for it)`}` })
   return { ...back, label: maker.label || '', line }
 }
 /** A page's Send has reached its chat: marked so, and no copy of it left waiting for a listener (it would come twice). */
@@ -917,7 +917,7 @@ async function api(req, res, url) {
       // the log: what it asked, and the cards it could see or used (titles only)
       if (c) {
         try {
-          logAgentCall({ agent: c.name, tool: c.tool, what: body.what, saw: body.saw })
+          logAgentCall({ agent: c.name, tool: c.tool, what: body.what, saw: body.saw, steps: body.steps, failed: body.failed })
         } catch {}
         endCall(String(body.id))
         c.resolve(body.output ?? null)
@@ -939,7 +939,7 @@ async function api(req, res, url) {
     if (a === 'stop-listening') {
       const stopped = [...pingWaiters].map(w => w.label)
       for (const w of [...pingWaiters]) answerWaiter(w, { stopped: true })
-      logAgentCall({ agent: 'You', tool: 'ping', what: `stopped ${stopped.join(', ') || 'no one'} listening` })
+      logAgentCall({ agent: 'You', tool: 'ping', kind: 'stopped', to: stopped, what: `stopped ${stopped.join(', ') || 'no one'} listening` })
       return json(res, 200, { stopped })
     }
     // the user's Tell Claude: to every agent listening (the board shows who that is)
@@ -947,7 +947,7 @@ async function api(req, res, url) {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
       const sent = sendPing({ ping })
-      logAgentCall({ agent: 'You', tool: 'ping', what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
+      logAgentCall({ agent: 'You', tool: 'ping', kind: 'told', subject: ping.text, to: sent, what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
       return json(res, 200, { told: sent })
     }
   }
@@ -1368,7 +1368,7 @@ async function api(req, res, url) {
         }
         // to the agent that proposed it (all listeners only when that isn't known)
         const back = handBack({ label: q.label || '', chat: q.chat || '' }, ping)
-        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
+        logAgentCall({ agent: 'You', tool: 'ping', kind: yes ? 'approved' : 'turnedDown', subject: q.question, to: back.to, what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
       } else if (q.answeredAt && !openOfAsker(q).length) {
         // the last of that chat's questions answered: they all go to it as one message (each one alone woke it once
         // per answer, a turn each); while some are still open they wait, or go with Send answers now

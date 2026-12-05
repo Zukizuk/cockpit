@@ -363,6 +363,26 @@ export function startAgentBridge(asker: Ask) {
     } catch (e: any) {
       output = { error: e?.message || String(e) }
     }
-    post('/api/agent/result', { id: c.id, output, what, saw }).catch(() => {})
+    // for the Activity page: the steps that ran, card by card (by title), and the one it stopped at
+    let logSteps: { action: string; card: string }[] | undefined
+    let failed: { action: string; card: string; why: string } | undefined
+    if (c.tool === 'act') {
+      const asked = ((c.input as { steps?: { ref?: unknown; action?: unknown }[] })?.steps || []).slice(0, 12)
+      let label = new Map<string, string>()
+      try {
+        label = new Map((agent.snapshot() as { ref?: string; label?: string }[]).filter(x => x.ref && x.label).map(x => [x.ref!, x.label!]))
+      } catch {}
+      const card = (r: unknown) => label.get(String(r ?? '')) || String(r ?? '')
+      const o = output as { ok?: boolean; error?: { step?: number; message?: string } | string; steps?: unknown[] } | null
+      const err = o && typeof o === 'object' ? o.error : undefined
+      const at = err && typeof err === 'object' && typeof err.step === 'number' ? err.step : err ? 0 : -1
+      const ran = at >= 0 ? asked.slice(0, at) : o?.ok === false ? [] : asked
+      logSteps = ran.map(s => ({ action: String(s.action ?? ''), card: card(s.ref) }))
+      if (at >= 0 || o?.ok === false) {
+        const s = asked[Math.max(0, at)]
+        failed = { action: String(s?.action ?? ''), card: card(s?.ref), why: String((typeof err === 'object' ? err?.message : err) || 'it did not go through').slice(0, 240) }
+      }
+    }
+    post('/api/agent/result', { id: c.id, output, what, saw, steps: logSteps, failed }).catch(() => {})
   }
 }
