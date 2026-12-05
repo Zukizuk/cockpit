@@ -20,6 +20,10 @@ import { agentTools } from '@ui-sdk/core/agent'
 
 const here = appPath('server')
 
+/** Which chat this is: a Cockpit chat says (COCKPIT_CHAT); any other agent runs this server once per chat, so the
+ * process that started it tells its chats apart (two Claude Code chats in one folder have the same label). */
+const chatId = () => process.env.COCKPIT_CHAT || `run-${process.ppid}`
+
 const BOARD_NOTE =
   "What you see: only what the user lets agents see (Cockpit: Settings > Agents). Usually that is the cards they " +
   "select or share with agents, the cards in shared spaces, and cards you made; private cards and spaces never show. " +
@@ -117,7 +121,7 @@ const BOARD_NOTE =
   "A list that isn't shared with you says so in its name: you can add to it, not read it. " +
   'The user can get your attention from the board (its Tell Claude button) while you listen: when you leave them ' +
   `questions, or they say they will tell you from the board, start "${process.execPath}" "${appPath('scripts', 'wait-ping.mjs')}" ` +
-  '"Claude · <a few words for this chat>" as a background command; it ends with what they said when they click it (then ' +
+  `"Claude · <a few words for this chat>" --chat ${chatId()} as a background command; it ends with what they said when they click it (then ` +
   'act on it, and start it again to go on listening), and the board shows Tell Claude only while you listen. An answer ' +
   'to one of your questions comes to you the same way, straight away. When Cockpit updates itself the listener ends ' +
   'saying so (the update replaces its Node): once /api/health answers with the new version, start it again. When you ' +
@@ -163,7 +167,11 @@ const BOARD_NOTE =
   "fill({ '#id': text, '#tick': true }) on the page's card (keys as its read() gives under typed.fields), never a second " +
   'copy of the page to change a few boxes. For anything else the page keeps itself, call ' +
   "window.cockpit.set(key, value) and read it back with window.cockpit.get(key) inside a 'cockpit-ready' listener. " +
-  "The page's card read() gives what's typed in it as typed. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. Pages run sealed off from Cockpit: no network to the " +
+  "The page's card read() gives what's typed in it as typed, each answer with the question it sits under as answers, and the page as it shows. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. " +
+  'Under it Cockpit adds a Send button: when the user is done they press it, and what they put in comes back to you, ' +
+  'this chat only (straight away if you are listening, else with your next board call as pagesSentToYou); so make no ' +
+  'submit or send button of your own, and write the questions in the page itself (not drawn by its script), so they ' +
+  'read back with the answers. Pages run sealed off from Cockpit: no network to the ' +
   'board, no localStorage; style it for a dark board. Its script is a classic one, so wrap it in a function: a ' +
   "top-level const named top, name, status or parent breaks the whole page; and escape quotes inside JS strings (can't). " +
   'Anything you would draw for the user to use or fill in (a chart ' +
@@ -435,9 +443,6 @@ export async function ensureServer() {
 // the agent this server was started by, as it named itself when it connected (Codex, Gemini, Cursor…)
 let client = ''
 
-/** Which chat this is: a Cockpit chat says (COCKPIT_CHAT); any other agent runs this server once per chat, so the
- * process that started it tells its chats apart (two Claude Code chats in one folder have the same label). */
-const chatId = () => process.env.COCKPIT_CHAT || `run-${process.ppid}`
 
 function fromLabel() {
   const where = path.basename(process.cwd()) || process.cwd()
@@ -498,6 +503,40 @@ export function picturesRead(output) {
   return out
 }
 
+/** The command that listens for the user on the board for this chat (scripts/wait-ping.mjs), to start in the background. */
+export const listenCommand = (label = fromLabel()) => `"${process.execPath}" "${appPath('scripts', 'wait-ping.mjs')}" "${String(label).replace(/"/g, "'")}" --chat ${chatId()}`
+
+// the steps that leave the user something to answer on the board: a page to fill in and Send, a question, a plan
+const ANSWERED_ON_THE_BOARD = new Set(['addPage', 'ask', 'propose'])
+/**
+ * When a call left the user something to answer on the board and this chat isn't listening, the answer says how to
+ * hear them: an agent forgets the listener (nothing then wakes it when the user presses Send), so it's handed the very
+ * command, for this chat, at the moment it matters. A Cockpit chat needs none (Cockpit starts its next turn itself).
+ */
+export async function listenHint(args, output, { listening = () => getJson(`/api/agent/listening?chat=${encodeURIComponent(chatId())}&label=${encodeURIComponent(fromLabel())}`, 1500) } = {}) {
+  if (process.env.COCKPIT_CHAT) return ''
+  const steps = Array.isArray(args?.steps) ? args.steps : []
+  const done = Array.isArray(output?.steps) ? output.steps : []
+  // (only a step that went through: one that failed left nothing to answer)
+  if (!steps.some((s, i) => ANSWERED_ON_THE_BOARD.has(String(s?.action)) && done[i] && !done[i].error)) return ''
+  try {
+    if ((await listening())?.you) return ''
+  } catch {
+    // (no telling: say how anyway)
+  }
+  if (process.env.CLAUDECODE)
+    return (
+      "The user answers this on the board, and you aren't listening, so nothing tells you when they do (a page's Send, " +
+      'an answer, Do it). Start this now as a background command, then carry on: ' +
+      listenCommand() +
+      ' It ends with what they sent; act on it, then start it again to go on listening.'
+    )
+  return (
+    "The user answers this on the board. You can't be woken from there, so it comes with your next board call " +
+    '(pagesSentToYou, answeredOnTheBoard): ask the user to tell you in the chat when they are done.'
+  )
+}
+
 export async function callTool(name, args = {}, signal) {
   try {
     if (name === 'show' || name === 'snippet') telemetry.count(`mcp.${name}`)
@@ -534,7 +573,8 @@ export async function callTool(name, args = {}, signal) {
         r = await call()
       }
       if (r.status !== 200) throw new Error(r.body?.error || `Cockpit answered ${r.status}`)
-      return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }, ...picturesRead(r.body.output)] }
+      const hint = name === 'board_act' ? await listenHint(args, r.body.output) : ''
+      return { content: [{ type: 'text', text: JSON.stringify(r.body.output) }, ...(hint ? [{ type: 'text', text: hint }] : []), ...picturesRead(r.body.output)] }
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] }
     }

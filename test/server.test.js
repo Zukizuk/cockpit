@@ -2189,3 +2189,45 @@ test('storage: what no card uses is found and archived; cards, Later, user files
   assert.ok(storage.unused(cfg, later3).archive.bytes >= 200)
   fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
 })
+
+test('mcp: a page, question or plan left on the board while the chat is not listening comes back with the listen command for this very chat', async () => {
+  const { listenHint: hintFor, listenCommand } = await import('../server/mcp.js')
+  // (never the real Cockpit: whether this chat listens is said here)
+  let listens = null
+  const listenHint = (a, o) => hintFor(a, o, { listening: async () => listens })
+  const page = { steps: [{ ref: 'Board', action: 'addPage', args: ['Form', '<p>x</p>'] }] }
+  const ok = { ok: true, steps: [{ step: 0, ref: 'c1', result: 'done' }] }
+  const was = { ...process.env }
+  try {
+    process.env.CLAUDECODE = '1'
+    delete process.env.COCKPIT_CHAT
+    const hint = await listenHint(page, ok)
+    assert.match(hint, /Start this now as a background command/)
+    assert.ok(hint.includes(listenCommand()), 'the very command')
+    assert.match(listenCommand(), /wait-ping\.mjs" ".*" --chat run-\d+$/, 'for this chat (its process)')
+    assert.equal(await listenHint({ steps: [{ ref: 'Board', action: 'tidy' }] }, ok), '', 'nothing to answer: no hint')
+    assert.equal(await listenHint(page, { ok: false, steps: [{ step: 0, error: { message: 'no' } }] }), '', 'a step that failed left nothing to answer')
+    assert.match(await listenHint({ steps: [{ ref: 'Questions list', action: 'ask', args: ['Which?', 'A'] }] }, ok), /background command/, 'a question too')
+    listens = { you: true }
+    assert.equal(await listenHint(page, ok), '', 'listening already: nothing to say')
+    listens = null
+    delete process.env.CLAUDECODE
+    assert.match(await listenHint(page, ok), /next board call[\s\S]*tell you in the chat/, "an agent that can't be woken is told how it gets the answers")
+    process.env.COCKPIT_CHAT = 'abc'
+    assert.equal(await listenHint(page, ok), '', 'a Cockpit chat needs none: Cockpit starts its next turn itself')
+  } finally {
+    for (const k of ['CLAUDECODE', 'COCKPIT_CHAT']) if (k in was) process.env[k] = was[k]
+    else delete process.env[k]
+  }
+})
+
+test('pages: a working page ends with its notes box and a Send button naming the agent that made it', async () => {
+  const { withKeeper } = await import('../server/lib/pages.js')
+  const page = withKeeper('<html><head></head><body><p>Pick</p></body></html>', { note: true, to: 'Codex · trip' })
+  assert.match(page, /id="cockpit-anything-else"[\s\S]*data-cockpit-send[\s\S]*Send to Codex[\s\S]*<\/body>/)
+  assert.match(withKeeper('<p>x</p>', { note: true }), /Send to Claude/, 'Claude when no one is named')
+  // (the keeper script names the bar too: the bar itself is a div)
+  assert.doesNotMatch(withKeeper('<p>x</p>'), /<div data-cockpit-send/, 'not on any other page')
+  const own = withKeeper('<p>x</p><div data-cockpit-send><button>Go</button></div>', { note: true })
+  assert.equal(own.match(/<div data-cockpit-send/g).length, 1, 'a page with its own keeps it')
+})

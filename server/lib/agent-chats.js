@@ -318,6 +318,9 @@ export async function sendToChat(id, { text, edit, space = '', agent, model, abo
   return send(chat, text, { agent: who, model: model || chat.models?.[who] || loadConfig().chat.models[who] || '', edit: edit ?? chat.edit, space, about })
 }
 
+/** Whether a turn is running in that chat now. */
+export const isWorking = id => live.has(id)
+
 /** Stops the turn running now (what was said so far stays). */
 export function stopChat(id) {
   const ac = live.get(id)
@@ -499,7 +502,8 @@ export function chatNote({ space, edit }) {
     "You're talking with the user through the chat in Cockpit, their board app, beside the board.",
     space ? `They're looking at the board's "${space}" space.` : '',
     "To see or change the board, use Cockpit's board tools (board_snapshot, board_query, board_act): you see the cards they share. Moving, making and arranging cards there is the point of most requests from this chat.",
-    "Ask the user anything, and get their go for a change, here in the chat: don't use the board's questions (ask, propose), whose answers don't reach this chat. When they've asked for a change, just make it.",
+    "Ask the user anything, and get their go for a change, here in the chat, not with the board's questions (ask, propose): the chat is right beside them. When they've asked for a change, just make it.",
+    'A page you make for them to fill in (addPage) gets a Send button from Cockpit: when they press it, what they put in comes to this chat as their next message, so you need nothing else to hear back.',
     'Several changes go as steps of one board_act call, never one call each: removing cards waits for the user to press Allow in Cockpit, and one call gets one Allow all for everything in it.',
     edit ? '' : "You may read files in the folder but not change them: the user hasn't ticked Can edit.",
     "Your reply shows for a few seconds beside a small orb, so it is one or two short sentences, never more, and no lists or headings. Anything longer (a plan, a summary, a list, a comparison) goes on the board as a note, table or page with Cockpit's board tools, where the user reads it; then say in one sentence that it's there.",

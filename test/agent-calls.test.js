@@ -11,10 +11,10 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-calls-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
 
-async function withServer(fn) {
+async function withServer(fn, env = {}) {
   const port = 4960 + Math.floor(Math.random() * 9)
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], {
-    env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_HOME: T, COCKPIT_DATA: path.join(T, `data-${port}`) },
+    env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_HOME: T, COCKPIT_DATA: path.join(T, `data-${port}`), ...env },
     stdio: 'ignore',
   })
   const base = `http://127.0.0.1:${port}`
@@ -163,4 +163,96 @@ test('answers: a question answered while its chat was not listening comes once i
     assert.equal(beta.answeredOnTheBoard[0].answer, '53')
     w.close()
   })
+})
+
+test("pages: Send goes back to the very chat that made the page (not another in the same folder), once", async () => {
+  await withServer(async ({ post, get, window }) => {
+    const label = 'Claude · cockpit'
+    const made = await post('/api/pages', { title: 'Picks', html: '<p>Pick one</p>', by: { label, chat: 'run-111' } }).then(r => r.json())
+    const entry = (await get('/api/shown').then(r => r.json())).find(e => e.path === made.path)
+    assert.deepEqual(entry.madeFor, { label, chat: 'run-111' }, 'the page knows its chat')
+    const wait = chat => get(`/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(label)}&chat=${chat}`).then(r => r.json())
+    const mine = wait('run-111')
+    let otherGot = null
+    // (still waiting when the server stops: that ends it)
+    wait('run-222').then(j => (otherGot = j), () => {})
+    await new Promise(r => setTimeout(r, 300))
+    const state = { fields: { '#fix1': true }, answers: [{ question: '1. Shortcuts on by default', answer: 'Fix' }] }
+    const sent = await post(`/api/shown/${entry.id}/send`, { state }).then(r => r.json())
+    assert.equal(sent.how, 'listening')
+    assert.deepEqual(sent.to, [label])
+    const got = await mine
+    assert.equal(got.ping.page.title, 'Picks')
+    assert.match(got.ping.text, /pressed Send on your page "Picks"[\s\S]*1\. Shortcuts on by default: Fix/)
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(otherGot, null, 'the other chat in the same folder heard nothing')
+
+    // its chat not listening: it waits, and comes once, with that chat's next board call (not with the other chat's)
+    const later = await post(`/api/shown/${entry.id}/send`, { state }).then(r => r.json())
+    assert.equal(later.how, 'waiting')
+    assert.match(later.line, /pressed Send on "Picks"/)
+    const w = await window()
+    await w.until(/event: hello/)
+    const callAs = async chat => {
+      w.clear()
+      const answer = post('/api/agent/call', { ...ACT, label, chat }).then(r => r.json())
+      const asked = asCall(await w.until(/event: agent-call\ndata: ({.*})/))
+      await post('/api/agent/result', { id: asked.id, output: { ok: true, steps: [] }, what: 'x' })
+      return (await answer).output
+    }
+    assert.equal((await callAs('run-333')).pagesSentToYou, undefined, 'another chat with the same label is not given it')
+    const first = await callAs('run-111')
+    assert.equal(first.pagesSentToYou?.[0]?.page, 'Picks')
+    assert.equal(first.pagesSentToYou[0].answers[0].answer, 'Fix')
+    assert.equal((await callAs('run-111')).pagesSentToYou, undefined, 'only once')
+    // ...and the copy that waited for a listener is gone with it: the next listener of that chat isn't told again
+    const again = wait('run-111')
+    again.catch(() => {})
+    await new Promise(r => setTimeout(r, 300))
+    const unknown = await post('/api/pages', { title: 'Old', html: '<p>x</p>' }).then(r => r.json())
+    const old = (await get('/api/shown').then(r => r.json())).find(e => e.path === unknown.path)
+    // a page from before pages knew their chat: no one is woken by guess
+    assert.equal((await post(`/api/shown/${old.id}/send`, { state: {} }).then(r => r.json())).how, 'unknown')
+    let heard = null
+    again.then(j => (heard = j), () => {})
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(heard, null, 'nothing came twice, and the old page woke no one')
+    w.close()
+  })
+})
+
+test("pages: Send on a page a Cockpit chat made starts that chat's next turn (after the one running, if any)", async () => {
+  await withServer(
+    async ({ post, get, base }) => {
+      // (starting and steering a chat is for Cockpit's own window)
+      const own = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) }).then(r => r.json())
+      const chatNow = id => get(`/api/chats/${id}`).then(r => r.json())
+      const until = async (id, ok, ms = 8000) => {
+        for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) {
+          const c = await chatNow(id)
+          if (ok(c)) return c
+        }
+        return chatNow(id)
+      }
+      const chat = await own('/api/chats', { agent: 'claude', text: 'hello' })
+      await until(chat.id, c => c.state !== 'working')
+      const made = await post('/api/pages', { title: 'Plan', html: '<p>Which?</p>', by: { label: 'Claude · Cockpit', chat: chat.id } }).then(r => r.json())
+      const entry = (await get('/api/shown').then(r => r.json())).find(e => e.path === made.path)
+      const sent = await post(`/api/shown/${entry.id}/send`, { state: { answers: [{ question: 'Which?', answer: 'B' }] } }).then(r => r.json())
+      assert.equal(sent.how, 'chat')
+      assert.equal(sent.when, 'now')
+      const woke = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /From the Cockpit board[\s\S]*Which\?: B/.test(i.text)) && c.state !== 'working')
+      assert.ok(woke.items.some(i => i.kind === 'you' && /pressed Send on your page "Plan"/.test(i.text)), 'the chat was given what was sent')
+
+      // working when it's sent: it comes as soon as that turn ends
+      await own(`/api/chats/${chat.id}/send`, { text: 'work slowly' })
+      await until(chat.id, c => c.state === 'working')
+      const busy = await post(`/api/shown/${entry.id}/send`, { state: { answers: [{ question: 'Which?', answer: 'C' }] } }).then(r => r.json())
+      assert.equal(busy.when, 'after this turn')
+      await own(`/api/chats/${chat.id}/stop`, {})
+      const after = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /Which\?: C/.test(i.text)))
+      assert.ok(after.items.some(i => i.kind === 'you' && /Which\?: C/.test(i.text)), 'started once the slow turn ended')
+    },
+    { COCKPIT_FAKE_AGENTS: '1' },
+  )
 })

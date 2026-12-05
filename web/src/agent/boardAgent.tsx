@@ -24,7 +24,10 @@ import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { onShareAsk } from './bridge'
+import { currentCaller, onShareAsk } from './bridge'
+
+/** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
+type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
 import { appVersion, emit, onEvent, useData } from '../lib'
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
@@ -289,7 +292,9 @@ const boardPrimitive = definePrimitive({
         const page = typeof html === 'string' ? html : ''
         if (!page.trim()) throw new Error('Give the page its HTML (a string): a whole page, or just what goes in its body.')
         const where = into(s)
-        return track(post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page }).then(r => call('onShow')(r.path, where)))
+        // (the chat making it: the page's Send goes back to that chat only)
+        const by = currentCaller()
+        return track(post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page, ...(by ? { by } : {}) }).then(r => call('onShow')(r.path, where)))
       },
       addTable: (title: string, rows: unknown, s?: string) => {
         return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
@@ -363,6 +368,8 @@ export type CardContent = {
   text?: string
   /** a page on the board: what's typed in it (its fields by id, name or place; data: what the page keeps itself) */
   typed?: Record<string, unknown>
+  /** a page on the board: each answer with the question or label it sits under, as the user sees them */
+  answers?: { question: string; answer: string }[]
   /** a table: its rows, the first being the header (up to 200) */
   rows?: string[][]
   /** a table with formulas: what each cell shows (a formula's result), beside rows (what's written in it) */
@@ -1069,7 +1076,10 @@ export function BoardAgent() {
       if (text === undefined) throw new Error('The note is still loading: read it again in a moment.')
       return { ...rest, text }
     }
-    const typed = c.type === 'item' ? board.items.find(x => x.id === c.ref)?.pageState : undefined
+    const kept = c.type === 'item' ? (board.items.find(x => x.id === c.ref)?.pageState as PageKept | undefined) : undefined
+    // a page: what it shows as the user sees it (a page drawn by a script has little in its file), and each answer with
+    // the words it sits under; the fields by id stay for fill()
+    const { shown: onScreen, answers, ...typed } = kept || {}
     let text = peek
     if (c.type === 'item') {
       const whole = itemTextOf(c.ref)
@@ -1077,7 +1087,13 @@ export function BoardAgent() {
       if (whole === undefined) text = `${peek ? `${peek}\n\n` : ''}(Its full text is still being read: read it again in a moment for all of it.)`
       else if (whole) text = whole
     }
-    return { ...rest, ...(text ? { text } : {}), ...(typed && Object.keys(typed).length ? { typed } : {}) }
+    if (typeof onScreen === 'string' && onScreen.length > (text?.length ?? 0)) text = onScreen
+    return {
+      ...rest,
+      ...(text ? { text } : {}),
+      ...(Array.isArray(answers) && answers.length ? { answers } : {}),
+      ...(Object.keys(typed).length ? { typed } : {}),
+    }
   }
   // a list (Today, Later, Snippets) is readable when its card is; with "everything", unless that card is private
   const listOpen = (type: string) => {

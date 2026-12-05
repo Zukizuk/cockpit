@@ -468,6 +468,27 @@ export interface ViewerProps {
   onImageLoad?: (img: HTMLImageElement) => void
 }
 
+/** How a page's Send went (server: sendPage): to a chat Cockpit runs, to a chat listening, waiting for one, or no telling whose. */
+type PageSent = { how: 'chat' | 'listening' | 'waiting' | 'unknown'; when?: string; to: string[]; label?: string; line: string }
+
+/** What the page says under its Send button once the board has it. */
+async function sentWords(r: PageSent): Promise<string> {
+  const who = r.label || 'Claude'
+  if (r.how === 'chat') return r.when === 'now' ? `Sent: ${who} is on it.` : `Sent: ${who} gets it as soon as it finishes what it's doing.`
+  if (r.how === 'listening') return `Sent to ${r.to.join(', ')}.`
+  // nobody to wake: the line to say in that chat, copied when the browser lets it
+  let copied = false
+  try {
+    await navigator.clipboard.writeText(r.line)
+    copied = true
+  } catch {
+    // (no clipboard here: the line is on the page to copy by hand)
+  }
+  const tell = copied ? 'A line to paste in its chat is copied.' : `To tell it now, say in its chat: "${r.line}"`
+  if (r.how === 'unknown') return `Saved. Cockpit doesn't know which chat made this page (it's older than Send). ${tell}`
+  return `Saved. ${who} isn't listening right now: it gets this the next time it looks at the board. ${tell}`
+}
+
 /**
  * A page on the board that keeps what's typed in it. The page runs sealed off (no origin of its own); the server puts
  * a small script in it (server/lib/pages.js) that says hello when it's loaded, gets back what was kept, and tells this
@@ -502,6 +523,17 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         kept.current = m.data.state
         saved.current = true
         post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
+      }
+      // Send on the page: what's in it goes back to the chat that made it; the page says how that went
+      else if (m.data.cockpitPage === 'send') {
+        if (m.data.state && typeof m.data.state === 'object') {
+          kept.current = m.data.state
+          saved.current = true
+        }
+        const say = (text: string) => win.postMessage({ cockpitPage: 'sent', text }, '*')
+        post<PageSent>(`/api/shown/${id}/send`, { state: m.data.state })
+          .then(async r => say(await sentWords(r)))
+          .catch(e => say(`Couldn't send: ${e?.message || e}. Try again.`))
       }
       // a picture pasted in the page: on the board, to the right of the page's card
       else if (m.data.cockpitPage === 'pasteImage' && m.data.file instanceof Blob) {

@@ -1328,6 +1328,62 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   assert.deepEqual(typed?.data?.items, ['Item 1', 'Item 2'])
 })
 
+test("a page's Send: each answer read back with its question (on a page its script drew too), and it goes to the chat that made it", async () => {
+  await clearSelection()
+  // the questions drawn by the page's own script, as an agent sometimes writes it: in its file there's only the heading
+  const html = `<h2>Your picks</h2><div id="list"></div>
+    <script>
+      const items = ['Shortcuts on by default', 'Errors say JSON']
+      document.getElementById('list').innerHTML = items.map((t, i) => '<div class="i"><b>' + (i + 1) + '. ' + t + '</b>' +
+        '<label><input type="radio" name="p' + i + '" id="fix' + i + '" value="fix"> Fix</label>' +
+        '<label><input type="radio" name="p' + i + '" id="skip' + i + '" value="skip"> Skip</label>' +
+        '<textarea id="note' + i + '" placeholder="Your thoughts"></textarea></div>').join('')
+    </script>`
+  const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Your picks', html] }] })
+  assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Your picks' })
+  assert.ok(await until(async () => (await card.count()) === 1, 10000), 'the page is on the board')
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Your picks']] }] })
+  await page.waitForTimeout(600)
+  const frame = card.frameLocator('iframe')
+  await frame.locator('#fix0').click()
+  await frame.locator('#skip1').click()
+  await frame.locator('#note1').fill('not now')
+  const send = frame.locator('[data-cockpit-send] button')
+  assert.equal(await send.innerText(), 'Send to Claude', 'the button names the agent that made the page')
+  await send.click()
+  // no chat of that name is listening: the page says so, and how to tell it
+  assert.ok(await until(async () => /isn't listening/.test(await frame.locator('[data-cockpit-send] [data-say]').innerText()), 5000), `the page says how it went: ${await frame.locator('[data-cockpit-send] [data-say]').innerText()}`)
+  const entry = (await api('/api/shown')).find(e => e.title === 'Your picks')
+  assert.deepEqual(entry?.madeFor, { label: 'Claude · e2e' }, 'the page knows the chat that made it')
+  assert.ok(entry?.sent?.at && !entry.sent.told, 'sent, not told yet')
+
+  // the chat's next board call brings it, each answer with the question it sits under
+  const read = await agent('act', { steps: [{ ref: 'Your picks', action: 'read' }] })
+  const sent = read.output?.pagesSentToYou?.[0]
+  assert.equal(sent?.page, 'Your picks', `came with the next call: ${JSON.stringify(read.output).slice(0, 400)}`)
+  const answers = Object.fromEntries((sent.answers || []).map(a => [a.question, a.answer]))
+  assert.equal(answers['1. Shortcuts on by default'], 'Fix', JSON.stringify(sent.answers))
+  assert.equal(answers['2. Errors say JSON'], 'Skip')
+  assert.equal(answers['2. Errors say JSON (Your thoughts)'], 'not now', 'a box, under its question, with its own placeholder')
+  // read() gives the page as it shows (its script's questions included) and the same answers
+  const got = read.output?.steps?.[0]?.result
+  assert.match(got?.text || '', /2\. Errors say JSON/, 'the text read is the page as shown')
+  assert.ok(got?.answers?.some(a => a.question === '1. Shortcuts on by default' && a.answer === 'Fix'))
+  const once = await agent('snapshot', {})
+  assert.ok(!JSON.stringify(once.output).includes('pressed Send on a page'), 'only once')
+
+  // listening: Send reaches it at once
+  const listener = api('/api/agent/wait?label=' + encodeURIComponent('Claude · e2e'))
+  await page.waitForTimeout(300)
+  await frame.locator('#fix1').click()
+  await send.click()
+  const heard = await listener
+  assert.match(heard?.ping?.text || '', /pressed Send on your page "Your picks"[\s\S]*Errors say JSON: Fix/)
+  assert.ok(await until(async () => /^Sent to Claude · e2e/.test(await frame.locator('[data-cockpit-send] [data-say]').innerText()), 5000), 'the page says it was sent')
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+})
+
 test('a table tucked away: Claude adds to it and fills a cell, each once, answered at once', async () => {
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Roadmap test', [['Feature', 'Status'], ['Arrows', 'Done']]] }] })

@@ -33,7 +33,7 @@ const KEEPER = `(function () {
   var SKIP = ['button', 'submit', 'reset', 'file', 'password', 'hidden', 'image']
   function fields() {
     return Array.prototype.slice.call(document.querySelectorAll('input, textarea, select, [contenteditable]')).filter(function (e) {
-      if (e.hasAttribute('data-cockpit-skip')) return false
+      if (e.hasAttribute('data-cockpit-skip') || e.closest('[data-cockpit-send]')) return false
       if (e.tagName === 'INPUT' && SKIP.indexOf((e.type || '').toLowerCase()) >= 0) return false
       if (e.hasAttribute('contenteditable') && e.getAttribute('contenteditable') === 'false') return false
       return true
@@ -73,13 +73,82 @@ const KEEPER = `(function () {
       }
     })
   }
+  // Each answer with the words it sits under, as the user sees them, so whoever reads it back knows what was asked
+  // (a field's id alone says nothing): a choice's group under its question, a box under its label or question.
+  function words(e) { return ((e && (e.innerText || e.textContent)) || '').replace(/\\s+/g, ' ').trim() }
+  function ownLabel(e) {
+    var l = (e.id && document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(e.id) : e.id) + '"]')) || e.closest('label')
+    var t = l ? words(l) : ''
+    return t || e.getAttribute('aria-label') || ''
+  }
+  // the question a field is under: its fieldset's legend, else the nearest block round it with words of its own
+  // (what is left of its text once the fields, their labels and buttons are taken out)
+  var NOT_OWN = ['LABEL', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION', 'BUTTON', 'SCRIPT', 'STYLE']
+  function own(n) {
+    var out = ''
+    Array.prototype.forEach.call(n.childNodes, function (c) {
+      if (c.nodeType === 3) out += ' ' + c.nodeValue
+      else if (c.nodeType === 1 && NOT_OWN.indexOf(c.tagName) < 0 && !c.hasAttribute('contenteditable') && !c.hasAttribute('data-cockpit-send')) out += ' ' + own(c)
+    })
+    return out
+  }
+  function questionOf(e) {
+    var set = e.closest('fieldset'), legend = set && set.querySelector('legend')
+    if (legend && words(legend)) return words(legend)
+    for (var n = e.parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+      // (the field's own label is its option's name, not the question)
+      if (NOT_OWN.indexOf(n.tagName) >= 0) continue
+      var t = own(n).replace(/\\s+/g, ' ').trim()
+      if (t) return t.slice(0, 240)
+    }
+    return ''
+  }
+  function answers() {
+    var out = [], groups = {}
+    fields().forEach(function (e) {
+      var t = (e.type || '').toLowerCase(), q = questionOf(e)
+      if (t === 'radio' || t === 'checkbox') {
+        var g = t + ':' + (e.name || q)
+        if (!(g in groups)) { groups[g] = out.length; out.push({ question: q || ownLabel(e), picked: [] }) }
+        if (e.checked) out[groups[g]].picked.push(ownLabel(e) || e.value || 'ticked')
+        return
+      }
+      var a = e.isContentEditable && editable(e) ? words(e) : String(e.value || '').trim()
+      if (e.tagName === 'SELECT' && e.selectedOptions && e.selectedOptions[0]) a = words(e.selectedOptions[0])
+      // (a box under a question with a choice too: its own label or placeholder says which box it is)
+      var label = ownLabel(e) || e.getAttribute('placeholder') || ''
+      out.push({ question: label && q && label !== q ? q + ' (' + label + ')' : label || q, answer: a })
+    })
+    return out.map(function (x) {
+      return x.picked ? { question: x.question, answer: x.picked.join(', ') } : x
+    }).filter(function (x) { return x.answer !== '' })
+  }
   function flush() {
     clearTimeout(timer)
     timer = 0
     if (!ready) return
     state.fields = read()
+    try { state.answers = answers() } catch (err) {}
+    // the page as the user sees it (one drawn by a script reads, from its file, as little more than its heading)
+    try { state.shown = (document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) } catch (err) {}
     parent.postMessage({ cockpitPage: 'save', state: state }, '*')
   }
+  // Send: what's in the page goes now to the chat that made it; the board answers how that went, said under the button
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest && e.target.closest('[data-cockpit-send] button')
+    if (!btn || !ready) return
+    flush()
+    btn.disabled = true
+    var say = document.querySelector('[data-cockpit-send] [data-say]')
+    if (say) say.textContent = 'Sending…'
+    parent.postMessage({ cockpitPage: 'send', state: state }, '*')
+  }, true)
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'sent') return
+    var btn = document.querySelector('[data-cockpit-send] button'), say = document.querySelector('[data-cockpit-send] [data-say]')
+    if (btn) btn.disabled = false
+    if (say) say.textContent = String(e.data.text || '')
+  })
   function save() {
     clearTimeout(timer)
     timer = setTimeout(flush, 300)
@@ -156,6 +225,17 @@ export const ANYTHING_ELSE = `<div data-cockpit-note style="margin:24px 0 8px;pa
 </div>`
 const hasOwnNote = html => /cockpit-anything-else|data-cockpit-note|anything else for claude|notes? for claude/i.test(html)
 
+/** Who a page's Send goes to, in a word: the agent of the chat that made it ("Claude · cockpit" is Claude). */
+const agentWord = to => (String(to || '').split(' · ')[0].trim() || 'Claude').replace(/[<&>"]/g, '').slice(0, 40)
+/**
+ * The bar at the end of every working page: Send, which hands what's in it back to the chat that made it (that chat is
+ * woken, or told on its next look at the board), and a line saying how it went.
+ */
+export const sendBar = to =>
+  `<div data-cockpit-send style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 8px;font:13px/1.4 system-ui,sans-serif;color:inherit">` +
+  `<button type="button" title="${String(to || '').replace(/[<&>"]/g, '')}" style="padding:7px 16px;border-radius:8px;border:0;background:#d97757;color:#fff;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer">Send to ${agentWord(to)}</button>` +
+  `<span data-say style="opacity:.75">Done? Send it, and ${agentWord(to)} gets what you put here.</span></div>`
+
 /** Whether a file is a working page Claude made (kept in the notes folder's pages/). */
 export function isWorkingPage(cfg, file) {
   try {
@@ -167,11 +247,13 @@ export function isWorkingPage(cfg, file) {
 }
 
 /** The page as served on the board: the keeper put in at the top of its head (or of the page); a working page gets its "Anything else for Claude" box at the end. */
-export function withKeeper(html, { note = false } = {}) {
+export function withKeeper(html, { note = false, to = '' } = {}) {
   const tag = `<script>${KEEPER}</script>`
-  if (note && !hasOwnNote(html)) {
+  if (note) {
+    // its "Anything else for Claude" box (unless it has its own), then Send (unless it has its own: data-cockpit-send)
+    const add = (hasOwnNote(html) ? '' : ANYTHING_ELSE) + (/data-cockpit-send/i.test(html) ? '' : sendBar(to))
     const end = html.search(/<\/body>/i)
-    html = end >= 0 ? html.slice(0, end) + ANYTHING_ELSE + html.slice(end) : html + ANYTHING_ELSE
+    html = end >= 0 ? html.slice(0, end) + add + html.slice(end) : html + add
   }
   const head = /<head[^>]*>/i.exec(html)
   if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)

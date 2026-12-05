@@ -306,6 +306,15 @@ export function updateShown(id, patch) {
     const now = entry.pageState || {}
     entry.pageState = cleanState({ ...now, fields: { ...(now.fields || {}), ...patch.pageFields } })
   }
+  // the chat that made a working page (its Send goes back to that chat): { label, chat }
+  if (patch.madeFor && typeof patch.madeFor === 'object') {
+    const label = String(patch.madeFor.label || '').trim().slice(0, 120)
+    const chat = String(patch.madeFor.chat || '').trim().slice(0, 80)
+    if (label || chat) entry.madeFor = { ...(label ? { label } : {}), ...(chat ? { chat } : {}) }
+  }
+  // the user pressed Send on the page: when, and (once it reached the chat) who was told
+  if (patch.sent === true) entry.sent = { at: new Date().toISOString() }
+  if (typeof patch.sentTold === 'string' && entry.sent) entry.sent.told = patch.sentTold.slice(0, 200)
   // passages marked in a document (Claude's highlights, each with an optional note, in reading order); null or [] clears
   if (patch.marks === null || (Array.isArray(patch.marks) && !patch.marks.length)) delete entry.marks
   else if (Array.isArray(patch.marks)) entry.marks = cleanMarks(patch.marks)

@@ -105,6 +105,14 @@ function stayUnfrozen() {
 
 let snapshot: (() => unknown) | null = null
 /** The cards the user has selected, by the titles agents know them by (the board's value says which). */
+/** The chat whose call is running now (a page it makes is its own: the page's Send goes back to that chat). */
+export const currentCaller = (): { chat: string; label: string } | null => {
+  if (!current) return null
+  const label = String(current.agent || '')
+  // (a call that didn't say which chat comes with its label in place of one: no chat, then)
+  const chat = current.chat && current.chat !== label ? String(current.chat) : ''
+  return { chat, label }
+}
 export const selectedTitles = (): string[] => {
   const page = (snapshot?.() ?? []) as { component?: string; value?: { selected?: unknown } }[]
   const sel = page.find(c => c.component === 'board')?.value?.selected

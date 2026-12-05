@@ -221,19 +221,33 @@ function withLateNews(label, output) {
  * card again and twice called an answered question still open. (A plan's Do it / Don't is left out: it waits for the
  * chat's next listener, and told twice it could be done twice.)
  */
-function withAnswers(label, output) {
-  let fresh
+function withAnswers(target, output) {
+  const { label, chat } = targetOf(target)
+  // (a question that says which chat asked it is that chat's only; an older one goes by the label)
+  const mine = x => (x.chat && chat ? x.chat === chat : !x.label || x.label === label)
+  let fresh = []
+  let pagesSent = []
   try {
-    fresh = questions.listQuestions().filter(q => q.answeredAt && !q.told && q.kind !== 'proposal' && q.by !== 'you' && (!q.label || q.label === label))
-  } catch {
-    return output
-  }
-  if (!fresh.length) return output
+    fresh = questions.listQuestions().filter(q => q.answeredAt && !q.told && q.kind !== 'proposal' && q.by !== 'you' && mine(q))
+  } catch {}
+  try {
+    pagesSent = shown.listShown().filter(e => e.sent && !e.sent.told && e.madeFor && mine(e.madeFor))
+  } catch {}
+  if (!fresh.length && !pagesSent.length) return output
   for (const q of fresh) questions.markTold(q.id, label)
-  broadcast('questions', {})
+  if (fresh.length) broadcast('questions', {})
+  for (const e of pagesSent) pageTold(e.id, label || 'its next board call')
+  if (pagesSent.length) broadcast('shown', {})
   const answered = fresh.map(q => ({ question: q.question, answer: q.answer, ...(q.guess ? { yourGuess: q.guess } : {}) }))
-  if (Array.isArray(output)) return [{ component: 'note', text: 'The user answered on the board since you last looked.', answered }, ...output]
-  if (output && typeof output === 'object') return { answeredOnTheBoard: answered, ...output }
+  const sent = pagesSent.map(e => ({ page: e.title, at: e.sent.at, answers: e.pageState?.answers || [] }))
+  const extra = { ...(answered.length ? { answeredOnTheBoard: answered } : {}), ...(sent.length ? { pagesSentToYou: sent } : {}) }
+  if (Array.isArray(output)) {
+    const notes = []
+    if (answered.length) notes.push({ component: 'note', text: 'The user answered on the board since you last looked.', answered })
+    if (sent.length) notes.push({ component: 'note', text: "The user pressed Send on a page you made: here are their answers (read the page's card for all of it).", pagesSent: sent })
+    return [...notes, ...output]
+  }
+  if (output && typeof output === 'object') return { ...extra, ...output }
   return output
 }
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
@@ -256,16 +270,26 @@ const QUEUE_FOR = 10 * 60_000
 const prunePings = (now = Date.now()) => {
   for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > QUEUE_FOR) pingQueue.splice(i, 1)
 }
-// (a listener that doesn't say which chat it is, an older one or another app's, hears everything, as it always did)
-const isFor = (w, label) => !label || !w.from || w.label === label || w.from === label
+// Whom a ping is for: a chat's label ("Claude · cockpit") and, when known, the chat itself (its id: a Cockpit chat's
+// own, or run-<pid> of the agent that started the board tools). Two chats in one folder share a label: the id tells
+// them apart, so a page or question goes back to the very chat that made it.
+const targetOf = t => (typeof t === 'string' ? { label: t, chat: '' } : { label: String(t?.label || ''), chat: String(t?.chat || '') })
+// (a listener that doesn't say which chat it is, an older one or another app's, hears everything, as it always did; one
+// that does is told only what is its own: the same chat when both say, else the same label)
+function isFor(w, t) {
+  const { label, chat } = targetOf(t)
+  if (chat && w.chat) return chat === w.chat
+  return !label || !w.from || w.label === label || w.from === label
+}
 /** Sends a ping to the listeners it is for (all of them when it isn't addressed); with none listening it waits for the next. Answers who was told now. */
-function sendPing(payload, label = '', { queue = true } = {}) {
-  const mine = [...pingWaiters].filter(w => isFor(w, label))
+function sendPing(payload, target = '', { queue = true } = {}) {
+  const t = targetOf(target)
+  const mine = [...pingWaiters].filter(w => isFor(w, t))
   // (an addressed one whose agent isn't listening is not handed to another agent: it waits for its own)
   if (!mine.length) {
     if (!queue) return []
     prunePings()
-    pingQueue.push({ payload, label, at: Date.now() })
+    pingQueue.push({ payload, label: t.label, chat: t.chat, at: Date.now() })
     if (pingQueue.length > QUEUE_MAX) pingQueue.shift()
     return []
   }
@@ -275,24 +299,100 @@ function sendPing(payload, label = '', { queue = true } = {}) {
 /** What waited for this listener, if anything: the oldest that is for it. */
 function takeQueued(w) {
   prunePings()
-  // (one addressed to a chat waits for that chat by name: never handed to a listener that doesn't say which it is)
-  const i = pingQueue.findIndex(q => !q.label || w.label === q.label || w.from === q.label)
+  // (one addressed to a chat waits for that chat: never handed to a listener that doesn't say which it is)
+  const i = pingQueue.findIndex(q => (q.chat && w.chat ? q.chat === w.chat : !q.label || w.label === q.label || w.from === q.label))
   return i < 0 ? null : pingQueue.splice(i, 1)[0].payload
 }
+// A chat Cockpit runs itself (the orb's): it needs no listener, Cockpit starts its next turn with what the user sent.
+// One that is working now gets it as soon as that turn ends (chatTurnEnded), in the order sent.
+const chatWakes = new Map() // chat id -> [text]
+const isCockpitChat = id => {
+  if (!id || id.startsWith('run-')) return false
+  try {
+    return !!chats.readChat(id)
+  } catch {
+    return false
+  }
+}
+function wakeChat(id, text) {
+  if (chats.isWorking(id)) {
+    chatWakes.set(id, [...(chatWakes.get(id) || []), text])
+    return 'after this turn'
+  }
+  chats.sendToChat(id, { text }).catch(e => log(`Couldn't start the chat ${id} from the board: ${e?.message || e}`))
+  return 'now'
+}
+function chatTurnEnded(c) {
+  if (!c?.id || c.state === 'working' || !chatWakes.has(c.id)) return
+  const texts = chatWakes.get(c.id)
+  chatWakes.delete(c.id)
+  // (a moment later: the turn that just ended is still closing)
+  setTimeout(() => wakeChat(c.id, texts.join('\n\n')), 300)
+}
+/**
+ * Something the user did on the board for one chat (sent a page, answered its question, said Do it to its plan) goes
+ * back to that chat only: a chat Cockpit runs is started on it; another is told through its listener, or, with none
+ * running, it waits for its next listener (queue) and comes with its next board call. Answers how it went.
+ */
+function handBack(target, ping, { queue = true } = {}) {
+  const t = targetOf(target)
+  if (isCockpitChat(t.chat)) {
+    const when = wakeChat(t.chat, `(From the Cockpit board) ${ping.text}`)
+    return { how: 'chat', when, to: [t.label || 'the chat'] }
+  }
+  const to = sendPing({ ping }, t, { queue })
+  return { how: to.length ? 'listening' : 'waiting', to }
+}
+/** What a page's Send tells its chat: the page, and the answers in it as the user left them (the start, when long). */
+export function pageSentText(entry, limit = 3000) {
+  const answers = Array.isArray(entry.pageState?.answers) ? entry.pageState.answers : []
+  const lines = answers.map(x => `- ${String(x.question || '').slice(0, 200)}: ${String(x.answer ?? '')}`)
+  let list = lines.join('\n')
+  if (list.length > limit) list = list.slice(0, limit) + '\n…'
+  return (
+    `On the Cockpit board, the user pressed Send on your page "${entry.title}"` +
+    (lines.length ? `. What they put in it:\n${list}\n` : ' (nothing filled in). ') +
+    `Read the page's card ("${entry.title}") for all of it.`
+  )
+}
+/** A page's Send: back to the chat that made it. Answers how it went, for the page to say. */
+function sendPage(entry) {
+  const maker = entry.madeFor
+  const line = `I pressed Send on "${entry.title}" on the Cockpit board: read what I put there.`
+  // a page from before pages knew their chat: no telling whose it is, so no one is woken by guess
+  if (!maker?.label && !maker?.chat) return { how: 'unknown', to: [], line }
+  const ping = { text: pageSentText(entry), at: new Date().toISOString(), about: entry.title, page: { id: entry.id, title: entry.title } }
+  const back = handBack(maker, ping)
+  if (back.how !== 'waiting') pageTold(entry.id, back.to.join(', '))
+  logAgentCall({ agent: 'You', tool: 'ping', what: `sent the page "${String(entry.title).slice(0, 60)}" to ${back.to.join(', ') || `${maker.label || 'its chat'} (not listening: waits for it)`}` })
+  return { ...back, label: maker.label || '', line }
+}
+/** A page's Send has reached its chat: marked so, and no copy of it left waiting for a listener (it would come twice). */
+function pageTold(id, who) {
+  try {
+    shown.updateShown(id, { sentTold: who })
+  } catch {}
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.page?.id === id) pingQueue.splice(i, 1)
+}
+/** Whether a chat (by id, else by label) has a listener running now. */
+const isListening = t => [...pingWaiters].some(w => {
+  const { label, chat } = targetOf(t)
+  return chat && w.chat ? chat === w.chat : !!label && (w.label === label || w.from === label)
+})
 // Who asked a question or left a plan: the window asks it on the agent's behalf a moment later, so the call that told
 // the window to ask is remembered, and the question takes its agent's name (askerOf), so the answer goes to that agent.
 const askers = [] // { kind: 'question' | 'proposal', label, at }
 const ASKER_FOR = 2 * 60_000
-function rememberAsker(action, label) {
+function rememberAsker(action, label, chat = '') {
   const kind = action === 'ask' ? 'question' : action === 'propose' ? 'proposal' : ''
   if (!kind) return
-  askers.push({ kind, label, at: Date.now() })
+  askers.push({ kind, label, chat, at: Date.now() })
   if (askers.length > 20) askers.shift()
 }
 function askerOf(kind) {
   const now = Date.now()
   const i = askers.findIndex(a => a.kind === kind && now - a.at < ASKER_FOR)
-  return i < 0 ? '' : askers.splice(i, 1)[0].label
+  return i < 0 ? { label: '', chat: '' } : askers.splice(i, 1)[0]
 }
 // A window's connection can drop for a moment (the computer woke from sleep, the network changed, the page reconnects
 // after a heartbeat went missing): a call that comes then waits a few seconds for it, rather than telling the agent
@@ -341,9 +441,9 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
         }),
       wait,
     )
-    agentCalls.set(id, { resolve: out => resolve(withAnswers(name, withLateNews(name, out))), reject, timer, target, name, tool, what })
+    agentCalls.set(id, { resolve: out => resolve(withAnswers({ label: name, chat }, withLateNews(name, out))), reject, timer, target, name, tool, what })
     // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
-    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name)
+    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name, chat)
     target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name })}\n\n`)
   })
 }
@@ -736,10 +836,14 @@ async function api(req, res, url) {
   // as its background command ends. Every 4 minutes it answers "again" and the script asks once more (a fetch gives
   // up on an answer after 5).
   if (area === 'agent' && a === 'wait' && method === 'GET') {
-    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), since: Date.now() }
+    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80), since: Date.now() }
     // something sent in the gap since this agent's last listener ended: it gets that now
     const waiting = takeQueued(w)
-    if (waiting) return json(res, 200, waiting)
+    if (waiting) {
+      // a page's Send that waited for this listener: told now (so its next board call doesn't bring it again)
+      if (waiting.ping?.page?.id) pageTold(waiting.ping.page.id, w.label)
+      return json(res, 200, waiting)
+    }
     w.timer = setTimeout(() => answerWaiter(w, { again: true }), 4 * 60_000)
     pingWaiters.add(w)
     sayListening()
@@ -750,7 +854,11 @@ async function api(req, res, url) {
     })
     return
   }
-  if (area === 'agent' && a === 'listening' && method === 'GET') return json(res, 200, { listening: listeningLabels() })
+  if (area === 'agent' && a === 'listening' && method === 'GET') {
+    const chat = String(url.searchParams.get('chat') || '')
+    const label = String(url.searchParams.get('label') || '')
+    return json(res, 200, { listening: listeningLabels(), ...(chat || label ? { you: isListening({ chat, label }) || isCockpitChat(chat) } : {}) })
+  }
 
   // board tools (experimental): the MCP server's call, a window's answer, and which window was used last
   if (area === 'agent' && method === 'POST') {
@@ -897,6 +1005,13 @@ async function api(req, res, url) {
     }
     if (a && !b && method === 'POST') return json(res, 200, shown.updateShown(a, await readBody(req)))
     if (a && b === 'refresh' && method === 'POST') return json(res, 200, await shown.refreshLink(a))
+    // the user pressed Send on a working page: what's in it is kept, and it goes back to the chat that made the page
+    if (a && b === 'send' && method === 'POST') {
+      const body = await readBody(req)
+      const entry = shown.updateShown(a, { ...(body.state && typeof body.state === 'object' ? { pageState: body.state } : {}), sent: true })
+      broadcast('shown', { id: a })
+      return json(res, 200, sendPage(entry))
+    }
     // an image drawn on: the marked-up PNG, and going back to the image as it was
     if (a && b === 'edit' && method === 'POST') {
       const e = shown.saveImageEdit(a, await readBody(req, 60 * 1024 * 1024))
@@ -939,7 +1054,7 @@ async function api(req, res, url) {
         } catch {
           return json(res, 404, { error: 'That file is no longer there' })
         }
-        return send(res, 200, pages.withKeeper(shown.localLinksRelative(html, file), { note: pages.isWorkingPage(loadConfig(), file) }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
+        return send(res, 200, pages.withKeeper(shown.localLinksRelative(html, file), { note: pages.isWorkingPage(loadConfig(), file), to: entry.madeFor?.label || '' }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
       }
       return sendFile(req, res, file, { ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
     }
@@ -1196,7 +1311,8 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, questions.listQuestions())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: body.label || askerOf(body.kind === 'proposal' ? 'proposal' : 'question') })
+      const asker = body.label ? { label: body.label, chat: body.chat || '' } : askerOf(body.kind === 'proposal' ? 'proposal' : 'question')
+      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: asker.label, chat: asker.chat })
       broadcast('questions', { id: q.id })
       return json(res, 200, q)
     }
@@ -1216,13 +1332,14 @@ async function api(req, res, url) {
           approval: { id: q.id, plan: q.question, answer: yes ? 'do it' : "don't" },
         }
         // to the agent that proposed it (all listeners only when that isn't known)
-        const sent = sendPing({ ping }, q.label || '')
-        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${sent.join(', ') || 'no one listening (waits for them)'}` })
+        const back = handBack({ label: q.label || '', chat: q.chat || '' }, ping)
+        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
       } else if (q.answeredAt) {
         // an answer goes straight to the chats listening too (no Tell Claude needed); one that isn't reads it when it looks
         const ping = { text: `On the board, the user answered your question "${q.question}": ${q.answer}`, at: new Date().toISOString(), ...(q.about ? { about: q.about } : {}), answer: { id: q.id, question: q.question, answer: q.answer } }
-        // (not kept for later: the answer stays on the Questions list, where the agent reads it)
-        const sent = sendPing({ ping }, q.label || '', { queue: false })
+        // (not kept for later: the answer stays on the Questions list, where the agent reads it; a chat Cockpit runs is
+        // started on it)
+        const sent = handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
         if (sent.length) logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
         // told only when a listener actually took it
         if (sent.length) {
@@ -1315,7 +1432,9 @@ async function api(req, res, url) {
     const body = await readBody(req)
     const file = pages.savePage(cfg, body.title, body.html)
     // kept under its title (showing it then finds this entry by its path)
-    shown.addShown({ path: file, title: String(body.title || '').trim().slice(0, 200) || undefined, from: 'Claude' })
+    const made = shown.addShown({ path: file, title: String(body.title || '').trim().slice(0, 200) || undefined, from: 'Claude' })
+    // the chat that made it: the page's Send goes back to that chat only
+    if (body.by && typeof body.by === 'object') shown.updateShown(made.id, { madeFor: { label: body.by.label, chat: body.by.chat } })
     return json(res, 200, { path: file })
   }
   if (area === 'tables') {
@@ -1480,7 +1599,10 @@ function isCockpitRunning() {
 }
 
 export function start() {
-  chats.onChatChange(c => broadcast('chat', c))
+  chats.onChatChange(c => {
+    broadcast('chat', c)
+    chatTurnEnded(c)
+  })
   rotateLog()
   settleJournalExtra()
   try {
