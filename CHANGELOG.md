@@ -80,7 +80,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Clear all in Claude outputs says "Clearing…" and empties the list at once, instead of looking as if nothing happened until you clicked again. Cleared chats are archived, not deleted, and chats untouched for 30 days are archived by themselves, so the list loads faster and is checked less often.
 - Claude no longer stops seeing new cards after the computer's clock is set back (a time sync, or a change by hand): it kept seeing the board as it was until the clock caught up again.
 
-## 2 December 2026 (version 0.2.53)
+## 2 December 2026 (version 0.2.52)
 
 **New**
 - Bring cards together: one button on the dock (next to Show everything) packs everything in the space close together, each section as one piece with its cards, and shows it all on the screen. Undo puts everything back. Claude can do it too.
