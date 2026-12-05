@@ -250,6 +250,41 @@ function withAnswers(target, output) {
   if (output && typeof output === 'object') return { ...extra, ...output }
   return output
 }
+/** Who asked a question: the very chat when it's known, else its label. */
+const askerOfQ = q => (q.chat ? `chat:${q.chat}` : `label:${q.label || ''}`)
+const isQuestion = q => q.kind !== 'proposal' && q.by !== 'you'
+/** That chat's questions still waiting for the user (a plan to approve doesn't count: it goes on its own). */
+const openOfAsker = q => questions.listQuestions().filter(x => isQuestion(x) && !x.answeredAt && askerOfQ(x) === askerOfQ(q))
+/**
+ * The answers a chat hasn't had yet, to it as one message: the agent wakes once for them all, not once an answer. Told
+ * only when a listener (or a Cockpit chat) took them; else they come with its next board call (withAnswers).
+ */
+function sendAnswers(q) {
+  const ready = questions.listQuestions().filter(x => isQuestion(x) && x.answeredAt && !x.told && askerOfQ(x) === askerOfQ(q))
+  if (!ready.length) return []
+  const open = openOfAsker(q).length
+  const text =
+    (ready.length === 1
+      ? `On the board, the user answered your question "${ready[0].question}": ${ready[0].answer}`
+      : `On the board, the user answered ${ready.length} of your questions:\n${ready.map(x => `- "${x.question}": ${x.answer}`).join('\n')}`) +
+    (open ? `\n(${open} more of your questions ${open === 1 ? 'is' : 'are'} still open on the board: your guess stands for ${open === 1 ? 'it' : 'them'}.)` : '')
+  const abouts = [...new Set(ready.map(x => x.about).filter(Boolean))]
+  const ping = {
+    text,
+    at: new Date().toISOString(),
+    ...(abouts.length === 1 ? { about: abouts[0] } : {}),
+    answers: ready.map(x => ({ id: x.id, question: x.question, answer: x.answer })),
+  }
+  // (not kept for later: the answers stay on the Questions list, where the agent reads them; a chat Cockpit runs is
+  // started on them)
+  const sent = handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
+  if (!sent.length) return []
+  const who = [...new Set(sent)].join(', ')
+  for (const x of ready) questions.markTold(x.id, who)
+  broadcast('questions', {})
+  logAgentCall({ agent: 'You', tool: 'ping', what: `${ready.length === 1 ? `answered "${ready[0].question.slice(0, 60)}"` : `${ready.length} answers`} for ${who}` })
+  return sent
+}
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
 const pingWaiters = new Set()
 const listeningLabels = () => [...new Set([...pingWaiters].map(w => w.label))]
@@ -1334,21 +1369,20 @@ async function api(req, res, url) {
         // to the agent that proposed it (all listeners only when that isn't known)
         const back = handBack({ label: q.label || '', chat: q.chat || '' }, ping)
         logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
-      } else if (q.answeredAt) {
-        // an answer goes straight to the chats listening too (no Tell Claude needed); one that isn't reads it when it looks
-        const ping = { text: `On the board, the user answered your question "${q.question}": ${q.answer}`, at: new Date().toISOString(), ...(q.about ? { about: q.about } : {}), answer: { id: q.id, question: q.question, answer: q.answer } }
-        // (not kept for later: the answer stays on the Questions list, where the agent reads it; a chat Cockpit runs is
-        // started on it)
-        const sent = handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
-        if (sent.length) logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
-        // told only when a listener actually took it
-        if (sent.length) {
-          const told = questions.markTold(q.id, [...new Set(sent)].join(', '))
-          broadcast('questions', { id: a })
-          return json(res, 200, told ?? q)
-        }
+      } else if (q.answeredAt && !openOfAsker(q).length) {
+        // the last of that chat's questions answered: they all go to it as one message (each one alone woke it once
+        // per answer, a turn each); while some are still open they wait, or go with Send answers now
+        const told = sendAnswers(q)
+        if (told.length) return json(res, 200, questions.listQuestions().find(x => x.id === a) ?? q)
       }
       return json(res, 200, q)
+    }
+    // Send answers now: the answers this question's chat has waiting go to it, though it still has questions open
+    if (a && b === 'send' && method === 'POST') {
+      const q = questions.listQuestions().find(x => x.id === a)
+      if (!q) return json(res, 404, { error: 'That question is gone' })
+      const told = sendAnswers(q)
+      return json(res, 200, { sent: told.length, to: told })
     }
     if (a && b === 'remove' && method === 'POST') {
       const r = questions.removeQuestion(a)

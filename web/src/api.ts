@@ -649,6 +649,9 @@ export interface Question {
   space?: string
   /** the chats the answer went straight to (listening when it was given) */
   told?: string
+  /** the chat that asked it (its name, and which chat it was) */
+  label?: string
+  chat?: string
 }
 
 export type Side = 'top' | 'right' | 'bottom' | 'left'

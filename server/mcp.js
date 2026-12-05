@@ -114,7 +114,9 @@ const BOARD_NOTE =
   'An answer the user gives also comes once in your next board call (answeredOnTheBoard, or a note first in a snapshot): ' +
   'take it in, and for a quiz question tell them whether they were right. ' +
   'remove(question) waits for Allow. When the user is on the board (a Tell Claude message, or working on cards you made), ' +
-  'ask there, never only in the chat: they are looking at the board, not the chat. Ask this way, not in the chat, when you are working on the board and only the ' +
+  'ask there, never only in the chat: they are looking at the board, not the chat; what they do on the board is answered on the board ' +
+  "(a follow-up question with ask, a reply about a card with its comment()), and the listener started again in that same message. " +
+  'Ask this way, not in the chat, when you are working on the board and only the ' +
   'user can say, but a sensible guess lets you go on); propose(plan, about?) leaves a plan for a change to the board ' +
   "with Do it and Don't buttons (Approve on the board): the user's click wakes you if you are listening (wait-ping, " +
   "below); read() shows a plan with kind 'plan' and its answer). " +

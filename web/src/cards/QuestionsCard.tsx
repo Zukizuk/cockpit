@@ -26,7 +26,26 @@ export function useSpaceQuestions(space: string) {
   // answered a moment ago: still in view, saying Claude has it; older answers fold away
   const RECENT = 10 * 60_000
   const isRecent = (q: Question) => Date.now() - Date.parse(q.answeredAt!) < RECENT
+  // Answers the server holds back: a chat with questions still open hears its answers together, once the last is
+  // answered, not once an answer (each one woke it). By chat: how many wait here, and how many of its questions are
+  // still open anywhere.
+  const askerOf = (q: Question) => (q.chat ? `chat:${q.chat}` : `label:${q.label || ''}`)
+  const isQ = (q: Question) => q.kind !== 'proposal' && q.by !== 'you'
+  const held: { first: Question; by: string; count: number; open: number }[] = []
+  for (const q of mine.filter(q => isQ(q) && q.answeredAt && !q.told)) {
+    const open = list.filter(x => isQ(x) && !x.answeredAt && askerOf(x) === askerOf(q)).length
+    if (!open) continue
+    const g = held.find(h => askerOf(h.first) === askerOf(q))
+    if (g) g.count++
+    else held.push({ first: q, by: q.by, count: 1, open })
+  }
   return {
+    held,
+    sendNow: (q: Question) =>
+      post<{ sent: number }>(`/api/questions/${q.id}/send`).then(
+        r => (r.sent ? qs.reload() : board.toast(`${q.by} isn't listening: it gets your answers with its next look at the board`)),
+        (e: Error) => board.toast(e.message),
+      ),
     mine,
     open: mine.filter(q => !q.answeredAt).sort(newest),
     answeredNow: mine.filter(q => q.answeredAt && isRecent(q)).sort(newest),
@@ -53,6 +72,16 @@ export function QuestionsList({ q: s }: { q: ReturnType<typeof useSpaceQuestions
     )
   return (
     <div className="questions">
+      {s.held.map(h => (
+        <div key={h.first.id} className="questions-held" role="status">
+          <span>
+            {h.count === 1 ? 'Your answer waits' : `Your ${h.count} answers wait`} until you've answered {h.by === 'Claude' ? "Claude's" : 'its'} other {h.open === 1 ? 'question' : `${h.open} questions`}, then go together.
+          </span>
+          <button type="button" className="questions-held-send" onClick={() => s.sendNow(h.first)}>
+            Send now
+          </button>
+        </div>
+      ))}
       {s.open.map(row)}
       {!s.open.length && !s.answeredNow.length && <p className="questions-none">Nothing waiting in this space.</p>}
       {s.answeredNow.map(row)}

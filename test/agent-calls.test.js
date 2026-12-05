@@ -105,6 +105,26 @@ test('pings: one sent while nobody listens waits for the next listener', async (
   })
 })
 
+test('pings: the listener tells the agent to answer on the board and hands it the very command to listen again', async () => {
+  await withServer(async ({ post, base }) => {
+    const port = new URL(base).port
+    const script = path.join(here, '..', 'scripts', 'wait-ping.mjs')
+    const child = spawn(process.execPath, [script, 'Claude · picks', '--chat', 'run-42'], { env: { ...process.env, COCKPIT_PORT: port } })
+    let out = ''
+    child.stdout.on('data', d => (out += d))
+    const ended = new Promise(r => child.on('exit', r))
+    for (let i = 0; i < 50 && !(await fetch(`${base}/api/agent/listening?chat=run-42`, { headers: { 'X-Cockpit': '1' } }).then(r => r.json()).then(j => j.you, () => false)); i++)
+      await new Promise(r => setTimeout(r, 100))
+    await post('/api/agent/ping', { text: 'done with the page' })
+    assert.equal(await ended, 0)
+    assert.match(out, /The user, on the Cockpit board: done with the page/)
+    assert.match(out, /answer it there, not only in the chat/)
+    assert.match(out, /Questions list's ask/)
+    assert.match(out, /beyond the board .* in the chat in one line/)
+    assert.ok(out.includes(`"${script}" "Claude · picks" --chat run-42`), 'the command to listen again, for this chat')
+  })
+})
+
 test('approvals: Do it goes to the agent that proposed the plan, not to every listener; one not listening waits for it', async () => {
   await withServer(async ({ post, get }) => {
     const q = await post('/api/questions', { question: 'Move X', kind: 'proposal', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
@@ -128,7 +148,41 @@ test('approvals: Do it goes to the agent that proposed the plan, not to every li
     const old = get('/api/agent/wait?label=' + encodeURIComponent('Claude · listening')).then(r => r.json())
     await new Promise(r => setTimeout(r, 300))
     await post('/api/questions/' + q4.id, { answer: 'sure' })
-    assert.equal((await old).ping.answer.answer, 'sure')
+    assert.equal((await old).ping.answers[0].answer, 'sure')
+  })
+})
+
+test('answers: a chat with several questions open hears its answers once, together, when the last is answered (or on Send answers now)', async () => {
+  await withServer(async ({ post, get }) => {
+    const ask = (question, chat = 'run-7') => post('/api/questions', { question, guess: 'x', by: 'Claude', label: 'Claude · picks', chat }).then(r => r.json())
+    const [q1, q2, q3] = [await ask('One?'), await ask('Two?'), await ask('Three?')]
+    const other = await ask('Elsewhere?', 'run-8') // another chat's open question holds nothing back here
+    let woke = 0
+    const listen = () => get('/api/agent/wait?label=' + encodeURIComponent('Claude · picks') + '&chat=run-7').then(r => r.json()).then(j => (woke++, j))
+    let heard = listen()
+    await new Promise(r => setTimeout(r, 300))
+    const held = await post('/api/questions/' + q1.id, { answer: 'a' }).then(r => r.json())
+    assert.equal(held.told, undefined, 'held while Two and Three are open')
+    await post('/api/questions/' + q2.id, { answer: 'b' })
+    await new Promise(r => setTimeout(r, 200))
+    assert.equal(woke, 0, 'not woken per answer')
+    // Send answers now: the two so far, saying one is still open
+    const now = await post(`/api/questions/${q1.id}/send`).then(r => r.json())
+    assert.equal(now.sent, 1)
+    let got = await heard
+    assert.deepEqual(got.ping.answers.map(x => x.answer), ['a', 'b'])
+    assert.match(got.ping.text, /answered 2 of your questions[\s\S]*"One\?": a[\s\S]*1 more of your questions is still open/)
+    // the last one answered goes at once, alone (the first two were told already)
+    heard = listen()
+    await new Promise(r => setTimeout(r, 300))
+    const last = await post('/api/questions/' + q3.id, { answer: 'c' }).then(r => r.json())
+    got = await heard
+    assert.deepEqual(got.ping.answers.map(x => x.answer), ['c'])
+    assert.doesNotMatch(got.ping.text, /still open/)
+    assert.ok(last.told, 'the card says the chat has it')
+    const list = await get('/api/questions').then(r => r.json())
+    assert.ok(list.filter(x => x.chat === 'run-7').every(x => x.told), 'all three told')
+    assert.equal(list.find(x => x.id === other.id).answeredAt, undefined)
   })
 })
 

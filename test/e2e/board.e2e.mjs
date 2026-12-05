@@ -918,6 +918,23 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   await page.getByRole('button', { name: 'Saturday' }).click()
   assert.ok(await until(async () => (await read()).some(q => q.question === 'Which day?' && q.answer === 'Saturday' && q.choices?.length === 3)), 'picked')
 
+  // several open: an answer waits for the rest (the chat wakes once for them all, not once an answer); Send now sends it
+  await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Starters?', 'Soup', '', ['Soup', 'Salad']] }, { ref: 'Questions list', action: 'ask', args: ['Dessert?', 'Cake', '', ['Cake', 'Fruit']] }] })
+  const salad = page.getByRole('button', { name: 'Salad' })
+  assert.ok(await until(async () => (await salad.count()) === 1), 'both asked')
+  const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`, { headers: H }).then(r => r.json())
+  await page.waitForTimeout(300)
+  await salad.click()
+  const bar = page.getByRole('status').filter({ hasText: 'Your answer waits' })
+  assert.ok(await until(async () => (await bar.count()) === 1), 'the card says the answer waits for the other question')
+  assert.match(await bar.innerText(), /other question, then go together/)
+  await bar.getByRole('button', { name: 'Send now' }).click()
+  const together = await waiting
+  assert.deepEqual(together.ping?.answers?.map(x => x.answer), ['Salad'], 'Send now: the answer so far')
+  assert.match(together.ping.text, /1 more of your questions is still open/)
+  assert.ok(await until(async () => (await bar.count()) === 0), 'nothing waits any more')
+  await page.getByRole('button', { name: 'Fruit' }).click()
+
   // the questions show in the Questions panel at the side (no card brought onto the board)
   assert.equal(await page.locator('.react-flow__node-questions').count(), 0, 'no Questions card made')
   assert.ok(await page.getByRole('complementary', { name: 'Questions' }).isVisible(), 'the panel')
