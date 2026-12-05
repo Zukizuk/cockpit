@@ -5308,7 +5308,8 @@ body.col-resizing .reader-divider::after {
 .orb-doing-words { font-weight: 500; letter-spacing: 0.01em; animation: holo-rise 240ms ease-out; }
 .orb-words { font-size: 13.5px; line-height: 1.45; color: var(--foreground); overflow-wrap: anywhere; }
 .orb-words.is-live { color: var(--muted-foreground); }
-.orb-words.is-answer { font-size: 14px; transition: opacity 300ms linear; animation: orb-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* the whole answer (they're short): its lines as written; a rare long one scrolls instead of being cut */
+.orb-words.is-answer { font-size: 14px; white-space: pre-line; max-height: min(320px, 45vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; transition: opacity 300ms linear; animation: orb-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes orb-slide { from { opacity: 0; translate: -18px 0; filter: blur(4px); } }
 .orb-words.is-error { color: var(--destructive); }
 /* an Allow beside the orb: the question, then its buttons (the first in the agent's colour) */

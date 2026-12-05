@@ -2986,7 +2986,7 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   await box.fill('what is this')
   await box.press('Enter')
   // (the stand-in repeats what it was told: the cards come first)
-  await whisper.getByText(/the card the user selected on the board: .*what is this/).waitFor()
+  await whisper.getByText(/the card the user selected on the board: [\s\S]*what is this/).waitFor()
   await orb.click()
   assert.ok(await page.locator('.orb-you-about').first().isVisible(), 'the conversation says which cards it was about')
   await page.keyboard.press('Escape')
@@ -3061,6 +3061,77 @@ test("a chat belongs to its space: another space shows its own chat (or a new on
   await page.keyboard.press('Escape')
   const chats = await api('/api/chats')
   assert.equal(chats.find(c => c.title === 'plan the trip')?.space !== undefined && chats.find(c => c.title === 'plan the trip').space !== 'main', true, 'kept with its space')
+  await orbAside(true)
+})
+
+test("the orb's chat works in the space shown only: another space's cards aren't listed or changed; an Allow for one elsewhere names its space; its answer shows whole", async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const whisper = page.locator('.orb-whisper')
+  const go = async name => {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [name] }] })
+    if (r.output?.ok === false) await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+    await page.waitForTimeout(400)
+  }
+  // the user's own note in another space (a space an agent made is shared with agents; a note it made, it could take
+  // back without asking, so this one is typed here)
+  await go('Elsewhere room')
+  await clearSelection()
+  const before = new Set((await api('/api/board')).cards.map(c => c.id))
+  await page.keyboard.press('n')
+  const mine = await until(async () => (await api('/api/board')).cards.find(c => c.type === 'note' && !before.has(c.id)), 10000)
+  assert.ok(mine, 'a sticky of my own')
+  await page.locator(`.react-flow__node[data-id="${mine.id}"] .cm-content`).waitFor()
+  await page.waitForTimeout(300)
+  await page.keyboard.type('Elsewhere only note')
+  await page.keyboard.press('Escape')
+  await note('Elsewhere only note').waitFor()
+  await clearSelection()
+  await go('Main')
+  const labels = out => (Array.isArray(out) ? out : []).map(c => c.label)
+
+  // the orb's chat, at work in Main (the stand-in keeps working on "slowly")
+  await orb.click()
+  await box.fill('clean up slowly')
+  await box.press('Enter')
+  await whisper.getByText(/ is /).first().waitFor()
+  // (the space's chat goes on: the one at work now)
+  let chat
+  await until(async () => (chat = (await api('/api/chats')).find(c => c.state === 'working')))
+  assert.ok(chat?.id, 'the chat was made')
+  const orbCall = (tool, input = {}) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude', chat: chat.id }) })
+  const seen = (await orbCall('snapshot')).output
+  assert.ok(!labels(seen).includes('Elsewhere only note'), `the orb's chat doesn't see another space's cards (it saw: ${labels(seen).slice(0, 12)})`)
+  const value = seen.find(c => c.component === 'board')?.value
+  assert.match(value?.onlyThisSpace || '', /switchSpace/, 'and is told why, and how to work on another')
+  assert.ok((value?.spaces || []).some(s => s.name === 'Elsewhere room' && s.cards > 0), 'the other space is still named, with its count')
+  const tried = await orbCall('act', { steps: [{ ref: 'Elsewhere only note', action: 'remove' }] })
+  assert.equal(tried.output?.ok, false, 'nor can it take one away')
+  // any other agent sees it as before
+  assert.ok(labels((await agent('snapshot')).output).includes('Elsewhere only note'), 'a Claude Code chat still sees shared spaces')
+  await whisper.getByRole('button', { name: 'Stop' }).click()
+  assert.ok(await until(async () => (await api('/api/chats')).find(c => c.id === chat.id)?.state !== 'working'), 'stopped')
+  // (and the page knows: while its chat works, the orb takes any Allow asked)
+  assert.ok(await until(async () => (await whisper.getByRole('button', { name: 'Stop' }).count()) === 0), 'the orb is at rest')
+
+  // another agent taking a card from a space the user isn't in: the Allow says which space
+  const removing = agent('act', { steps: [{ ref: 'Elsewhere only note', action: 'remove' }] })
+  await page.getByText(/remove "Elsewhere only note" from the space "Elsewhere room" \(not the one you're looking at\)/).waitFor()
+  await page.getByRole('button', { name: 'Allow', exact: true }).click()
+  assert.notEqual((await removing).output?.ok, false, 'allowed, it went')
+
+  // the answer beside the orb: all of it, from its first words (it used to show the last 240 characters)
+  const long = `${'every word here counts '.repeat(14)}and this is the end`
+  await orb.click()
+  await box.fill(long)
+  await box.press('Enter')
+  const said = whisper.locator('.orb-words.is-answer')
+  await said.waitFor()
+  const shown = await said.innerText()
+  assert.match(shown, /^You said: every word/, `it starts at the start (shown: ${shown.slice(0, 60)})`)
+  assert.match(shown, /and this is the end/, 'and goes to the end')
   await orbAside(true)
 })
 

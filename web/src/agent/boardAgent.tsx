@@ -97,6 +97,8 @@ type DrawingValue = {
 type BoardValue = {
   space: string
   spaces: { name: string; cards: number }[]
+  /** the orb's chat: it sees the space shown only (what to do for another) */
+  onlyThisSpace?: string
   sections?: string[]
   foldedSections?: string[]
   tuckedSections?: string[]
@@ -941,13 +943,16 @@ export function BoardAgent() {
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
   // space, never. The rest are drawn inside data-agent-hidden: not listed, not found, not used.
-  const { access } = useAgentView()
+  // The orb's chat (one Cockpit runs itself) sees the space shown only: it works where the user is looking, and never
+  // takes things from a space they aren't in (to work on another, it switches the board there, in plain sight).
+  const { access, shownOnly } = useAgentView()
   const markOf = (spaceIdOf: string) => board.spaces.find(s => s.id === spaceIdOf)?.agents
-  const sees = (c: Built) => {
+  const mayEverSee = (c: Built) => {
     if (access === 'off' || c.mark === 'private' || markOf(c.spaceId) === 'private') return false
     return access === 'all' || c.mark === 'shared' || markOf(c.spaceId) === 'shared' || !!c.value.selected
   }
-  const visible = useMemo(() => cards.filter(sees), [cards, access, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sees = (c: Built) => mayEverSee(c) && (!shownOnly || c.spaceId === board.space)
+  const visible = useMemo(() => cards.filter(sees), [cards, access, shownOnly, board.space, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
   // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
@@ -1100,10 +1105,11 @@ export function BoardAgent() {
     }
   }
   // a list (Today, Later, Snippets) is readable when its card is; with "everything", unless that card is private
+  // (a list isn't of one space: the orb's chat may use it wherever its card lies)
   const listOpen = (type: string) => {
     const of = cards.filter(c => c.type === type)
-    if (access === 'all') return !of.some(c => !sees(c))
-    return of.some(c => visibleIds.has(c.id))
+    if (access === 'all') return !of.some(c => !mayEverSee(c))
+    return of.some(c => mayEverSee(c))
   }
 
   // the sections in the spaces it may see, by title ("Section" for one with none; a second of one name "… (2)")
@@ -1115,13 +1121,13 @@ export function BoardAgent() {
     const open = new Set(openSpaces.map(s => s.id))
     const seen = new Map<string, number>()
     return (JSON.parse(sectionsKey) as [string, string, string, string, number][])
-      .filter(([, , sp]) => open.has(sp))
+      .filter(([, , sp]) => open.has(sp) && (!shownOnly || sp === board.space))
       .map(([id, t, sp, state, shelf]) => {
         const k = (seen.get(t) ?? 0) + 1
         seen.set(t, k)
         return { id, name: k === 1 ? t : `${t} (${k})`, spaceId: sp, state, shelf }
       })
-  }, [sectionsKey, openSpaces])
+  }, [sectionsKey, openSpaces, shownOnly, board.space])
   // Where things lie on the space shown, so an agent can tell what the user sees: cards on top of each other, and cards
   // sticking out of their section. (Boxes rounded, so this only changes when something really moves.)
   const boxesKey = useThrottledStore(s =>
@@ -1223,7 +1229,13 @@ export function BoardAgent() {
   const boardValue: BoardValue = useMemo(
     () => ({
       space: openSpaces.some(s => s.id === board.space) ? spaceName(board.space) : '(not shared with you)',
-      spaces: openSpaces.map(s => ({ name: s.name, cards: visible.filter(c => c.spaceId === s.id).length })),
+      spaces: openSpaces.map(s => ({ name: s.name, cards: cards.filter(c => c.spaceId === s.id && mayEverSee(c)).length })),
+      ...(shownOnly
+        ? {
+            onlyThisSpace:
+              "You see only the space the user is looking at: the other spaces' cards, sections and drawings aren't listed, and you can't change them from here. When the user asks for something in another space, switchSpace(name) first (they see the board go there), then look again.",
+          }
+        : {}),
       // the sections in the space shown (a card's moveToSection puts it in one)
       ...(sectionList.some(s => s.spaceId === board.space) ? { sections: sectionList.filter(s => s.spaceId === board.space).map(s => s.name) } : {}),
       // folded to a bar, or tucked away at the top with what's in them
@@ -1253,7 +1265,7 @@ export function BoardAgent() {
         : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, openSpaces, sectionList, board.space, board.focusing, drawingList, access, layout, notSeenHere],
+    [visible, cards, openSpaces, sectionList, board.space, board.focusing, drawingList, access, shownOnly, layout, notSeenHere],
   )
   // the arrows between the cards it can see, on each card's value: "→ Title" it points to, "← Title" from
   const edgesKey = useThrottledStore(s => s.edges.map(e => [e.id, e.source, e.target, (e.data as LinkData | undefined)?.label || ''].join('|')).join(';'))
@@ -1607,7 +1619,8 @@ export function BoardAgent() {
       : side === 'below' ? { x: b.position.x, y: b.position.y + sb.h + GAP }
       : { x: b.position.x, y: b.position.y - sa.h - GAP }
     const there = spaceOf(b)
-    const pos = freeSpot(want, sa, rf.getNodes().filter(n => n.id !== id && spaceOf(n) === there && !n.data.tucked && !isSection(n)))
+    // (a section isn't in the way, but a diagram's is: the card would sit among its blocks)
+    const pos = freeSpot(want, sa, rf.getNodes().filter(n => n.id !== id && spaceOf(n) === there && !n.data.tucked && (!isSection(n) || !!n.data.diagram)))
     board.remember()
     rf.setNodes(ns =>
       ns.map(n => {

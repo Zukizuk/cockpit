@@ -10,7 +10,7 @@ import { agentView, setAgentAccess } from './view'
 import { emit, lastEvent, onEvent } from '../lib'
 import { awake } from './awake'
 
-type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string; /** which chat (each asks on its own: one can be let go ahead) */ chat?: string }
+type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string; /** which chat (each asks on its own: one can be let go ahead) */ chat?: string; /** a chat Cockpit runs itself (the orb's): it sees the space shown only */ orb?: boolean }
 /** Puts a question to the person (a toast with a button); true when they press it. */
 /** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
 /** chat and agent: whose call it is; action: what it would do (a removal can be taken back with Undo) */
@@ -52,19 +52,21 @@ function trimAct(out: unknown) {
  * wait. Taking something away is the person's call; so is writing over a whole note or table, taking a row out of a
  * table, or an arrow away. A card is named by its own label; a list item by the step's argument.
  */
-function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown): string | null {
+function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown, elsewhere = ''): string | null {
   const where = WHERE[component]
   if (!where) return null
   const arg = String(args?.[0] ?? '')
-  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${where}`
+  // a card in a space the user isn't looking at says so: they'd take it for one in front of them
+  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${component === 'card' && elsewhere ? `from the space "${elsewhere}" (not the one you're looking at)` : where}`
   if (component === 'board' && action === 'removeSection')
     return `remove the section "${arg}"${args?.[1] === true || String(args?.[1]) === 'true' ? ' and everything in it' : ' (its cards stay)'}`
   if (component === 'board' && action === 'eraseDrawing') return `erase the drawing ${arg}`
   if (component !== 'card') return null
-  if (action === 'setRows') return `replace everything in the table "${String(label)}"`
-  if (action === 'setText') return `rewrite the note "${String(label)}"`
-  if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"`
-  if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"`
+  const there = elsewhere ? ` in the space "${elsewhere}"` : ''
+  if (action === 'setRows') return `replace everything in the table "${String(label)}"${there}`
+  if (action === 'setText') return `rewrite the note "${String(label)}"${there}`
+  if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"${there}`
+  if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"${there}`
   return null
 }
 
@@ -147,6 +149,19 @@ export function startAgentBridge(asker: Ask) {
       return false
     }
   }
+  /** The space a card of that title is in, when it isn't the space shown ('' when it is, or can't be told). */
+  const spaceElsewhere = (component: string, label: unknown) => {
+    if (component !== 'card') return ''
+    try {
+      const page = agent.snapshot() as { component?: string; label?: string; value?: { space?: string } }[]
+      const shown = page.find(c => c.component === 'board')?.value?.space
+      const same = page.filter(c => c.component === 'card' && c.label === String(label ?? ''))
+      const there = same.length === 1 ? same[0].value?.space : ''
+      return there && shown && there !== shown ? there : ''
+    } catch {
+      return ''
+    }
+  }
   const agent = createAgent({
     allow: ({ component, action, args, label }) => {
       if (current && cancelled.has(current.id)) return false
@@ -156,7 +171,7 @@ export function startAgentBridge(asker: Ask) {
         const q = shareQuestion?.(String(args?.[0] ?? '').trim())
         return q ? ask(q, 'Share', { strict: true }) : true
       }
-      const what = needsAllow(component, action, args, label)
+      const what = needsAllow(component, action, args, label, spaceElsewhere(component, label))
       if (!what) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
       emit('agent-asking', { component, action, label: String(label ?? ''), arg: String(args?.[0] ?? '') })
@@ -243,7 +258,7 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const what = c && !(c.component === 'card' && madeByClaude(c.label)) && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label)
+      const what = c && !(c.component === 'card' && madeByClaude(c.label)) && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label))
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
     if (asks.length < 2) return true
@@ -278,9 +293,11 @@ export function startAgentBridge(asker: Ask) {
   // for the whole page, and an act's Allow belongs to the act running, so: a call runs alongside others only when they
   // see the board the same way, and one act at a time. The rest wait their turn, in order.
   const accessOf = (c: Call) => (c.access === 'all' || c.access === 'off' ? c.access : 'shared')
+  // (the orb's chat sees the space shown only: a call that sees the board otherwise waits for it, and the other way)
+  const seesAs = (c: Call) => `${accessOf(c)}${c.orb ? ':shown' : ''}`
   const running: Call[] = []
   const waiting: Call[] = []
-  const canStart = (c: Call) => running.every(r => accessOf(r) === accessOf(c)) && !(c.tool === 'act' && running.some(r => r.tool === 'act'))
+  const canStart = (c: Call) => running.every(r => seesAs(r) === seesAs(c)) && !(c.tool === 'act' && running.some(r => r.tool === 'act'))
   const next = () => {
     for (let i = 0; i < waiting.length; i++) {
       const c = waiting[i]
@@ -323,7 +340,7 @@ export function startAgentBridge(asker: Ask) {
     let saw: string[] = []
     try {
       // the board shows this agent only what its access allows (agent/view.ts)
-      await setAgentAccess(accessOf(c), c.agent || '')
+      await setAgentAccess(accessOf(c), c.agent || '', !!c.orb)
       // the board's agent parts load after the page: a call that comes just after a reload waits a moment for them,
       // instead of finding nothing on the page
       for (let i = 0; i < 50 && !(agent.snapshot() as { component?: string }[]).some(x => x?.component === 'board'); i++)

@@ -86,14 +86,6 @@ export const plain = (md: string) =>
     .replace(/\s+\n/g, '\n')
     .trim()
 
-/** The last sentences of what's being said, as much as fits two short lines (about 180 characters). */
-export function subtitle(text: string, max = 180) {
-  const words = plain(text).replace(/\n+/g, ' ')
-  if (words.length <= max) return words
-  const tail = words.slice(-max)
-  const s = tail.search(/[.!?…]\s+[A-Z“"(]/)
-  return s >= 0 && s < max - 40 ? tail.slice(s + 2) : '…' + tail.slice(tail.indexOf(' ') + 1)
-}
 
 const MAKE = new Set(['addSticky', 'addTable', 'addPage', 'addSection', 'addRows', 'jot', 'show', 'draw', 'makeChart', 'newSpace', 'ask', 'propose', 'addLink'])
 const ARRANGE = new Set([
@@ -678,7 +670,7 @@ export function AgentHud() {
           )}
           {showAnswer && (
             <span key={answer!.at} className="orb-words is-answer" style={{ opacity: answerFade }}>
-              {subtitle(answer!.text, 240)}
+              {plain(answer!.text)}
             </span>
           )}
           {showAnswer && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (

@@ -479,7 +479,10 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
     agentCalls.set(id, { resolve: out => resolve(withAnswers({ label: name, chat }, withLateNews(name, out))), reject, timer, target, name, tool, what })
     // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
     if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name, chat)
-    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name })}\n\n`)
+    // a chat Cockpit runs itself (the orb's, mid-turn as it calls): the window shows it the space shown only, so it works
+    // where the user is looking and never takes things from a space they aren't in
+    const orb = !!chat && chats.isWorking(chat)
+    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name, ...(orb ? { orb: true } : {}) })}\n\n`)
   })
 }
 
