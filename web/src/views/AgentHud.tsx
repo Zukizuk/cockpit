@@ -306,6 +306,15 @@ export function AgentHud() {
   const items = chat?.items || []
   const working = chat?.state === 'working'
   workingNow.current = working
+  // who is signed in, asked again when a turn ends and when the window comes back (the user may have signed in
+  // in a terminal meanwhile): the orb's colour comes back without a restart
+  useEffect(() => {
+    if (working) return
+    const ask = () => get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => {})
+    void ask()
+    addEventListener('focus', ask)
+    return () => removeEventListener('focus', ask)
+  }, [working])
   useEffect(() => {
     const on = (e: Event) => {
       const ask = (e as CustomEvent<AgentAsk>).detail

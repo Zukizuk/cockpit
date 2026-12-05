@@ -146,11 +146,14 @@ let agentsCache = { at: 0, list: null }
 let looking = null // the look running now: everyone asking meanwhile shares it
 /**
  * The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools.
- * Kept a minute; asked after that, the last answer comes at once and a fresh look runs behind it (unless fresh).
+ * Kept a minute; asked after that, the last answer comes at once and a fresh look runs behind it (unless fresh). An
+ * answer that says an installed agent isn't signed in is looked at again when asked (10 s apart at most): the user
+ * may have just signed in, and the orb stays grey until it knows.
  */
 export async function agentStatus({ fresh = false } = {}) {
   if (process.env.COCKPIT_FAKE_AGENTS) return AGENTS.map(a => ({ ...a, found: true, signedIn: true, boardTools: true, problem: '' }))
-  if (!fresh && agentsCache.list) {
+  const out = agentsCache.list?.some(a => a.found && !a.signedIn) && Date.now() - agentsCache.at >= 10_000
+  if (!fresh && !out && agentsCache.list) {
     if (Date.now() - agentsCache.at >= 60_000 && !looking) void lookForAgents().catch(() => {})
     return agentsCache.list
   }
@@ -201,6 +204,14 @@ async function findAgents() {
   const list = [await one('claude', claude, claudeFound, claudeIn, 'claude auth login'), await one('codex', codex, codexFound, codexIn, 'codex login')]
   agentsCache = { at: Date.now(), list, paths: { claude, codex } }
   return list
+}
+/** What a turn showed about an agent's sign-in: one that answered is signed in; one refused for it is not. */
+function sawSignIn(id, signedIn) {
+  const a = agentsCache.list?.find(x => x.id === id)
+  if (!a || a.signedIn === signedIn || !a.found) return
+  a.signedIn = signedIn
+  a.problem = signedIn ? '' : `Not signed in: run ${id === 'codex' ? 'codex login' : 'claude auth login'} in a terminal`
+  agentsCache.at = Date.now()
 }
 const pathOf = async id => {
   if (!agentsCache.paths) await agentStatus()
@@ -434,6 +445,9 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
         telemetry.count(/\b401\b|oauth|authenticat|not logged in|log ?in|sign ?in/i.test(chat.error) ? 'err.chat.signin' : 'err.chat')
       } catch {}
     }
+    // (an answer proves the agent is signed in; a refusal for it, that it isn't: the orb's colour follows)
+    if (state === 'ready') sawSignIn(agent, true)
+    else if (state === 'failed' && /\b401\b|oauth|authenticat|not (logged|signed) in|\/login|invalid api key|token (is )?(invalid|expired|revoked)/i.test(chat.error)) sawSignIn(agent, false)
     if (state === 'stopped') chat.items.push({ kind: 'note', text: 'Stopped', agent, at: Date.now() })
     // streamed text that came to nothing isn't kept
     chat.items = chat.items.filter(i => i.kind !== 'text' || i.text.trim())
