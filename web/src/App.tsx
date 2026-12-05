@@ -5,10 +5,10 @@ import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
 import { Shapes, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
-import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
+import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
-import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -41,7 +41,8 @@ import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, dra
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
-import { TableCard } from './cards/TableCard'
+import { TableCard, rowsFromText } from './cards/TableCard'
+import { STARTERS, startWith } from './starters'
 import { StudyCard } from './cards/StudyCard'
 import { ChartCard } from './cards/ChartCard'
 import { ShapeCard } from './cards/ShapeCard'
@@ -177,6 +178,8 @@ function Canvas({ initial }: { initial: Board }) {
   const space = useBoardData(d => d.space)
   const drawings = useBoardData(d => d.drawings)
   const prefs = useBoardData(d => d.prefs)
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const pickedDrawings = useBoardData(d => d.pickedDrawings)
   const focusing = useBoardData(d => d.focusing)
   const drawing = useBoardData(d => d.drawing)
@@ -192,6 +195,9 @@ function Canvas({ initial }: { initial: Board }) {
   const [nodes, , onNodesChange] = useNodesState<CardNode>(
     useMemo(() => gatherStrays(initial.cards).map(c => ({ ...toNode(c), hidden: offBoard(c, initial.space || 'main') })), [initial]),
   )
+  // nothing in the space shown (tucked cards and drawings count): it offers starter boards
+  const drawingsHere = useBoardData(d => d.drawings.some(x => (x.space ?? 'main') === d.space))
+  const emptySpace = !drawingsHere && !nodes.some(n => (n.data.space ?? 'main') === space)
 
   const onChange = useCallback(
     (changes: NodeChange<CardNode>[]) => {
@@ -483,6 +489,23 @@ function Canvas({ initial }: { initial: Board }) {
           })
         })
       } else if (isPath(text)) board.showItem({ path: text }, at ? { at } : {})
+      // cells copied from Excel or Google Sheets (rows of tab-separated cells): a table, where the mouse is
+      else if (raw.includes('\t') && /\n./.test(raw.trim())) {
+        const rows = rowsFromText(raw.replace(/\r/g, '').replace(/\n+$/, ''))
+        void (async () => {
+          try {
+            if (!prefsRef.current.extras.tables) {
+              await post('/api/config', { extras: { tables: true } })
+              await Promise.resolve(board.reloadPrefs())
+            }
+            const t = await post<{ path: string }>('/api/tables/new', { title: 'Pasted table', rows })
+            board.addCard('table', t.path, at ? { at } : {})
+            board.toast(`A table of ${rows.length - 1} rows from what you copied`)
+          } catch (err: any) {
+            board.toast(err.message)
+          }
+        })()
+      }
       else if (looksSecret(text))
         post('/api/snippets', { text, secret: true }).then(
           () => board.toast('Kept in Snippets as a secret: hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
@@ -955,8 +978,8 @@ function Canvas({ initial }: { initial: Board }) {
         edges={edges}
         onEdgesChange={onEdgeChange}
         edgeTypes={edgeTypes}
-        // an arrow: drag from the dot on any side of a card to another card; let go on empty board for a new sticky
-        // note there, with the arrow to it
+        // an arrow: drag from the dot on any side of a card to another card; let go on empty board for a new shape
+        // there, with the arrow to it
         connectionMode={ConnectionMode.Loose}
         connectionRadius={36}
         onConnect={c => c.source && c.target && board.addLink(c.source, c.target)}
@@ -967,7 +990,16 @@ function Canvas({ initial }: { initial: Board }) {
           // let go anywhere on a card (not only near one of its dots): the arrow goes to that card
           const over = (document.elementFromPoint(p.clientX, p.clientY)?.closest('.react-flow__node') as HTMLElement | null)?.dataset.id
           if (over) return void (over !== from && board.addLink(from, over))
-          board.newSticky('', { at: rf.screenToFlowPosition({ x: p.clientX, y: p.clientY }) }).then(id => id && board.addLink(from, id))
+          // let go on empty board: the next shape in the chart, ready to type, as in a whiteboard. From a shape, one like
+          // it (its kind, fill and size); from any other card, an outline box
+          const at = rf.screenToFlowPosition({ x: p.clientX, y: p.clientY })
+          const src = state.fromNode
+          const was = src.type === 'shape' ? (src.data as CardData).shape : undefined
+          const w = was ? (src.width ?? src.measured?.width ?? 200) : 200
+          const h = was ? (src.height ?? src.measured?.height ?? 100) : 100
+          const like: Partial<ShapeData> = was && was.kind !== 'text' ? { kind: was.kind, color: was.color, hollow: was.hollow, outline: was.outline, size: was.size, align: was.align } : { hollow: true }
+          for (const k of Object.keys(like) as (keyof ShapeData)[]) if (like[k] === undefined) delete like[k]
+          board.addLink(from, board.addShape({ x: at.x - w / 2, y: at.y - h / 2, w, h }, like))
         }}
         onEdgeDoubleClick={(_e, edge) => emit('arrow-label', { id: edge.id })}
         onEdgeContextMenu={(e, edge) => {
@@ -1075,13 +1107,30 @@ function Canvas({ initial }: { initial: Board }) {
         <Drawings />
         <Navigator />
       </ReactFlow>
-      {nodes.length === 0 && (
+      {emptySpace && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="grid justify-items-center gap-3 text-center">
-            <p className="text-[15px] text-foreground/80">An empty board</p>
+            <p className="text-[15px] text-foreground/80">{nodes.length === 0 ? 'An empty board' : 'An empty space'}</p>
             <p className="max-w-[360px] text-[13.5px] leading-relaxed text-muted-foreground">
-              Paste a link anywhere, press <Kbd>N</Kbd> for a sticky note, or <KeyCaps keys={['Ctrl', 'K']} /> for anything else.
+              Paste a link anywhere, press <Kbd>N</Kbd> for a sticky note, or <KeyCaps keys={['Ctrl', 'K']} /> for anything else. Or start with:
             </p>
+            {/* starter boards: a few ready cards, all yours to change */}
+            <div className="starters pointer-events-auto" role="group" aria-label="Start with">
+              {STARTERS.map(st => (
+                <button
+                  key={st.id}
+                  type="button"
+                  className="starter"
+                  onClick={() => {
+                    track(`starter.${st.id}`)
+                    void startWith(board, !!prefs.extras.tables, st.id, rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 }))
+                  }}
+                >
+                  <b>{st.title}</b>
+                  <span>{st.what}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

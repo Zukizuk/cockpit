@@ -454,12 +454,12 @@ export function DrawTools() {
       end = d.to
     }
     if (!made) return
-    // a box on empty board is a shape card, ready to type: the same card an agent makes, one text in it, filled and
-    // joined by arrows. A box over or round cards stays a drawing (a mark on them; round them, it offers a section),
-    // and so does one drawn with Shift held (an outline only)
+    // a box on empty board is a shape card, ready to type: the same card an agent makes, one text in it, an outline until
+    // you fill it (right-click), joined by arrows. A box over or round cards stays a drawing (a mark on them; round
+    // them, it offers a section), and so does one drawn with Shift held (an outline only)
     if (made.kind === 'box' && made.rect && !e.shiftKey && made.rect.w >= 24 && made.rect.h >= 20 && !overCards(made.rect)) {
       board.setDrawing(false)
-      board.addShape(made.rect)
+      board.addShape(made.rect, { hollow: true })
       return
     }
     const id = board.addDrawing(made)
@@ -555,12 +555,12 @@ export function DrawTools() {
 
 /** A drawn box (from before the Box tool made shapes) becomes a shape card where it is, with the words of the texts written inside it (top to
  * bottom), and those drawings go: one Undo. */
-export function toShape(board: { drawings: Drawing[]; space: string; addShape: (box: { x: number; y: number; w: number; h: number }, shape?: { text?: string }, erase?: string[]) => string }, id: string) {
+export function toShape(board: { drawings: Drawing[]; space: string; addShape: (box: { x: number; y: number; w: number; h: number }, shape?: { text?: string; hollow?: boolean }, erase?: string[]) => string }, id: string) {
   const box = board.drawings.find(d => d.id === id)
   if (!box?.rect) return
   const r = box.rect
   const inside = board.drawings
     .filter(d => d.kind === 'text' && d.space === box.space && d.at && d.at.x >= r.x - 4 && d.at.x <= r.x + r.w && d.at.y >= r.y - 4 && d.at.y <= r.y + r.h)
     .sort((a, b) => a.at!.y - b.at!.y || a.at!.x - b.at!.x)
-  return board.addShape(r, { text: inside.map(d => (d.text ?? '').trim()).filter(Boolean).join('\n\n') }, [id, ...inside.map(d => d.id)])
+  return board.addShape(r, { hollow: true, text: inside.map(d => (d.text ?? '').trim()).filter(Boolean).join('\n\n') }, [id, ...inside.map(d => d.id)])
 }

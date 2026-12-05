@@ -38,7 +38,7 @@ export const colLetters = (i: number) => {
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
   return s
 }
-const colIndex = (letters: string) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
+export const colIndex = (letters: string) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
 
 /** A block of cells: rows and columns from 0, row 0 being the header (Excel's row 1). Always top-left to bottom-right. */
 export type Range = { r0: number; c0: number; r1: number; c1: number }

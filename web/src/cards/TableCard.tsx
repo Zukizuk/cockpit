@@ -18,10 +18,10 @@ import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
-import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
-import { newChart } from './ChartCard'
+import { newChart, newGroupChart } from './ChartCard'
 
 type Board = Pick<BoardActions, 'addCard' | 'toast'>
 
@@ -315,6 +315,32 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const filtering = !!filters && filters.some(f => f.trim())
   const shown = rows.map((_, r) => r === 0 || !filters || passes(shows(r), filters))
   const shownCount = shown.filter((s, r) => r > 0 && s).length
+  // cells selected: what they add up to, as Excel's status bar says (the header and hidden rows left out)
+  const stats = (() => {
+    if (!sel || !multi(sel)) return null
+    let count = 0
+    const nums: number[] = []
+    const syms = new Set<string>()
+    for (let r = Math.max(1, sel.r0); r <= sel.r1; r++) {
+      if (!shown[r]) continue
+      const row = shows(r) ?? []
+      for (let c = sel.c0; c <= sel.c1; c++) {
+        const v = String(row[c] ?? '').trim()
+        if (!v) continue
+        count++
+        const n = numberIn(v)
+        if (n === null) continue
+        nums.push(n)
+        const set = settingOf(metaRef.current, c)
+        syms.add(set?.type === 'currency' ? set.symbol || '€' : '')
+      }
+    }
+    if (!count) return null
+    const money = syms.size === 1 && [...syms][0] ? { type: 'currency' as const, symbol: [...syms][0] } : null
+    const say = (n: number) => (money ? display(String(Math.round(n * 100) / 100), money).text : n.toLocaleString('en-US', { maximumFractionDigits: 2 }))
+    const sum = nums.reduce((a, n) => a + n, 0)
+    return { count, numbers: nums.length, sum: say(sum), average: nums.length ? say(sum / nums.length) : '', min: nums.length ? say(Math.min(...nums)) : '', max: nums.length ? say(Math.max(...nums)) : '' }
+  })()
   const openFilter = () => {
     setFilters(f => f ?? Array(cols).fill(''))
     requestAnimationFrame(() => grid.current?.querySelector<HTMLInputElement>('input[data-filter="0"]')?.focus())
@@ -515,10 +541,22 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const insertCol = (at: number) => change(rows.map((row, i) => [...row.slice(0, at), i === 0 ? `Column ${cols + 1}` : '', ...row.slice(at)]), metaInsert(metaRef.current, at))
   const colName = (c: number) => rows[0]?.[c]?.trim() || `column ${c + 1}`
   const block_ = at && sel && multi(sel) && inRange(sel, at.r, at.c) ? sel : null
+  const repeats = (c: number) => {
+    const seen = new Set<string>()
+    for (const row of rows.slice(1)) {
+      const v = String(row[c] ?? '').trim()
+      if (!v) continue
+      if (seen.has(v)) return true
+      seen.add(v)
+    }
+    return false
+  }
   const formulaAt = !!at && !!rows[at.r]?.[at.c]?.startsWith('=')
   const cellActions: CardAction[] = at
     ? [
         { label: `Make a chart of ${block_ ? rangeName(block_) : ''}`, icon: ChartColumn, run: () => block_ && newChart(board, id, data.ref, block_), context: true, hidden: !block_ },
+        // a column whose values repeat (a team, a category, a month): a chart of the numbers added up for each
+        { label: `Chart totals by ${colName(at.c)}`, icon: ChartColumn, run: () => newGroupChart(board, id, data.ref, rows, at.c, metaRef.current), context: true, hidden: !!block_ || !repeats(at.c) },
         { label: 'Ask Claude about this', icon: MessageCircleQuestion, run: () => ask(block_ ?? block(at, at)), context: true, hidden: !listening.length },
         { label: `Sort by ${colName(at.c)}, A to Z`, icon: ArrowDownAZ, run: () => sortBy(at.c), context: true, hidden: rows.length < 3, gap: !!block_ || (!!listening.length && formulaAt) },
         { label: `Sort by ${colName(at.c)}, Z to A`, icon: ArrowUpZA, run: () => sortBy(at.c, true), context: true, hidden: rows.length < 3 },
@@ -739,6 +777,28 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
               </tbody>
             </table>
           </div>
+          {stats && !guide && (
+            <div className="tbl-stats" aria-label="The selected cells" data-testid="tbl-stats">
+              {stats.numbers > 0 && (
+                <>
+                  <span>
+                    Sum <b>{stats.sum}</b>
+                  </span>
+                  <span>
+                    Average <b>{stats.average}</b>
+                  </span>
+                  {stats.numbers > 1 && (
+                    <span className="tbl-stats-more">
+                      Min <b>{stats.min}</b> · Max <b>{stats.max}</b>
+                    </span>
+                  )}
+                </>
+              )}
+              <span>
+                Count <b>{stats.count}</b>
+              </span>
+            </div>
+          )}
           {/* Claude's walk-through: the step's line, its cell names in their cells' colours */}
           {guide && step && (
             <div className="tbl-guide" role="group" aria-label={`${guide.by}'s walk-through`}>

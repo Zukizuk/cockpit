@@ -487,13 +487,23 @@ test('arrows: drag from a card to another, change it from its menu, take it off 
   await page.keyboard.press('Control+z')
   assert.ok(await until(async () => (await page.locator('.react-flow__edge').count()) === 1), 'back with Undo')
 
-  // let go on empty board: a new sticky note there, with the arrow to it
-  const before = await page.locator('.react-flow__node-note').count()
+  // let go on empty board: a new shape there (an outline box, ready to type), with the arrow to it, not a sticky note
+  const notes = await page.locator('.react-flow__node-note').count()
+  const before = await page.locator('.react-flow__node-shape').count()
   await clearSelection()
   await drag(await dot('plain', 'bottom'), { x: 1000, y: 760 })
-  assert.ok(await until(async () => (await page.locator('.react-flow__node-note').count()) === before + 1), 'a new sticky note')
-  assert.ok(await saved(l => l.some(x => x.from === 'plain')), 'with an arrow to it')
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-shape').count()) === before + 1), 'a new shape')
+  assert.equal(await page.locator('.react-flow__node-note').count(), notes, 'no new sticky note')
+  await page.getByRole('textbox', { name: "The shape's words" }).waitFor()
+  const made = await until(async () => {
+    const b = await api('/api/board')
+    return b.cards?.find(c => c.type === 'shape' && (b.links || []).some(x => x.from === 'plain' && x.to === c.id))
+  })
+  assert.ok(made, 'with an arrow to it')
+  assert.equal(made.shape.hollow, true, 'an outline box')
   await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
 })
 
 test('Claude draws an arrow between cards it can see, sees it on both, and taking it away waits for Allow', async () => {
@@ -2563,6 +2573,121 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await page.waitForTimeout(400)
 })
 
+test('charts: totals by a column from raw rows (sum, average, count), money as its column shows it, and a chart sized by its corner', async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Spend charts'] }] })
+  assert.equal(made.output.ok, true)
+  assert.ok(await until(async () => /Spend charts/.test(await page.getByRole('button', { name: /Spend charts/ }).first().innerText().catch(() => ''))), 'the new space is shown')
+  const rows = [['Date', 'Team', 'Item', 'Cost'], ['2026-11-02', 'Design', 'Fonts', '120'], ['2026-11-05', 'Data', 'Fabric', '1450'], ['2026-11-09', 'Design', 'Photos', '340'], ['2026-11-12', 'Ops', 'Laptops', '2200'], ['2026-11-15', 'Data', 'Licences', '600'], ['2026-11-20', 'Ops', 'Desks', '800']]
+  const t = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Spend test', rows] }, { ref: 'Spend test', action: 'setColumnType', args: ['Cost', 'currency', 'GH₵'] }] })
+  assert.notEqual(t.output?.ok, false, JSON.stringify(t).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Spend test' })
+  await card.waitFor()
+
+  // a cell's menu in a column whose values repeat: Chart totals by Team (not offered on a column of one-offs)
+  await card.locator('[data-cell="2:2"]').click({ button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  assert.equal(await menu.getByRole('menuitem', { name: /^Chart totals by/ }).count(), 0, 'not for Item')
+  await page.keyboard.press('Escape')
+  await card.locator('[data-cell="2:1"]').click({ button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Chart totals by Team' }).click()
+  // (one chart in this space: its title changes as it counts instead of adding up)
+  await page.locator('.react-flow__node-chart', { hasText: 'Cost by Team' }).waitFor()
+  const chart = page.locator(`.react-flow__node[data-id="${await page.locator('.react-flow__node-chart', { hasText: 'Cost by Team' }).getAttribute('data-id')}"]`)
+  assert.ok(await until(async () => (await chart.locator('path.chart-fill').count()) === 3), 'a bar per team')
+  assert.deepEqual(await chart.locator('.chart-label').allTextContents(), ['Design', 'Data', 'Ops'])
+  // the axis in the column's money; the tooltip as the table shows it
+  assert.ok((await chart.locator('.chart-axis text').allTextContents()).some(s => s.startsWith('GH₵')), 'GH₵ on the axis')
+  const hit = chart.locator('rect.chart-hit').nth(1)
+  await hit.hover()
+  assert.match(await chart.locator('.chart-tip').innerText(), /Data\s+Cost: GH₵ 2,050\.00/)
+  assert.match(await chart.innerText(), /total of 6 rows/)
+
+  // averages, then a count of the rows, from its menu
+  const chartMenu = async name => {
+    await chart.locator('.card-title, header').first().click({ button: 'right' })
+    await menu.waitFor()
+    await menu.getByRole('menuitem', { name }).click()
+  }
+  await chartMenu('Add up: averages')
+  await hit.hover()
+  assert.ok(await until(async () => /Cost: GH₵ 1,025\.00/.test(await chart.locator('.chart-tip').innerText().catch(() => ''))), 'Data averages GH₵ 1,025')
+  await chartMenu('Count the rows')
+  await hit.hover()
+  assert.ok(await until(async () => /Rows: 2/.test(await chart.locator('.chart-tip').innerText().catch(() => ''))), 'Data has 2 rows')
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|by=B:count$/.test(c.ref))), 'kept in its ref')
+
+  // sized by its corner: the chart fills it
+  await chart.locator('.card-title, header').first().click()
+  const before = await chart.locator('.chart-plot svg').boundingBox()
+  const corner = await chart.locator('.rz-handle.bottom.right').boundingBox()
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(corner.x + 160, corner.y + 90, { steps: 8 })
+  await page.mouse.up()
+  let after
+  assert.ok(await until(async () => {
+    after = await chart.locator('.chart-plot svg').boundingBox()
+    return after.width > before.width + 100 && after.height > before.height + 50
+  }), `the chart grows with its card (${JSON.stringify({ before, corner, after, view: page.viewportSize() })})`)
+
+  // Claude sees it as totals by Team, and can make one too
+  const seen = (await agent('snapshot')).output.find(c => c.component === 'card' && /by Team/.test(c.label))
+  assert.ok(seen, 'Claude sees it by what it adds up')
+  const byAgent = await agent('act', { steps: [{ ref: 'Spend test', action: 'makeChart', args: ['', 'pie', 'Team', 'sum'] }] })
+  assert.equal(byAgent.output.ok, true, JSON.stringify(byAgent).slice(0, 300))
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|pie\|by=B:sum$/.test(c.ref))), 'a pie of totals by Team')
+
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+test('Chart this on a CSV or Excel file: its rows go into a table beside it, and a chart of totals by the column whose values repeat, or a line over dates', async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['From a file'] }] })
+  assert.equal(made.output.ok, true)
+  assert.ok(await until(async () => /From a file/.test(await page.getByRole('button', { name: /From a file/ }).first().innerText().catch(() => ''))), 'the new space is shown')
+  const file = path.join(T, 'sales.csv')
+  fs.writeFileSync(file, 'Order,Region,Amount\n1001,North,"1,200"\n1002,South,300\n1003,North,450\n1004,East,800\n1005,South,700\n')
+  const shown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [file] }] })
+  assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'sales' }).first()
+  await card.waitFor()
+  assert.ok(await until(async () => (await card.innerText()).includes('North')), 'the rows show')
+  await card.locator('.card-title, header').first().click({ button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Chart this' }).click()
+  const chart = page.locator('.react-flow__node-chart', { hasText: 'by Region' })
+  await chart.waitFor()
+  assert.deepEqual(await chart.locator('.chart-label').allTextContents(), ['North', 'South', 'East'])
+  await chart.locator('rect.chart-hit').first().hover()
+  assert.match(await chart.locator('.chart-tip').innerText(), /Amount: 1,650/)
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-table', { hasText: 'sales' }).count()) === 1), 'its table beside it')
+
+  // an Excel sheet with dates down its first column: every row, as a line
+  const XLSX = await import('xlsx')
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Day', 'Visits'], ['2026-12-01', 40], ['2026-12-02', 55], ['2026-12-03', 48]]), 'Traffic')
+  const book = path.join(T, 'traffic.xlsx')
+  fs.writeFileSync(book, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }))
+  await clearSelection()
+  const shownBook = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [book] }] })
+  assert.notEqual(shownBook.output?.ok, false, JSON.stringify(shownBook).slice(0, 300))
+  const bookCard = page.locator('.react-flow__node-item', { hasText: 'traffic' }).first()
+  await bookCard.waitFor()
+  assert.ok(await until(async () => (await bookCard.innerText()).includes('Visits'), 12000), 'the sheet shows')
+  await bookCard.locator('.card-title, header').first().click({ button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Chart this' }).click()
+  const line = page.locator('.react-flow__node-chart', { hasText: 'traffic' })
+  await line.waitFor()
+  assert.ok(await until(async () => (await line.locator('path.chart-line').count()) === 1), 'a line')
+  assert.equal(await line.locator('circle.chart-dot').count(), 3, 'a point a day')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+
 // the stand-in's file written whole, as the VPS gate writes it (a half-written one read by the stand-in mid-sync
 // would be another test)
 const writeWhole = (file, text) => {
@@ -3479,7 +3604,7 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
 
 // A box with words (the evaluation of 5 Dec 2026, docs/shapes-evaluation.md): the six tasks done in every whiteboard
 // tool, by hand. The Box tool makes the same shape card an agent makes; a drawn box with words written in it becomes one
-test('a box with words: the Box tool makes a shape to type in, centred, filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
+test('a box with words: the Box tool makes a shape to type in, centred as typed, an outline until filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Shapes by hand'] }] })
   assert.equal(made.output.ok, true)
@@ -3493,6 +3618,8 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
     await page.getByRole('button', { name: 'Box', exact: true }).click()
     await pen([x - 100, y - 50], [x + 100, y + 50])
     await words().waitFor()
+    // the words are centred while typed too, not only once the shape is left
+    assert.equal(await words().evaluate(el => getComputedStyle(el).textAlign), 'center', 'centred while typing')
     await page.keyboard.type(text)
     await page.keyboard.press('Control+Enter')
     await words().waitFor({ state: 'detached' })
@@ -3505,6 +3632,8 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
   const saved = await until(async () => (await api('/api/board')).cards?.find(c => c.type === 'shape' && c.shape?.text === 'Ship it'))
   assert.ok(saved, 'a shape card with its words')
   assert.equal(saved.madeBy, undefined, 'made by the user')
+  assert.equal(saved.shape.hollow, true, 'an outline only until it is filled')
+  assert.equal(await s.locator('.shape-outline path').evaluate(el => getComputedStyle(el).fill), 'none', 'no fill')
   const b1 = await api('/api/board')
   const here = b1.spaces.find(x => x.name === 'Shapes by hand')?.id
   assert.ok(here && !(b1.drawings || []).some(d => d.space === here), 'no drawing left behind')
@@ -3552,6 +3681,31 @@ test('a box with words: the Box tool makes a shape to type in, centred, filled, 
   await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2, { steps: 10 })
   await page.mouse.up()
   assert.ok(await until(async () => (await page.locator('.react-flow__edge').count()) >= 1), 'an arrow joins them')
+
+  // 5b. an arrow let go on empty board makes the next shape, like this one (green, its size), ready to type
+  const shapesBefore = await shapes().count()
+  await s.hover()
+  const down = await s.locator('.link-handle.link-bottom').boundingBox()
+  const sb = await s.boundingBox()
+  await page.mouse.move(down.x + down.width / 2, down.y + down.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(down.x, down.y + 260, { steps: 10 })
+  await page.mouse.up()
+  await words().waitFor()
+  await page.keyboard.type('Next step')
+  await page.keyboard.press('Control+Enter')
+  assert.equal(await shapes().count(), shapesBefore + 1, 'one new shape')
+  const next = await until(async () => (await api('/api/board')).cards?.find(c => c.type === 'shape' && c.shape?.text === 'Next step'))
+  assert.ok(next, 'saved with its words')
+  assert.equal(next.shape.color, 'green', 'filled like the one it came from')
+  assert.ok(!next.shape.hollow, 'not an outline')
+  const nb = await shapes().filter({ hasText: 'Next step' }).first().boundingBox()
+  assert.ok(Math.abs(nb.width - sb.width) < 4 && Math.abs(nb.height - sb.height) < 4, 'the same size')
+  assert.ok((await api('/api/board')).links?.some(l => l.to === next.id), 'joined by the arrow')
+  await page.keyboard.press('Control+z') // (the words)
+  await page.keyboard.press('Control+z') // (the arrow)
+  await page.keyboard.press('Control+z') // (the shape)
+  assert.ok(await until(async () => (await shapes().count()) === shapesBefore), 'Undo takes it away')
 
   // 6. made narrower: the words wrap and the shape grows to hold them, nothing cut off
   await other.click()
@@ -3632,4 +3786,99 @@ test('the words on a shape read on every fill, in the dark theme and the light (
     )
     for (const [f, r] of Object.entries(ratios)) assert.ok(r >= 4.5, `${theme}: words on ${f} are ${r}:1`)
   }
+})
+
+test('small things: cells pasted from Excel make a table, a block of cells shows its sum, a chart writes its numbers and copies as a picture, so does a section, a space duplicates, an empty space offers starters', async () => {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Small things'] }] })
+  assert.equal(made.output.ok, true)
+  assert.ok(await until(async () => /Small things/.test(await page.locator('.space-switch').first().innerText().catch(() => ''))), 'the new space is shown')
+  // an empty space offers starter boards
+  assert.ok(await until(async () => (await page.getByRole('group', { name: 'Start with' }).count()) === 1), 'starters on an empty space')
+
+  // cells copied from a spreadsheet (tab-separated rows), pasted on the board: a table
+  await clearSelection()
+  await page.mouse.move(700, 450)
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', 'Team\tCost\r\nDesign\t120\r\nData\t1450\r\nDesign\t340\r\n')
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+  })
+  const card = page.locator('.react-flow__node-table', { hasText: 'Pasted table' })
+  await card.waitFor({ timeout: 8000 })
+  assert.ok(await until(async () => (await card.locator('[data-cell="3:1"]').inputValue().catch(() => '')).includes('340')), 'its rows')
+  assert.equal(await page.getByRole('group', { name: 'Start with' }).count(), 0, 'no starters once there is a card')
+
+  // a block of cells: its sum, average and count under the table
+  await card.locator('[data-cell="1:1"]').click()
+  await card.locator('[data-cell="3:1"]').click({ modifiers: ['Shift'] })
+  const stats = card.getByTestId('tbl-stats')
+  assert.ok(await until(async () => /Sum\s*1,?910/.test(await stats.innerText().catch(() => ''))), `the sum (${await stats.innerText().catch(() => 'none')})`)
+  assert.match(await stats.innerText(), /Count\s*3/)
+  await page.keyboard.press('Escape')
+
+  // a chart from it, its numbers written on the bars
+  await card.locator('[data-cell="1:0"]').click({ button: 'right' })
+  const menu = page.locator('[role=menu]').last()
+  await menu.getByRole('menuitem', { name: 'Chart totals by Team' }).click()
+  await page.locator('.react-flow__node-chart', { hasText: 'Cost by Team' }).waitFor()
+  const chart = page.locator(`.react-flow__node[data-id="${await page.locator('.react-flow__node-chart', { hasText: 'Cost by Team' }).getAttribute('data-id')}"]`)
+  const chartMenu = async name => {
+    await chart.locator('.card-title, header').first().click({ button: 'right' })
+    await menu.waitFor()
+    await menu.getByRole('menuitem', { name }).click()
+  }
+  assert.equal(await chart.locator('.chart-value').count(), 0)
+  await chartMenu('Show the numbers')
+  assert.ok(await until(async () => (await chart.locator('.chart-value').count()) === 2), 'a number on each bar')
+  assert.deepEqual(await chart.locator('.chart-value').allTextContents(), ['460', '1,450'])
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|values$/.test(c.ref))), 'kept in its ref')
+
+  // a chart and a section, each as a picture on the clipboard
+  if (!inWebKit) {
+    await allowClipboard()
+    const png = () =>
+      page.evaluate(async () => {
+        const [item] = window.__copied || (await navigator.clipboard.read())
+        window.__copied = null
+        return item.types.includes('image/png') ? (await item.getType('image/png')).size : 0
+      })
+    await chartMenu('Copy as a picture')
+    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('copied')), 'it says so')
+    assert.ok((await png()) > 1000, 'the chart as a PNG')
+    const s = await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Spend', 'Pasted table', 'Bar chart, totals by Team'] }] })
+    assert.notEqual(s.output?.ok, false, JSON.stringify(s).slice(0, 300))
+    const section = page.locator('.react-flow__node-section .section-title', { hasText: 'Spend' }).first()
+    await section.waitFor()
+    await section.click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: 'Copy as a picture' }).click()
+    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Section copied'), 20000), 'it says so')
+    assert.ok((await png()) > 1000, 'the section as a PNG')
+  }
+
+  // the space duplicated: its table copied (a file of its own), the chart on the copy, in a space of its own
+  await page.locator('.space-switch').first().click()
+  await menu.getByRole('menuitem', { name: 'Duplicate this space' }).click()
+  assert.ok(await until(async () => /Small things copy/.test(await page.locator('.space-switch').first().innerText().catch(() => '')), 8000), 'the copy is shown')
+  let board
+  assert.ok(await until(async () => {
+    board = await api('/api/board')
+    return board.cards.some(c => c.space === 'small-things-copy' && c.type === 'chart')
+  }), 'the cards are in the copy')
+  const [first, copy] = ['small-things', 'small-things-copy'].map(sp => board.cards.find(c => c.space === sp && c.type === 'table'))
+  assert.ok(first && copy && first.ref !== copy.ref, 'a table of its own')
+  assert.ok(board.cards.find(c => c.space === 'small-things-copy' && c.type === 'chart').ref.startsWith(copy.ref + '#'), 'the chart is on the copy')
+  assert.deepEqual((await api(`/api/tables?p=${encodeURIComponent(copy.ref)}`)).rows, (await api(`/api/tables?p=${encodeURIComponent(first.ref)}`)).rows, 'the same rows')
+  if (!inWebKit) assert.ok(board.cards.some(c => c.space === 'small-things-copy' && c.type === 'section'), 'the section too')
+
+  // a starter on a new empty space: a budget table with its chart
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Starting'] }] })
+  const starters = page.getByRole('group', { name: 'Start with' })
+  await starters.waitFor()
+  await starters.getByRole('button', { name: /Budget/ }).click()
+  await page.locator('.react-flow__node-table', { hasText: 'Budget' }).first().waitFor({ timeout: 8000 })
+  await page.locator('.react-flow__node-chart', { hasText: 'Cost by Category' }).first().waitFor({ timeout: 8000 })
+  assert.equal(await starters.count(), 0, 'the starters go')
+
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
 })

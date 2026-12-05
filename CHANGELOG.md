@@ -2,6 +2,26 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Not released yet
+
+**New**
+- Totals by a column, straight from your rows: right-click a cell in a column whose values repeat (a team, a category, a month) and pick Chart totals by Team. You get a bar per team with each number column added up, with no summary table to build first. From the chart's menu, switch to averages or a count of the rows. Claude can make one too.
+- Chart this on a CSV or Excel file card: its rows go into a table beside it and a chart opens at once: totals by the first column whose values repeat (Region, Team), or a line when the first column is dates.
+- Paste cells copied from Excel or Google Sheets onto the board and they become a table, where your mouse is.
+- Select a few cells in a table and their sum, average, min, max and count show under it, as in Excel.
+- Copy a chart as a picture (from its menu), ready to paste into Slack, a slide or an email.
+- Copy a section as a picture: the section, its cards and the arrows between them, as they look on the board.
+- Show the numbers on a chart's bars or points, from its menu.
+- Duplicate a space from the space menu: its stickies, tables, study decks and charts are copied (change the copy, the first stays as it was), with its sections, shapes, arrows and drawings in the same places.
+- An empty space offers a few starters, one click each: a weekly plan, a budget with its chart, a project kickoff, a study plan with flashcards.
+
+**Improved**
+- Drag an arrow from a card onto empty board and you get a shape there, ready to type in, instead of a sticky note. From a shape, the new one is just like it: the same kind, fill and size.
+- A shape you draw starts as an outline only; fill it when you want to (right-click, pick a colour).
+- A shape's words are centred while you type them, not only once you click away.
+- Charts can be made any size: drag a corner and the chart fills the card.
+- Charts show money and dates as their columns do: GH₵ 2,050.00 in the tooltip, GH₵ on the axis, 29 Nov under the bars. The axis stops nearer the biggest value, and long labels are cut only when they must be.
+
 ## 5 December 2026 (version 0.2.58)
 
 **New**

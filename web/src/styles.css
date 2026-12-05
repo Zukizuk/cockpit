@@ -5113,16 +5113,20 @@ body.col-resizing .reader-divider::after {
 .col-add:disabled { opacity: 0.4; }
 
 /* ---- A chart of a table's cells ---- */
-.chart-card { position: relative; padding: 4px 6px 6px; }
+.tbl-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 4px 2px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.tbl-stats b { color: var(--foreground); font-weight: 600; }
+.chart-card { position: relative; display: flex; flex-direction: column; height: 100%; padding: 4px 6px 6px; }
+.card-body.chart-body { padding: 6px 8px 8px; overflow: visible; }
 .chart-empty { padding: 24px 12px; color: var(--muted-foreground); font-size: 13px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 2px 6px 6px; font-size: 12px; color: var(--muted-foreground); }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
-.chart-plot { position: relative; }
+.chart-plot { position: relative; flex: 1 1 0; min-height: 0; }
 .chart-plot svg { display: block; overflow: visible; }
 .chart-axis line { stroke: oklch(var(--contrast) / 0.08); stroke-width: 1; }
 .chart-axis line.is-zero { stroke: oklch(var(--contrast) / 0.28); }
 .chart-axis text, .chart-label { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-value { fill: var(--foreground); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-legend-row text { fill: var(--foreground); font-size: 12px; }
 .chart-muted { fill: var(--muted-foreground); }
 .chart-fill { stroke: var(--card); stroke-width: 2; paint-order: stroke; }
@@ -5134,6 +5138,7 @@ body.col-resizing .reader-divider::after {
 .chart-hit:hover { fill: oklch(var(--contrast) / 0.04); }
 .chart-tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 8px); padding: 6px 9px; border-radius: 8px; background: var(--popover, var(--card)); box-shadow: var(--ring-1), var(--lift); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .chart-tip-head { font-weight: 600; margin-bottom: 2px; }
+.chart-tip.is-below { translate: -50% 8px; }
 .series-1 { color: var(--series-1); fill: var(--series-1); }
 .chart-line.series-1 { stroke: var(--series-1); fill: none; }
 .series-2 { color: var(--series-2); fill: var(--series-2); }
@@ -5410,7 +5415,7 @@ body.col-resizing .reader-divider::after {
 .shape-size-title .shape-words { font-size: 42px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .shape-size-huge .shape-words { font-size: 84px; font-weight: 700; line-height: 1.05; }
 .shape-ink-orange { color: var(--ink-orange); } .shape-ink-blue { color: var(--ink-blue); } .shape-ink-green { color: var(--ink-green); } .shape-ink-purple { color: var(--ink-purple); } .shape-ink-red { color: var(--ink-red); }
-.shape-edit { width: 100%; height: 100%; min-height: 3em; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; }
+.shape-edit { width: 100%; height: 100%; min-height: 3em; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; field-sizing: content; }
 .arrow-line.ink-orange { stroke: var(--ink-orange); } .arrow-line.ink-blue { stroke: var(--ink-blue); } .arrow-line.ink-green { stroke: var(--ink-green); } .arrow-line.ink-purple { stroke: var(--ink-purple); } .arrow-line.ink-red { stroke: var(--ink-red); }
 .arrow-head.ink-orange { fill: var(--ink-orange); } .arrow-head.ink-blue { fill: var(--ink-blue); } .arrow-head.ink-green { fill: var(--ink-green); } .arrow-head.ink-purple { fill: var(--ink-purple); } .arrow-head.ink-red { fill: var(--ink-red); }
 .arrow-label.ink-orange { color: var(--ink-orange); } .arrow-label.ink-blue { color: var(--ink-blue); } .arrow-label.ink-green { color: var(--ink-green); } .arrow-label.ink-purple { color: var(--ink-purple); }
@@ -5756,3 +5761,10 @@ body.col-resizing .reader-divider::after {
   gap: 8px;
 }
 
+
+/* starter boards, on an empty space */
+.starters { display: grid; grid-template-columns: repeat(2, minmax(0, 210px)); gap: 8px; margin-top: 6px; }
+.starter { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; text-align: left; background: var(--card); box-shadow: var(--ring-1); font-size: 12.5px; color: var(--muted-foreground); transition: box-shadow 150ms var(--ease-out), translate 150ms var(--ease-out); }
+.starter b { color: var(--foreground); font-size: 13.5px; font-weight: 600; }
+.starter:hover { box-shadow: var(--ring-2), var(--lift); }
+.starter:active { translate: 0 1px; }

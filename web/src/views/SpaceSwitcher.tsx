@@ -2,7 +2,7 @@
 // The space can be shared with agents (all its cards) or private (none of them, whatever else says).
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, Cloud, Layers, Pencil, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react'
+import { Bot, Check, ChevronDown, Cloud, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react'
 import { get } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -118,6 +118,10 @@ export function SpaceSwitcher() {
         <DropdownMenuItem onSelect={() => setTimeout(startEdit, 50)}>
           <Pencil strokeWidth={1.75} />
           Rename this space
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void board.duplicateSpace(current.id)}>
+          <CopyPlus strokeWidth={1.75} />
+          Duplicate this space
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

@@ -157,8 +157,11 @@ const BOARD_NOTE =
   'step, each step { cells: "B2" | ["B2", "C2"] | "B2:B7", say: "one or two sentences" }, the user pressing Next; ' +
   'each block in a step has its own colour, and a cell named in say ("B2 times C2 gives D2") is written in that ' +
   'colour. Use it when the user asks how a formula, a total or a result works, or to show them what changed; keep each ' +
-  'step to one idea. makeChart(range, kind?) puts a chart card beside the table of a block ("A1:C6": labels in its ' +
-  'first column, a series per other column, its first row naming them), bar, line or pie; it follows the table. ' +
+  'step to one idea. makeChart(range, kind?, by?, how?) puts a chart card beside the table of a block ("A1:C6": labels in its ' +
+  'first column, a series per other column, its first row naming them), bar, line or pie; it follows the table, and ' +
+  'shows money and dates as their columns do. For totals by a category from raw rows (Cost by Team), give by, the ' +
+  'column to group by (its heading), and how (sum, average or count; sum if not given), with range "" for the whole ' +
+  'table: no pivot table needed first. ' +
   "addTable turns the Tables extra on by itself if it is off (the user is told). " +
   "When the user is stuck on something in Cockpit itself (an extra off, cards scattered, a card hidden, folded or " +
   "tucked away), fix it with these actions instead of telling them where to click. " +

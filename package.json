@@ -31,6 +31,7 @@
     "@openai/codex-sdk": "^0.172.0",
     "@ui-sdk/core": "^0.1.0-beta.23",
     "@ui-sdk/react": "^0.1.0-beta.23",
+    "html-to-image": "^1.11.13",
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
     "mammoth": "^1.13.0",

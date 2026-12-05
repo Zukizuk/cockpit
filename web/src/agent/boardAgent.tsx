@@ -20,9 +20,9 @@ import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
 import { get, post, put, recentFailures, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { newStudy, studySummary } from '../cards/StudyCard'
-import { newChart, parseChartRef, type ChartKind } from '../cards/ChartCard'
+import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
-import { SHADES, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
+import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
 import { currentCaller, onShareAsk } from './bridge'
 
@@ -432,7 +432,7 @@ export type TableChange = {
   highlight?: [column: unknown, when: unknown, value?: unknown, color?: unknown, row?: unknown]
   clearHighlights?: [column?: unknown]
   guide?: unknown
-  chart?: [range: unknown, kind?: unknown]
+  chart?: [range: unknown, kind?: unknown, by?: unknown, how?: unknown]
 }
 const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', pink: 'pink', orange: 'orange', charcoal: 'ink', ink: 'ink', dark: 'ink', black: 'ink' }
 
@@ -505,7 +505,7 @@ const cardPrimitive = definePrimitive({
       // walk the user through cells, step by step: [{ cells: "B2" | ["B2", "C2"] | "B2:B7", say: "…" }]
       walkThrough: (steps: unknown) => track(call('onTable')({ guide: steps })),
       // a chart card beside the table, of a block ("A1:C6": labels in its first column), bar, line or pie
-      makeChart: (range: unknown, kind?: unknown) => track(call('onTable')({ chart: [range, kind] })),
+      makeChart: (range: unknown, kind?: unknown, by?: unknown, how?: unknown) => track(call('onTable')({ chart: [range, kind, by, how] })),
       // a study card: more cards at the end, or the results wiped (read() shows the results: what was got right and missed)
       addCards: (cards: unknown) => track(call('onStudy')({ add: cardsOf(cards) })),
       resetResults: () => track(call('onStudy')({ reset: true })),
@@ -842,9 +842,13 @@ export function BoardAgent() {
         const t = tables.data?.find(x => x?.path === p.path)
         // named by its kind and cells, not its table's name: a name holding the table's would make the table's own
         // name hit both cards (the table it charts is in its value, ofTable)
-        title = `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${p.range ? rangeName(p.range) : 'no cells'}`
+        const byName = p.group ? t?.rows?.[0]?.[p.group.by]?.trim() || colLetters(p.group.by) : ''
+        const how = p.group ? { sum: 'totals', avg: 'averages', count: 'row counts' }[p.group.how] : ''
+        title = p.group ? `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${how} by ${byName}` : `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${p.range ? rangeName(p.range) : 'no cells'}`
         chartOf = t?.title || p.path.split('/').pop()?.replace(/\.csv$/i, '') || 'a table'
-        peek = `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
+        peek = p.group
+          ? `A ${p.kind} chart of the table "${chartOf}": its rows grouped by ${byName}, ${how} of each number column; it follows the table as it changes.`
+          : `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
       } else if (type === 'tracker') title = `Tracker: ${ref}`
       // the lists themselves are "Today's tasks", "Later" and "Snippets": their cards are named apart
       else if (type === 'tasks') title = 'Today card'
@@ -1438,12 +1442,25 @@ export function BoardAgent() {
       return
     }
     if (ch.chart) {
-      const g = blockOf(ch.chart[0])
-      const k = words(ch.chart[1]).toLowerCase()
+      const [r, kk, byArg, howArg] = ch.chart
+      const k = words(kk).toLowerCase()
       const kind: ChartKind = /pie/.test(k) ? 'pie' : /line/.test(k) ? 'line' : 'bar'
       if (!cardId) throw new Error('That table is not on the board.')
-      place(newChart(board, cardId, ref, g, kind))
-      said(`Claude made a ${kind} chart of ${title}, ${rangeName(g)}`)
+      // totals by a column: its heading (or letter, or number from 1); the block (all of the table if not given) holds
+      // the numbers to add up
+      let group: GroupBy | null = null
+      if (words(byArg)) {
+        const w = words(byArg)
+        let by = head.findIndex(h => h.trim().toLowerCase() === w.toLowerCase())
+        if (by < 0 && /^[A-Za-z]{1,3}$/.test(w)) by = colIndex(w)
+        if (by < 0 && Number.isInteger(Number(w)) && Number(w) >= 1) by = Number(w) - 1
+        if (by < 0 || by >= head.length) throw new Error(`No column "${w}" to group by. The columns: ${head.map(h => `"${h}"`).join(', ')}.`)
+        const h = words(howArg).toLowerCase()
+        group = { by, how: /av|mean/.test(h) ? 'avg' : /count|rows|how many/.test(h) ? 'count' : 'sum' }
+      }
+      const g = group && !words(r) ? { r0: 0, c0: 0, r1: Math.max(1, rows.length - 1), c1: Math.max(0, head.length - 1) } : blockOf(r)
+      place(newChart(board, cardId, ref, g, kind, group))
+      said(group ? `Claude made a ${kind} chart of ${title} by ${head[group.by] || 'a column'}` : `Claude made a ${kind} chart of ${title}, ${rangeName(g)}`)
       return
     }
     const col = (c: unknown) => {

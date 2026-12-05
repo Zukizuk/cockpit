@@ -1,7 +1,7 @@
 // A file or link on the board, drawn in place. Expand for full screen; everything else is one click away.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
-import { Bookmark, Brush, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
+import { Bookmark, Brush, ChartColumn, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
 import { get, keepRead, openOutside, post, type ShownEntry, type ShownRead } from '../api'
 import { ago, emit, onEvent } from '../lib'
 import { editImage } from '../imageEdit'
@@ -12,11 +12,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
 import { editorLabel } from '../api'
+import { chartFromRows } from './ChartCard'
+import { guessDelimiter, parseCsv } from '../components/Views'
 
 /** Open, show-in-folder and copy for one item: used by the card and by the full-screen reader. */
-export function useItemActions(read: ShownRead | null, reload: () => void) {
+export function useItemActions(read: ShownRead | null, reload: () => void, nodeId?: string) {
   const board = useBoardActions()
   const editor = useBoardData(d => d.prefs.editor)
+  const tablesOn = useBoardData(d => d.prefs.extras.tables)
   const e = read?.entry
   const native = useCallback(
     async (how: 'default' | 'reveal' | 'editor' = 'default') => {
@@ -65,12 +68,25 @@ export function useItemActions(read: ShownRead | null, reload: () => void) {
       (err: any) => board.toast(err?.message || "Couldn't copy the picture"),
     )
   }, [e, read, board])
+  // a CSV or an Excel sheet: its rows into a table beside it, and a chart of them (totals by a column whose values repeat)
+  const sheet = read?.sheets?.[read.sheet ?? 0]
+  const chartRows = e?.format === 'csv' && read?.text ? () => parseCsv(read.text!, guessDelimiter(read.text!, e.path), 20000).rows : e?.format === 'sheet' && sheet?.rows?.length ? () => sheet.rows! : null
+  const chartThis = useCallback(async () => {
+    if (!e || !chartRows) return
+    const name = (e.title || basename(e.path)).replace(/\.(csv|tsv|xlsx?|xlsm|ods)$/i, '')
+    try {
+      await chartFromRows(board, !!tablesOn, nodeId, e.format === 'sheet' && (read?.sheets?.length ?? 0) > 1 ? `${name}, ${sheet!.name}` : name, chartRows())
+    } catch (err: any) {
+      board.toast(err.message)
+    }
+  }, [e, read, sheet, board, tablesOn, nodeId]) // eslint-disable-line react-hooks/exhaustive-deps
   const textual = !!e && ['markdown', 'code', 'text', 'json', 'csv', 'diff', 'html', 'mermaid'].includes(e.format)
   const canCopyText = !!e && !!read?.text && (e.kind === 'content' || textual)
   const actions: CardAction[] = e
     ? [
         // an image: draw on it (arrows, boxes, text, blur, crop); and, once drawn on, back to how it was
         // on the card's strip too (draw, open): those are under More in its menu; the rest are in the menu itself
+        { label: 'Chart this', icon: ChartColumn, run: chartThis, hidden: !chartRows },
         { label: 'Copy the picture', icon: ClipboardCopy, run: copyPicture, hidden: e.format !== 'image', more: true },
         { label: 'Draw on it', icon: Brush, run: () => editImage(e.id), hidden: e.format !== 'image', more: true },
         { label: e.kind === 'link' ? 'Open in the browser' : 'Open in its own program', icon: ExternalLink, run: () => native('default'), more: e.kind !== 'content' },
@@ -161,7 +177,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
     [rf, id, board],
   )
 
-  const { native, readAgain, actions, canCopyText, copyPicture } = useItemActions(read, load)
+  const { native, readAgain, actions, canCopyText, copyPicture } = useItemActions(read, load, id)
   const e = read?.entry
   // The viewer is drawn again only when the item changes. Every card follows the board's shared state (a toast, a
   // note saved elsewhere, a list refreshed), and a long document or a wide sheet is slow to draw for nothing.

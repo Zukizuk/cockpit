@@ -51,6 +51,7 @@ export function minSize(type: CardType, ref = '') {
   if (type === 'later') return { w: 380, h: 260 }
   if (type === 'snippets') return { w: 320, h: SNIPPETS_MIN_H }
   if (type === 'section') return { w: 240, h: 160 }
+  if (type === 'chart') return { w: 300, h: 220 }
   return { w: 260, h: 150 }
 }
 
@@ -415,6 +416,8 @@ interface Ctx {
   /** Makes a space (named, or "Space 2") and goes to it; returns its id. */
   newSpace: (name?: string, opts?: { cloud?: boolean }) => string
   renameSpace: (id: string, name: string) => void
+  /** A copy of a space and what is in it (its stickies, tables and decks copied too), and goes to it; returns its id. */
+  duplicateSpace: (id: string) => Promise<string | undefined>
   /** Removes a space; its cards go to Main. */
   deleteSpace: (id: string) => void
   /** Sends cards to another space (out of view here); Undo brings them back. */
@@ -2235,6 +2238,88 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [persist],
   )
 
+  // A copy of a space, to start the next one from: its stickies, tables, study decks and charts are copied (files of
+  // their own, so changing the copy leaves the first as it was), with its sections, shapes, arrows and drawings, in
+  // the same places. A card showing a file, a note, a folder or a link stays where it is: a thing shows once on the board.
+  const duplicateSpace = useCallback(
+    async (id: string) => {
+      const from = spacesRef.current.find(x => x.id === id)
+      if (!from || blockedByFocus()) return undefined
+      if (spacesRef.current.length >= 20) return void toast('20 spaces is the most')
+      const cards = rf.getNodes().filter(n => spaceOf(n) === id)
+      const stamp = Date.now().toString(36)
+      const ids = new Map<string, string>()
+      const refs = new Map<string, string>()
+      let left = 0
+      try {
+        const titles = cards.some(n => n.type === 'note') ? new Map((await get<NotesList>('/api/notes')).notes.map(x => [x.path, x.given] as const)) : new Map<string, string>()
+        for (const [i, n] of cards.entries()) {
+          const newId = `${n.type}-${stamp}-${i}${Math.random().toString(36).slice(2, 5)}`
+          const ref = n.data.ref
+          if (ref === n.id) refs.set(ref, newId) // sections and shapes: the card is all there is
+          else if (n.type === 'note' && ref.startsWith('stickies/')) {
+            const { text } = await get<{ text: string }>(`/api/notes/file?p=${encodeURIComponent(ref)}`)
+            const made = await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })
+            if (titles.get(ref)) await post('/api/notes/title', { path: made.path, title: titles.get(ref) })
+            refs.set(ref, made.path)
+          } else if (n.type === 'table') {
+            const t = await get<{ title: string; rows: string[][]; meta?: unknown }>(`/api/tables?p=${encodeURIComponent(ref)}`)
+            const made = await post<{ path: string }>('/api/tables/new', { title: t.title, rows: t.rows })
+            if (t.meta) await put('/api/tables', { path: made.path, rows: t.rows, meta: t.meta })
+            refs.set(ref, made.path)
+          } else if (n.type === 'study') {
+            const d = await get<{ title: string; cards: unknown[] }>(`/api/study?p=${encodeURIComponent(ref)}`)
+            refs.set(ref, (await post<{ path: string }>('/api/study/new', { title: d.title, cards: d.cards })).path)
+          } else if (n.type !== 'chart') {
+            left++
+            continue
+          }
+          ids.set(n.id, newId)
+        }
+      } catch (err: any) {
+        return void toast(err?.message || "Couldn't copy the space")
+      }
+      // a chart follows the copy of its table; one on a table that wasn't copied stays behind
+      for (const n of cards.filter(n => n.type === 'chart')) {
+        const [path, rest] = [n.data.ref.slice(0, n.data.ref.indexOf('#')), n.data.ref.slice(n.data.ref.indexOf('#'))]
+        if (refs.has(path)) refs.set(n.data.ref, refs.get(path)! + rest)
+        else {
+          ids.delete(n.id)
+          left++
+        }
+      }
+      const list = spacesRef.current
+      const label = `${from.name} copy`.slice(0, 40)
+      const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
+      let to = base
+      for (let i = 2; list.some(x => x.id === to) || to === 'main'; i++) to = `${base}-${i}`
+      remember() // (one Undo takes the copy away again)
+      const viewport = from.id === spaceRef.current ? rf.getViewport() : from.viewport
+      setSpaces([...list, { id: to, name: label, ...(viewport ? { viewport } : {}), ...(from.agents ? { agents: from.agents } : {}) }])
+      const copies = cards
+        .filter(n => ids.has(n.id))
+        .map(n => {
+          const inside = n.data.inside && ids.has(n.data.inside) ? ids.get(n.data.inside) : undefined
+          const { pulse: _p, born: _b, inside: _i, ...data } = n.data
+          return { ...n, id: ids.get(n.id)!, selected: false, hidden: true, data: { ...data, ref: refs.get(n.data.ref) ?? n.data.ref, space: to, ...(inside ? { inside } : {}) } }
+        })
+      rf.setNodes(ns => [...ns, ...copies])
+      rf.setEdges(es => [
+        ...es,
+        ...es.filter(e => ids.has(e.source) && ids.has(e.target)).map((e, i) => ({ ...e, id: `a${stamp}${i}${Math.random().toString(36).slice(2, 5)}`, source: ids.get(e.source)!, target: ids.get(e.target)!, selected: false })),
+      ])
+      setDrawings([
+        ...drawingsRef.current,
+        ...drawingsRef.current.filter(d => (d.space ?? 'main') === id).map((d, i) => ({ ...d, id: `w${stamp}${i}${Math.random().toString(36).slice(2, 6)}`, space: to })),
+      ])
+      switchSpace(to)
+      toast(left ? `${label}: ${left === 1 ? 'one card stays' : `${left} cards stay`} in ${from.name} (a file, a note or a link shows once on the board)` : label)
+      return to
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, toast, switchSpace, setDrawings],
+  )
+
   const deleteSpace = useCallback(
     (id: string) => {
       if (id === 'main') return toast("Main can't be removed")
@@ -2537,7 +2622,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
     addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
   }
   const latestRef = useRef(latest)

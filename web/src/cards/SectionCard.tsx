@@ -7,7 +7,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { emit, onEvent } from '../lib'
 import { Handle, NodeResizer, Position, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { ArrowUpToLine, Package, BoxSelect, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
+import { ArrowUpToLine, Package, BoxSelect, ClipboardCopy, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
 import { track, type StickyColor } from '../api'
 import { contentsOf, heldBy, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -15,6 +15,8 @@ import { STICKY_COLORS } from './CardShell'
 import { TitleInput } from './NoteCard'
 import { askPutAway } from '../views/Shelf'
 import { cn } from '@/lib/utils'
+import { boardPicture } from '../lib/boardPicture'
+import { copyPng } from '../lib/markup'
 
 let counted: { nodes: unknown; byId: Map<string, number> } | null = null
 
@@ -117,6 +119,34 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
       >
         <BoxSelect strokeWidth={1.75} />
         Select what's in it
+      </Item>
+      {/* the section, what's in it and the arrows between them, to paste in a chat, a slide or an email */}
+      <Item
+        onSelect={() => {
+          const me = rf.getNode(id)
+          if (!me) return
+          const held = inside().filter(n => !n.hidden)
+          const all = [me, ...held]
+          const ids = new Set(all.map(n => n.id))
+          const arrows = new Set(rf.getEdges().filter(e => ids.has(e.source) && ids.has(e.target)).map(e => e.id))
+          const sizeOf = (n: CardNode) => ({ w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 })
+          const x0 = Math.min(...all.map(n => n.position.x))
+          const y0 = Math.min(...all.map(n => n.position.y)) - 30 // (the section's title sits above its box)
+          const x1 = Math.max(...all.map(n => n.position.x + sizeOf(n).w))
+          const y1 = Math.max(...all.map(n => n.position.y + sizeOf(n).h))
+          // (nothing picked in the picture: the selection's outline isn't part of the board)
+          rf.setNodes(ns => ns.map(n => (n.selected && ids.has(n.id) ? { ...n, selected: false } : n)))
+          track('section.picture')
+          const png = new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))).then(() => boardPicture(ids, arrows, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }))
+          copyPng(png).then(
+            () => board.toast('Section copied as a picture: paste it anywhere'),
+            (e: Error) => board.toast(e?.message || "Couldn't copy the picture"),
+          )
+        }}
+        disabled={folded}
+      >
+        <ClipboardCopy strokeWidth={1.75} />
+        Copy as a picture
       </Item>
       <Separator />
       <Item onSelect={() => board.setLocked([id], !locked)}>
