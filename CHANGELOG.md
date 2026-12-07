@@ -2,6 +2,22 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 7 December 2026 (version 0.2.62)
+
+**New**
+- Claude can circle cells in a table, or bars, points and slices in a chart, to show you where to look while it explains, with a few words beside the circle.
+- Circle part of a table or a chart yourself and ask about it: Claude is told which cells or bars you circled and what they hold.
+
+**Improved**
+- Drawings on a card show over it instead of behind it.
+- The answer beside the orb is easy to read over cards.
+- An error in the Cockpit window is written to Cockpit's log on your PC, so it can be looked into.
+
+**Fixed**
+- In a table walk-through, the Back and Next buttons are no longer under the Focus bar.
+- In Focus, the circles on cards folded aside no longer float where those cards were.
+- A small circle round one row of a table no longer counts as circling the whole table.
+
 ## 5 December 2026 (version 0.2.61)
 
 **Fixed**
