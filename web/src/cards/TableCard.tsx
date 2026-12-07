@@ -18,7 +18,7 @@ import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
-import { block, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
 import { newChart, newGroupChart } from './ChartCard'
@@ -752,6 +752,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                           return (
                             <td
                               key={c}
+                              data-at={cellName(r, c)}
                               className={cn(multi(sel) && inRange(sel!, r, c) && 'is-sel', shade && `shade-${shade}`, g >= 0 && `guide-${(g % GUIDE_COLORS) + 1}`, r === 0 && setting?.type && setting.type !== 'text' && 'has-type')}
                               onMouseDown={e => pressCell(e, r, c)}
                               onMouseEnter={e => overCell(e, r, c)}

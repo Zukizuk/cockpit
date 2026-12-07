@@ -1807,7 +1807,7 @@ test('drawing: a pen stroke and a box on the board, the eraser, Undo, Esc gives 
   // the eraser rubs out what it touches: a click on the stroke itself, found on screen
   await tool('Eraser')
   const onScreen = await page.evaluate(([i]) => {
-    const path = document.querySelector('[data-testid=drawings] path')
+    const path = document.querySelector(':is([data-testid=drawings], [data-testid=drawings-over]) path')
     const m = path.getScreenCTM()
     const pt = path.getPointAtLength(path.getTotalLength() * i)
     return { x: pt.x * m.a + m.e, y: pt.y * m.d + m.f }
@@ -1847,7 +1847,7 @@ test('drawing: a pen stroke and a box on the board, the eraser, Undo, Esc gives 
   // a reload keeps them, drawn again where they were
   await page.reload()
   await until(async () => (await page.locator('.react-flow__node').count()) >= 4, 15000)
-  assert.ok(await until(async () => (await page.locator('[data-testid=drawings] path, [data-testid=drawings] rect').count()) === 2, 5000), 'both drawings are back after a reload')
+  assert.ok(await until(async () => (await page.locator(':is([data-testid=drawings], [data-testid=drawings-over]) :is(path, rect)').count()) === 2, 5000), 'both drawings are back after a reload')
   assert.equal((await saved()).length, 2)
 })
 
@@ -2230,7 +2230,7 @@ test('drawings: text is written in draw mode (T), written again by a double-clic
   assert.equal(one.text, 'Plan A\nstill open', 'the line break is kept')
   assert.equal(one.color, 'ink')
   // drawn in the board, behind the cards; Esc finished the text and stayed in draw mode
-  assert.equal(await page.locator('[data-testid=drawings] text').count(), 1)
+  assert.equal(await page.locator(':is([data-testid=drawings], [data-testid=drawings-over]) text').count(), 1)
   assert.equal(await page.getByTestId('draw-sheet').count(), 1, 'still drawing')
   // an empty text is dropped
   await page.mouse.click(900, 560)
@@ -2569,6 +2569,55 @@ test('tables: column types and highlights, a block selected that Claude sees, a 
   await panel.getByRole('radio', { name: 'Text' }).click()
   await page.keyboard.press('Escape')
   assert.ok(await until(async () => (await panel.count()) === 0), 'Esc closes it')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test('rings on a table or chart: Claude circles cells or bars over the card, and a loop the user draws on part of one says which cells or bars it holds', async () => {
+  await clearSelection()
+  assert.equal((await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Rings'] }] })).output.ok, true)
+  await page.waitForTimeout(500)
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Ring spend', [['Month', 'Spent'], ['Jun', '40'], ['Jul', '42'], ['Aug', '91'], ['Sep', '44']]] }] })
+  assert.equal(made.output.ok, true, JSON.stringify(made).slice(0, 300))
+  const chartMade = await agent('act', { steps: [{ ref: 'Ring spend', action: 'makeChart', args: ['A1:B5', 'bar'] }] })
+  const chart = chartMade.output.appeared?.[0]?.label
+  assert.ok(chart, JSON.stringify(chartMade).slice(0, 300))
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringTogether', args: [] }] })
+  await page.waitForTimeout(800)
+  const snap = async () => (await agent('snapshot')).output.find(c => c.component === 'board').value
+
+  // Claude rings a row and a bar: drawn over the cards (they'd hide it behind), read back as what they hold
+  const row = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'circle', on: 'Ring spend', cells: 'A4:B4', label: 'the jump' }] }] })
+  assert.equal(row.output.ok, true, JSON.stringify(row).slice(0, 400))
+  const bar = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'circle', on: chart, at: 'Aug' }] }] })
+  assert.equal(bar.output.ok, true, JSON.stringify(bar).slice(0, 400))
+  const wrong = await agent('act', { steps: [{ ref: 'Board', action: 'draw', args: [{ shape: 'circle', on: chart, at: 'Dec' }] }] })
+  assert.equal(wrong.output.ok, false, 'a label the chart lacks')
+  assert.match(wrong.output.error.message, /Its labels: Jun, Jul, Aug, Sep/)
+  assert.ok(await until(async () => (await page.getByTestId('drawings-over').locator('path').count()) >= 2), 'the rings are over the cards')
+  let d = (await snap()).drawings
+  const mineRow = d.find(x => x.ref === row.output.steps[0].result)
+  assert.equal(mineRow.shape, 'loop')
+  assert.equal(mineRow.on, 'Ring spend')
+  assert.equal(mineRow.cells, 'A4:B4')
+  assert.deepEqual(mineRow.values, { A4: 'Aug', B4: '91' })
+  assert.equal(mineRow.around, undefined, 'a ring on a row does not hold the whole table')
+  assert.ok(d.some(x => x.shape === 'text' && x.text === 'the jump' && x.madeBy === 'Claude'), 'its label beside it')
+  assert.deepEqual(d.find(x => x.ref === bar.output.steps[0].result).marks?.map(m => m.label), ['Aug'])
+
+  // the user rings the Jul bar with the pen: Claude is told which bar, and its value
+  const jul = await page.locator('[data-mark="Jul"]').first().boundingBox()
+  const cx = jul.x + jul.width / 2, cy = jul.y + jul.height / 2, rx = jul.width, ry = jul.height * 0.7
+  const loop = Array.from({ length: 25 }, (_, i) => { const a = -Math.PI / 2 + (i / 24) * Math.PI * 2.02; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)] })
+  await drawMode()
+  await page.getByRole('button', { name: 'Pen', exact: true }).click() // the tool last used is kept: earlier tests leave Box
+  await pen(...loop)
+  await page.keyboard.press('Escape')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+  assert.ok(await until(async () => (await snap()).drawings.some(x => !x.madeBy && x.on === chart)), JSON.stringify((await snap()).drawings))
+  d = (await snap()).drawings
+  const theirs = d.find(x => !x.madeBy && x.on === chart)
+  assert.deepEqual(theirs.marks.map(m => [m.label, m.value]), [['Jul', '42']])
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })

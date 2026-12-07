@@ -266,7 +266,7 @@ function BarOrLine({ data, kind, tip, size: { w: W, h: H }, values }: { data: Da
               const x = x0 + j * (bw + gap)
               // rounded at the data end only, square on the baseline
               const d = v >= 0 ? `M${x} ${top + h}V${top + r}q0 -${r} ${r} -${r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${top + h}Z` : `M${x} ${top}V${top + h - r}q0 ${r} ${r} ${r}h${bw - 2 * r}q${r} 0 ${r} -${r}V${top}Z`
-              return <path key={`${i}-${j}`} d={d} className={`chart-fill series-${j + 1}`} />
+              return <path key={`${i}-${j}`} d={d} className={`chart-fill series-${j + 1}`} data-mark={names.tip[i]} data-series={s.name} data-value={full(v, s.set)} />
             })
           })
         : data.series.map((s, j) => {
@@ -275,7 +275,7 @@ function BarOrLine({ data, kind, tip, size: { w: W, h: H }, values }: { data: Da
             return (
               <g key={j}>
                 <path d={d} className={`chart-line series-${j + 1}`} />
-                {pts.map((p, i) => p && <circle key={i} cx={p[0]} cy={p[1]} r={4} className={`chart-dot series-${j + 1}`} />)}
+                {pts.map((p, i) => p && <circle key={i} cx={p[0]} cy={p[1]} r={4} className={`chart-dot series-${j + 1}`} data-mark={names.tip[i]} data-series={s.name} data-value={full(s.values[i]!, s.set)} />)}
               </g>
             )
           })}
@@ -343,6 +343,8 @@ function Pie({ data, tip, size: { w: W, h: H } }: { data: Data; tip: (t: Tip) =>
             key={i}
             d={d}
             className={`chart-fill chart-slice series-${p.l === 'Other' ? 'other' : i + 1}`}
+            data-mark={p.l}
+            data-value={`${full(p.v, s?.set ?? null)} (${pct}%)`}
             onMouseEnter={() => tip({ x: cx + R * 0.6 * Math.cos(mid), y: cy + R * 0.6 * Math.sin(mid), lines: [p.l, `${full(p.v, s?.set ?? null)} (${pct}%)`] })}
             onMouseLeave={() => tip(null)}
           />

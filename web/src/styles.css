@@ -5301,7 +5301,8 @@ body.col-resizing .reader-divider::after {
 
 /* beside the orb: what it's doing, and what it says while the conversation is folded */
 .orb-whisper { --halo: var(--background); position: fixed; left: 54px; top: 62px; z-index: 34; display: flex; flex-direction: column; gap: 3px; max-width: min(440px, 55vw); min-height: 36px; justify-content: center; padding: 4px 6px; cursor: pointer; text-shadow: 0 0 1px var(--halo), 0 0 6px var(--halo), 0 0 14px var(--halo), 0 0 28px var(--halo); }
-.orb-whisper::before { content: ''; position: absolute; inset: -16px -36px -16px -24px; z-index: -1; background: color-mix(in oklch, var(--background) 35%, transparent); backdrop-filter: blur(10px); mask-image: radial-gradient(closest-side, #000 50%, transparent); pointer-events: none; }
+/* a soft-edged backing, so the answer reads over cards as well as over the empty board */
+.orb-whisper::before { content: ''; position: absolute; inset: -16px -36px -16px -24px; z-index: -1; background: color-mix(in oklch, var(--background) 82%, transparent); backdrop-filter: blur(10px); mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 34px), transparent), linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent); mask-composite: intersect; pointer-events: none; }
 .orb-doing { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--agent); }
 .orb-doing-icon { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--agent); filter: drop-shadow(0 0 6px color-mix(in oklch, var(--agent) 70%, transparent)); animation: orb-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes orb-pop { 0% { scale: 0.3; opacity: 0; } 60% { scale: 1.25; opacity: 1; } 100% { scale: 1; } }

@@ -13,7 +13,7 @@ import { useThrottledStore } from '../flowMemo'
 import { foundIn, walkTo } from '../marks'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
 import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
@@ -34,6 +34,7 @@ import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
 import { touchCard } from './presence'
 import { layoutDiagram } from '../diagramLayout'
+import { cellsText, findSpots, ringAround, shownRect, spotsInside, unionRect } from '../spots'
 
 const words = (s: unknown) => String(s ?? '').trim()
 const PEEK = 2000
@@ -90,6 +91,11 @@ type DrawingValue = {
   to?: string
   /** the card nearest it, when nothing above names one */
   near?: string
+  /** a loop or box over part of a table or chart: that card, and the cells (with their values) or marks it holds */
+  on?: string
+  cells?: string
+  values?: Record<string, string>
+  marks?: { label: string; series?: string; value: string }[]
   madeBy?: string
   selected?: boolean
 }
@@ -269,7 +275,7 @@ const boardPrimitive = definePrimitive({
       tuckSection: (section: string, tuck?: unknown) => call('onTuckSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), !(tuck === false || words(tuck).toLowerCase() === 'false')),
       // a box round cards, a line between two, or some words beside one, drawn on the board; returns the drawing's ref
       draw: (spec: unknown) => {
-        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Say what to draw: { shape: "box", around: [cards] }, { shape: "line", from: card, to: card } or { shape: "text", text, at: card, side? }.')
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Say what to draw: { shape: "box", around: [cards] }, { shape: "line", from: card, to: card }, { shape: "text", text, at: card, side? } or { shape: "circle", on: card, cells | at, label? }.')
         return call('onDraw')(spec as Record<string, unknown>)
       },
       // a diagram drawn as cards: the Claude whiteboard's elements (shape, container, text, arrow), placed in open
@@ -1197,6 +1203,25 @@ export function BoardAgent() {
       }
       return best?.title
     }
+    // a closed shape over part of a table or chart (not round the whole card): the cells or marks it holds, found where
+    // they are on the screen now, the shape turned into screen points too
+    const pointedAt = (d: Drawing, b: { x: number; y: number; w: number; h: number }, around: string[]) => {
+      const toScreen = (x: number, y: number) => rf.flowToScreenPosition({ x, y })
+      const poly = d.kind === 'pen' ? (d.points ?? []).map(([x, y]) => { const p = toScreen(x, y); return [p.x, p.y] as [number, number] }) : undefined
+      const rect = d.kind === 'box' && d.rect ? (() => { const a = toScreen(d.rect!.x, d.rect!.y), z = toScreen(d.rect!.x + d.rect!.w, d.rect!.y + d.rect!.h); return { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y } })() : undefined
+      for (const c of seen) {
+        const title = titleOf.get(c.id)!
+        if (around.includes(title) || c.x > b.x + b.w || c.x + c.w < b.x || c.y > b.y + b.h || c.y + c.h < b.y) continue
+        const got = spotsInside(c.id, { poly, rect })
+        if (!got) continue
+        if (got.kind === 'table') {
+          const names = got.spots.map(s => s.name)
+          return { on: title, cells: cellsText(names), values: Object.fromEntries(got.spots.slice(0, 40).map(s => [s.name, s.value])) }
+        }
+        return { on: title, marks: got.spots.slice(0, 40).map(s => ({ label: s.name, ...(s.series ? { series: s.series } : {}), value: s.value })) }
+      }
+      return undefined
+    }
     const picked = new Set(board.pickedDrawings)
     return here.slice(-200).map((d): DrawingValue => {
       const shape = shapeOf(d)
@@ -1207,6 +1232,7 @@ export function BoardAgent() {
       const from = shape === 'line' && pts.length ? nearest(x => gapToBox(pts[0], x), 60) : undefined
       const to = shape === 'line' && pts.length ? nearest(x => gapToBox(pts[pts.length - 1], x), 60) : undefined
       const near = around.length || from || to ? undefined : nearest(x => gapBetween(b, x), 300)
+      const over = shape === 'loop' || shape === 'box' ? pointedAt(d, b, around) : undefined
       return {
         ref: refOfDrawing(d.id),
         kind: d.kind,
@@ -1217,7 +1243,8 @@ export function BoardAgent() {
         ...(around.length ? { around } : {}),
         ...(from ? { from } : {}),
         ...(to ? { to } : {}),
-        ...(near ? { near } : {}),
+        ...(near && !over ? { near } : {}),
+        ...(over ?? {}),
         ...(d.madeBy ? { madeBy: d.madeBy } : {}),
         ...(picked.has(d.id) ? { selected: true } : {}),
       }
@@ -1449,7 +1476,13 @@ export function BoardAgent() {
         return { cells: names.slice(0, 4).map(blockOf), names: names.slice(0, 4), say: say.slice(0, 400) }
       })
       tableLive.set(ref, { guide: { steps, at: 0, by: 'Claude' } })
-      if (cardId) setTimeout(() => rf.fitView({ nodes: [{ id: cardId }], duration: 320, padding: 0.25, maxZoom: 1 }), 60)
+      // once Focus has framed the table, frame it again with room below for the steps' box under it, the Focus bar,
+      // the toolbar and this line, so Back and Next are never under them
+      if (cardId) setTimeout(() => {
+        const box = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${cardId}"] .tbl-guide`)
+        const below = Math.round((box?.offsetHeight ?? 110) * rf.getZoom()) + 200
+        rf.fitView({ nodes: [{ id: cardId }], duration: 320, padding: { ...CLEAR_OF_CONTROLS, bottom: `${below}px` }, maxZoom: 1 })
+      }, 420)
       said(`Claude is walking you through ${title}: Next for each step`)
       return
     }
@@ -1651,11 +1684,37 @@ export function BoardAgent() {
       if (c.spaceId !== board.space) throw new Error(`"${c.title}" is in another space: switchSpace there first, or moveToSpace it here.`)
       const n = rf.getNode(c.id)
       if (!n) throw new Error(`No card "${c.title}" on the board.`)
-      return { title: c.title, box: boxOf(n) }
+      return { id: c.id, title: c.title, box: boxOf(n) }
     }
     let made: Omit<Drawing, 'id' | 'space'>
     let what: string
-    if (shape === 'box') {
+    let label: Omit<Drawing, 'id' | 'space'> | null = null
+    if (shape === 'circle' || shape === 'ring' || shape === 'loop') {
+      // round some cells of a table, or a bar, point or slice of a chart: found where they are on the screen, drawn on
+      // the board in its own units, so the ring stays on them as the board moves
+      const c = card(spec.on ?? spec.card)
+      const found = findSpots(c.id, { cells: words(spec.cells), at: words(spec.at), series: words(spec.series) })
+      const shown = shownRect(c.id)!
+      const seen = found.spots.filter(s => s.rect.x + s.rect.w / 2 >= shown.x && s.rect.x + s.rect.w / 2 <= shown.x + shown.w && s.rect.y + s.rect.h / 2 >= shown.y && s.rect.y + s.rect.h / 2 <= shown.y + shown.h)
+      if (!seen.length) throw new Error(`${found.kind === 'table' ? `Cells ${words(spec.cells)}` : `"${words(spec.at)}"`} of ${c.title} are out of sight in the card (scrolled away, or the card is too small): focus() it or make room first.`)
+      const u = unionRect(seen.map(s => s.rect))
+      const a = rf.screenToFlowPosition({ x: u.x, y: u.y })
+      const b = rf.screenToFlowPosition({ x: u.x + u.w, y: u.y + u.h })
+      const box = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
+      const points = ringAround(box, found.kind === 'table' ? 6 : 10)
+      made = { kind: 'pen', color: given ? color : 'red', points }
+      const named = found.kind === 'table' ? cellsText(seen.map(s => s.name)) : [...new Set(seen.map(s => (s.series && found.spots.some(x => x.series !== s.series) ? `${s.name} · ${s.series}` : s.name)))].join(', ')
+      what = `a circle round ${named} on ${c.title}`
+      const note = String(spec.label ?? spec.note ?? '').replace(/\s+$/, '').slice(0, 200)
+      if (note.trim()) {
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1])
+        const right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys)
+        const t = textBounds(note, { x: 0, y: 0 })
+        // just past the card's right edge, level with the ring: words drawn on the card would be hidden under it
+        const edge = c.box ? c.box.x + c.box.w : right
+        label = { kind: 'text', color: made.color, at: { x: Math.round(Math.max(right, edge) + 14), y:Math.round((top + bottom) / 2 - t.h / 2) }, text: note }
+      }
+    } else if (shape === 'box') {
       const list = [spec.around].flat().map(words).filter(Boolean)
       if (!list.length) throw new Error('Name the cards to draw the box round: around: [titles].')
       const cs = list.map(card)
@@ -1684,9 +1743,10 @@ export function BoardAgent() {
         : { x: c.box.x + c.box.w + GAP, y: c.box.y }
       made = { kind: 'text', color, at: { x: Math.round(at.x), y: Math.round(at.y) }, text }
       what = `"${text.length > 30 ? `${text.slice(0, 30)}…` : text}" ${side === 'above' || side === 'below' ? side : `to the ${side} of`} ${c.title}`
-    } else throw new Error('A shape is "box" (around: [cards]), "line" (from, to) or "text" (text, at, side?).')
+    } else throw new Error('A shape is "box" (around: [cards]), "line" (from, to), "text" (text, at, side?) or "circle" (on: a table or chart; cells: "B7:D7" or at: a chart label; label?).')
     const id = board.addDrawing({ ...made, madeBy: 'Claude' })
     const ref = refOfDrawing(id)
+    if (label) board.addDrawing({ ...label, madeBy: 'Claude' })
     said(`Claude drew ${what}`)
     return ref
   }

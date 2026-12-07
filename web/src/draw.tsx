@@ -89,18 +89,48 @@ export function openTextEdit(e: Omit<Edit, 'stamp'>) {
 }
 const useEditing = () => useSyncExternalStore(cb => (editWatchers.add(cb), () => void editWatchers.delete(cb)), () => editing)
 
-/** The drawings of the space shown, under the cards, and a dashed line round the ones picked. Inside <ReactFlow>. */
+/** Where the cards are (not sections), as "x,y,w,h;…": a drawing that lies on one of them is drawn over the cards. */
+const cardBoxes = (nodes: { id: string; type?: string; hidden?: boolean; position: { x: number; y: number }; width?: number; height?: number; measured?: { width?: number; height?: number } }[]) =>
+  nodes
+    .filter(n => !n.hidden && n.type !== 'section')
+    .map(n => [n.position.x, n.position.y, n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0].map(Math.round).join(','))
+    .join(';')
+
+/** A drawing on a card: all of it inside one card (a little past its edge allowed), as a ring round some cells or a
+ * bar is, or words that run onto one (a ring's label beside a bar). Those are drawn over the cards, so they show; the
+ * rest stay behind them. */
+export function onACard(d: Drawing, boxes: Rect[]) {
+  const b = boundsOf(d)
+  const m = 28
+  if (d.kind === 'text') return boxes.some(c => c.w > 0 && b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y)
+  return boxes.some(c => c.w > 0 && b.x >= c.x - m && b.y >= c.y - m && b.x + b.w <= c.x + c.w + m && b.y + b.h <= c.y + c.h + m)
+}
+
+/** The drawings of the space shown, under the cards (those on a card over it), and a dashed line round the ones
+ * picked. Inside <ReactFlow>. */
 export function Drawings() {
   const board = useBoard()
   const writing = useEditing()
+  const boxesKey = useStore(s => cardBoxes(s.nodes))
   const here = board.drawings.filter(d => d.space === board.space)
   if (!here.length) return null
   const picked = new Set(board.pickedDrawings)
+  const boxes: Rect[] = boxesKey ? boxesKey.split(';').map(k => { const [x, y, w, h] = k.split(',').map(Number); return { x, y, w, h } }) : []
+  const over = new Set(here.filter(d => onACard(d, boxes)).map(d => d.id))
+  // in Focus the other cards are folded aside and their drawings would be left floating where they were: only those on
+  // a card shown stay
+  const shown = board.focusing ? here.filter(d => over.has(d.id) || d.id === writing?.id) : here
   return (
     <ViewportPortal>
+      {/* over the cards: rings and boxes drawn on a card (pointing at its cells or bars); the pointer goes through */}
+      {over.size > 0 && (
+        <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: 2000 }} aria-hidden data-testid="drawings-over">
+          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <Shape key={d.id} d={d} /> : null))}
+        </svg>
+      )}
       {/* z-index -1: behind the arrows and the cards, inside the board's own layer */}
       <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: -1 }} aria-hidden data-testid="drawings">
-        {here.map(d => (d.id === writing?.id ? null : <Shape key={d.id} d={d} />))}
+        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <Shape key={d.id} d={d} />))}
         <g data-testid="draw-outlines">
           {here
             .filter(d => picked.has(d.id))
