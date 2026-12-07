@@ -739,12 +739,33 @@ export const track = (event: string) => {
   post('/api/telemetry/count', { event }).catch(() => {})
 }
 
-/** Counts errors in the page itself (how many, never what): at most 10 a session, so a loop can't flood the count. */
+/** Chrome's "ResizeObserver loop completed with undelivered notifications": a layout took two passes. Harmless, and
+ * the board's resizing cards set it off in bursts, so it isn't counted as an error. */
+const harmless = (message: string) => /^ResizeObserver loop/.test(message)
+
+/** Where an error came from: the first line of its stack that names a file, or the file and line the browser gives,
+ * without this page's address. */
+export function errorPlace(stack: string | undefined, file?: string, line?: number, col?: number) {
+  const at = (stack || '').split('\n').find(l => /:\d+:\d+\)?\s*$/.test(l))
+  const place = at ? at.trim().replace(/^at\s+/, '') : file ? `${file}:${line ?? 0}:${col ?? 0}` : ''
+  return place.replace(location.origin, '')
+}
+
+/** Errors in the page itself: what and where goes in server.log on this PC (and Claude's check-up), only the count
+ * anywhere else. At most 10 a session, so a loop can't flood the log or the count. */
 export function countPageErrors() {
   let n = 0
-  const one = () => n++ < 10 && track('err.client')
-  window.addEventListener('error', one)
-  window.addEventListener('unhandledrejection', one)
+  const report = (message: string, where: string) => {
+    if (harmless(message) || n++ >= 10) return
+    recent.push({ at: Date.now(), error: message, where: `page ${where}`.trim() })
+    if (recent.length > 8) recent.shift()
+    send('POST', '/api/telemetry/page-error', { message, where }).catch(() => {})
+  }
+  window.addEventListener('error', e => report(e.message || String(e.error ?? 'Error'), errorPlace(e.error?.stack, e.filename, e.lineno, e.colno)))
+  window.addEventListener('unhandledrejection', e => {
+    const r = e.reason
+    report(r instanceof Error ? `${r.name}: ${r.message}` : String(r), errorPlace(r instanceof Error ? r.stack : undefined))
+  })
 }
 
 export interface TelemetryStatus {

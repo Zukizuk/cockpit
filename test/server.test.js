@@ -1302,6 +1302,32 @@ test('telemetry: on by default but sent only once the notice is answered; only c
   delete process.env.COCKPIT_TELEMETRY_KEY
 })
 
+test('page errors: what and where go in server.log on one line, cut short; only the count goes in telemetry', async () => {
+  const port = 4980 + Math.floor(Math.random() * 9)
+  const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_TELEMETRY_KEY: 'phc_test' }, stdio: 'ignore' })
+  const base = `http://127.0.0.1:${port}`
+  const logFile = path.join(process.env.COCKPIT_DATA, 'server.log')
+  const { DATA_DIR } = await import('../server/lib/config.js')
+  fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true }) // a fresh install: counting on (an earlier test said no)
+  try {
+    for (let i = 0; i < 100; i++) {
+      await new Promise(r => setTimeout(r, 100))
+      if (await fetch(`${base}/api/health`).then(r => r.ok, () => false)) break
+    }
+    const send = body => fetch(`${base}/api/telemetry/page-error`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    assert.equal((await send({ message: 'TypeError: x is undefined\n  second line', where: '/assets/index-abc.js:12:345' })).status, 200)
+    assert.equal((await send({ message: 'y'.repeat(1000) })).status, 200)
+    const lines = fs.readFileSync(logFile, 'utf8').split('\n').filter(l => l.includes('page error:'))
+    assert.match(lines.at(-2), /page error: TypeError: x is undefined second line \(\/assets\/index-abc\.js:12:345\)$/)
+    assert.ok(lines.at(-1).length < 360, 'a long message is cut short')
+    const counted = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'telemetry.json'), 'utf8')).days
+    assert.ok(Object.values(counted).some(d => d['err.client'] >= 2), 'counted as err.client')
+    assert.ok(!JSON.stringify(counted).includes('undefined'), 'the words are not in what telemetry keeps')
+  } finally {
+    child.kill()
+  }
+})
+
 test('updates: versions compare by number; a release is read for its zip and checksum; a clone never checks', async () => {
   const u = await import('../server/lib/updates.js')
   assert.equal(u.compareVersions('0.1.10', '0.1.9'), 1)

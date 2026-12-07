@@ -973,6 +973,14 @@ async function api(req, res, url) {
       telemetry.count((await readBody(req)).event)
       return json(res, 200, { ok: true })
     }
+    // an error in the page: its words go in server.log on this PC (to find it again), only the count goes anywhere
+    if (a === 'page-error' && method === 'POST') {
+      const { message, where } = await readBody(req)
+      const one = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+      log(`page error: ${one(message) || '(no message)'}${one(where) ? ` (${one(where)})` : ''}`)
+      telemetry.count('err.client')
+      return json(res, 200, { ok: true })
+    }
   }
 
   if (area === 'config') {
