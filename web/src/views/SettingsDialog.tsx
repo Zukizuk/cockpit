@@ -3,7 +3,7 @@
 // between openings), so nothing jumps in after it opens.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ago, bytes, onEvent, useData } from '../lib'
-import { BookA, ChevronRight, Cloud, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
+import { BookA, ChevronRight, Cloud, ListChecks, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
@@ -300,10 +300,17 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     about: 'One space whose cards are kept on your VPS too (in Kokoro), so a Claude session there can work on them with you. Its notes and tables stay files here as well; the other spaces never leave this ' + computer + '.',
     how: 'Connect it below, then make it from the space menu at the top left (New cloud space). It syncs while you have it open.',
   },
+  {
+    id: 'trackers',
+    name: 'Trackers',
+    icon: ListChecks,
+    about: "A tracker card shows a project's to-dos, checks and decisions that its Claude chats keep (from the tracker mod), with what's waiting on you first.",
+    how: `Put one on the board from ${shortcut('Ctrl+K')} ("Tracker: …"). A tracker a chat works in is listed below by itself.`,
+  },
 ]
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false }
+  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false, trackers: false }
   return (
     <section className="grid gap-3">
       <Heading hint="Special things you can add to Cockpit. Each stays out of the way until you turn it on.">Extras</Heading>
@@ -320,6 +327,7 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
             <p className="mt-1 text-[12.5px] text-muted-foreground">{x.about}</p>
             <p className="mt-1.5 text-[12.5px]">{x.how}</p>
             {x.id === 'cloud' && on.cloud && <CloudConnect />}
+            {x.id === 'trackers' && on.trackers && <TrackerList cfg={cfg} save={save} />}
           </div>
         </div>
       ))}
@@ -492,16 +500,7 @@ function NotesSection({ cfg, save }: { cfg: Config; save: Save }) {
  * may see on the board, and the chat first; other agents and the finer settings folded away under their own headings.
  */
 function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const board = useBoard()
   const access = cfg.agentAccess ?? { 'claude-code': 'shared', other: 'shared' }
-  const remove = async (t: Tracker) => {
-    try {
-      await post('/api/trackers/remove', { file: t.file })
-      board.toast(`${t.name} is off the list`)
-    } catch (e: any) {
-      board.toast(e.message)
-    }
-  }
   return (
     <section className="grid grid-cols-1 gap-5">
       <Heading hint="Claude works on your board with you, answers in the chat (the orb at the top left), and what its chats make lands in Outputs.">Claude</Heading>
@@ -518,11 +517,26 @@ function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
         <ConnectAgents />
         <AccessRow id="other" name="What they can see" access={access} save={save} />
       </Fold>
-      <Fold title="Advanced" hint="Keeping Claude Code out of Cockpit's files, and trackers">
+      <Fold title="Advanced" hint="Keeping Claude Code out of Cockpit's files">
         <FenceRow cfg={cfg} save={save} />
-        <div className="grid gap-2">
-          <h4 className="text-[13.5px] font-medium">Trackers</h4>
-          <p className="text-[12.5px] text-muted-foreground">A tracker a chat works in (from the tracker mod) is added here by itself. Put one on the board from {shortcut('Ctrl+K')}.</p>
+      </Fold>
+    </section>
+  )
+}
+
+/** The trackers listed (the Trackers extra, when on): each with its count, and Remove. */
+function TrackerList({ cfg, save }: { cfg: Config; save: Save }) {
+  const board = useBoard()
+  const remove = async (t: Tracker) => {
+    try {
+      await post('/api/trackers/remove', { file: t.file })
+      board.toast(`${t.name} is off the list`)
+    } catch (e: any) {
+      board.toast(e.message)
+    }
+  }
+  return (
+    <div className="mt-3 grid gap-2">
           {board.trackers.length > 0 ? (
             <ul className="grid">
               {board.trackers.map(t => (
@@ -542,15 +556,10 @@ function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
           ) : (
             <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">None yet: a chat that uses a tracker adds it.</p>
           )}
-        </div>
-        <Row name="Look for more trackers" hint="In Projects, Desktop and synced OneDrive folders">
-          <OnOff on={cfg.scanTrackers} onChange={on => save({ scanTrackers: on }, on ? 'Looking for trackers in your folders.' : 'Only trackers your chats use are listed.')} />
-        </Row>
-        <Row name="Look for more trackers" hint="In Projects, Desktop and synced OneDrive folders">
-          <OnOff on={cfg.scanTrackers} onChange={on => save({ scanTrackers: on }, on ? 'Looking for trackers in your folders.' : 'Only trackers your chats use are listed.')} />
-        </Row>
-      </Fold>
-    </section>
+      <Row name="Look for more trackers" hint="In Projects, Desktop and synced OneDrive folders">
+        <OnOff on={cfg.scanTrackers} onChange={on => save({ scanTrackers: on }, on ? 'Looking for trackers in your folders.' : 'Only trackers your chats use are listed.')} />
+      </Row>
+    </div>
   )
 }
 

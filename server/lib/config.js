@@ -32,7 +32,7 @@ export const EDITORS = ['notepad', 'vscode', 'default']
 /** Light, dark, or whatever Windows is set to. */
 export const THEMES = ['system', 'dark', 'light']
 /** The extras there are (Settings > Extras). */
-export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud']
+export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud', 'trackers']
 /**
  * What an agent may see on the board through Cockpit's board tools: nothing, only what's shared with agents (cards
  * selected or shared, shared spaces, cards an agent made), or every card that isn't private.
@@ -74,7 +74,7 @@ export function defaults() {
     /** Look through Projects, Desktop and synced folders for tracker.json files (off: only the ones listed). */
     scanTrackers: false,
     /** Extras: special things the person turns on themselves (Settings > Extras); each is off until then. */
-    extras: { dictionary: false, tables: false, journal: false, cloud: false },
+    extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false },
     /** What each agent may see on the board (Settings > Agents). */
     agentAccess: { 'claude-code': 'shared', other: 'shared' },
     /** Connect also asks Claude Code not to read Cockpit's files or call its API directly (deny rules). */

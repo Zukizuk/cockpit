@@ -272,8 +272,55 @@ export function savePage(cfg, title, html) {
   const base = slug(t) || 'page'
   let file = path.join(dir, `${base}.html`)
   for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base}-${i}.html`)
-  // a bare fragment gets a page round it, with the title
-  const page = /<html[\s>]/i.test(body) ? body : `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${t.replace(/[<&>]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c])}</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`
+  writeFileAtomic(file, wrapPage(t, body))
+  return file
+}
+
+/**
+ * Cockpit's look for a page Claude writes as a fragment: plain type, tables, boxes, buttons and inputs, so Claude needn't
+ * send CSS (each page used to carry its own, and each looked different). Claude's own <style> comes after it and wins.
+ */
+export const PAGE_STYLE = `<style data-cockpit-style>
+:root{--ink:#1f2937;--soft:#6b7280;--line:#e5e7eb;--tint:#f6f7f9;--accent:#d97757;--ok:#1a7f37;--no:#c0392b;--warn:#b26a00}
+body{font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);margin:0;padding:16px 20px;max-width:760px}
+h1{font-size:20px;margin:4px 0 6px}h2{font-size:16px;margin:18px 0 6px}h3{font-size:14px;margin:14px 0 4px}
+p{margin:6px 0 10px}ul,ol{margin:6px 0 10px;padding-left:22px}li{margin:3px 0}a{color:#2563eb}
+table{border-collapse:collapse;margin:8px 0 12px;font-size:13px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--tint);font-weight:600}
+code{font:12.5px Consolas,ui-monospace,monospace;background:var(--tint);padding:1px 4px;border-radius:4px}pre{background:var(--tint);padding:10px 12px;border-radius:8px;overflow:auto}
+.box{background:var(--tint);border-radius:10px;padding:12px 14px;margin:10px 0}.muted,.meta{color:var(--soft);font-size:12.5px}
+.ok{color:var(--ok)}.no{color:var(--no)}.warn{color:var(--warn)}
+button{font:600 13px/1.2 inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+input,select,textarea{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:5px 8px}textarea{width:100%;min-height:70px;box-sizing:border-box}
+label{cursor:pointer}fieldset{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:10px 14px}legend{font-weight:600;padding:0 4px}
+</style>`
+
+// a bare fragment gets a page round it, with the title and Cockpit's look
+const wrapPage = (t, body) =>
+  /<html[\s>]/i.test(body)
+    ? body
+    : `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${t.replace(/[<&>]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c])}</title>\n${PAGE_STYLE}\n</head>\n<body>\n${body}\n</body>\n</html>\n`
+
+/**
+ * A page Claude made, written anew in place (same file, so the same card, place and comments; its boxes keep what was
+ * typed, by their ids), or added to at its end (append). Only a working page, never a file the user put on the board.
+ */
+export function rewritePage(cfg, file, html, { append = false } = {}) {
+  const body = String(html || '')
+  if (!body.trim()) throw new UserError('Give the HTML for the page')
+  if (!file || !isWorkingPage(cfg, file)) throw new UserError('Only a page Claude made with addPage can be rewritten')
+  let now
+  try {
+    now = fs.readFileSync(file, 'utf8')
+  } catch {
+    throw new UserError('That page is no longer there')
+  }
+  const title = (/<title>([^<]*)<\/title>/i.exec(now)?.[1] || 'Page').replace(/&lt;|&gt;|&amp;/g, m => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' })[m])
+  let page
+  if (append) {
+    const end = now.search(/<\/body>/i)
+    page = end >= 0 ? `${now.slice(0, end)}${body}\n${now.slice(end)}` : now + body
+  } else page = wrapPage(title, body)
+  if (Buffer.byteLength(page) > MAX_PAGE) throw new UserError('That page is over 2 MB')
   writeFileAtomic(file, page)
   return file
 }

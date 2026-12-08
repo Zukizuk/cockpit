@@ -129,6 +129,7 @@ type BoardOptions = {
   onSwitchSpace?: (space: string, listed: boolean) => void | string
   onNewSpace?: (name: string) => void
   onRenameSpace?: (space: string, name: string) => void
+  onRemoveSpace?: (space: string) => void
   onAddSticky?: (text: string, space?: string) => Promise<void>
   onJot?: (text: string) => void
   onShow?: (target: string, space?: string) => Promise<void>
@@ -136,7 +137,7 @@ type BoardOptions = {
   /** a study deck: flashcards and quiz questions (the cards are checked by the server) */
   onAddStudy?: (title: string, cards: unknown[], space?: string) => Promise<void>
   onTidy?: (section?: string) => void
-  onBringTogether?: () => void
+  onBringTogether?: () => void | Promise<void>
   /** shares the space shown with Claude, once the user has pressed Share (the bridge asks first); what came of it */
   onAskToShare?: () => string
   /** how Cockpit is doing here, in words: for working out what's wrong when the user is stuck */
@@ -177,7 +178,7 @@ function cardsOf(cards: unknown): unknown[] {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -220,6 +221,8 @@ const boardPrimitive = definePrimitive({
       },
       newSpace: (name: string) => call('onNewSpace')(text(name, 'name')),
       renameSpace: (s: string, name: string) => call('onRenameSpace')(space(s), text(name, 'new name')),
+      // an empty space taken off (its cards first: removed, or moved with moveToSpace); nothing to lose, so no Allow
+      removeSpace: (s: string) => call('onRemoveSpace')(space(s)),
       // (each resolves once the new card is there for the next step of the same call to use)
       addSticky: (t: string, s?: string) => track(call('onAddSticky')(text(t, 'note'), into(s))),
       jot: (t: string) => call('onJot')(text(t, 'thought')),
@@ -312,7 +315,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -1613,6 +1616,23 @@ export function BoardAgent() {
     }
   }
 
+  // a card Claude just made, once drawn at its real size (a table or page grows past the size it was placed with):
+  // if it now lies on another card or a diagram, it moves to the nearest free spot (a table had landed on a diagram)
+  const readyClear = async (id?: string) => {
+    await ready(id)
+    if (!id) return
+    for (let f = 0; f < 4; f++) await frame()
+    const me = rf.getNode(id)
+    // (only one just made: a card already there, shown again, stays where the user put it)
+    if (!me || me.hidden || !me.data.born || Date.now() - me.data.born > 30_000) return
+    const size = { w: me.measured?.width ?? me.width ?? 400, h: me.measured?.height ?? me.height ?? 300 }
+    const others = rf.getNodes().filter(n => n.id !== id && !n.hidden && spaceOf(n) === spaceOf(me) && !n.data.tucked && (!isSection(n) || !!n.data.diagram))
+    const pos = freeSpot(me.position, size, others)
+    if (pos.x === me.position.x && pos.y === me.position.y) return
+    rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, position: pos } : n)))
+    board.persist()
+  }
+
   // a question (or a plan) is seen where the person is: a Questions card open in this space shows it; otherwise the
   // Questions panel slides in at the side of the screen (no card is moved or brought onto the board)
   const showQuestion = () => {
@@ -2075,16 +2095,40 @@ export function BoardAgent() {
         }}
         onNewSpace={name => {
           if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          // "use the Work space" made a second space "Work space": a name like one already there means that space
+          const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/(work)?space$/, m => (m === 'workspace' ? 'work' : '')) || s
+          const same = board.spaces.find(x => key(x.name) === key(name))
+          if (same)
+            throw new Error(
+              same.agents === 'private'
+                ? `A space by that name is already there (not shared with you): put it in the space shown, or askToShare.`
+                : `The space "${same.name}" is already there: switchSpace("${same.name}") (or give it as space), no new one.`,
+            )
           const id = board.newSpace(name)
           // a space an agent makes is one it can see (a new space is private to agents otherwise)
           board.setSpaceAgents(id, 'shared')
           said(`Claude made the space "${name}"`)
         }}
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
+        onRemoveSpace={s => {
+          const id = board.spaces.find(x => x.name === s)?.id
+          if (!id || id === 'main') throw new Error(`"${s}" can't be removed: Main always stays.`)
+          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          // only an empty space: its cards would otherwise land in Main, some of them perhaps ones Claude can't see
+          const left = rf.getNodes().filter(n => spaceOf(n) === id).length
+          if (left) throw new Error(`"${s}" still holds ${left} card${left > 1 ? 's or sections' : ' or section'} (some may not be shared with you): remove them, or move them with moveToSpace, then remove the space.`)
+          board.deleteSpace(id)
+        }}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
-        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(id => (place(id, s), ready(id)))}
+        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(id => (place(id, s), readyClear(id)))}
         onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
-        onBringTogether={() => board.bringTogether()}
+        // (a beat first: cards just shown by a switchSpace in the same call aren't measured yet, and packed at a guessed
+        // size they overlapped once drawn: a table lay on a diagram)
+        onBringTogether={async () => {
+          for (let f = 0; f < 3; f++) await frame()
+          await new Promise(r => setTimeout(r, 120))
+          board.bringTogether()
+        }}
         onTurnOn={turnOn}
         onAskToShare={() => {
           const id = board.space
@@ -2197,12 +2241,12 @@ export function BoardAgent() {
           if (!id || !board.fitSection(id)) throw new Error(`The section "${name}" has nothing in it to fit to.`)
           said(`Claude fitted the section "${name}" to what's in it`)
         }}
-        onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), ready(id)))}
+        onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), readyClear(id)))}
         onAddStudy={(title, cards, s) =>
           newStudy(board, { title, cards }).then(id => {
             if (id && !s) said(`Claude made the study cards "${title}"`)
             place(id, s)
-            return ready(id)
+            return readyClear(id)
           })
         }
         onAddTable={(title, rows, s) => {
@@ -2212,7 +2256,7 @@ export function BoardAgent() {
             .then(id => {
               if (id && (!s || turned)) said(turned ? `Claude turned on Tables (Settings > Extras) and made the table "${title}"` : `Claude made the table "${title}"`)
               place(id, s)
-              return ready(id)
+              return readyClear(id)
             })
         }}
       />
@@ -2270,7 +2314,14 @@ export function BoardAgent() {
                       board.setShape(c.id, { text: append ? `${now}${now && !now.endsWith('\n') ? '\n' : ''}${text}` : text })
                       said(`Claude wrote in the shape "${c.title}"`)
                     }
-                  : undefined
+                  : c.type === 'item' && /\.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '')
+                    ? // a page Claude made, written anew in place (or added to): same card, place and comments
+                      async ({ text, append }) => {
+                        touchCard(c.id, 'writing')
+                        await put('/api/pages', { path: board.items.find(x => x.id === c.ref)?.path || '', html: text, append })
+                        said(append ? `Claude added to the page "${c.title}"` : `Claude rewrote the page "${c.title}"`)
+                      }
+                    : undefined
             }
             onFill={c.type === 'shape' ? f => (touchCard(c.id, 'arranging'), board.setShape(c.id, { color: f as ShapeColor, hollow: undefined })) : undefined}
             others={titlesBut(c.id)}

@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { AlignStartHorizontal, BookA, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -13,6 +13,9 @@ import { looksTabular, newTable, rowsFromText } from '../cards/TableCard'
 import { newStudy } from '../cards/StudyCard'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { shortcut } from '../platform'
+import { readRecent } from '../recent'
+import { useReactFlow } from '@xyflow/react'
+import type { CardType } from '../api'
 
 // How many kept things, notes and tables show at a time: a few recent ones when nothing is typed, more when searching,
 // and "Show more" for the rest. Searching looks through all of them, not only the ones shown, so the list stays short
@@ -74,8 +77,8 @@ function PaletteBody() {
   const allNotes = useMemo(() => (board.notes?.notes || []).filter(n => n.excerpt), [board.notes])
 
   // how far each group is opened up; back to a few each time the box opens or the words change
-  const [limits, setLimits] = useState({ items: 0, notes: 0, tables: 0 })
-  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0 }), [value])
+  const [limits, setLimits] = useState({ items: 0, notes: 0, tables: 0, recent: 0 })
+  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0, recent: 0 }), [value])
   const words = kind === 'text' ? value.toLowerCase().split(/\s+/).filter(Boolean) : []
   const base = words.length ? SEARCHED : FEW
   const more = (g: keyof typeof limits) => {
@@ -88,6 +91,45 @@ function PaletteBody() {
   const kept = capped(board.items, e => [e.title, e.path, e.url, e.siteName, ...(e.tags || [])].join(' '), words, base + limits.items)
   const notes = capped(allNotes, n => `${n.title} ${n.path} ${n.excerpt}`, words, base + limits.notes)
   const tableList = capped(tables.data || [], t => `${t.title} ${t.columns.join(' ')}`, words, base + limits.tables)
+
+  // Recent: cards opened or taken off lately, newest first; a click goes back to one, or puts it back on the board
+  const rf = useReactFlow()
+  const recent = useMemo(() => {
+    const onBoard = new Map(rf.getNodes().map(n => [`${n.type} ${(n.data as { ref?: string }).ref}`, n]))
+    const spaceName = (id: string) => board.spaces.find(x => x.id === id)?.name || 'Main'
+    return readRecent().flatMap(r => {
+      const here = onBoard.get(`${r.type} ${r.ref}`)
+      const space = here ? ((here.data as { space?: string }).space || 'main') : ''
+      const titled = titleOf(r.type, r.ref)
+      if (!titled) return []
+      // a note or kept thing that's gone (an empty sticky thrown away, say) isn't offered
+      return [{ ...r, ...titled, on: !!here, elsewhere: here && space !== board.space ? spaceName(space) : '' }]
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board.items, board.notes, board.outputs, board.spaces, board.space])
+  function titleOf(type: CardType, ref: string): { title: string; Icon: typeof History } | null {
+    if (type === 'item') {
+      const e = board.items.find(x => x.id === ref)
+      return e ? { title: e.title, Icon: iconFor(e) } : null
+    }
+    if (type === 'note') {
+      const n = board.notes?.notes.find(x => x.path === ref)
+      if (board.notes && !n?.excerpt) return null
+      return { title: n?.title || basename(ref).replace(/\.md$/i, ''), Icon: ref.startsWith('stickies/') ? StickyNote : NotebookPen }
+    }
+    if (type === 'outputs') {
+      const g = board.outputs.find(x => x.id === ref)
+      return g ? { title: summary(g), Icon: Sparkles } : null
+    }
+    if (type === 'table') return { title: basename(ref).replace(/\.csv$/i, ''), Icon: Table2 }
+    if (type === 'study') return { title: basename(ref).replace(/\.json$/i, ''), Icon: GraduationCap }
+    if (type === 'folder') return { title: basename(ref), Icon: FolderClosed }
+    if (type === 'tracker') return { title: `Tracker: ${ref}`, Icon: ListChecks }
+    const fixed: Partial<Record<CardType, [string, typeof History]>> = { tasks: ["Today's tasks", ListTodo], later: ['Later', Bookmark], snippets: ['Snippets', ClipboardList], questions: ['Questions', MessageCircleQuestion] }
+    const f = fixed[type]
+    return f ? { title: f[0], Icon: f[1] } : null
+  }
+  const recentList = capped(recent, r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
 
   const journal = async () => {
     close()
@@ -209,6 +251,23 @@ function PaletteBody() {
         )}
         {kind !== 'link' && kind !== 'path' && (
           <>
+            {recentList.shown.length > 0 && (
+              <>
+                <CommandGroup heading="Recent">
+                  {recentList.shown.map(r => (
+                    <CommandItem key={`${r.type} ${r.ref}`} value={`recent ${r.type} ${r.ref} ${r.title}`} onSelect={() => (close(), board.openCard(r.type, r.ref))}>
+                      <r.Icon strokeWidth={1.5} />
+                      <span className="truncate">{r.title}</span>
+                      <CommandShortcut>
+                        {r.on ? (r.elsewhere ? `In ${r.elsewhere}` : 'Open') : 'Closed'} · {ago(r.at)}
+                      </CommandShortcut>
+                    </CommandItem>
+                  ))}
+                  <ShowMore group="recent" more={recentList.more} onMore={() => more('recent')} />
+                </CommandGroup>
+                <CommandSeparator />
+              </>
+            )}
             <CommandGroup heading="Add">
               {board.prefs.extras.tables && (
                 <CommandItem value="table grid rows columns spreadsheet csv" onSelect={() => (close(), newTable(board))}>
@@ -261,7 +320,7 @@ function PaletteBody() {
                 <ListTodo strokeWidth={1.5} />
                 Today's tasks
               </CommandItem>
-              {board.trackers
+              {(board.prefs.extras.trackers ? board.trackers : [])
                 .filter(t => t.ok)
                 .map(t => (
                   <CommandItem key={t.file} value={`tracker ${t.name}`} onSelect={() => (close(), board.addCard('tracker', t.name))}>

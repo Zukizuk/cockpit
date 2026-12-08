@@ -46,9 +46,9 @@ test('config: board settings are checked, kept, and have defaults', async () => 
 
 test('extras: off until turned on, one at a time, nothing else accepted', async () => {
   const { saveConfig, loadConfig: load } = await import('../server/lib/config.js')
-  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false })
-  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false })
-  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false }, 'turning one on leaves the other')
+  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false })
+  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false })
+  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false }, 'turning one on leaves the other')
   assert.throws(() => saveConfig({ extras: { calculator: true } }), /extras/)
   assert.throws(() => saveConfig({ extras: { tables: 'yes' } }), /extras/)
   saveConfig({ extras: { dictionary: false, tables: false } })
@@ -2089,6 +2089,32 @@ test('a working page Claude makes ends with an "Anything else for Claude" box, u
   const own = '<body><label>Notes for Claude</label><textarea id="n"></textarea></body>'
   assert.doesNotMatch(pages.withKeeper(own, { note: true }), /cockpit-anything-else/, 'a page with its own notes box gets no second one')
   assert.match(pages.withKeeper('<p>bare</p>', { note: true }), /cockpit-anything-else/, 'a fragment gets it too')
+})
+
+test('pages: a fragment gets Cockpit\'s look; Claude rewrites its own page in place or adds to it, never a file of the user\'s', async () => {
+  const pages = await import('../server/lib/pages.js')
+  const { loadConfig } = await import('../server/lib/config.js')
+  const cfg = loadConfig()
+  const file = pages.savePage(cfg, 'Draft reply', '<h1>Draft</h1><p class="box">v1</p>')
+  const first = fs.readFileSync(file, 'utf8')
+  assert.match(first, /<style data-cockpit-style>[\s\S]*<\/head>/, 'a fragment gets the plain look in its head')
+  const own = pages.savePage(cfg, 'Own', '<html><head></head><body>own look</body></html>')
+  assert.doesNotMatch(fs.readFileSync(own, 'utf8'), /data-cockpit-style/, 'a whole page of its own is left as it is')
+  // written anew: the same file (so the same card), the title kept
+  assert.equal(pages.rewritePage(cfg, file, '<h1>Draft</h1><p>v2</p>'), file)
+  const second = fs.readFileSync(file, 'utf8')
+  assert.match(second, /<p>v2<\/p>/)
+  assert.doesNotMatch(second, /v1/)
+  assert.match(second, /<title>Draft reply<\/title>/)
+  // added to: before the end of its body
+  pages.rewritePage(cfg, file, '<p>PS</p>', { append: true })
+  assert.match(fs.readFileSync(file, 'utf8'), /<p>v2<\/p>[\s\S]*<p>PS<\/p>\n<\/body>/)
+  // a file the user put on the board is not Claude's to rewrite
+  const theirs = path.join(os.tmpdir(), `theirs-${Date.now()}.html`)
+  fs.writeFileSync(theirs, '<p>mine</p>')
+  assert.throws(() => pages.rewritePage(cfg, theirs, '<p>x</p>'), /Only a page Claude made/)
+  assert.equal(fs.readFileSync(theirs, 'utf8'), '<p>mine</p>')
+  fs.rmSync(theirs, { force: true })
 })
 
 test('tidy: spent update downloads go (install.log stays), and a long log keeps its newest lines', async () => {

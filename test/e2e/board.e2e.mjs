@@ -2083,9 +2083,7 @@ const menuTexts = async menu => (await menu.locator('[role=menuitem]').allInnerT
 test('drawings: a click picks one with a dashed outline, Delete takes it off, a drag moves it, the menu recolours and duplicates it, each one Undo', async () => {
   await allowClipboard({ origin: base })
   await clearSelection()
-  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Sketch'] }] })
-  assert.equal(made.output.ok, true)
-  await page.waitForTimeout(600)
+  await inSketch()
   await drawMode()
   await pen([400, 200], [500, 260], [600, 200])
   await page.getByRole('button', { name: 'Box', exact: true }).click()
@@ -2691,6 +2689,25 @@ test('charts: totals by a column from raw rows (sum, average, count), money as i
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+test('spaces: "the Work space" is the space Work, never a second one; an agent removes an empty space it made, not Main', async () => {
+  const before = (await api('/api/board')).spaces.length
+  for (const name of ['Work space', 'WORK', 'work-space']) {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+    assert.equal(r.output.ok, false, `${name} is turned back`)
+    assert.match(JSON.stringify(r.output), /The space \\"Work\\" is already there: switchSpace/)
+  }
+  assert.equal((await api('/api/board')).spaces.length, before, 'no space made')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Workshop notes'] }] })
+  assert.equal(made.output.ok, true, 'a name that only starts the same is a new space')
+  assert.ok(await until(async () => (await api('/api/board')).spaces.some(s => s.name === 'Workshop notes')))
+  const main = await agent('act', { steps: [{ ref: 'Board', action: 'removeSpace', args: ['Main'] }] })
+  assert.equal(main.output.ok, false, 'Main stays')
+  const gone = await agent('act', { steps: [{ ref: 'Board', action: 'removeSpace', args: ['Workshop notes'] }] })
+  assert.equal(gone.output.ok, true)
+  assert.ok(await until(async () => !(await api('/api/board')).spaces.some(s => s.name === 'Workshop notes')), 'the empty space is gone')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
 test('Chart this on a CSV or Excel file: its rows go into a table beside it, and a chart of totals by the column whose values repeat, or a line over dates', async () => {
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['From a file'] }] })
   assert.equal(made.output.ok, true)
@@ -3204,6 +3221,34 @@ test("What's new: a window of every version, newest first, the installed one mar
   await page.keyboard.press('Escape')
 })
 
+test('Ctrl+K Recent: a card opened is there, one taken off says Closed and a click puts it back; trackers only with their extra on', async () => {
+  await page.keyboard.press('Escape')
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Recent check\n\nEggs, milk, bread'] }] })
+  assert.equal(made.output.ok, true)
+  const card = note('Recent check')
+  await card.waitFor()
+  const recentRow = () => page.locator('[cmdk-item][data-value^="recent note"]', { hasText: 'Recent check' })
+  await page.keyboard.press('Control+k')
+  assert.ok(await until(async () => (await recentRow().count()) > 0), 'the card just opened is under Recent')
+  assert.match(await recentRow().innerText(), /Open/)
+  await page.keyboard.press('Escape')
+  // taken off: Closed, and a click brings it back
+  await card.click({ position: { x: 120, y: 12 } })
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => (await note('Recent check').count()) === 0), 'taken off')
+  await page.keyboard.press('Control+k')
+  assert.ok(await until(async () => /Closed/.test(await recentRow().innerText().catch(() => ''))), 'says Closed')
+  await recentRow().click()
+  assert.ok(await until(async () => (await note('Recent check').count()) > 0), 'put back on the board')
+  // trackers: off until the extra is turned on (and nothing about them in Ctrl+K meanwhile)
+  assert.equal((await api('/api/config')).extras.trackers, false, 'the Trackers extra starts off')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('tracker')
+  assert.equal(await page.getByRole('option', { name: /^Tracker:/ }).count(), 0, 'no tracker rows')
+  await page.keyboard.press('Escape')
+})
+
 // (last: for a minute after it, no Allow is asked, which the tests above rely on)
 test('Go ahead in this chat: one press and that chat stops asking (each change says so, Ask again ends it); another chat still asks', async () => {
   const from = chat => (tool, input) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · e2e', chat }) })
@@ -3220,7 +3265,7 @@ test('Go ahead in this chat: one press and that chat stops asking (each change s
   const second = await rewrite(a, 'second rewrite')
   assert.equal(second.output.ok, true)
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
-  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite the note').count()) > 0), 'what it did is said')
+  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite "').count()) > 0), 'what it did is said')
   // another chat still asks
   const other = rewrite(b, 'third rewrite')
   assert.ok(await until(async () => (await allow.count()) > 0), 'another chat asks')

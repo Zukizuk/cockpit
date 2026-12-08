@@ -143,6 +143,8 @@ export function cleanEnv(env = process.env) {
 }
 
 let agentsCache = { at: 0, list: null }
+// signed in at some point since Cockpit started: a check that can't tell then keeps that, rather than saying signed out
+const lastIn = {}
 let looking = null // the look running now: everyone asking meanwhile shares it
 /**
  * The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools.
@@ -165,8 +167,15 @@ function lookForAgents() {
 }
 async function findAgents() {
   const env = cleanEnv()
+  // (a check that didn't answer in time, or couldn't start, says nothing about the sign-in: on a PC short of memory
+  // starting the CLI took longer than the wait, and the orb went grey though the user was signed in)
   const status = (file, args) =>
-    new Promise(resolve => execFile(file, args, { env, windowsHide: true, timeout: 15_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) => resolve({ ok: !err, out: String(out || '') })))
+    new Promise(resolve =>
+      execFile(file, args, { env, windowsHide: true, timeout: 20_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) =>
+        resolve({ ok: !err, out: String(out || ''), unsure: !!err && (err.killed || !!err.signal || typeof err.code === 'string') }),
+      ),
+    )
+  const before = id => agentsCache.list?.find(a => a.id === id)?.signedIn
   // (both at once: each takes a second or two)
   const lookClaude = async () => {
     const found = await onPath('claude')
@@ -176,15 +185,20 @@ async function findAgents() {
       try {
         signedIn = !!JSON.parse(r.out).loggedIn
       } catch {
-        signedIn = r.ok && /logged in/i.test(r.out)
+        signedIn = r.unsure ? (before('claude') ?? !!lastIn.claude) : r.ok && /logged in/i.test(r.out)
       }
+      if (signedIn) lastIn.claude = true
     }
     return { found, signedIn }
   }
   const lookCodex = async () => {
     const found = await onPath('codex')
     const exe = codexBinary(found)
-    return { found, signedIn: exe ? (await status(exe, ['login', 'status'])).ok : false }
+    if (!exe) return { found, signedIn: false }
+    const r = await status(exe, ['login', 'status'])
+    const signedIn = r.unsure ? (before('codex') ?? !!lastIn.codex) : r.ok
+    if (signedIn) lastIn.codex = true
+    return { found, signedIn }
   }
   const [c1, c2] = await Promise.all([lookClaude(), lookCodex()])
   const claudeFound = c1.found

@@ -31,7 +31,7 @@ const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from 
  * every component's value ("values") and what appeared with its state: the whole board again after each step, which
  * the agent didn't ask for. Those go; what appeared keeps its ref, kind and title, so a new card can be used next.
  */
-function trimAct(out: unknown) {
+function trimAct(out: unknown, asked?: { action?: unknown }[]) {
   if (!out || typeof out !== 'object') return out
   const { values: _values, appeared, ...rest } = out as { values?: unknown; appeared?: { ref?: string; component?: string; label?: string }[]; steps?: { result?: unknown }[] }
   const fresh = Array.isArray(appeared) ? appeared.map(a => ({ ref: a.ref, component: a.component, label: a.label })) : []
@@ -41,7 +41,9 @@ function trimAct(out: unknown) {
   // a step's "changes" (the components it changed, with their whole value: the board's again, for a focus) go too
   if (Array.isArray(steps))
     rest.steps = steps.map(st => {
-      const { changes: _c, ...step } = st as { result?: unknown; changes?: unknown }
+      const { changes: _c, ...step } = st as { step?: number; result?: unknown; changes?: unknown; gone?: unknown }
+      // going to another space takes the cards shown out of view: they aren't gone, so they aren't listed as gone
+      if (step.gone && /^(switchSpace|newSpace|removeSpace)$/.test(String(asked?.[step.step ?? -1]?.action ?? ''))) delete step.gone
       return step.result === 'pending' ? { ...step, result: 'done' } : step
     })
   return { ...rest, ...(fresh.length ? { appeared: fresh } : {}) }
@@ -64,7 +66,7 @@ function needsAllow(component: string, action: string, args: unknown[] | undefin
   if (component !== 'card') return null
   const there = elsewhere ? ` in the space "${elsewhere}"` : ''
   if (action === 'setRows') return `replace everything in the table "${String(label)}"${there}`
-  if (action === 'setText') return `rewrite the note "${String(label)}"${there}`
+  if (action === 'setText') return `rewrite "${String(label)}"${there}`
   if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"${there}`
   if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"${there}`
   return null
@@ -367,7 +369,7 @@ export function startAgentBridge(asker: Ask) {
           const stop = new AbortController()
           stops.set(c.id, stop)
           try {
-            output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }))), steps)
+            output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
           } finally {
             stops.delete(c.id)
           }

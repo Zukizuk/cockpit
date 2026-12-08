@@ -155,3 +155,27 @@ test('layout: an architecture given as grouped nodes and edges is lanes, each bl
   assert.equal(g.elements.filter(e => e.type === 'container').length, 0)
   assert.ok(g.elements.find(e => e.id === 'c').y > g.elements.find(e => e.id === 'b').y, 'C below B below A')
 })
+
+test('layout: what Claude sent on 8 Dec now draws: a flow with [from, to] pairs, columns given as nodes', () => {
+  // the orb's "how the internet works": edges as pairs failed with 'No block ""'
+  const f = layoutDiagram({ type: 'flow', title: 'Open a website', nodes: [{ id: 'you', label: 'You type it', note: 'the address' }, { id: 'dns', label: 'DNS lookup', note: 'name to number' }, { id: 'srv', label: 'The server' }], edges: [['you', 'dns'], ['dns', 'srv', 'asks']] })
+  assert.equal(f.kind, 'flow')
+  assert.equal(arrows(f.elements).length, 2)
+  assert.ok(arrows(f.elements).some(a => a.label === 'asks' || f.elements.some(e => e.type === 'text' && e.text === 'asks')), 'the label of a [from, to, label] arrow is kept')
+  // the layers: columns sent as nodes with a note each failed with "Give the columns"
+  const c = layoutDiagram({ type: 'columns', title: 'The layers', nodes: [{ id: 'app', label: 'Application', note: 'HTTP for web' }, { id: 'tcp', label: 'Transport', note: 'TCP resends' }, { id: 'ip', label: 'Internet', note: 'IP addresses' }], edges: [] })
+  assert.equal(c.kind, 'columns')
+  const sections = c.elements.filter(e => e.type === 'container')
+  assert.deepEqual(sections.map(s => s.text ?? s.title ?? s.label), ['Application', 'Transport', 'Internet'])
+  assert.equal(blocks(c.elements).length, 3, 'each note is a block in its column')
+  // an arrow with no end says what's missing, not 'No block ""'
+  assert.throws(() => layoutDiagram({ kind: 'flow', steps: ['A', 'B'], arrows: [{ start: 'A' }] }), /An arrow has no to/)
+})
+
+test('layout: a block given as { label, note } keeps its note under the bold label', () => {
+  const f = layoutDiagram({ kind: 'flow', nodes: [{ id: 'a', label: 'DNS lookup', note: 'Turns a name into an IP' }, { id: 'b', label: 'The server' }] })
+  const a = blocks(f.elements).find(b => b.id === 'a')
+  assert.equal(a.text, '**DNS lookup**\nTurns a name into an IP')
+  assert.ok(allFit(blocks(f.elements)), 'the block grows to hold the note')
+  assert.equal(blocks(f.elements).find(b => b.id === 'b').text, 'The server')
+})

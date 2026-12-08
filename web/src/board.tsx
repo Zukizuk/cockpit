@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
+import { noteRecent } from './recent'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
@@ -306,7 +307,7 @@ function savedTheme(): Theme {
 }
 
 export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false } }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -413,6 +414,8 @@ interface Ctx {
   space: string
   /** False when it can't (in Focus, or no such space). */
   switchSpace: (id: string) => boolean
+  /** Back to a card by type and ref: shown where it is, or put back on the board if it was taken off. */
+  openCard: (type: CardType, ref: string) => void
   /** Makes a space (named, or "Space 2") and goes to it; returns its id. */
   newSpace: (name?: string, opts?: { cloud?: boolean }) => string
   renameSpace: (id: string, name: string) => void
@@ -625,7 +628,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
@@ -1213,6 +1216,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const addCard = useCallback(
     (type: CardType, ref: string, opts: PlaceOpts = {}) => {
       track(`card.${type}`)
+      noteRecent(type, ref)
       const existing = rf.getNodes().find(n => n.type === type && n.data.ref === ref)
       // already here: shown; in another space: it comes to this one, to a free spot
       const moving = existing && spaceOf(existing) !== spaceRef.current ? existing : null
@@ -1286,6 +1290,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       remember()
       if (focusSavedRef.current && nodes.some(n => inFocus(n.id))) toggleFocusRef.current()
       for (const n of nodes) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
+      for (const n of nodes) noteRecent(String(n.type), n.data.ref, true)
       toast(nodes.length === 1 ? 'Taken off the board' : `${nodes.length} cards taken off the board`, { label: 'Undo', run: undoThis() })
     },
     [remember, discardIfEmpty, toast],
@@ -2228,6 +2233,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [switchSpace, toast],
   )
 
+  /** Back to a card by what it shows (the + box's Recent): on the board, it's shown, in its own space; taken off, it
+   * comes back here. */
+  const openCard = useCallback(
+    (type: CardType, ref: string) => {
+      const n = rf.getNodes().find(x => x.type === type && x.data.ref === ref)
+      if (n && spaceOf(n) !== spaceRef.current && !switchSpace(spaceOf(n))) return
+      addCard(type, ref)
+    },
+    [rf, switchSpace, addCard],
+  )
+
   const renameSpace = useCallback(
     (id: string, name: string) => {
       const label = name.trim().slice(0, 40)
@@ -2623,7 +2639,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
     addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
   }
   const latestRef = useRef(latest)

@@ -64,8 +64,12 @@ function itemOf(raw: unknown, what: string): Item {
   }
   if (!raw || typeof raw !== 'object') throw new Error(`A ${what} is text, or { text, id?, color?, kind? }.`)
   const r = raw as Record<string, unknown>
-  const text = words(r.text ?? r.title ?? r.name ?? r.label)
-  if (!text) throw new Error(`A ${what} needs its words: { text }.`)
+  const head = words(r.text ?? r.title ?? r.name ?? r.label)
+  if (!head) throw new Error(`A ${what} needs its words: { text }.`)
+  // a label with a note (or description) under it, as agents often send a block: the label bold, the note below (it
+  // used to be dropped, leaving only the label)
+  const note = words(r.note ?? r.description ?? r.detail ?? r.subtitle)
+  const text = note && !head.includes(note) ? `**${head.replace(/^\*\*|\*\*$/g, '')}**\n${note}` : head
   return { id: words(r.id) || `n${++counter}`, text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
 }
 const listOf = (raw: unknown, what: string): unknown[] => {
@@ -97,16 +101,23 @@ type Arrow = { from: string; to: string; label?: string; dash?: boolean; fromSid
 /** The arrows an agent gave: from and to by an item's id, or by its words (its first line). */
 function arrowsOf(raw: unknown, items: Item[]): Arrow[] {
   if (raw === undefined || raw === null) return []
-  if (!Array.isArray(raw)) throw new Error('arrows is an array of { from, to, label?, dash? }.')
-  const find = (which: unknown) => {
+  if (!Array.isArray(raw)) throw new Error('arrows is an array of { from, to, label?, dash? } (or [from, to] pairs).')
+  const find = (which: unknown, end: string) => {
     const q = words(which).toLowerCase()
+    if (!q) throw new Error(`An arrow has no ${end}: give each one as { from, to } or [from, to], by a block's id or its first words.`)
     const it = items.find(i => i.id.toLowerCase() === q) ?? items.find(i => plain(i.text.split('\n')[0]).toLowerCase() === plain(q)) ?? items.find(i => plain(i.text).toLowerCase().includes(plain(q)))
-    if (!q || !it) throw new Error(`No block "${words(which)}" to join an arrow to: name one by its id or its first words.`)
+    if (!it) throw new Error(`No block "${words(which)}" to join an arrow to: name one by its id or its first words.`)
     return it.id
   }
   return raw.map(a => {
-    const r = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>
-    return { from: find(r.from), to: find(r.to), ...(words(r.label) ? { label: words(r.label) } : {}), ...(r.dash === true ? { dash: true } : {}) }
+    // [from, to] or [from, to, label], as agents often send them; { source, target } as graph tools name them
+    const r = (Array.isArray(a) ? { from: a[0], to: a[1], label: a[2] } : a && typeof a === 'object' ? a : {}) as Record<string, unknown>
+    return {
+      from: find(r.from ?? r.source ?? r.start, 'from'),
+      to: find(r.to ?? r.target ?? r.end, 'to'),
+      ...(words(r.label) ? { label: words(r.label) } : {}),
+      ...(r.dash === true ? { dash: true } : {}),
+    }
   })
 }
 
@@ -314,12 +325,25 @@ function readAliases(raw: Record<string, unknown>): Record<string, unknown> {
   const spec = { ...raw }
   spec.kind ??= spec.type ?? spec.layout
   spec.arrows ??= spec.edges ?? spec.links ?? spec.connections
+  // [from, to] pairs (or [from, to, label]), as agents often send them
+  if (Array.isArray(spec.arrows)) spec.arrows = spec.arrows.map(e => (Array.isArray(e) ? { from: e[0], to: e[1], ...(e[2] != null ? { label: e[2] } : {}) } : e))
   if (!spec.groups) {
     if (Array.isArray(spec.columns)) spec.groups = spec.columns
     else if (Array.isArray(spec.lanes)) (spec.groups = spec.lanes), (spec.kind ||= 'lanes')
   }
   const nodes = spec.nodes ?? spec.blocks
   const field = (n: unknown, k: string) => (n && typeof n === 'object' ? words((n as Record<string, unknown>)[k]) : '')
+  // columns or lanes given as nodes, each one a group: its words the title, its note (or items) what's in it
+  const noArrows = !Array.isArray(spec.arrows) || !spec.arrows.length
+  const grouped = (n: unknown) => ['group', 'lane', 'layer', 'column', 'tier', 'parent'].some(k => field(n, k))
+  if (!spec.groups && Array.isArray(nodes) && nodes.length && noArrows && /^(columns|lanes)$/i.test(words(spec.kind)) && !nodes.some(grouped))
+    spec.groups = nodes.map(n => {
+      if (!n || typeof n !== 'object') return { title: words(n), items: [] }
+      const r = n as Record<string, unknown>
+      const title = field(r, 'title') || field(r, 'label') || field(r, 'text') || field(r, 'name') || field(r, 'id')
+      const inside = Array.isArray(r.items) ? r.items : Array.isArray(r.children) ? r.children : words(r.note ?? r.description ?? r.detail) ? [words(r.note ?? r.description ?? r.detail)] : []
+      return { title, items: inside }
+    })
   const across = /^(right|left|lr|rl|horizontal|across|left to right)$/i.test(words(spec.direction ?? spec.rankdir))
   if (Array.isArray(nodes) && !spec.root && !spec.steps && !spec.groups && !/^(flow|cycle|tree|process|loop)$/i.test(words(spec.kind))) {
     const gname = (n: unknown) => field(n, 'group') || field(n, 'lane') || field(n, 'layer') || field(n, 'column') || field(n, 'tier')

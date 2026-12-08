@@ -1482,6 +1482,22 @@ async function api(req, res, url) {
     if (body.by && typeof body.by === 'object') shown.updateShown(made.id, { madeFor: { label: body.by.label, chat: body.by.chat } })
     return json(res, 200, { path: file })
   }
+  // a page Claude made, written anew in place (or added to): its card draws it again from the file
+  if (area === 'pages' && !a && method === 'PUT') {
+    const body = await readBody(req)
+    const file = pages.rewritePage(cfg, String(body.path || ''), body.html, { append: body.append === true })
+    // what the old page showed goes (its typed boxes stay): read() gives the new one, and its card draws it again now
+    const entry = shown.listShown().find(e => e.path && path.resolve(e.path) === path.resolve(file))
+    if (entry) {
+      if (entry.pageState?.shown !== undefined) {
+        const { shown: _old, ...kept } = entry.pageState
+        shown.updateShown(entry.id, { pageState: Object.keys(kept).length ? kept : null })
+      }
+      broadcast('shown', { id: entry.id })
+      broadcast('page-rewritten', { id: entry.id })
+    }
+    return json(res, 200, { path: file })
+  }
   if (area === 'tables') {
     if (!a && method === 'GET') return json(res, 200, tables.readTable(cfg, url.searchParams.get('p')))
     if (!a && method === 'PUT') {

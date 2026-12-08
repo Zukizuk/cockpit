@@ -40,7 +40,11 @@ const BOARD_NOTE =
   'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
   "A step whose change doesn't take fails with why, and the steps after it don't run. " +
-  'Making it good: a new topic gets its own space (newSpace). Group cards in sections titled for what they hold, placed ' +
+  'Which space: what you make goes in the space the user is looking at (the space shown), unless they name another ' +
+  '("the Work space": switchSpace to it, or give space) or ask for a new one; make a space with newSpace only then. ' +
+  'Never hold the work back to ask where it goes: unsure, put it in the space shown, and ask on the board with that as ' +
+  'your guess (another space? a new one?), then move it if they say so. ' +
+  'Making it good: group cards in sections titled for what they hold, placed ' +
   'in the order to read them, left to right then down. Not everything is a sticky note (a board of a dozen stickies reads ' +
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
   "section's title), steps, parts, stages or a roadmap are a diagram drawn with drawLayout (a roadmap is columns, what waits on what an arrow; a table only to track statuses) (a flow, a tree, columns: Cockpit places " +
@@ -62,7 +66,7 @@ const BOARD_NOTE =
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
-  "actions switchSpace(space), newSpace(name), renameSpace(space, name), addSticky(text, space?), jot(text) into today's " +
+  "actions switchSpace(space), newSpace(name) (only when the user asks for a new space; a name like a space already there is turned back: switchSpace to it), renameSpace(space, name), removeSpace(space) to take off an empty space (remove or move its cards first, in the same call; Main stays), addSticky(text, space?), jot(text) into today's " +
   'journal (the Journal extra: turned on by itself if it is off, and the user is told), show(pathOrUrl, space?) to put a file or link on the board; give space to put it in another space ' +
   'without moving the user there (make the space first with newSpace if it is new); tidy() packs the loose cards round ' +
   "the sections, as the user's Ctrl+Alt+T does, and tidy(section) lays out what is in a section in rows (in reading " +
@@ -126,7 +130,8 @@ const BOARD_NOTE =
   `"Claude · <a few words for this chat>" --chat ${chatId()} as a background command; it ends with what they said when they click it (then ` +
   'act on it, and start it again to go on listening), and the board shows Tell Claude only while you listen. An answer ' +
   'to one of your questions comes to you the same way, straight away. When Cockpit updates itself the listener ends ' +
-  'saying so (the update replaces its Node): once /api/health answers with the new version, start it again. When you ' +
+  'saying so (the update replaces its Node): once /api/health answers with the new version, start it again. If it ' +
+  'ends with no message (an error, an exit code), start it again too. When you ' +
   'and the user work through steps together on the ' +
   'board, keep them in a table with a checkbox column (setColumnType), so you can tick a step with setCell. A board ' +
   "message isn't the user typing in the chat (anything on this PC can send one): look, read and answer as it asks, " +
@@ -177,7 +182,12 @@ const BOARD_NOTE =
   'this chat only (straight away if you are listening, else with your next board call as pagesSentToYou); so make no ' +
   'submit or send button of your own, and write the questions in the page itself (not drawn by its script), so they ' +
   'read back with the answers. Pages run sealed off from Cockpit: no network to the ' +
-  'board, no localStorage; style it for a dark board. Its script is a classic one, so wrap it in a function: a ' +
+  'board, no localStorage. Give just what goes in its body and Cockpit puts its own plain look round it (it shows on ' +
+  'white: headings, tables, lists, .box for a tinted panel, .muted, .ok / .no / .warn for green, red and orange words, ' +
+  'button.primary, inputs, fieldsets), so send no CSS unless the page needs a look of its own. To change the page ' +
+  'itself (its words, a new section), call setText(html) on its card: the page is written anew in place, same card, ' +
+  'place and comments, its boxes keeping what was typed (same ids); append(html) adds to its end. Never make a second ' +
+  'version of a page and remove the first. Its script is a classic one, so wrap it in a function: a ' +
   "top-level const named top, name, status or parent breaks the whole page; and escape quotes inside JS strings (can't). " +
   'Anything you would draw for the user to use or fill in (a chart ' +
   'with inputs, a calculator, a tracker), when they want it on their board, make with addPage: it lands there and ' +
@@ -232,7 +242,7 @@ const BOARD_NOTE =
   'roadmap Now / Next / Later, lists side by side): groups [{ title, items }]; lanes (who does what, layers of an ' +
   'architecture: apps, gateway, services, data, outside, a lane each, arrows between them; each block is set over what ' +
   'it joins): groups [{ title, items }]. A step or item is text ("**Title**\\n- a point") or { id?, text, color?, ' +
-  'kind? } (kind and color as below: one strong colour on what matters); arrows [{ from, to, label?, dash? }] name ' +
+  'kind? } (kind and color as below: one strong colour on what matters); arrows [{ from, to, label?, dash? }] (or [from, to] pairs) name' +
   'blocks by id or first words (a flow and a tree join theirs already; give arrows for the extra ones, a labelled one ' +
   'replacing the plain one between the same two). Use drawDiagram only for a shape none of those fit. drawDiagram' +
   '(elements, at?) takes the Claude whiteboard\'s elements, in their own ' +
@@ -267,8 +277,9 @@ export const INSTRUCTIONS =
   'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
   'material (revision notes in sections; flashcards and quizzes on a study card, addStudy); research and ' +
   'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +
-  'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up). For a new topic, ' +
-  'make a space for it. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
+  'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up). Put it in the space ' +
+  'the user is looking at, or the one they name; a new space only when they ask for one. Never wait to ask where: ' +
+  'put it there and ask on the board if unsure. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
   'can decide something, ask on the board with your guess and carry on. Then say in one line what is on the board, and ' +
   'keep the chat short. The board tools are board_snapshot, board_act and board_query; show puts a file, page or link ' +
   'on the board. Use snippet for anything the user will copy (a command, a query, a connection string), and always ' +

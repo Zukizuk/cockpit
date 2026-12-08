@@ -147,6 +147,9 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
     load()
   }, [load])
 
+  // its page rewritten in place by Claude (the server says which): drawn again now, not at the next check for changes
+  useEffect(() => onEvent('page-rewritten', (d: { id?: string }) => d?.id === data.ref && void load()), [data.ref, load])
+
   // the file changed on disk: draw it again
   useEffect(() => {
     if (version === undefined) return
