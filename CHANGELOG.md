@@ -2,17 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 8 December 2026 (version 0.2.63)
 
 **New**
 - Claude can change a page it made in place: the same card, where you put it, with its comments and what you typed, instead of a second copy.
 - Claude can remove a space once it's empty, so "clean up and remove the space" is done in one go.
 - Recent, at the top of Ctrl+K: the cards you opened or closed lately. A click goes to a card (in whichever space it's in) or puts a closed one back.
 
-**Changed**
-- Trackers are an extra now, off unless you turn them on in Settings > Extras; their list moved there from Claude > Advanced. Ctrl+K no longer lists them while it's off.
-
 **Improved**
+- Trackers are an extra now, off unless you turn them on in Settings > Extras (their list moved there from Claude > Advanced), so Ctrl+K stays short.
 - Pages Claude writes share one clean look (headings, tables, boxes, buttons) and come out faster.
 - Diagrams keep the note under each block's name, and Claude's diagrams go right the first time more often.
 - A new table or page lands clear of what's on the board, and Bring together no longer stacks cards when Claude switches space first.
