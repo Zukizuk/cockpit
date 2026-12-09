@@ -2,7 +2,8 @@
 // in its paper). A click brings the card back to where it was. Only this space's. As many tabs as fit across the top
 // show; the rest are under "N more", a list to search and bring back from, so none is ever out of reach.
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useStore } from '@xyflow/react'
+import { createPortal } from 'react-dom'
+import { useReactFlow, useStore } from '@xyflow/react'
 import { useBoard, spaceOf } from '../board'
 import { memoNodes } from '../flowMemo'
 import { ChevronDown, SquareDashed, StickyNote } from 'lucide-react'
@@ -48,6 +49,38 @@ export function TuckedTray() {
   const [winW, setWinW] = useState(innerWidth)
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
+  const rf = useReactFlow()
+  // A tab dragged down onto the board comes out where it's let go; a click (no drag) brings it back as before
+  const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number } | null>(null)
+  const dragged = useRef(false)
+  const startDrag = (e: React.PointerEvent, id: string, title: string) => {
+    if (e.button !== 0) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    dragged.current = false
+    const move = (m: PointerEvent) => {
+      if (!dragged.current && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return
+      dragged.current = true
+      setDrag({ id, title, x: m.clientX, y: m.clientY })
+    }
+    const up = (u: PointerEvent) => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', cancel)
+      setDrag(null)
+      // let go below the tray, on the board (not on another bar or panel): it comes out there
+      if (dragged.current && u.clientY > 56 && (document.elementFromPoint(u.clientX, u.clientY) as HTMLElement | null)?.closest('.react-flow__pane, .react-flow__node')) {
+        board.untuck(id, { at: rf.screenToFlowPosition({ x: u.clientX, y: u.clientY }) })
+      }
+    }
+    const cancel = () => {
+      dragged.current = false
+      up(new PointerEvent('pointerup'))
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', cancel)
+  }
   useLayoutEffect(() => {
     const on = () => setWinW(innerWidth)
     addEventListener('resize', on)
@@ -85,17 +118,29 @@ export function TuckedTray() {
           <button
             key={id}
             type="button"
-            className={cn('tuck-tab', i >= fit && 'is-over', sticky && `is-paper paper-${color || board.prefs.stickyColor}`, type === 'section' && 'is-section', type === 'section' && color && `paper-${color}`)}
-            onClick={() => board.untuck(id)}
+            className={cn('tuck-tab', i >= fit && 'is-over', drag?.id === id && 'is-dragging', sticky && `is-paper paper-${color || board.prefs.stickyColor}`, type === 'section' && 'is-section', type === 'section' && color && `paper-${color}`)}
+            onPointerDown={e => startDrag(e, id, title)}
+            onClick={() => {
+              // the click that ends a drag isn't a click
+              if (dragged.current) return void (dragged.current = false)
+              board.untuck(id)
+            }}
             tabIndex={i >= fit ? -1 : undefined}
             aria-hidden={i >= fit || undefined}
-            title={type === 'section' ? `The section "${title}", with what's in it: click to bring it back` : `${title}: click to bring it back`}
+            title={type === 'section' ? `The section "${title}", with what's in it: click to bring it back, or drag it onto the board` : `${title}: click to bring it back, or drag it onto the board`}
           >
             {type === 'section' && <SquareDashed className="size-3 shrink-0" strokeWidth={2} />}
             <span className="truncate">{title}</span>
           </button>
         )
       })}
+      {drag &&
+        createPortal(
+          <div className="tuck-ghost" style={{ left: drag.x, top: drag.y }}>
+            {drag.title}
+          </div>,
+          document.body,
+        )}
       {fit < tucked.length && (
         <Popover
           open={open}

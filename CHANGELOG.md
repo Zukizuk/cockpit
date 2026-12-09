@@ -2,6 +2,17 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 9 December 2026 (version 0.2.64)
+
+**New**
+- Drag a tucked tab from the top of the board onto the board: the card comes out where you let it go. A click still brings it back as before.
+
+**Improved**
+- A card back from the shelf on its day comes onto the board where you're looking, tagged "Back from the shelf" until you touch it, instead of waiting unseen among the tucked tabs. One in another space comes out when you go there.
+
+**Fixed**
+- A card brought back from the tray no longer sends the view away: if its old spot is out of sight or covered, it comes to a free spot where you're looking, and the cards you were looking at stay put.
+
 ## 8 December 2026 (version 0.2.63)
 
 **New**

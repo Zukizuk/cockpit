@@ -231,6 +231,8 @@ export function saveBoard(body) {
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }
         : {}),
       ...(c.veiled === true ? { veiled: true } : {}),
+      // back from the shelf on its day: tagged on the board until the user touches it
+      ...(Number.isFinite(c.back) && c.back > 0 ? { back: Math.round(c.back) } : {}),
       // shared with agents, or private (agents never see it)
       ...(AGENT_MARKS.has(c.agents) ? { agents: c.agents } : {}),
       // made by an agent (its name): so a later chat knows which cards are its own

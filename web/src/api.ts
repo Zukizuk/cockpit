@@ -583,6 +583,8 @@ export interface BoardCard {
   diagram?: string
   /** Its contents hidden (blurred), as when sharing the screen. */
   veiled?: boolean
+  /** back from the shelf on its day (when): tagged on the board until the user touches it */
+  back?: number
   /** Shared with agents, or private (agents never see it); left out: as its space and Settings say. */
   agents?: AgentMark
   /** Made by an agent: its name ("Claude"), so a later chat knows which cards are its own. */

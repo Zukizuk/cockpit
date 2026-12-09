@@ -3,9 +3,9 @@
 // in the bottom-left corner that lists what's on it, newest first, with when it was put away and when it comes back. On
 // its day it comes back into the tray at the top, with a word that it's back. Only this space's.
 import { useEffect, useState } from 'react'
-import { useStore } from '@xyflow/react'
+import { useReactFlow, useStore } from '@xyflow/react'
 import { CalendarDays, Package, SquareDashed } from 'lucide-react'
-import { useBoard, spaceOf } from '../board'
+import { useBoard, spaceOf, type CardNode } from '../board'
 import { memoNodes } from '../flowMemo'
 import { emit, onEvent } from '../lib'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -98,6 +98,13 @@ const shelvedIn = memoNodes<string, string>((nodes, space) =>
       .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Section' : n.data.ref, n.data.color || '', n.data.shelf!.at, n.data.shelf!.until ?? 0]),
   ),
 )
+/** Back from the shelf, still tucked, in this space: ShelfClock puts them on the board. */
+const returning = memoNodes<string, string>((nodes, space) =>
+  nodes
+    .filter(n => n.data.back && n.data.tucked && !n.data.shelf && !n.data.inside && spaceOf(n) === space)
+    .map(n => n.id)
+    .join(','),
+)
 const dueIn = memoNodes<null, string>(nodes =>
   nodes
     .filter(n => n.data.shelf?.until)
@@ -140,8 +147,20 @@ export function ShelfClock() {
       .map(([id]) => id)
     if (!back.length) return
     board.unshelf(back, 'due')
-    board.toast(back.length === 1 ? 'Back from the shelf: it waits in the tray at the top' : `${back.length} back from the shelf, in the tray at the top`)
   }, [due, now, board])
+  // Its day came: it comes onto the board where the user is looking (no card moves, the view stays), tagged "Back
+  // from the shelf" until they touch it. It used to wait in the tray among the tucked tabs, where it went unseen.
+  // One in another space comes out when that space is shown.
+  const rf = useReactFlow<CardNode>()
+  const here = useStore(s => returning(s.nodes, board.space))
+  useEffect(() => {
+    if (!here) return
+    const ids = here.split(',')
+    for (const id of ids) board.untuck(id, { quiet: true })
+    const n = ids.length === 1 ? rf.getNode(ids[0]) : undefined
+    const title = n ? tuckedTitle(board, String(n.type), n.type === 'section' ? n.data.title || 'Section' : n.data.ref) : ''
+    board.toast(ids.length === 1 ? `Back from the shelf${title ? `: ${title}` : ''}` : `${ids.length} back from the shelf`)
+  }, [here, board, rf])
   return null
 }
 

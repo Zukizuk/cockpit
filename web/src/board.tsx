@@ -69,7 +69,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -87,7 +87,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -111,6 +111,7 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.tucked ? { tucked: true } : {}),
   ...(n.data.tucked && n.data.shelf ? { shelf: n.data.shelf } : {}),
   ...(n.data.veiled ? { veiled: true } : {}),
+  ...(n.data.back ? { back: n.data.back } : {}),
   ...(n.data.agents ? { agents: n.data.agents } : {}),
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
   ...(n.type === 'section' && n.data.title ? { title: n.data.title } : {}),
@@ -464,7 +465,10 @@ interface Ctx {
   /** Takes cards off the shelf into the tray at the top (their day came, or asked for). */
   unshelf: (ids: string[], why?: 'due') => void
   /** Brings a tucked card back to where it was. */
-  untuck: (id: string) => void
+  /** quiet: back from the shelf on its day: no Undo step, the selection left alone, tagged until touched */
+  untuck: (id: string, opts?: { quiet?: boolean; at?: XYPosition }) => void
+  /** the "Back from the shelf" tag off (the user touched the card) */
+  clearBack: (id: string) => void
   /** Hides (blurs) cards' contents, or shows them again: for sharing the screen. */
   setVeiled: (ids: string[], veiled: boolean) => void
   /** Shares cards with agents, makes them private, or puts them back to their space's say (null). */
@@ -1123,7 +1127,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         ns.map(n => {
           if (!set.has(n.id)) return n
           const { shelf: _s, ...data } = n.data
-          return { ...n, data }
+          // its day came: it comes out onto the board, tagged (ShelfClock untucks it when its space is shown)
+          return { ...n, data: why === 'due' ? { ...data, back: Date.now() } : data }
         }),
       )
       persist()
@@ -1132,10 +1137,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
   const untuck = useCallback(
-    (id: string) => {
+    (id: string, opts: { quiet?: boolean; at?: XYPosition } = {}) => {
       const n = rf.getNode(id)
       if (!n) return
-      remember()
+      const quiet = !!opts.quiet
+      if (!quiet) remember()
       // a card held by a section (folded or tucked) comes out with the section, opened
       const out = new Set<string>()
       for (let x: CardNode | undefined = n; x?.data.inside; ) {
@@ -1143,19 +1149,75 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         if (x) out.add(x.id)
       }
       const { tucked: _t, shelf: _sh, ...data } = n.data
+      // what comes back onto the board: the card, or the outermost section holding it, with all that section holds
+      const all = rf.getNodes()
+      const lead = [...out].map(o => all.find(x => x.id === o)).filter((x): x is CardNode => !!x).pop() ?? n
+      const coming = new Set([lead.id, id, ...out, ...heldBy(lead.id, all).map(x => x.id)])
+      // It comes back where it was if that's in sight and clear. Otherwise it comes to a free spot in the middle of
+      // what the user is looking at: the view stays put and no other card moves (the view used to go off to where it
+      // had been, so the cards they were looking at seemed thrown away)
+      let shift: { dx: number; dy: number } | null = null
+      if (lead.hidden) {
+        const size = { w: lead.width ?? lead.measured?.width ?? 400, h: lead.height ?? lead.measured?.height ?? 300 }
+        const tl = rf.screenToFlowPosition({ x: 0, y: 0 })
+        const br = rf.screenToFlowPosition({ x: innerWidth, y: innerHeight })
+        const inView = (p: XYPosition) => p.x + size.w / 2 > tl.x && p.x + size.w / 2 < br.x && p.y + size.h / 2 > tl.y && p.y + size.h / 2 < br.y
+        const others = all.filter(x => !x.hidden && !coming.has(x.id))
+        let to = lead.position
+        // dragged out of the tray and let go here (a point on the board): its top middle there, or beside the card
+        // it was let go on
+        if (opts.at) {
+          const want = { x: opts.at.x - size.w / 2, y: opts.at.y - 20 }
+          to = besideSpot(want, size, others.filter(x => !isSection(x) || !!x.data.diagram)) ?? want
+        }
+        // covered: some card now lies on its spot (one close beside it is fine)
+        const covered = others.some(o => {
+          if (isSection(o) && !o.data.diagram && !isSection(lead)) return false
+          const b = { x: o.position.x, y: o.position.y, w: o.width ?? o.measured?.width ?? 400, h: o.height ?? o.measured?.height ?? 300 }
+          return to.x < b.x + b.w - 4 && b.x < to.x + size.w - 4 && to.y < b.y + b.h - 4 && b.y < to.y + size.h - 4
+        })
+        if (!opts.at && (!inView(to) || covered)) {
+          const mid = { x: (tl.x + br.x) / 2 - size.w / 2, y: (tl.y + br.y) / 2 - size.h / 2 }
+          to = freeSpot(mid, size, others)
+          // a big section across the middle: then beside it is fine, or into it as a new card would go
+          if (!inView(to)) to = freeSpot(mid, size, others.filter(x => !isSection(x) || !!x.data.diagram))
+        }
+        if (to !== lead.position) shift = { dx: to.x - lead.position.x, dy: to.y - lead.position.y }
+      }
+      const moved = (x: CardNode) => (shift && coming.has(x.id) ? { position: { x: x.position.x + shift.dx, y: x.position.y + shift.dy } } : {})
       rf.setNodes(ns =>
         settle(
           ns.map(x => {
-            if (x.id === id) return { ...x, hidden: false, selected: true, data: { ...data, pulse: Date.now() } }
-            if (!out.has(x.id)) return { ...x, selected: false }
+            if (x.id === id) return { ...x, ...moved(x), hidden: false, selected: !quiet, data: quiet ? { ...data, pulse: Date.now() } : (({ back: _b, ...d }) => ({ ...d, pulse: Date.now() }))(data) }
+            if (!out.has(x.id)) return quiet ? { ...x, ...moved(x) } : { ...x, ...moved(x), selected: false }
             const { tucked: _xt, ...d } = foldNode(x, false).data
-            return { ...foldNode(x, false), hidden: offBoard({ ...d }, spaceRef.current), selected: false, data: d }
+            return { ...foldNode(x, false), ...moved(x), hidden: offBoard({ ...d }, spaceRef.current), selected: quiet ? x.selected : false, data: d }
           }),
           spaceRef.current,
         ),
       )
       persist()
-      // back where it was; the view goes to it only if that's out of sight
+      if (lead.hidden) {
+        // no room in view (zoomed in on a full board): it went to the nearest free spot, and the view moves only as far
+        // as it takes to show it, no further
+        if (!shift) return
+        requestAnimationFrame(() => {
+          const m = rf.getNode(lead.id)
+          if (!m) return
+          const z = rf.getZoom()
+          const a = rf.flowToScreenPosition(m.position)
+          const w = (m.measured?.width ?? m.width ?? 400) * z
+          const h = (m.measured?.height ?? m.height ?? 300) * z
+          const pad = 40
+          const dx = a.x < pad ? pad - a.x : a.x + w > innerWidth - pad ? Math.max(innerWidth - pad - w - a.x, pad - a.x) : 0
+          const dy = a.y < 70 ? 70 - a.y : a.y + h > innerHeight - 90 ? Math.max(innerHeight - 90 - h - a.y, 70 - a.y) : 0
+          if (!dx && !dy) return
+          const vp = rf.getViewport()
+          void rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: z }, { duration: 320 })
+        })
+        return
+      }
+      // a card in a section on the board somewhere: the view goes to it only if that's out of sight
       requestAnimationFrame(() => {
         const m = rf.getNode(id)
         if (!m) return
@@ -1168,6 +1230,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       })
     },
     [rf, remember, persist],
+  )
+  const clearBack = useCallback(
+    (id: string) => {
+      if (!rf.getNode(id)?.data.back) return
+      rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: (({ back: _b, ...d }) => d)(n.data) } : n)))
+      persist()
+    },
+    [rf, persist],
   )
   const setCardAgents = useCallback(
     (ids: string[], mark: AgentMark | null) => {
@@ -2640,7 +2710,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
+    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

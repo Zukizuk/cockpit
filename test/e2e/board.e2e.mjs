@@ -1169,6 +1169,123 @@ for later`] }] })
   await page.keyboard.press('Escape')
 })
 
+test('a card brought back from the tray whose spot is out of sight comes into view; the cards in view stay in view', async () => {
+  await clearSelection()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Back in view\n\nfrom the tray'] }] })
+  const card = note('Back in view')
+  await card.waitFor()
+  await page.keyboard.press('Escape')
+  const flowAt = () => card.evaluate(el => el.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\)/).slice(1).map(Number))
+  const [fx, fy] = await flowAt()
+  await agent('act', { steps: [{ ref: 'Back in view', action: 'tuck' }] })
+  const tab = page.locator('.tuck-tray .tuck-tab:not(.is-over)', { hasText: 'Back in view' })
+  assert.ok(await until(async () => (await tab.count()) === 1 || (await page.locator('.tuck-tray .tuck-more').count()) === 1), 'tucked')
+  // zoom in on the corner of the screen furthest from where it was
+  const vp = () => page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\) scale\(([-\d.]+)\)/).slice(1).map(Number))
+  const [x0, y0, z0] = await vp()
+  const sx = x0 + fx * z0
+  const sy = y0 + fy * z0
+  const vw = page.viewportSize().width
+  const vh = page.viewportSize().height
+  await page.mouse.move(sx < vw / 2 ? vw - 60 : 60, sy < vh / 2 ? vh - 140 : 140)
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200), await page.waitForTimeout(60)
+  await page.keyboard.up('Control')
+  await page.waitForTimeout(500)
+  const [x1, y1, z1] = await vp()
+  const was = { x: x1 + fx * z1, y: y1 + fy * z1 }
+  const offScreen = was.x > vw || was.y > vh || was.x + 300 * z1 < 0 || was.y + 280 * z1 < 0
+  const inView = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.react-flow__node')]
+        .filter(n => n.style.visibility !== 'hidden' && !n.classList.contains('react-flow__node-section'))
+        .filter(n => { const b = n.getBoundingClientRect(); return b.right > 0 && b.bottom > 0 && b.left < innerWidth && b.top < innerHeight })
+        .map(n => n.dataset.id),
+    )
+  const seenBefore = await inView()
+  // from the tray (or its list)
+  if (await tab.count()) await tab.click()
+  else {
+    await page.locator('.tuck-tray .tuck-more').click()
+    await page.locator('.tuck-row', { hasText: 'Back in view' }).click()
+  }
+  await card.waitFor()
+  await page.waitForTimeout(600)
+  const box = await card.boundingBox()
+  assert.ok(box.x + box.width / 2 > 0 && box.x + box.width / 2 < vw && box.y + box.height / 2 > 0 && box.y + box.height / 2 < vh, `in view (${JSON.stringify(box)}), its spot was ${offScreen ? 'out of sight' : 'in sight'}`)
+  const [, , z2] = await vp()
+  assert.equal(z2, z1, 'the zoom stays')
+  const seenAfter = await inView()
+  if (offScreen) assert.ok(seenBefore.filter(id => seenAfter.includes(id)).length > 0, `the cards in view stay in view (before ${seenBefore.length}, still ${seenBefore.filter(id => seenAfter.includes(id)).length})`)
+  // and it lies on no card
+  const over = await card.evaluate(el => {
+    const a = el.getBoundingClientRect()
+    return [...document.querySelectorAll('.react-flow__node')]
+      .filter(n => n !== el && n.style.visibility !== 'hidden' && !n.classList.contains('react-flow__node-section'))
+      .filter(n => { const b = n.getBoundingClientRect(); return a.left < b.right - 4 && b.left < a.right - 4 && a.top < b.bottom - 4 && b.top < a.bottom - 4 })
+      .map(n => n.textContent.slice(0, 30))
+  })
+  assert.deepEqual(over, [], 'on no other card')
+  await page.keyboard.press('0')
+})
+
+test('a tucked tab dragged down onto the board comes out where it is let go; a click on a tab still brings it back', async () => {
+  await clearSelection()
+  await page.keyboard.press('0')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Dragged out\n\nof the tray'] }] })
+  const card = note('Dragged out')
+  await card.waitFor()
+  const size = await card.boundingBox()
+  await agent('act', { steps: [{ ref: 'Dragged out', action: 'tuck' }] })
+  const tab = page.locator('.tuck-tray .tuck-tab:not(.is-over)', { hasText: 'Dragged out' })
+  // (the tray may be full from the tests before: make room)
+  if (!(await until(async () => (await tab.count()) === 1, 3000))) {
+    const others = await page.locator('.tuck-tray .tuck-tab:not(.is-over):not(.tuck-more)').count()
+    for (let i = 0; i < others && !(await tab.count()); i++) await page.locator('.tuck-tray .tuck-tab:not(.is-over):not(.tuck-more)').first().click(), await page.waitForTimeout(150)
+  }
+  await tab.waitFor()
+  // a spot on the board to drop on: an empty one if there is room, else any bit of open board (it goes beside the card there)
+  const spot = await page.evaluate(({ w, h }) => {
+    const boxes = [...document.querySelectorAll('.react-flow__node')].filter(n => n.style.visibility !== 'hidden').map(n => n.getBoundingClientRect())
+    let any = null
+    for (let y = 120; y < innerHeight - 140; y += 30)
+      for (let x = 120; x < innerWidth - 120; x += 30) {
+        if (!document.elementFromPoint(x, y)?.closest('.react-flow__pane')) continue
+        any ??= { x, y, empty: false }
+        const r = { left: x - w / 2 - 10, right: x + w / 2 + 10, top: y - 30, bottom: y + h + 10 }
+        if (y + h < innerHeight - 60 && boxes.every(b => b.right < r.left || r.right < b.left || b.bottom < r.top || r.bottom < b.top)) return { x, y, empty: true }
+      }
+    return any
+  }, { w: size.width, h: size.height })
+  assert.ok(spot, 'an empty spot to drop on')
+  const t = await tab.boundingBox()
+  await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(t.x + t.width / 2, t.y + 80, { steps: 4 })
+  assert.equal(await page.locator('.tuck-ghost').count(), 1, 'a ghost follows the pointer')
+  await page.mouse.move(spot.x, spot.y, { steps: 8 })
+  await page.mouse.up()
+  assert.ok(await until(async () => await card.isVisible()), 'on the board')
+  const b = await card.boundingBox()
+  if (spot.empty) assert.ok(Math.abs(b.x + b.width / 2 - spot.x) < 30 && Math.abs(b.y - spot.y) < 40, `where it was let go (${JSON.stringify(b)} vs ${JSON.stringify(spot)})`)
+  else assert.ok(Math.abs(b.x + b.width / 2 - spot.x) < b.width * 1.5 + 60 && Math.abs(b.y + b.height / 2 - spot.y) < b.height * 1.5 + 60, `near where it was let go (${JSON.stringify(b)} vs ${JSON.stringify(spot)})`)
+  // on no other card
+  const over = await card.evaluate(el => {
+    const a = el.getBoundingClientRect()
+    return [...document.querySelectorAll('.react-flow__node')]
+      .filter(n => n !== el && n.style.visibility !== 'hidden' && !n.classList.contains('react-flow__node-section'))
+      .filter(n => { const r = n.getBoundingClientRect(); return a.left < r.right - 4 && r.left < a.right - 4 && a.top < r.bottom - 4 && r.top < a.bottom - 4 })
+      .map(n => n.textContent.slice(0, 30))
+  })
+  assert.deepEqual(over, [], 'on no other card')
+  assert.equal(await page.locator('.tuck-ghost').count(), 0, 'the ghost goes')
+  // a click still brings a tab back
+  await agent('act', { steps: [{ ref: 'Dragged out', action: 'tuck' }] })
+  assert.ok(await until(async () => await card.isHidden()), 'tucked again')
+  await tab.click()
+  assert.ok(await until(async () => await card.isVisible()), 'a click brings it back')
+})
+
 test('put away on the shelf: until when, off the board and the tray, listed with its day, back on its day or by hand', async () => {
   await clearSelection()
   await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Team call notes\n\nfor the 27th'] }] })
@@ -1195,22 +1312,26 @@ test('put away on the shelf: until when, off the board and the tray, listed with
   assert.match(await row.innerText(), /back /, 'says the day it comes back')
   await page.keyboard.press('Escape')
 
-  // its day comes (the clock moved on 15 days): back in the tray at the top, off the shelf
+  // its day comes (the clock moved on 15 days): back on the board where the user is looking, tagged, off the shelf
+  // (it used to wait in the tray, where it went unseen among the tucked tabs)
+  const vpBefore = await page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform)
   await page.evaluate(() => {
     const real = (window.__realNow = Date.now)
     Date.now = () => real() + 15 * 86_400_000
     dispatchEvent(new Event('focus'))
   })
-  assert.ok(await until(async () => (await page.locator('.tuck-tray .tuck-tab', { hasText: 'Team call notes' }).count()) === 1), 'back in the tray')
+  assert.ok(await until(async () => (await card.isVisible())), 'back on the board')
   assert.equal(await shelfTab.count(), 0, 'the shelf is empty')
-  // (the tray may be full from the test before: then it's under N more)
-  const tab = page.locator('.tuck-tray .tuck-tab', { hasText: 'Team call notes' })
-  if (await tab.evaluate(el => el.classList.contains('is-over'))) {
-    await page.locator('.tuck-tray .tuck-more').click()
-    await page.locator('.tuck-row', { hasText: 'Team call notes' }).click()
-    await page.keyboard.press('Escape')
-  } else await tab.click()
-  assert.ok(await until(async () => (await card.isVisible())), 'and on the board again')
+  assert.equal(await page.locator('.tuck-tray .tuck-tab', { hasText: 'Team call notes' }).count(), 0, 'not in the tray')
+  const tag = card.locator('.back-tag')
+  assert.ok(await until(async () => (await tag.count()) === 1), 'tagged "Back from the shelf"')
+  const cb = await card.boundingBox()
+  assert.ok(cb.x + cb.width / 2 > 0 && cb.x + cb.width / 2 < page.viewportSize().width && cb.y + cb.height / 2 > 0 && cb.y + cb.height / 2 < page.viewportSize().height, 'in view')
+  assert.equal(await page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform), vpBefore, 'the view stays')
+  // the tag stays after a reload, and goes once the card is touched
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.back)), 'kept in the saved board')
+  await tag.click()
+  assert.ok(await until(async () => (await tag.count()) === 0), 'the tag goes when touched')
 
   // put away with no day, and brought back from the shelf's list
   await card.click({ button: 'right', position: { x: 60, y: 14 } })

@@ -3,7 +3,7 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X } from 'lucide-react'
+import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
 import { foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
@@ -414,6 +414,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     <>
       {/* the comments hang off the card's top-right corner, outside it */}
       {nodeId && <CardComments nodeId={nodeId} />}
+      {nodeId && <BackTag nodeId={nodeId} back={node?.data.back} selected={selected} />}
       {/* a dot just outside each side, on hover: drag from it to another card for an arrow */}
       {(['top', 'right', 'bottom', 'left'] as const).map(side => (
         <Handle key={side} id={side} type="source" position={SIDE_POS[side]} className={`link-handle link-${side}`} title="Drag to another card for an arrow" />
@@ -537,5 +538,23 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
         <ContextMenuContent className="min-w-60">{items(ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, true)}</ContextMenuContent>
       </ContextMenu>
     </>
+  )
+}
+
+/**
+ * "Back from the shelf", over the card's top-left corner, from the day it came back until the user touches it
+ * (picks it, or clicks the tag): among the cards on the board, the one they put away for today.
+ */
+export function BackTag({ nodeId, back, selected }: { nodeId: string; back?: number; selected?: boolean }) {
+  const board = useBoardActions()
+  useEffect(() => {
+    if (back && selected) board.clearBack(nodeId)
+  }, [back, selected, nodeId, board])
+  if (!back) return null
+  return (
+    <button type="button" className="back-tag nodrag" title="You put this on the shelf until today. Click to take the tag off" onClick={() => board.clearBack(nodeId)}>
+      <CalendarClock className="size-[13px]" strokeWidth={2} aria-hidden />
+      Back from the shelf
+    </button>
   )
 }

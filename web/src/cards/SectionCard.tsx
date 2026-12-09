@@ -11,7 +11,7 @@ import { ArrowUpToLine, Package, BoxSelect, ClipboardCopy, ChevronDown, ChevronR
 import { track, type StickyColor } from '../api'
 import { contentsOf, heldBy, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { STICKY_COLORS } from './CardShell'
+import { BackTag, STICKY_COLORS } from './CardShell'
 import { TitleInput } from './NoteCard'
 import { askPutAway } from '../views/Shelf'
 import { cn } from '@/lib/utils'
@@ -216,6 +216,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
       {([['top', Position.Top], ['right', Position.Right], ['bottom', Position.Bottom], ['left', Position.Left]] as const).map(([side, pos]) => (
         <Handle key={side} id={side} type="source" position={pos} className="link-handle is-quiet" isConnectable={false} />
       ))}
+      <BackTag nodeId={id} back={data.back} selected={selected} />
       {!locked && !folded && (
         <NodeResizer
           minWidth={240}
