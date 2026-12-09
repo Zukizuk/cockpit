@@ -125,12 +125,12 @@ export function Drawings() {
       {/* over the cards: rings and boxes drawn on a card (pointing at its cells or bars); the pointer goes through */}
       {over.size > 0 && (
         <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: 2000 }} aria-hidden data-testid="drawings-over">
-          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <Shape key={d.id} d={d} /> : null))}
+          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <g key={d.id} data-drawing={d.id}><Shape d={d} /></g> : null))}
         </svg>
       )}
       {/* z-index -1: behind the arrows and the cards, inside the board's own layer */}
       <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: -1 }} aria-hidden data-testid="drawings">
-        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <Shape key={d.id} d={d} />))}
+        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <g key={d.id} data-drawing={d.id}><Shape d={d} /></g>))}
         <g data-testid="draw-outlines">
           {here
             .filter(d => picked.has(d.id))
@@ -547,7 +547,7 @@ export function DrawTools() {
               board.setDrawing(false)
             }}
           >
-            Make a section of {offer.cards === 1 ? 'this card' : `these ${offer.cards} cards`}
+            Make a group of {offer.cards === 1 ? 'this card' : `these ${offer.cards} cards`}
           </button>
           <button type="button" aria-label="Dismiss" className="draw-offer-x" onClick={() => setOffer(null)}>
             <X className="size-[13px]" strokeWidth={2} />

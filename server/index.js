@@ -20,6 +20,7 @@ import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
 import * as study from './lib/study.js'
+import * as drafts from './lib/drafts.js'
 import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
@@ -160,6 +161,21 @@ function savePasted({ data, type }) {
   return file
 }
 
+let looksMade = 0
+/** Writes a picture of the board ({ data: base64 PNG }) to ~/.cockpit/looks, keeps the newest 20, returns its path. */
+function saveLook({ data }) {
+  const bytes = Buffer.from(String(data || ''), 'base64')
+  if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) throw new UserError('That picture was not a PNG')
+  if (bytes.length > 15 * 1024 * 1024) throw new UserError('That picture is over 15 MB')
+  const dir = path.join(DATA_DIR, 'looks')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `Look ${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}-${process.pid}-${++looksMade}.png`)
+  fs.writeFileSync(file, bytes)
+  const old = fs.readdirSync(dir).filter(f => f.endsWith('.png')).map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(20)
+  for (const { f } of old) fs.rmSync(path.join(dir, f), { force: true })
+  return file
+}
+
 // Cockpit's board tools (experimental, spike/ui-sdk-today): an agent's snapshot, act or query, from the MCP server,
 // goes to one open window (the one used last), which runs it with UI SDK's bridge and posts the result back.
 let nextClient = 0
@@ -233,18 +249,25 @@ function withAnswers(target, output) {
   try {
     pagesSent = shown.listShown().filter(e => e.sent && !e.sent.told && e.madeFor && mine(e.madeFor))
   } catch {}
-  if (!fresh.length && !pagesSent.length) return output
+  let toCheck = []
+  try {
+    toCheck = drafts.listDrafts(loadConfig()).filter(d => d.check && !d.check.told && d.madeFor && mine(d.madeFor))
+  } catch {}
+  if (!fresh.length && !pagesSent.length && !toCheck.length) return output
   for (const q of fresh) questions.markTold(q.id, label)
   if (fresh.length) broadcast('questions', {})
   for (const e of pagesSent) pageTold(e.id, label || 'its next board call')
   if (pagesSent.length) broadcast('shown', {})
+  for (const d of toCheck) draftTold(d.path, label || 'its next board call')
   const answered = fresh.map(q => ({ question: q.question, answer: q.answer, ...(q.guess ? { yourGuess: q.guess } : {}) }))
   const sent = pagesSent.map(e => ({ page: e.title, at: e.sent.at, answers: e.pageState?.answers || [] }))
-  const extra = { ...(answered.length ? { answeredOnTheBoard: answered } : {}), ...(sent.length ? { pagesSentToYou: sent } : {}) }
+  const checks = toCheck.map(d => ({ draft: d.title, ...(d.check.note ? { note: d.check.note } : {}), at: d.check.at }))
+  const extra = { ...(answered.length ? { answeredOnTheBoard: answered } : {}), ...(sent.length ? { pagesSentToYou: sent } : {}), ...(checks.length ? { draftsToCheck: checks } : {}) }
   if (Array.isArray(output)) {
     const notes = []
     if (answered.length) notes.push({ component: 'note', text: 'The user answered on the board since you last looked.', answered })
     if (sent.length) notes.push({ component: 'note', text: "The user pressed Send on a page you made: here are their answers (read the page's card for all of it).", pagesSent: sent })
+    if (checks.length) notes.push({ component: 'note', text: "The user pressed Check it on a draft you made: read its card first (their edits are in it), then change it in place with setDraft.", draftsToCheck: checks })
     return [...notes, ...output]
   }
   if (output && typeof output === 'object') return { ...extra, ...output }
@@ -401,6 +424,24 @@ function sendPage(entry) {
   if (back.how !== 'waiting') pageTold(entry.id, back.to.join(', '))
   logAgentCall({ agent: 'You', tool: 'ping', kind: 'sentPage', subject: String(entry.title || ''), to: back.to, what: `sent the page "${String(entry.title).slice(0, 60)}" to ${back.to.join(', ') || `${maker.label || 'its chat'} (not listening: waits for it)`}` })
   return { ...back, label: maker.label || '', line }
+}
+/** A draft's Check it: to the chat that made it. Answers how it went, for the card to say. */
+function checkDraft(d) {
+  const maker = d.madeFor
+  const ping = { text: drafts.checkText(d), at: new Date().toISOString(), about: d.title, draft: { path: d.path, title: d.title } }
+  // a draft the user made (or one from before drafts knew their chat): any chat listening hears it
+  const back = handBack(maker?.label || maker?.chat ? maker : '', ping)
+  if (back.how !== 'waiting') draftTold(d.path, back.to.join(', ') || 'listening')
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'checkDraft', subject: d.title, to: back.to, what: `asked ${back.to.join(', ') || `${maker?.label || 'a chat'} (not listening: waits for it)`} to check the draft "${String(d.title).slice(0, 60)}"` })
+  return { ...back, label: maker?.label || '' }
+}
+/** A draft's Check it has reached its chat: marked so, and no copy of it left waiting for a listener. */
+function draftTold(rel, who) {
+  try {
+    drafts.checkTold(loadConfig(), rel, who)
+    broadcast('drafts', { path: rel })
+  } catch {}
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.draft?.path === rel) pingQueue.splice(i, 1)
 }
 /** A page's Send has reached its chat: marked so, and no copy of it left waiting for a listener (it would come twice). */
 function pageTold(id, who) {
@@ -1016,6 +1057,13 @@ async function api(req, res, url) {
     }
   }
 
+  // a picture of the board an agent asked for (Board's look()): kept in ~/.cockpit/looks, the newest 20, and its path
+  // handed back so the board tools can attach it to the answer
+  if (area === 'looks' && !a && method === 'POST') {
+    const body = await readBody(req, 20 * 1024 * 1024)
+    return json(res, 200, { path: saveLook(body) })
+  }
+
   if (area === 'shown') {
     // a pasted or dropped image (the browser has its bytes, not a path): kept as a file, shown as a card
     if (a === 'image' && !b && method === 'POST') {
@@ -1428,7 +1476,7 @@ async function api(req, res, url) {
     }
     if (a === 'check' && method === 'POST') return json(res, 200, { ...cloud.status(), check: await cloud.check() })
     if (a === 'sync' && method === 'POST') {
-      if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Extras)')
+      if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Add-ons)')
       const r = await cloud.sync(cfg, (await readBody(req)).nodes)
       // the files written here are read again by their cards
       for (const p of r.written) broadcast(p.startsWith('tables/') ? 'tables' : 'notes', { path: p })
@@ -1444,7 +1492,10 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, chats.listChats())
     if (a === 'agents' && method === 'GET') return json(res, 200, await chats.agentStatus({ fresh: url.searchParams.has('fresh') }))
     if (a === 'models' && method === 'GET') return json(res, 200, chats.chatModels())
-    if (a === 'folder' && method === 'POST') return json(res, 200, await pickFolder({ at: String((await readBody(req)).at || '') }))
+    if (a === 'folder' && method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, await pickFolder({ at: String(body.at || ''), ...(body.title ? { title: String(body.title) } : {}) }))
+    }
     if (a === 'folder' && method === 'GET') return json(res, 200, { default: chats.chatFolder() })
     if (!a && method === 'POST') return json(res, 200, await chats.startChat(await readBody(req)))
     if (a && !b && method === 'GET') return json(res, 200, chats.readChat(a))
@@ -1573,6 +1624,55 @@ async function api(req, res, url) {
       const body = await readBody(req)
       const r = study.archiveDeck(cfg, body.path)
       broadcast('study', { path: body.path, gone: true })
+      return json(res, 200, r)
+    }
+  }
+
+  // a draft (an email or a message) the user and Claude write together: a .json in the notes folder's messages/
+  if (area === 'drafts') {
+    if (!a && method === 'GET') return json(res, 200, drafts.readDraft(cfg, url.searchParams.get('p')))
+    if (a === 'list' && method === 'GET') return json(res, 200, drafts.listDrafts(cfg))
+    // the user's edit (only the fields given)
+    if (!a && method === 'PUT') {
+      const body = await readBody(req)
+      const d = drafts.saveDraft(cfg, body.path, body)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    if (a === 'new' && method === 'POST') {
+      const body = await readBody(req)
+      counted('draft.new')
+      const d = drafts.newDraft(cfg, body)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    // Claude's change, made only on the text it last read (read)
+    if (a === 'claude' && method === 'POST') {
+      const body = await readBody(req)
+      const d = drafts.claudeChange(cfg, body.path, body.change || {}, body.read)
+      broadcast('drafts', { path: d.path, rev: d.rev, by: 'claude' })
+      return json(res, 200, d)
+    }
+    // Keep or Undo Claude's marked change
+    if ((a === 'keep' || a === 'undo') && method === 'POST') {
+      const body = await readBody(req)
+      const d = drafts.settleChange(cfg, body.path, a === 'undo')
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    // Check it: to the chat that made the draft (a Cockpit chat starts its turn; another hears it through its
+    // listener, or with its next board call)
+    if (a === 'check' && method === 'POST') {
+      const body = await readBody(req)
+      counted('draft.check')
+      const d = drafts.askCheck(cfg, body.path, body.note)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, checkDraft(d))
+    }
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      const r = drafts.archiveDraft(cfg, body.path)
+      broadcast('drafts', { path: body.path, gone: true })
       return json(res, 200, r)
     }
   }

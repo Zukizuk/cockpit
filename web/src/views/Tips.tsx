@@ -74,6 +74,11 @@ export function Tips() {
       action: { label: 'Bring together', run: () => boardRef.current.bringTogether() },
     },
     {
+      id: 'right-click',
+      text: 'Right-click a card, or an empty part of the board, for everything you can do with it: tidy up, group cards, let agents see a card, and more.',
+      when: s => s.cards.length >= 3 && s.minutes >= 3,
+    },
+    {
       id: 'find',
       text: `${mod}+K finds any card, file or action by its name, so you needn't remember where it is.`,
       when: s => s.minutes >= 5,
@@ -86,7 +91,7 @@ export function Tips() {
     },
     {
       id: 'fold',
-      text: 'A crowded screen? Select cards and press F to fold them to their title bars, or Group them in a section to fold them together.',
+      text: 'A crowded screen? Select cards and press F to fold them to their title bars, or group them to fold them together.',
       when: s => s.cards.length >= 10,
     },
   ]

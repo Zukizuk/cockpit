@@ -42,6 +42,8 @@ const VERBS: Record<string, string> = {
   addPage: 'made a page',
   addNote: 'added a note',
   addStudy: 'made a study card',
+  addDraft: 'put a draft on the board',
+  setDraft: 'changed {card}',
   addSection: 'added a section',
   addTable: 'made a table',
   drawLayout: 'drew a diagram',

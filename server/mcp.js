@@ -28,7 +28,7 @@ const BOARD_NOTE =
   "What you see: only what the user lets agents see (Cockpit: Settings > Agents). Usually that is the cards they " +
   "select or share with agents, the cards in shared spaces, and cards you made; private cards and spaces never show. " +
   "'Board' has a sharing line when that is so. If the user means a card you cannot see, ask them to select it or share " +
-  "it (right-click the card: Share with agents). Never go around this: don't read Cockpit's notes folder, its data " +
+  "it (right-click the card: Let agents see this). Never go around this: don't read Cockpit's notes folder, its data " +
   "folder (~/.cockpit) or its local web API (127.0.0.1:4790) to get at what isn't shared; use only these tools. " +
   "A space with no cards listed may still hold cards that aren't shared with you. " +
   'How to look: the snapshot is an overview, titles and kinds only, no contents. To know what a card says, call ' +
@@ -40,6 +40,8 @@ const BOARD_NOTE =
   'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
   "A step whose change doesn't take fails with why, and the steps after it don't run. " +
+  'Words: on the user\'s screen a space is called a board and a section a group ("the Work board", "the group ' +
+  'Ideas"); say board and group to them, though the tools keep the names space and section. ' +
   'Which space: what you make goes in the space the user is looking at (the space shown), unless they name another ' +
   '("the Work space": switchSpace to it, or give space) or ask for a new one; make a space with newSpace only then. ' +
   'Never hold the work back to ask where it goes: unsure, put it in the space shown, and ask on the board with that as ' +
@@ -60,7 +62,14 @@ const BOARD_NOTE =
   'question the user answers by picking one; a hint is optional). The user flips and answers on the card themselves: do ' +
   "not ask the questions in the chat or the Questions list. The study card's read() gives its cards and the results " +
   '(per card: right, missed, the last answer and when): read it to see what they got wrong and go over exactly those, ' +
-  'with addCards(cards) for more, or resetResults() to start fresh. For a single question to settle a plan, not study, the Questions ' +
+  'with addCards(cards) for more, or resetResults() to start fresh. An email or a message for someone (Slack, Teams, a ' +
+  "reply) goes on the board as a draft card, written there and not in the chat: Board's addDraft({ to, subject, body }, space?) " +
+  '(kind: "message" for a Slack or Teams message, which has no subject). The user edits that same draft on the card, and ' +
+  "you change it in place with the card's setDraft({ to?, subject?, body? }) (the whole new body, never a second draft): read() it " +
+  'first every time, since their edits are in it; a change made on an older read is turned back with what is there now. ' +
+  'Your change is marked on the card until they keep or undo it. When they press Check it, you hear it (with what to look at, if ' +
+  'they said); read the draft, change it in place, and say in a comment on the card what you changed. They send it ' +
+  'themselves. For a single question to settle a plan, not study, the Questions ' +
   "list's ask is still right. When you are done, the board shows what you made (it moves the view there by itself); fix anything the " +
   'answer says overlaps. ' +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
@@ -75,7 +84,11 @@ const BOARD_NOTE =
   "named (titles) side by side in a row where the first is, tops lined up, and it stays (focusOn is for a look, " +
   "and is put back); askToShare(why) asks the user, with a Share button, to share the space shown with you, when they want something done on cards you can't see (the board says how many: notSharedWithYou); it returns once they've pressed Share, or fails if they didn't; ask once, never instead of doing what you can see; checkUp() says how Cockpit is doing (what is on, where " +
   "cards out of sight are and why, recent errors, the update): when the user is stuck or something seems missing, read it " +
-  "first, then fix it with these actions; turnOn(extra) turns on an " +
+  "first, then fix it with these actions; look(cards?) gives you a picture of the board as the user sees it now " +
+  "(nothing named), or of the cards and sections named (an array of titles), with only what you may see in it: use it " +
+  "to check how something you made looks (words cut off, arrows crossing, crowded) and when the user asks about what is " +
+  "on their screen; a picture costs far more than the snapshot, so look only when the text can't tell you, and at a " +
+  "section or a few cards when the words must be readable; turnOn(extra) turns on an " +
   "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
   "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
   "in focus, every other card folded into a column on the left, and bringBack() puts everything back where it was " +
@@ -143,7 +156,7 @@ const BOARD_NOTE =
   "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you, above all one that names you (@Claude): answer with the card's comment(). " +
   "Every removal waits for the user to allow it in Cockpit. If 'Today's tasks' is missing, the Today card is not on " +
   'the board (the user can press T). ' +
-  "Tables (an extra the user turns on in Settings > Extras): Board's addTable(title, rows, space?) puts a new table on the " +
+  "Tables (an extra the user turns on in Settings > Add-ons): Board's addTable(title, rows, space?) puts a new table on the " +
   'board, rows being an array of arrays of text with the header first; use it when the user wants something compared ' +
   "or listed in a table they can edit. A table card's read() gives its rows (header first); its actions are " +
   'setCell(row, column, text) (row: its number from 1 under the header, or its first cell; column: its heading or ' +
@@ -277,7 +290,8 @@ export const INSTRUCTIONS =
   'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
   'material (revision notes in sections; flashcards and quizzes on a study card, addStudy); research and ' +
   'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +
-  'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up). Put it in the space ' +
+  'review (shown as a page); a screenshot or picture to point at (put it on the board and mark it up); an email or ' +
+  'message for someone (a draft card, addDraft, which you and the user both edit in place). Put it in the space ' +
   'the user is looking at, or the one they name; a new space only when they ask for one. Never wait to ask where: ' +
   'put it there and ask on the board if unsure. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
   'can decide something, ask on the board with your guess and carry on. Then say in one line what is on the board, and ' +

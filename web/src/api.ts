@@ -6,12 +6,19 @@ export class ApiError extends Error {
   status: number
   /** What the server answered with the error (a refused board save: the board as it is now). */
   data: any
-  constructor(message: string, status: number, data: any = null) {
+  /** The technical words behind a plain message (what the server said, where), for Details and Copy for Claude. */
+  details: string
+  constructor(message: string, status: number, data: any = null, details = '') {
     super(message)
     this.status = status
     this.data = data
+    this.details = details
   }
 }
+
+/** Said in place of a server error people can't act on (a 500, an answer that isn't JSON); its words stay in details. */
+export const SOMETHING_WRONG = "Something went wrong. Try again; if it keeps happening, Details says what."
+
 
 // GETs of one address asked for at once (the board, Settings and the orb all asking for the config as the page
 // starts) share one request; each caller still gets its own copy of the answer
@@ -43,13 +50,15 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       got.then(done, done)
     }
   }
-  const res = await got
+  const res = await got.catch((e: Error) => {
+    throw new ApiError("Cockpit isn't answering. Is it still running?", 0, null, `${method} ${url.split('?')[0]}: ${e.message}`)
+  })
   const text = res.text
   let data: any = null
   try {
     data = text ? JSON.parse(text) : null
   } catch {
-    throw new ApiError(`The server answered ${res.status} with something that isn't JSON`, res.status)
+    throw new ApiError(SOMETHING_WRONG, res.status, null, `${method} ${url.split('?')[0]}: the server answered ${res.status} with something that isn't JSON: ${text.slice(0, 200)}`)
   }
   if (!res.ok) {
     // something the server didn't expect (it's in its log): said to whoever listens, so the person can hand it on
@@ -59,6 +68,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       recent.push({ at: Date.now(), error, where })
       if (recent.length > 8) recent.shift()
       for (const f of failures) f(error, where)
+      throw new ApiError(SOMETHING_WRONG, res.status, data, `${where}: ${error}`)
     }
     throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
   }
@@ -335,7 +345,7 @@ export interface Config {
   trackers: string[]
   hiddenTrackers: string[]
   scanTrackers: boolean
-  /** Extras turned on in Settings > Extras (each off until then). */
+  /** Extras turned on in Settings > Add-ons (each off until then). */
   extras?: Extras
   /** What each agent may see on the board (Settings > Agents). */
   agentAccess?: Record<AgentName, AgentAccess>
@@ -388,6 +398,8 @@ export interface ClaudeLink {
 
 export interface UpdateStatus {
   installed: boolean
+  /** installed (Windows) or from a release on a Mac or Linux: Install runs the update from here */
+  canUpdate?: boolean
   /** a Mac copy installed from a release: updated by running the install line again */
   macApp?: boolean
   /** a Linux copy installed from a release: updated with the install line, like a Mac's */
@@ -455,7 +467,7 @@ export interface OutputGroup {
   items: OutputItem[]
 }
 
-export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean; trackers: boolean }
+export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean; trackers: boolean; outputs: boolean }
 
 /** A table (the Table extra): a .csv in the notes folder's tables/; the first row is the header. */
 export interface TableData {
@@ -484,6 +496,28 @@ export interface StudyDeck {
   mtime: number
 }
 
+/** A draft card: an email or a message the person and Claude write together (one draft, changed in place). */
+export interface DraftData {
+  path: string
+  title: string
+  kind: 'email' | 'message'
+  to: string
+  subject: string
+  body: string
+  /** goes up with every change, whoever made it */
+  rev: number
+  /** who made the last change */
+  by: 'you' | 'claude'
+  at: string
+  /** the chat that made it: Check it goes back to it */
+  madeFor?: { label: string; chat: string }
+  /** the draft before Claude's last change, while the person hasn't kept or undone it (the card marks the change) */
+  before?: { to: string; subject: string; body: string }
+  /** Check it pressed (told: the chat has it) */
+  check?: { at: string; note?: string; told?: string }
+  mtime: number
+}
+
 /** One word's meanings (the Dictionary extra): by part of speech, each [definition, examples, same, opposite]. */
 export interface DictEntry {
   w: string
@@ -497,7 +531,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'section' | 'questions' | 'chart' | 'shape'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape'
 
 /** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
 export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'

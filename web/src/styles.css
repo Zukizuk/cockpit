@@ -3768,7 +3768,7 @@ table.data tbody tr:hover td {
   opacity: 0;
 }
 
-/* ---- Extras (Settings > Extras) ----------------------------------------------------------------------------- */
+/* ---- Extras (Settings > Add-ons) ----------------------------------------------------------------------------- */
 
 .extra-row {
   display: flex;
@@ -5820,4 +5820,151 @@ body.col-resizing .reader-divider::after {
     0 0 0 1px oklch(var(--contrast) / 0.16),
     0 8px 24px oklch(0 0 0 / 0.3);
   translate: -50% -50%;
+}
+
+/* ---- the draft card: an email or message written together ---- */
+.draft-body {
+  display: flex;
+  flex-direction: column;
+}
+.draft {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.draft-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  border-bottom: 1px solid oklch(var(--contrast) / 0.1);
+}
+.draft-field > span {
+  flex: none;
+  width: 56px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.draft-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  font-size: 14px;
+  background: transparent;
+  outline: none;
+}
+.draft-was {
+  margin: -2px 0 2px 66px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: oklch(0.62 0.17 30 / 0.7);
+}
+.draft-text {
+  flex: 1;
+  min-height: 120px;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  resize: none;
+  background: transparent;
+  outline: none;
+}
+.draft-marks {
+  cursor: text;
+}
+.draft-marks ins {
+  text-decoration: none;
+  background: oklch(0.85 0.12 150 / 0.45);
+  border-radius: 3px;
+}
+.draft-marks del {
+  margin-right: 3px;
+  color: var(--muted-foreground);
+  text-decoration-color: oklch(0.62 0.17 30 / 0.8);
+}
+.draft.is-locked .draft-text,
+.draft.is-locked .draft-input {
+  opacity: 0.6;
+}
+.draft-changed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: oklch(0.72 0.13 45 / 0.14);
+}
+.draft-changed > span {
+  flex: 1;
+}
+.draft-foot,
+.draft-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+}
+.draft-ask .draft-input {
+  padding: 6px 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+}
+.draft-say {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.draft-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+  transition-property: background-color, scale;
+  transition-duration: 150ms;
+}
+.draft-chip:hover {
+  background: oklch(var(--contrast) / 0.07);
+}
+.draft-chip:active {
+  scale: 0.96;
+}
+.draft-chip.is-icon {
+  padding: 5px 7px;
+}
+.draft-chip.is-primary {
+  background: #d97757;
+  color: #fff;
+  box-shadow: none;
+}
+.draft-chip.is-primary:hover {
+  background: #c4673f;
+}
+
+/* Settings > Tasks: the three steps to connect Todoist */
+.todoist-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  font-size: 13px;
+}
+.todoist-steps li::marker {
+  color: var(--muted-foreground);
 }

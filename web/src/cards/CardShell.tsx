@@ -41,16 +41,11 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
   }
   return [
     [
-      {
-        label: mark === 'shared' ? 'Stop sharing with agents' : 'Share with agents',
-        icon: Bot,
-        run: () => (mark === 'shared' ? setMark(null, 'Not shared with agents') : setMark('shared', 'Shared with agents: Claude can read it')),
-      },
-      {
-        label: mark === 'private' ? 'Not private any more' : 'Private from agents',
-        icon: ShieldOff,
-        run: () => (mark === 'private' ? setMark(null, 'Not private any more') : setMark('private', 'Private: agents never see it')),
-      },
+      // one switch (it was two, Share with agents and Private from agents): on, agents can read it; off, only while
+      // it's selected (a card made private before stays private until it's let)
+      mark === 'shared'
+        ? { label: 'Stop letting agents see this', icon: ShieldOff, run: () => setMark(null, "Agents don't see it now, unless you select it") }
+        : { label: 'Let agents see this', icon: Bot, run: () => setMark('shared', 'Agents can see it now') },
     ],
     // other spaces: out of view here, there when you go to that space
     [
@@ -59,14 +54,14 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
         .slice(0, 8)
         .map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
       {
-        label: 'Move to a new space',
+        label: 'Move to a new board',
         icon: Layers,
         run: () => {
           if (!nodeId) return
           const was = board.space
           const to = board.newSpace()
           board.moveToSpace(ids(), to)
-          board.toast('Moved to a new space', { label: 'Go back', run: () => board.switchSpace(was) })
+          board.toast('Moved to a new board', { label: 'Go back', run: () => board.switchSpace(was) })
         },
       },
     ],
@@ -236,7 +231,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
         { label: 'Focus on these cards', icon: Focus, run: () => board.toggleFocus(nodeId || undefined), hidden: focusing },
         // only two files, pages or notes open side by side
         { label: 'Compare side by side', icon: SquareSplitHorizontal, run: () => board.compareCards(pickedIds()), hidden: n !== 2 || !allComparable, keys: 'Space' },
-        { label: `Put these ${n} in a section`, icon: SquareDashed, run: () => board.addSection({ around: pickedIds() }), keys: 'Ctrl+Alt+G' },
+        { label: `Group these ${n}`, icon: SquareDashed, run: () => board.addSection({ around: pickedIds() }), keys: 'Ctrl+Alt+G' },
       ],
       [
         {

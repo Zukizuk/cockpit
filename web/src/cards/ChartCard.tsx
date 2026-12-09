@@ -73,7 +73,7 @@ export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast
   if (!tablesOn) {
     await post('/api/config', { extras: { tables: true } })
     await Promise.resolve(board.reloadPrefs())
-    board.toast('Tables turned on (Settings > Extras): the chart reads its numbers from one')
+    board.toast('Tables turned on (Settings > Add-ons): the chart reads its numbers from one')
   }
   const t = await post<TableData>('/api/tables/new', { title, rows: clean })
   const tableId = board.addCard('table', t.path, nearId ? { near: nearId } : undefined)

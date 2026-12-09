@@ -83,7 +83,7 @@ export function QuestionsList({ q: s }: { q: ReturnType<typeof useSpaceQuestions
         </div>
       ))}
       {s.open.map(row)}
-      {!s.open.length && !s.answeredNow.length && <p className="questions-none">Nothing waiting in this space.</p>}
+      {!s.open.length && !s.answeredNow.length && <p className="questions-none">Nothing waiting on this board.</p>}
       {s.answeredNow.map(row)}
       {s.answered.length > 0 && (
         <button type="button" className="questions-fold" aria-expanded={showAnswered} onClick={() => setShowAnswered(v => !v)}>

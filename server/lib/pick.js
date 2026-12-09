@@ -100,7 +100,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; Width = 1; Height = 1; StartPosition = 'CenterScreen' }
 $owner.Show()
 $owner.Activate()
-$d = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = 'The folder the agent works in'; ShowNewFolderButton = $false }
+$d = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = $env:COCKPIT_PICK_TITLE; ShowNewFolderButton = $true }
 if ($env:COCKPIT_PICK_AT -and (Test-Path -LiteralPath $env:COCKPIT_PICK_AT)) { $d.SelectedPath = $env:COCKPIT_PICK_AT }
 $picked = ''
 if ($d.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) { $picked = $d.SelectedPath }
@@ -108,8 +108,9 @@ $owner.Close()
 ConvertTo-Json -Compress -InputObject $picked
 `
 
-/** The system's folder dialog (the floating chat's folder): { path } ('' when cancelled), or { busy }. */
-export function pickFolder({ at = '', platform = process.platform, run = execFile, has = onPath } = {}) {
+/** The system's folder dialog (the floating chat's folder, the notes folder): { path } ('' when cancelled), or { busy }. */
+export function pickFolder({ at = '', title = 'The folder the agent works in', platform = process.platform, run = execFile, has = onPath } = {}) {
+  title = String(title).replace(/["\\\r\n]/g, ' ').slice(0, 80)
   const linuxDialog = platform === 'linux' ? (has('zenity') ? 'zenity' : has('kdialog') ? 'kdialog' : null) : null
   if (platform !== 'win32' && platform !== 'darwin' && !linuxDialog) return Promise.reject(new Error('Choosing a folder is not available here'))
   if (busy) return Promise.resolve({ path: '', busy: true })
@@ -122,15 +123,15 @@ export function pickFolder({ at = '', platform = process.platform, run = execFil
   }
   return new Promise((resolve, reject) => {
     if (linuxDialog) {
-      const args = linuxDialog === 'zenity' ? ['--file-selection', '--directory', '--title=The folder the agent works in', ...(at ? [`--filename=${at}/`] : [])] : ['--getexistingdirectory', at || process.env.HOME || '/', '--title', 'The folder the agent works in']
+      const args = linuxDialog === 'zenity' ? ['--file-selection', '--directory', `--title=${title}`, ...(at ? [`--filename=${at}/`] : [])] : ['--getexistingdirectory', at || process.env.HOME || '/', '--title', title]
       return run(linuxDialog, args, EXEC_OPTS, done(resolve, reject))
     }
     if (platform === 'darwin') {
-      const script = ['activate', 'return POSIX path of (choose folder with prompt "The folder the agent works in")'].join('\n')
+      const script = ['activate', `return POSIX path of (choose folder with prompt "${title}")`].join('\n')
       return run('/usr/bin/osascript', ['-e', script], EXEC_OPTS, (err, stdout, stderr) => done(resolve, reject)(err, stdout, stderr, s => s.replace(/\n$/, '').replace(/\/$/, '')))
     }
     const encoded = Buffer.from(FOLDER_SCRIPT, 'utf16le').toString('base64')
-    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { windowsHide: true, ...EXEC_OPTS, env: { ...process.env, COCKPIT_PICK_AT: at } }, (err, stdout) => {
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { windowsHide: true, ...EXEC_OPTS, env: { ...process.env, COCKPIT_PICK_AT: at, COCKPIT_PICK_TITLE: title } }, (err, stdout) => {
       busy = false
       if (err) return reject(new Error("Couldn't open the folder picker"))
       try {

@@ -621,7 +621,7 @@ export function AgentHud() {
             {(pastChats || []).some(p => spaceOfChat(p) !== board.space) && (
               <>
                 <ContextMenuSeparator />
-                <ContextMenuLabel className="text-xs font-normal text-muted-foreground">In other spaces</ContextMenuLabel>
+                <ContextMenuLabel className="text-xs font-normal text-muted-foreground">On other boards</ContextMenuLabel>
                 {(pastChats || []).filter(p => spaceOfChat(p) !== board.space && board.spaces.some(s => s.id === spaceOfChat(p))).slice(0, 8).map(p => (
                   <ContextMenuItem key={p.id} onSelect={() => (board.switchSpace(spaceOfChat(p)), openChat(p.id))}>
                     <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>

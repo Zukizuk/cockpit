@@ -35,6 +35,7 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   folder: { w: 420, h: 520 },
   table: { w: 520, h: 320 },
   study: { w: 460, h: 400 },
+  draft: { w: 500, h: 470 },
   section: { w: 640, h: 420 },
   questions: { w: 440, h: 460 },
   chart: { w: 470, h: 360 },
@@ -308,7 +309,7 @@ function savedTheme(): Theme {
 }
 
 export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false } }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -632,7 +633,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
@@ -1106,8 +1107,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const words =
         set.size === 1 && sections.length === 1
           ? along
-            ? 'Tucked away at the top, with its section'
-            : 'Section tucked away at the top, with what was in it'
+            ? 'Tucked away at the top, with its group'
+            : 'Group tucked away at the top, with what was in it'
           : set.size === 1
           ? 'Tucked away at the top'
           : `${set.size} tucked away at the top`
@@ -1767,7 +1768,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     remember()
     setDrawings(drawingsRef.current.filter(d => d.space !== spaceRef.current))
     persist()
-    toast(`Cleared ${here.length === 1 ? 'the drawing' : `${here.length} drawings`} in this space`, { label: 'Undo', run: undoThis() })
+    toast(`Cleared ${here.length === 1 ? 'the drawing' : `${here.length} drawings`} on this board`, { label: 'Undo', run: undoThis() })
   }, [remember, persist, setDrawings, toast])
 
   const addLink = useCallback(
@@ -2288,10 +2289,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const list = spacesRef.current
       if (blockedByFocus()) return spaceRef.current
       if (list.length >= 20) {
-        toast('20 spaces is the most')
+        toast('20 boards is the most')
         return spaceRef.current
       }
-      const label = (name || '').trim().slice(0, 40) || `Space ${list.length + 1}`
+      const label = (name || '').trim().slice(0, 40) || `Board ${list.length + 1}`
       const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
       let id = base
       for (let i = 2; list.some(x => x.id === id) || id === 'main'; i++) id = `${base}-${i}`
@@ -2332,7 +2333,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     async (id: string) => {
       const from = spacesRef.current.find(x => x.id === id)
       if (!from || blockedByFocus()) return undefined
-      if (spacesRef.current.length >= 20) return void toast('20 spaces is the most')
+      if (spacesRef.current.length >= 20) return void toast('20 boards is the most')
       const cards = rf.getNodes().filter(n => spaceOf(n) === id)
       const stamp = Date.now().toString(36)
       const ids = new Map<string, string>()
@@ -2364,7 +2365,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           ids.set(n.id, newId)
         }
       } catch (err: any) {
-        return void toast(err?.message || "Couldn't copy the space")
+        return void toast(err?.message || "Couldn't copy the board")
       }
       // a chart follows the copy of its table; one on a table that wasn't copied stays behind
       for (const n of cards.filter(n => n.type === 'chart')) {

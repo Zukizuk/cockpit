@@ -5,11 +5,29 @@ snippets to copy, and what your AI agents make. Paste a link or a file path anyw
 a card you can read, move, resize and put beside anything else.
 
 It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. Windows 10 and 11,
-and macOS 13 or later (Apple silicon or Intel).
+macOS 13 or later (Apple silicon or Intel), and Linux.
 
 ![Cockpit's board](docs/screenshot.png)
 
 ## Install
+
+Download Cockpit for your computer:
+
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/Cockpit-Setup.exe)
+[![Download for Mac (Apple silicon)](https://img.shields.io/badge/Download-Mac_(Apple_silicon)-111111?style=for-the-badge&logo=apple&logoColor=white)](../../releases/latest/download/Cockpit-mac-arm64.zip)
+[![Download for Mac (Intel)](https://img.shields.io/badge/Download-Mac_(Intel)-555555?style=for-the-badge&logo=apple&logoColor=white)](../../releases/latest/download/Cockpit-mac-x64.zip)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux_(x64)-E95420?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest/download/Cockpit-linux-x64.tar.gz)
+
+- **Windows:** run `Cockpit-Setup.exe`. It isn't signed yet, so Windows may say it protected your PC: click
+  **More info**, then **Run anyway**.
+- **Mac:** unzip it and double-click **Install.command**. The first time, macOS says it can't check it: open
+  **System Settings → Privacy & Security** and click **Open Anyway**.
+- **Linux:** unpack it and run `Cockpit/install.sh` (an arm64 computer: `Cockpit-linux-arm64.tar.gz` from the
+  [latest release](../../releases/latest)).
+
+Updates install themselves from **Settings → Updates** on all three. The other ways to install are below.
+
+### On Windows
 
 The quickest way: open PowerShell (Windows key, type PowerShell, Enter), paste this line and press Enter.
 
@@ -68,7 +86,7 @@ Or by hand:
 Either way puts Cockpit.app in `~/Applications`, starts its server at login, and (if you use Claude Code) offers to
 connect the two. Keep Cockpit.app where it is, since its login start points there (to put it somewhere else, run
 the installer again with `--dir <folder>`). Closing Cockpit's window keeps the board running for Claude;
-<kbd>⌘</kbd> <kbd>Q</kbd> quits it. To update, run the same line again (Settings can't install updates on a Mac yet). To remove Cockpit, run
+<kbd>⌘</kbd> <kbd>Q</kbd> quits it. To update, press **Install** in **Settings → Updates** (it runs the same line for you), or run the line again yourself. To remove Cockpit, run
 `~/Applications/Cockpit.app/Contents/Resources/uninstall.sh` in Terminal; your notes and board are kept.
 
 ### On Linux
@@ -91,7 +109,7 @@ service, or your desktop's autostart), adds **Send to Cockpit** to the right-cli
 and (if you use Claude Code) offers to connect the two. Cockpit opens in a window of its own when Edge, Chrome,
 Chromium or Brave is installed, otherwise in your default browser. Choose files uses your desktop's file dialog
 (zenity or kdialog), and pasting files copied in your file manager needs `wl-paste` (Wayland) or `xclip` (X11). To
-update, run the same line again. To remove Cockpit, run `~/.local/share/cockpit/uninstall.sh`; your notes and board
+update, press **Install** in **Settings → Updates**, or run the same line again. To remove Cockpit, run `~/.local/share/cockpit/uninstall.sh`; your notes and board
 are kept. There's no Ctrl+Alt+K on Linux yet: set a keyboard shortcut to `cockpit` in your desktop's settings.
 
 ## What it does

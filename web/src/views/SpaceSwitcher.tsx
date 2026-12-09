@@ -45,7 +45,7 @@ export function SpaceSwitcher() {
           ref={input}
           defaultValue={current.name}
           maxLength={40}
-          aria-label="Space name"
+          aria-label="Board name"
           className="space-name-input"
           onBlur={e => {
             const v = e.target.value || current.name
@@ -67,7 +67,7 @@ export function SpaceSwitcher() {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="space-switch glass" aria-label={`Space: ${current.name}. Change space`} onDoubleClick={startEdit}>
+        <button type="button" className="space-switch glass" aria-label={`Board: ${current.name}. Change board`} onDoubleClick={startEdit}>
           <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
           <span className="truncate">{current.name}</span>
           {current.cloud && <Cloud className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="kept on the VPS too" />}
@@ -90,7 +90,7 @@ export function SpaceSwitcher() {
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => board.newSpace()}>
           <Plus strokeWidth={1.75} />
-          New space
+          New board
         </DropdownMenuItem>
         {/* the Cloud space extra: one space whose cards are kept on the VPS too */}
         {board.prefs.extras.cloud && !board.spaces.some(s => s.cloud) && (
@@ -98,7 +98,7 @@ export function SpaceSwitcher() {
             onSelect={async () => {
               const st = await get<{ host: string }>('/api/cloud').catch(() => ({ host: '' }))
               if (!st.host) {
-                board.toast('Connect the cloud space first: Settings > Extras > Cloud space')
+                board.toast('Connect the cloud space first: Settings > Add-ons > Cloud space')
                 return board.setSettingsOpen(true)
               }
               board.newSpace('Cloud', { cloud: true })
@@ -117,32 +117,23 @@ export function SpaceSwitcher() {
         )}
         <DropdownMenuItem onSelect={() => setTimeout(startEdit, 50)}>
           <Pencil strokeWidth={1.75} />
-          Rename this space
+          Rename this board
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void board.duplicateSpace(current.id)}>
           <CopyPlus strokeWidth={1.75} />
-          Duplicate this space
+          Duplicate this board
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        {/* one switch (it was two: Share with agents, Private from agents) */}
         <DropdownMenuItem
           onSelect={() => {
             const on = current.agents === 'shared'
             board.setSpaceAgents(current.id, on ? null : 'shared')
-            board.toast(on ? `${current.name} isn't shared with agents` : `${current.name} is shared with agents: Claude can read its cards`)
+            board.toast(on ? `Agents don't see ${current.name} now, only cards you select or let them see` : `Agents can see the cards on ${current.name} now`)
           }}
         >
-          <Bot strokeWidth={1.75} />
-          {current.agents === 'shared' ? 'Stop sharing with agents' : 'Share with agents'}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            const on = current.agents === 'private'
-            board.setSpaceAgents(current.id, on ? null : 'private')
-            board.toast(on ? `${current.name} isn't private any more` : `${current.name} is private: agents never see its cards`)
-          }}
-        >
-          <ShieldOff strokeWidth={1.75} />
-          {current.agents === 'private' ? 'Not private any more' : 'Private from agents'}
+          {current.agents === 'shared' ? <ShieldOff strokeWidth={1.75} /> : <Bot strokeWidth={1.75} />}
+          {current.agents === 'shared' ? 'Stop letting agents see this' : 'Let agents see this'}
         </DropdownMenuItem>
         {current.id !== 'main' && (
           <DropdownMenuItem
@@ -151,7 +142,7 @@ export function SpaceSwitcher() {
             }
           >
             <Trash2 strokeWidth={1.75} />
-            Remove this space
+            Remove this board
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

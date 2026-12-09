@@ -26,6 +26,11 @@ export const onShareAsk = (fn: (why: string) => string | null) => {
 // what an agent may reach, and how a removal there is put to the person
 const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from the board', card: 'from the board', 'later-list': 'from Later', 'snippet-list': 'from Snippets', 'question-list': 'from Questions' }
 
+// What Board's look() made (the picture's file and what is in it), in step order: an action that takes a moment
+// answers "pending" to UI SDK, so its result is put on its step here, once the act is done
+let looks: unknown[] = []
+export const lookDone = (r: unknown) => void looks.push(r)
+
 /**
  * What an act answers: whether it worked and each step's result (a read() gives its contents there). UI SDK also adds
  * every component's value ("values") and what appeared with its state: the whole board again after each step, which
@@ -44,6 +49,7 @@ function trimAct(out: unknown, asked?: { action?: unknown }[]) {
       const { changes: _c, ...step } = st as { step?: number; result?: unknown; changes?: unknown; gone?: unknown }
       // going to another space takes the cards shown out of view: they aren't gone, so they aren't listed as gone
       if (step.gone && /^(switchSpace|newSpace|removeSpace)$/.test(String(asked?.[step.step ?? -1]?.action ?? ''))) delete step.gone
+      if (String(asked?.[step.step ?? -1]?.action ?? '') === 'look' && looks.length) return { ...step, result: looks.shift() }
       return step.result === 'pending' ? { ...step, result: 'done' } : step
     })
   return { ...rest, ...(fresh.length ? { appeared: fresh } : {}) }
@@ -59,7 +65,7 @@ function needsAllow(component: string, action: string, args: unknown[] | undefin
   if (!where) return null
   const arg = String(args?.[0] ?? '')
   // a card in a space the user isn't looking at says so: they'd take it for one in front of them
-  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${component === 'card' && elsewhere ? `from the space "${elsewhere}" (not the one you're looking at)` : where}`
+  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${component === 'card' && elsewhere ? `from the board "${elsewhere}" (not the one you're looking at)` : where}`
   if (component === 'board' && action === 'removeSection')
     return `remove the section "${arg}"${args?.[1] === true || String(args?.[1]) === 'true' ? ' and everything in it' : ' (its cards stay)'}`
   if (component === 'board' && action === 'eraseDrawing') return `erase the drawing ${arg}`
@@ -369,6 +375,7 @@ export function startAgentBridge(asker: Ask) {
           const stop = new AbortController()
           stops.set(c.id, stop)
           try {
+            looks = []
             output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
           } finally {
             stops.delete(c.id)

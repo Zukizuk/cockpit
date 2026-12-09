@@ -254,7 +254,7 @@ export function Navigator() {
       // section to section, like slides; Home: everything
       if (key === 'PageDown' || key === 'PageUp') {
         const sections = readingOrder(shown().filter(n => isSection(n) && !n.data.folded).map(boxOfNode))
-        if (!sections.length) return board.toast('No sections on this space')
+        if (!sections.length) return board.toast('No groups on this board')
         done()
         const sel = picked.find(isSection)
         let i = sel ? sections.findIndex(s => s.id === sel.id) : sectionAt.current
@@ -348,7 +348,7 @@ export function Navigator() {
     () =>
       function MapNode({ id, x, y, width, height, color, strokeColor, strokeWidth, borderRadius, className, shapeRendering, style, onClick }: MiniMapNodeProps) {
         const n = rf.getNode(id) as CardNode | undefined
-        const title = n && isSection(n) ? String(n.data.title || 'Section') : ''
+        const title = n && isSection(n) ? String(n.data.title || 'Group') : ''
         // (above the section, as its title stands on the board: a section is small on the map, its name isn't cut to it)
         const words = title.length > 16 ? `${title.slice(0, 15)}…` : title
         return (
@@ -369,14 +369,14 @@ export function Navigator() {
     <>
       {map && (
         <div className="board-map-bar nokey">
-          <span title="Drag to move around; click a card or section to go to it; G finds one by name">Click to go · G finds</span>
+          <span title="Drag to move around; click a card or group to go to it; G finds one by name">Click to go · G finds</span>
           <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
             <X size={14} strokeWidth={2} />
           </button>
         </div>
       )}
       {/* (offsetScale: room round the edge, so a section at the very top keeps its name on the map) */}
-      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this space" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this board" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>
   )
@@ -390,7 +390,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
   const all = useMemo(() => {
     const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
     const name = (n: CardNode) => {
-      if (isSection(n)) return n.data.title || 'Section'
+      if (isSection(n)) return n.data.title || 'Group'
       // the name agents know it by (its title, a note's first line, a shape's words), else what its header says
       const agentName = document.querySelector(`[data-card="${CSS.escape(n.id)}"] > [aria-label]`)?.getAttribute('aria-label')
       const head = document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .card-head .truncate, .react-flow__node[data-id="${CSS.escape(n.id)}"] .note-title`)?.textContent
@@ -407,7 +407,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
         <input
           autoFocus
           className="goto-input"
-          placeholder="Go to a card or section on this space…"
+          placeholder="Go to a card or group on this board…"
           aria-label="Go to"
           value={q}
           onChange={e => {
@@ -426,7 +426,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
             }
           }}
         />
-        <div className="goto-list" role="listbox" aria-label="Cards and sections">
+        <div className="goto-list" role="listbox" aria-label="Cards and groups">
           {list.length === 0 && <p className="goto-none">Nothing on this space by that name</p>}
           {list.map((c, i) => (
             <button key={c.id} type="button" role="option" aria-selected={i === at} className={cn('goto-item', i === at && 'is-at')} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>

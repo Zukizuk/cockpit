@@ -27,6 +27,7 @@ export function tuckedTitle(board: ReturnType<typeof useBoard>, type: string, re
   if (type === 'folder') return ref.split(/[\\/]/).filter(Boolean).pop() || 'Folder'
   if (type === 'table') return ref.split('/').pop()?.replace(/\.csv$/i, '') || 'Table'
   if (type === 'study') return ref.split('/').pop()?.replace(/\.json$/i, '') || 'Flashcards'
+  if (type === 'draft') return ref.split('/').pop()?.replace(/\.json$/i, '') || 'Draft'
   return { tasks: 'Today', later: 'Later', snippets: 'Snippets', outputs: 'Outputs', tracker: `Tracker: ${ref}`, command: 'Command' }[type] || 'Card'
 }
 
@@ -36,7 +37,7 @@ const tuckedIn = memoNodes<string, string>((nodes, space) =>
     nodes
       .filter(n => n.data.tucked && !n.data.shelf && spaceOf(n) === space)
       // a section by its title (what's in it went with it)
-      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Section' : n.data.ref, n.data.color || '']),
+      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Group' : n.data.ref, n.data.color || '']),
   ),
 )
 
@@ -53,13 +54,14 @@ export function TuckedTray() {
   // A tab dragged down onto the board comes out where it's let go; a click (no drag) brings it back as before
   const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number } | null>(null)
   const dragged = useRef(false)
-  const startDrag = (e: React.PointerEvent, id: string, title: string) => {
+  const startDrag = (e: React.PointerEvent, id: string, title: string, onStart?: () => void) => {
     if (e.button !== 0) return
     const x0 = e.clientX
     const y0 = e.clientY
     dragged.current = false
     const move = (m: PointerEvent) => {
       if (!dragged.current && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return
+      if (!dragged.current) onStart?.()
       dragged.current = true
       setDrag({ id, title, x: m.clientX, y: m.clientY })
     }
@@ -127,7 +129,7 @@ export function TuckedTray() {
             }}
             tabIndex={i >= fit ? -1 : undefined}
             aria-hidden={i >= fit || undefined}
-            title={type === 'section' ? `The section "${title}", with what's in it: click to bring it back, or drag it onto the board` : `${title}: click to bring it back, or drag it onto the board`}
+            title={type === 'section' ? `The group "${title}", with what's in it: click to bring it back, or drag it onto the board` : `${title}: click to bring it back, or drag it onto the board`}
           >
             {type === 'section' && <SquareDashed className="size-3 shrink-0" strokeWidth={2} />}
             <span className="truncate">{title}</span>
@@ -170,12 +172,16 @@ export function TuckedTray() {
                     <button
                       key={t.id}
                       type="button"
-                      className="tuck-row"
+                      className={cn('tuck-row', drag?.id === t.id && 'is-dragging')}
+                      // a row dragged out of the list comes out on the board where it's let go, as a tab does;
+                      // the list closes as the drag starts so the board under it can take the drop
+                      onPointerDown={e => startDrag(e, t.id, t.title, () => setOpen(false))}
                       onClick={() => {
+                        if (dragged.current) return void (dragged.current = false)
                         board.untuck(t.id)
                         if (tucked.length - fit <= 1) setOpen(false)
                       }}
-                      title="Bring it back"
+                      title="Click to bring it back, or drag it onto the board"
                     >
                       {t.type === 'section' ? (
                         <SquareDashed className="size-3.5 shrink-0" strokeWidth={1.75} />

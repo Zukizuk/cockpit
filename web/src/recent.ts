@@ -7,7 +7,7 @@ export type Recent = { type: CardType; ref: string; at: number; closed?: boolean
 const KEY = 'cockpit.recent'
 const KEEP = 40
 // cards a type and a ref bring back (a section, shape or chart is made of more than its ref; a command card is one-off)
-const BACK: ReadonlySet<string> = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'later', 'snippets', 'folder', 'table', 'study', 'questions'])
+const BACK: ReadonlySet<string> = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'questions'])
 
 export function readRecent(): Recent[] {
   try {

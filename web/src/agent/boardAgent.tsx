@@ -14,17 +14,18 @@ import { foundIn, walkTo } from '../marks'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
-import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box } from '../drawGeo'
+import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
 import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
-import { get, post, put, recentFailures, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck } from '../api'
+import { get, post, put, recentFailures, type ApiError, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck, type DraftData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { newStudy, studySummary } from '../cards/StudyCard'
+import { draftHold, draftNow, newDraft, type DraftFields } from '../cards/DraftCard'
 import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/ChartCard'
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, onShareAsk } from './bridge'
+import { currentCaller, lookDone, onShareAsk } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -34,6 +35,7 @@ import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
 import { touchCard } from './presence'
 import { layoutDiagram } from '../diagramLayout'
+import { boardPicture } from '../lib/boardPicture'
 import { cellsText, findSpots, ringAround, shownRect, spotsInside, unionRect } from '../spots'
 
 const words = (s: unknown) => String(s ?? '').trim()
@@ -136,14 +138,18 @@ type BoardOptions = {
   onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
   /** a study deck: flashcards and quiz questions (the cards are checked by the server) */
   onAddStudy?: (title: string, cards: unknown[], space?: string) => Promise<void>
+  /** an email or message draft on the board, the user and Claude writing it together (by: the chat making it) */
+  onAddDraft?: (draft: DraftGiven, space?: string, by?: { chat: string; label: string } | null) => Promise<void>
   onTidy?: (section?: string) => void
   onBringTogether?: () => void | Promise<void>
   /** shares the space shown with Claude, once the user has pressed Share (the bridge asks first); what came of it */
   onAskToShare?: () => string
   /** how Cockpit is doing here, in words: for working out what's wrong when the user is stuck */
   onCheckUp?: () => string
+  /** a picture of the board as the user sees it, or of the cards and groups named; what it holds goes back through lookDone */
+  onLook?: (what: string[]) => Promise<void>
   onLineUp?: (cards: string[]) => void
-  /** an extra (Settings > Extras) turned on: what was done, in words */
+  /** an extra (Settings > Add-ons) turned on: what was done, in words */
   onTurnOn?: (extra: string) => Promise<string>
   onShelveSection?: (section: string, days?: number) => void
   onFocusOn?: (cards: string[]) => void
@@ -176,9 +182,30 @@ function cardsOf(cards: unknown): unknown[] {
   return cards
 }
 
+/** A draft as given: { to?, subject?, body, kind? } (kind 'email' or 'message'), or its body as text. */
+type DraftGiven = Partial<DraftFields> & { kind?: 'email' | 'message' }
+function draftOf(given: unknown, need: 'body' | 'any'): DraftGiven {
+  // (some clients send an object as JSON text)
+  let d = given
+  if (typeof d === 'string' && /^\s*\{[^]*\}\s*$/.test(d)) {
+    try {
+      d = JSON.parse(d)
+    } catch {}
+  }
+  const o = typeof d === 'string' ? { body: d } : d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null
+  if (!o) throw new Error('Give the draft as { to, subject, body } (kind: "message" for a Slack or Teams message), or its body as text.')
+  const out: DraftGiven = {}
+  for (const k of ['to', 'subject', 'body'] as const) if (o[k] !== undefined && o[k] !== null) out[k] = Array.isArray(o[k]) ? (o[k] as unknown[]).join(', ') : String(o[k])
+  const kind = words(o.kind).toLowerCase()
+  if (kind) out.kind = /^(message|slack|teams|chat|dm)/.test(kind) ? 'message' : 'email'
+  if (need === 'body' && !out.body?.trim()) throw new Error('Give the draft its body: { to, subject, body }.')
+  if (need === 'any' && out.to === undefined && out.subject === undefined && out.body === undefined) throw new Error('Give what changes: { to?, subject?, body? } (the whole new body, not just the change).')
+  return out
+}
+
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -188,6 +215,8 @@ const boardPrimitive = definePrimitive({
     const call = <K extends keyof BoardOptions>(key: K) => {
       const fn = context.options()[key]
       if (typeof fn !== 'function') throw new Error('The board cannot do that here.')
+      // (an error a step that took a moment left behind belongs to that step: it would fail the next one too)
+      if (!context.store.get().pending && context.store.get().error != null) context.store.set({ error: null })
       return fn as NonNullable<BoardOptions[K]>
     }
     const space = (which: string) => pick(v().spaces, which, s => s.name, s => s.name, 'space').name
@@ -197,7 +226,7 @@ const boardPrimitive = definePrimitive({
       context.store.set({ pending: true, error: null })
       p.then(
         () => context.store.set({ pending: false }),
-        (e: unknown) => context.store.set({ pending: false, error: e instanceof Error ? e.message : String(e) }),
+        (e: unknown) => context.store.set({ pending: false, error: e instanceof Error ? ((e as ApiError).details ? `${e.message} (${(e as ApiError).details})` : e.message) : String(e) }),
       )
       return p
     }
@@ -231,6 +260,9 @@ const boardPrimitive = definePrimitive({
       // how Cockpit is doing (version, extras, cards out of sight and why, recent errors, update): read it first when
       // the user is stuck, then fix what it shows with the actions here
       checkUp: () => call('onCheckUp')(),
+      // a picture of the board as the user sees it (nothing named), or of the cards and groups named, with only what
+      // this agent may see in it; the picture comes with the answer
+      look: (...what: unknown[]) => track(call('onLook')(what.flat().map(words).filter(Boolean))),
       // the user wants something done in a space Claude can't see (nothing shared): ask, with a Share button
       // (the bridge has asked already, with why: this runs only once they've pressed Share)
       askToShare: (_why?: unknown) => call('onAskToShare')(),
@@ -312,10 +344,17 @@ const boardPrimitive = definePrimitive({
       },
       // flashcards and quiz questions on a study card: [{ q, a, choices?, hint? }] (choices: 2 to 6, the answer among them)
       addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
+      // an email or a message for someone, as a draft card the user and Claude both edit: { to, subject, body, kind? }
+      addDraft: (draft: unknown, s?: string) => {
+        const d = draftOf(draft, 'body')
+        // (the chat making it: Check it on the card goes back to that chat)
+        const by = currentCaller()
+        return track(call('onAddDraft')(d, into(s), by))
+      },
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -368,6 +407,10 @@ export type CardValue = {
   walkThrough?: string
   /** a document: how many passages you marked in it (markText) */
   marked?: number
+  /** a draft: the user pressed Check it (what they want looked at, if they said) */
+  checkAsked?: string
+  /** a draft: your last change is still marked on it (the user hasn't kept or undone it) */
+  yourChangeMarked?: boolean
 }
 /** What read() gives: a card's contents, asked for one card at a time. */
 export type CardContent = {
@@ -393,6 +436,10 @@ export type CardContent = {
   columns?: unknown[]
   /** a table: the cells the user has selected (what's written in them, and what they show) */
   selected?: { cells: string; rows: string[][]; values?: string[][] }
+  /** a draft: who it's to, its subject (an email) and its body, as the user sees them now, their typing included */
+  to?: string
+  subject?: string
+  body?: string
   comments?: { by: string; text: string }[]
 }
 type CardOptions = {
@@ -414,6 +461,8 @@ type CardOptions = {
   onTable?: (change: TableChange) => Promise<void>
   /** a study card: cards added, or the results cleared */
   onStudy?: (change: { add?: unknown[]; reset?: boolean }) => Promise<void>
+  /** a draft: changed in place (only the fields given) */
+  onDraft?: (change: DraftGiven) => Promise<void>
   onPlaceNextTo?: (other: string, side: Side) => void
   onWrite?: (change: { text: string; append: boolean }) => Promise<void>
   onRead?: () => CardContent
@@ -449,7 +498,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -465,7 +514,7 @@ const cardPrimitive = definePrimitive({
       context.store.set({ pending: true, error: null })
       p.then(
         () => context.store.set({ pending: false }),
-        (e: unknown) => context.store.set({ pending: false, error: e instanceof Error ? e.message : String(e) }),
+        (e: unknown) => context.store.set({ pending: false, error: e instanceof Error ? ((e as ApiError).details ? `${e.message} (${(e as ApiError).details})` : e.message) : String(e) }),
       )
       return p
     }
@@ -520,6 +569,8 @@ const cardPrimitive = definePrimitive({
       // a study card: more cards at the end, or the results wiped (read() shows the results: what was got right and missed)
       addCards: (cards: unknown) => track(call('onStudy')({ add: cardsOf(cards) })),
       resetResults: () => track(call('onStudy')({ reset: true })),
+      // a draft: changed in place, on what you last read (read() first: the user may have changed it)
+      setDraft: (change: unknown) => track(call('onDraft')(draftOf(change, 'any'))),
       // a note: add to its end, or write all of it anew (that waits for the user's Allow)
       append: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: true })),
       setText: (text: string) => track(call('onWrite')({ text: String(text ?? ''), append: false })),
@@ -550,6 +601,7 @@ const cardPrimitive = definePrimitive({
     const only: [boolean, (keyof typeof api)[]][] = [
       [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
       [!!o.onStudy, ['addCards', 'resetResults']],
+      [!!o.onDraft, ['setDraft']],
       [!!o.onWrite, ['append', 'setText']],
       [!!o.onColor || !!o.onFill, ['setColor']],
       [!!o.onRename, ['rename']],
@@ -558,10 +610,19 @@ const cardPrimitive = definePrimitive({
       [!!o.onMarkText, ['markText', 'clearMarks']],
     ]
     for (const [has, names] of only) if (!has) for (const n of names) delete (api as Partial<typeof api>)[n]
+    // a change that failed leaves its error on the card for act to report; the next action starts clean (a read after a
+    // refused setDraft was reported as that refusal again)
+    for (const k of Object.keys(api) as (keyof typeof api)[]) {
+      const fn = api[k] as (...a: unknown[]) => unknown
+      ;(api as Record<string, unknown>)[k] = (...a: unknown[]) => {
+        if (context.store.get().error) context.store.set({ error: null })
+        return fn(...a)
+      }
+    }
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -676,7 +737,9 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 // ---- on the page -------------------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', questions: 'questions', chart: 'chart' }
+/** What Claude last read of each draft (by its file): a change is made on that, never on something it hasn't seen. */
+const draftReads = new Map<string, DraftFields>()
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart' }
 /** The title of the section a card is in ("Section" for one with no title), or '' for none. */
 const sectionTitle = (n: CardNode, all: CardNode[]) => {
   // held by a folded or tucked section: that one
@@ -759,23 +822,30 @@ export function BoardAgent() {
     [studyRefs.join('|')],
     { refreshOn: ['study'] },
   )
+  // the drafts on the board, read so an agent sees who they're to and what they say
+  const draftRefs = useMemo(() => [...new Set((JSON.parse(cardsKey) as Row[]).filter(r => r[1] === 'draft').map(r => r[2]))].sort(), [cardsKey])
+  const draftList = useData(
+    () => Promise.all(draftRefs.map(p => get<DraftData>(`/api/drafts?p=${encodeURIComponent(p)}`).catch(() => null))),
+    [draftRefs.join('|')],
+    { refreshOn: ['drafts'] },
+  )
   const notes = board.notes
   const sep = notes?.root.includes('\\') ? '\\' : '/'
   const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
   const spaceId = (name: string) => board.spaces.find(s => s.name === name)?.id ?? 'main'
   const said = (t: string) => board.toast(t)
-  // An extra (Settings > Extras) the user wants, or that what they asked for needs: Claude turns it on (it says so),
+  // An extra (Settings > Add-ons) the user wants, or that what they asked for needs: Claude turns it on (it says so),
   // rather than sending them off to Settings. Not the cloud space: that needs their VPS connected.
   const turnOn = async (extra: string) => {
     const name = ({ tables: 'Tables', journal: 'Journal', dictionary: 'Dictionary' } as Record<string, string>)[extra]
     if (!name)
-      throw new Error(extra === 'cloud' ? "The cloud space needs the user to connect their VPS (Settings > Extras > Cloud space): it can't be turned on from here." : `No extra "${extra}": it's tables, journal or dictionary.`)
+      throw new Error(extra === 'cloud' ? "The cloud space needs the user to connect their VPS (Settings > Add-ons > Cloud space): it can't be turned on from here." : `No extra "${extra}": it's tables, journal or dictionary.`)
     // (as saved, not as this page last heard: Settings may be open in another window)
     const saved = await get<{ extras?: Record<string, boolean> }>('/api/config').catch(() => null)
     if (saved ? saved.extras?.[extra] : board.prefs.extras[extra as 'tables']) return `${name} is on already.`
     await post('/api/config', { extras: { [extra]: true } })
     await Promise.resolve(board.reloadPrefs())
-    said(`Claude turned on ${name} (Settings > Extras)`)
+    said(`Claude turned on ${name} (Settings > Add-ons)`)
     return `Turned on ${name}.`
   }
 
@@ -848,6 +918,9 @@ export function BoardAgent() {
         const d = decks.data?.find(x => x?.path === ref)
         title = d?.title || ref.split('/').pop()?.replace(/\.json$/i, '') || 'Flashcards'
         if (notes) file = notes.root + sep + ref.split('/').join(sep)
+      } else if (type === 'draft') {
+        const d = draftList.data?.find(x => x?.path === ref)
+        title = d?.title || ref.split('/').pop()?.replace(/\.json$/i, '') || 'Draft'
       } else if (type === 'chart') {
         const p = parseChartRef(ref)
         const t = tables.data?.find(x => x?.path === p.path)
@@ -912,6 +985,17 @@ export function BoardAgent() {
           content.results = d.cards.filter(c => d.results[c.id]).map(c => ({ q: c.q, ...d.results[c.id] }))
         }
       }
+      if (type === 'draft') {
+        const d = draftList.data?.find(x => x?.path === ref)
+        if (d) {
+          value.kind = d.kind === 'message' ? 'message draft' : 'email draft'
+          if (d.check && !d.check.told) value.checkAsked = d.check.note || 'look at it again'
+          if (d.before && d.by === 'claude') value.yourChangeMarked = true
+          content.to = d.to
+          if (d.kind === 'email') content.subject = d.subject
+          content.body = d.body
+        }
+      }
       if (type === 'table') {
         const t = tables.data?.find(x => x?.path === ref)
         if (t) {
@@ -947,7 +1031,7 @@ export function BoardAgent() {
       seen.set(c.title, k)
       return { ...c, title: `${c.title} (${k})`, content: { ...c.content, title: `${c.title} (${k})` } }
     })
-  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, decks.data, live])
+  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, decks.data, draftList.data, live])
 
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
@@ -974,7 +1058,7 @@ export function BoardAgent() {
       onShareAsk(why => {
         const f = shareFacts.current
         if (f.shared) return null
-        return `Claude asks to see the space "${f.name}"${why ? ` to ${why.replace(/[.!]+$/, '')}` : ''}. Share it with Claude? Cards you made private stay private.`
+        return `Claude asks to see the board "${f.name}"${why ? ` to ${why.replace(/[.!]+$/, '')}` : ''}. Share it with Claude? Cards you made private stay private.`
       }),
     [],
   )
@@ -1089,6 +1173,14 @@ export function BoardAgent() {
     if (!visibleIds.has(c.id)) throw new Error("That card isn't shared with you.")
     const { peek, ...rest } = c.content
     if (c.type === 'shape') return { ...rest, text: c.content.peek ?? '' }
+    if (c.type === 'draft') {
+      // as the user sees it now, typing included; what was read is what a change is made on (setDraft)
+      const now = draftNow(c.ref)
+      const d = now ?? (rest.body !== undefined ? { to: rest.to ?? '', subject: rest.subject ?? '', body: rest.body, kind: rest.kind === 'message draft' ? 'message' : 'email' } : null)
+      if (!d) throw new Error('The draft is still loading: read it again in a moment.')
+      draftReads.set(c.ref, { to: d.to, subject: d.subject, body: d.body })
+      return { ...rest, to: d.to, ...(d.kind === 'email' ? { subject: d.subject } : {}), body: d.body }
+    }
     if (c.type === 'note') {
       const text = textOf(c.ref)
       if (text === undefined) throw new Error('The note is still loading: read it again in a moment.')
@@ -1184,12 +1276,17 @@ export function BoardAgent() {
     if (!drawingRefs.current.has(id)) drawingRefs.current.set(id, `d${drawingRefs.current.size + 1}`)
     return drawingRefs.current.get(id)!
   }
+  // the drawings in the space shown an agent may see: a space it may name (shared, or one where it sees cards) shows all
+  // its drawings; any other space, only the ones the user has picked and the ones an agent drew; a private space, none
+  const seenDrawings = () => {
+    if (access === 'off' || markOf(board.space) === 'private') return []
+    const open = openSpaces.some(s => s.id === board.space)
+    return board.drawings.filter(d => d.space === board.space && (open || d.madeBy === 'Claude' || board.pickedDrawings.includes(d.id)))
+  }
   const drawingList = useMemo(() => {
     // a space it may name (shared, or one where it sees cards) shows all its drawings; any other space, only the ones
     // the user has picked and the ones an agent drew; a private space, none
-    if (access === 'off' || markOf(board.space) === 'private') return []
-    const open = openSpaces.some(s => s.id === board.space)
-    const here = board.drawings.filter(d => d.space === board.space && (open || d.madeBy === 'Claude' || board.pickedDrawings.includes(d.id)))
+    const here = seenDrawings()
     if (!here.length) return []
     type B = Box & { section: boolean }
     const boxes: B[] = (JSON.parse(boxesKey) as [string, number, number, number, number, number][]).map(([id, x, y, w, h, sec]) => ({ id, x, y, w, h, section: !!sec }))
@@ -1256,6 +1353,86 @@ export function BoardAgent() {
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
+
+  // Board's look(): a picture of the space shown as the user sees it, or of the cards and groups named, drawn from the
+  // page itself. Only what this agent may see is in it: a card not shared, and its arrows, are left out (plain board
+  // where it lies), as are drawings it couldn't list. Saved in Cockpit's looks folder; the board tools attach it.
+  const look = async (what: string[]) => {
+    const here = (rf.getNodes() as CardNode[]).filter(n => !n.hidden && spaceOf(n) === board.space)
+    const may = new Set([...visible.filter(c => c.spaceId === board.space).map(c => c.id), ...sectionList.filter(x => x.spaceId === board.space && !x.state).map(x => x.id)])
+    const sizeOf = (n: CardNode) => ({ w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 })
+    const meets = (n: CardNode, b: Rect) => {
+      const { w, h } = sizeOf(n)
+      return n.position.x < b.x + b.w && n.position.x + w > b.x && n.position.y < b.y + b.h && n.position.y + h > b.y
+    }
+    let box: Rect
+    let ids: Set<string>
+    if (what.length) {
+      const picked: CardNode[] = []
+      for (const w of what) {
+        const s = sectionList.find(x => x.name.toLowerCase() === w.toLowerCase())
+        if (s) {
+          if (s.spaceId !== board.space) throw new Error(`The group "${s.name}" is on another board: switchSpace there first.`)
+          if (s.state) throw new Error(`The group "${s.name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first (foldSection or tuckSection with false).`)
+          const sec = rf.getNode(s.id) as CardNode | undefined
+          if (sec) picked.push(sec, ...board.sectionCards(s.id).filter(n => !n.hidden && may.has(n.id)))
+          continue
+        }
+        const c = pick(visible, w, c => c.id, c => c.title, 'card')
+        if (c.spaceId !== board.space) throw new Error(`"${c.title}" is on another board: switchSpace there first.`)
+        const n = rf.getNode(c.id) as CardNode | undefined
+        if (!n || n.hidden) throw new Error(`"${c.title}" isn't on the board just now (tucked away, on the shelf or put aside): bring it back first.`)
+        picked.push(n)
+      }
+      ids = new Set(picked.map(n => n.id))
+      const x0 = Math.min(...picked.map(n => n.position.x))
+      // (a group's title sits above its box)
+      const y0 = Math.min(...picked.map(n => n.position.y)) - (picked.some(isSection) ? 30 : 0)
+      const x1 = Math.max(...picked.map(n => n.position.x + sizeOf(n).w))
+      const y1 = Math.max(...picked.map(n => n.position.y + sizeOf(n).h))
+      box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    } else {
+      // the view may still be gliding to what was just made (the board shows Claude's work): wait for it to settle,
+      // up to 2 s, so the picture is what the user ends up seeing
+      let was = ''
+      for (let still = 0, t = 0; still < 3 && t < 2000; t += 60) {
+        await new Promise(r => setTimeout(r, 60))
+        const now = JSON.stringify(rf.getViewport())
+        still = now === was ? still + 1 : 0
+        was = now
+      }
+      const pane = document.querySelector('.react-flow')?.getBoundingClientRect()
+      if (!pane?.width) throw new Error('The board is not showing.')
+      const { x, y, zoom } = rf.getViewport()
+      box = { x: -x / zoom, y: -y / zoom, w: pane.width / zoom, h: pane.height / zoom }
+      ids = new Set(here.filter(n => may.has(n.id) && meets(n, box)).map(n => n.id))
+    }
+    const inBox = (b: Rect) => b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y
+    const drawings = new Set(seenDrawings().filter(d => inBox(boundsOf(d))).map(d => d.id))
+    if (!ids.size && !drawings.size) throw new Error('Nothing you may see is in view: the user is looking at cards not shared with you, or at empty board. Name the cards or groups to look at.')
+    const arrows = new Set(rf.getEdges().filter(e => ids.has(e.source) && ids.has(e.target)).map(e => e.id))
+    const leftOut = here.filter(n => !ids.has(n.id) && !isSection(n) && !n.id.startsWith('welcome-') && meets(n, box)).length
+    for (let f = 0; f < 2; f++) await frame()
+    const blob = await boardPicture(ids, arrows, box, { drawings, maxSide: 1600, pad: what.length ? 24 : 0 })
+    const data = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''))
+      r.onerror = () => reject(new Error("Couldn't read the picture"))
+      r.readAsDataURL(blob)
+    })
+    const { path: file } = await post<{ path: string }>('/api/looks', { data })
+    const titles = visible.filter(c => ids.has(c.id)).map(c => c.title)
+    const one = leftOut === 1
+    lookDone({
+      file,
+      of: what.length ? what.join(', ') : 'what the user sees on the board just now',
+      cards: titles.slice(0, 40),
+      ...(titles.length > 40 ? { more: titles.length - 40 } : {}),
+      ...(leftOut ? { notShared: `${leftOut} card${one ? '' : 's'} there ${one ? 'is' : 'are'} not shared with you: left out (plain board)` } : {}),
+      note: 'The picture comes with this answer. Text too small to read: look again at fewer cards, or a group.',
+    })
+    said('Claude took a look at the board')
+  }
   const boardValue: BoardValue = useMemo(
     () => ({
       space: openSpaces.some(s => s.id === board.space) ? spaceName(board.space) : '(not shared with you)',
@@ -1355,7 +1532,7 @@ export function BoardAgent() {
       if (again) throw new Error(`The section "${name}" didn't come back: tuckSection("${name}", false) or foldSection("${name}", false), then try again.`)
       if (s.data.tucked || s.data.inside) board.untuck(s.id)
       else board.foldSection(s.id, false)
-      said(`Claude brought the section "${name}" back`)
+      said(`Claude brought the group "${name}" back`)
       return new Promise((resolve, reject) =>
         setTimeout(() => {
           try {
@@ -1388,7 +1565,7 @@ export function BoardAgent() {
     board.persist()
     // the view follows it, so the card doesn't vanish from where the person is looking (on the space they're on)
     if (there === board.space) setTimeout(() => rf.fitView({ nodes: [{ id: s.id }], duration: 320, padding: 0.15, maxZoom: 1 }), 60)
-    said(`Claude put ${c.title} in the section "${name}"`)
+    said(`Claude put ${c.title} in the group "${name}"`)
   }
   // A change waiting for the person's Allow (agent/bridge.ts): the card it's on is framed while they decide; for a
   // list (Later, Snippets, Today, Questions), its card.
@@ -1442,6 +1619,25 @@ export function BoardAgent() {
     board.remember()
     rf.setNodes(ns => ns.map(n => (n.id === id ? foldNode(n, f) : n)))
     board.persist()
+  }
+  // a change Claude makes to a draft, in place, on what it last read: what the user typed is saved first and their typing
+  // held while it writes; changed since it read, nothing is written and Claude is told what is there now
+  const changeDraft = async (ref: string, ch: DraftGiven) => {
+    const read = draftReads.get(ref)
+    if (!read) throw new Error('Read the draft first (read()): the user may have changed it.')
+    await draftHold(ref, true)
+    try {
+      const d = await post<DraftData>('/api/drafts/claude', { path: ref, change: ch, read })
+      draftReads.set(ref, { to: d.to, subject: d.subject, body: d.body })
+      said(`Claude changed the draft "${d.title}"`)
+    } catch (e) {
+      // (what's there now is what the next change is made on: the error gave it to Claude)
+      const d = await get<DraftData>(`/api/drafts?p=${encodeURIComponent(ref)}`).catch(() => null)
+      if (d) draftReads.set(ref, { to: d.to, subject: d.subject, body: d.body })
+      throw e
+    } finally {
+      void draftHold(ref, false)
+    }
   }
   // a change Claude makes to a study card: cards added, or the results cleared (the card reads it again)
   const changeStudy = async (ref: string, title: string, ch: { add?: unknown[]; reset?: boolean }) => {
@@ -2107,7 +2303,7 @@ export function BoardAgent() {
           const id = board.newSpace(name)
           // a space an agent makes is one it can see (a new space is private to agents otherwise)
           board.setSpaceAgents(id, 'shared')
-          said(`Claude made the space "${name}"`)
+          said(`Claude made the board "${name}"`)
         }}
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
         onRemoveSpace={s => {
@@ -2135,17 +2331,18 @@ export function BoardAgent() {
           const name = spaceName(id)
           if (access === 'all' || markOf(id) === 'shared') return `"${name}" is shared with you already: look at the board again.`
           board.setSpaceAgents(id, 'shared')
-          said(`"${name}" is shared with Claude (right-click the space's name to make it private again)`)
+          said(`"${name}" is shared with Claude (right-click the board's name to make it private again)`)
           return `The user pressed Share: you can see "${name}" now. Look at the board again, then carry on.`
         }}
         onCheckUp={checkUp}
+        onLook={look}
         onTidy={name => {
           if (!name) return board.tidy()
           const s = sectionList.find(x => x.name === name)
           if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
           if (!board.tidySection(s.id)) throw new Error(`The section "${name}" has nothing in it to tidy.`)
           touchCard(s.id, 'arranging')
-          said(`Claude tidied the section "${name}"`)
+          said(`Claude tidied the group "${name}"`)
         }}
         onShelveSection={(name, days) => {
           const s = sectionList.find(x => x.name === name)
@@ -2160,7 +2357,7 @@ export function BoardAgent() {
             rf.setNodes(ns => ns.map(n => (n.id === s.id ? { ...n, data: { ...n.data, shelf: { at: Date.now(), ...(until ? { until } : {}) } } } : n)))
             board.persist()
           } else board.tuck([s.id], { until })
-          said(`Claude put the section "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
+          said(`Claude put the group "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
         }}
         onLineUp={titles => board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))}
         onFocusOn={titles => {
@@ -2190,7 +2387,7 @@ export function BoardAgent() {
           // the cards it was put round may lie anywhere, on top of each other too: laid out in rows inside it (once
           // React Flow has it, a moment later)
           if (id) setTimeout(() => board.tidySection(id), 60)
-          said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the section "${title}"`)
+          said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the group "${title}"`)
         }}
         sectionNames={sectionNames}
         onDraw={draw}
@@ -2209,7 +2406,7 @@ export function BoardAgent() {
           if (!section) throw new Error(`The drawing ${ref} has no cards in it to make a section of.`)
           touchCard(section, 'made')
           setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === section ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
-          said(`Claude made a section of the cards in the drawing ${ref}`)
+          said(`Claude made a group of the cards in the drawing ${ref}`)
         }}
         onRemoveSection={(name, withCards) => {
           const id = sectionList.find(s => s.name === name)?.id
@@ -2217,7 +2414,7 @@ export function BoardAgent() {
           if (!s) throw new Error(`No section "${name}".`)
           const inside = withCards ? board.sectionCards(s.id).map(n => n.id) : []
           board.removeCards([s.id, ...inside])
-          said(withCards ? `Claude took the section "${name}" off, with what was in it` : `Claude took the section "${name}" off (its cards stay)`)
+          said(withCards ? `Claude took the group "${name}" off, with what was in it` : `Claude took the group "${name}" off (its cards stay)`)
         }}
         onFoldSection={(name, fold) => {
           const id = sectionList.find(s => s.name === name)?.id
@@ -2226,7 +2423,7 @@ export function BoardAgent() {
           if (s.data.tucked || s.data.inside) throw new Error(`The section "${name}" is tucked away: tuckSection("${name}", false) brings it back first.`)
           board.foldSection(s.id, fold)
           touchCard(s.id, 'arranging')
-          said(fold ? `Claude folded the section "${name}"` : `Claude opened the section "${name}"`)
+          said(fold ? `Claude folded the group "${name}"` : `Claude opened the group "${name}"`)
         }}
         onTuckSection={(name, tuck) => {
           const id = sectionList.find(s => s.name === name)?.id
@@ -2234,12 +2431,12 @@ export function BoardAgent() {
           if (!s) throw new Error(`No section "${name}".`)
           if (tuck) board.tuck([s.id])
           else board.untuck(s.id)
-          said(tuck ? `Claude tucked the section "${name}" away, with what's in it` : `Claude brought the section "${name}" back`)
+          said(tuck ? `Claude tucked the group "${name}" away, with what's in it` : `Claude brought the group "${name}" back`)
         }}
         onFitSection={name => {
           const id = sectionList.find(s => s.name === name)?.id
           if (!id || !board.fitSection(id)) throw new Error(`The section "${name}" has nothing in it to fit to.`)
-          said(`Claude fitted the section "${name}" to what's in it`)
+          said(`Claude fitted the group "${name}" to what's in it`)
         }}
         onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), readyClear(id)))}
         onAddStudy={(title, cards, s) =>
@@ -2249,12 +2446,20 @@ export function BoardAgent() {
             return readyClear(id)
           })
         }
+        onAddDraft={(draft, s, by) =>
+          newDraft(board, { ...draft, by: 'claude', ...(by ? { madeFor: by } : {}) }).then(({ id, draft: made }) => {
+            draftReads.set(made.path, { to: made.to, subject: made.subject, body: made.body })
+            if (id && !s) said(`Claude put the draft "${made.title}" on the board`)
+            place(id, s)
+            return readyClear(id)
+          })
+        }
         onAddTable={(title, rows, s) => {
           let turned = false
           return turnOn('tables')
             .then(r => ((turned = r.startsWith('Turned')), newTable(board, { title, rows })))
             .then(id => {
-              if (id && (!s || turned)) said(turned ? `Claude turned on Tables (Settings > Extras) and made the table "${title}"` : `Claude made the table "${title}"`)
+              if (id && (!s || turned)) said(turned ? `Claude turned on Tables (Settings > Add-ons) and made the table "${title}"` : `Claude made the table "${title}"`)
               place(id, s)
               return readyClear(id)
             })
@@ -2304,9 +2509,17 @@ export function BoardAgent() {
             onVeil={v => board.setVeiled([c.id], v)}
             onTable={c.type === 'table' ? ch => (touchCard(c.id, 'writing'), changeTable(c.ref, c.title, ch, c.id)) : undefined}
             onStudy={c.type === 'study' ? ch => (touchCard(c.id, 'writing'), changeStudy(c.ref, c.title, ch)) : undefined}
+            onDraft={c.type === 'draft' ? ch => (touchCard(c.id, 'writing'), changeDraft(c.ref, ch)) : undefined}
             onWrite={
               c.type === 'note'
                 ? ch => (touchCard(c.id, 'writing'), writeNote(c.ref, c.title, ch))
+                : c.type === 'draft'
+                  ? // (a draft's setText is its body; append adds to its end)
+                    ({ text, append }) => {
+                      touchCard(c.id, 'writing')
+                      const was = draftReads.get(c.ref)?.body ?? ''
+                      return changeDraft(c.ref, { body: append ? `${was}${was && !was.endsWith('\n') ? '\n' : ''}${text}` : text })
+                    }
                 : c.type === 'shape'
                   ? async ({ text, append }) => {
                       touchCard(c.id, 'writing')

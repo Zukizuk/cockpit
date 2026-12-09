@@ -6,7 +6,7 @@ import { toBlob } from 'html-to-image'
 
 export type Box = { x: number; y: number; w: number; h: number }
 
-const LEAVE_OUT = ['react-flow__resize-control', 'react-flow__handle', 'react-flow__nodesselection', 'card-comments', 'rz-line', 'rz-handle', 'agent-frame', 'chart-hit', 'chart-tip']
+const LEAVE_OUT = ['draw-outline', 'react-flow__resize-control', 'react-flow__handle', 'react-flow__nodesselection', 'card-comments', 'rz-line', 'rz-handle', 'agent-frame', 'chart-hit', 'chart-tip']
 
 const LOOK = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'font-family', 'font-weight'] as const
 
@@ -32,16 +32,17 @@ function holdSvgLooks(viewport: HTMLElement, cards: Set<string>, arrows: Set<str
   return () => undo.forEach(u => u())
 }
 
-/** The cards (by id) and the arrows between them, in the board's box given, as a PNG. */
-export async function boardPicture(cards: Set<string>, arrows: Set<string>, box: Box): Promise<Blob> {
+/** The cards (by id) and the arrows between them, in the board's box given, as a PNG. drawings: only these drawings
+ *  (by id; none given: every drawing in the box); maxSide: the picture's longest side at most this many pixels. */
+export async function boardPicture(cards: Set<string>, arrows: Set<string>, box: Box, opts: { drawings?: Set<string>; maxSide?: number; pad?: number } = {}): Promise<Blob> {
   const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')
   if (!viewport) throw new Error('The board is not showing')
-  const pad = 24
+  const pad = opts.pad ?? 24
   const width = Math.ceil(box.w + pad * 2)
   const height = Math.ceil(box.h + pad * 2)
   const bg = getComputedStyle(document.querySelector('.react-flow') ?? document.body).backgroundColor
   // (a very big part is drawn smaller, so the picture stays a size a chat takes)
-  const pixelRatio = Math.max(0.5, Math.min(2, 6000 / Math.max(width, height)))
+  const pixelRatio = opts.maxSide ? Math.min(2, opts.maxSide / Math.max(width, height)) : Math.max(0.5, Math.min(2, 6000 / Math.max(width, height)))
   const putBack = holdSvgLooks(viewport, cards, arrows)
   const blob = await toBlob(viewport, {
     width,
@@ -52,6 +53,8 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
     filter: el => {
       const cl = (el as Element).classList
       if (!cl) return true
+      const drawing = (el as Element).getAttribute?.('data-drawing')
+      if (drawing && opts.drawings) return opts.drawings.has(drawing)
       if (cl.contains('react-flow__node')) return cards.has((el as HTMLElement).dataset.id ?? '')
       if (cl.contains('react-flow__edge')) {
         const id = (el as Element).getAttribute('data-id') ?? (el as Element).getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''

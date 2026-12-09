@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -11,6 +11,7 @@ import { isPath, isUrl, unquote } from './paste'
 import { openDictionary } from './Dictionary'
 import { looksTabular, newTable, rowsFromText } from '../cards/TableCard'
 import { newStudy } from '../cards/StudyCard'
+import { newDraft } from '../cards/DraftCard'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { shortcut } from '../platform'
 import { readRecent } from '../recent'
@@ -123,6 +124,7 @@ function PaletteBody() {
     }
     if (type === 'table') return { title: basename(ref).replace(/\.csv$/i, ''), Icon: Table2 }
     if (type === 'study') return { title: basename(ref).replace(/\.json$/i, ''), Icon: GraduationCap }
+    if (type === 'draft') return { title: basename(ref).replace(/\.json$/i, ''), Icon: Mail }
     if (type === 'folder') return { title: basename(ref), Icon: FolderClosed }
     if (type === 'tracker') return { title: `Tracker: ${ref}`, Icon: ListChecks }
     const fixed: Partial<Record<CardType, [string, typeof History]>> = { tasks: ["Today's tasks", ListTodo], later: ['Later', Bookmark], snippets: ['Snippets', ClipboardList], questions: ['Questions', MessageCircleQuestion] }
@@ -275,6 +277,10 @@ function PaletteBody() {
                   Table
                 </CommandItem>
               )}
+              <CommandItem value="new email draft message write mail reply" onSelect={() => (close(), newDraft(board).catch((e: Error) => board.toast(e.message)))}>
+                <Mail strokeWidth={1.5} />
+                New email draft
+              </CommandItem>
               <CommandItem value="new flashcards study quiz cards deck learn" onSelect={() => (close(), newStudy(board).catch((e: Error) => board.toast(e.message)))}>
                 <GraduationCap strokeWidth={1.5} />
                 New flashcards
@@ -377,7 +383,7 @@ function PaletteBody() {
                 </CommandGroup>
               </>
             )}
-            {board.outputs.length > 0 && (
+            {board.prefs.extras.outputs && board.outputs.length > 0 && (
               <>
                 <CommandSeparator />
                 <CommandGroup heading="Outputs">

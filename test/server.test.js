@@ -46,9 +46,9 @@ test('config: board settings are checked, kept, and have defaults', async () => 
 
 test('extras: off until turned on, one at a time, nothing else accepted', async () => {
   const { saveConfig, loadConfig: load } = await import('../server/lib/config.js')
-  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false })
-  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false })
-  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false }, 'turning one on leaves the other')
+  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
+  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
+  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false, outputs: false }, 'turning one on leaves the other')
   assert.throws(() => saveConfig({ extras: { calculator: true } }), /extras/)
   assert.throws(() => saveConfig({ extras: { tables: 'yes' } }), /extras/)
   saveConfig({ extras: { dictionary: false, tables: false } })

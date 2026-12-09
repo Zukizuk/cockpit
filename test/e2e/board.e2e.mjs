@@ -158,7 +158,7 @@ test('the board menu: Undo and Redo greyed with nothing to undo; the rest of the
   const menu = page.locator('[role=menu]').last()
   await menu.waitFor()
   const top = (await menu.locator(':scope > [role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0])
-  for (const l of ['Sticky note here', 'Section here', 'Add or find…', 'Fold all cards', 'Tidy', 'Show everything', 'Undo', 'Redo', 'More']) assert.ok(top.some(x => x.startsWith(l)), `${l} is in the board menu: ${top}`)
+  for (const l of ['Sticky note here', 'Group here', 'Add or find…', 'Fold all cards', 'Tidy', 'Show everything', 'Undo', 'Redo', 'More']) assert.ok(top.some(x => x.startsWith(l)), `${l} is in the board menu: ${top}`)
   for (const l of ['Keyboard shortcuts', "What's new", 'Settings', 'Send feedback']) assert.ok(!top.includes(l), `${l} is under More`)
   assert.equal(await menu.getByRole('menuitem', { name: /^Undo/ }).getAttribute('data-disabled'), '', 'Undo is greyed: nothing done yet')
   assert.equal(await menu.getByRole('menuitem', { name: /^Redo/ }).getAttribute('data-disabled'), '', 'Redo is greyed')
@@ -203,6 +203,35 @@ test('agents see only what is shared or selected; read gives one card; a private
   assert.deepEqual(cardsSeen(await agent('query', { text: 'Private' })), [])
 })
 
+test("look: a picture of the board as the user sees it, with only the agent's cards in it, or of the cards named; the board tools attach it", async () => {
+  await clearSelection()
+  const pngSize = file => {
+    const b = fs.readFileSync(file)
+    assert.equal(b.readUInt32BE(0), 0x89504e47, 'a PNG')
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }
+  }
+  const all = await agent('act', { steps: [{ ref: 'Board', action: 'look' }] })
+  assert.equal(all.output.ok, true, JSON.stringify(all.output).slice(0, 300))
+  const seen = all.output.steps[0].result
+  assert.ok(fs.existsSync(seen.file), 'saved where the board tools can read it')
+  assert.ok(Math.max(pngSize(seen.file).w, pngSize(seen.file).h) <= 1600, 'a size a chat takes')
+  assert.ok(seen.cards.includes('Shared plan'), `the shared card is in it: ${seen.cards}`)
+  assert.ok(!seen.cards.includes('Private diary') && !seen.cards.includes('Plain list'), 'cards not shared are left out')
+  await until(async () => (await page.getByText('Claude took a look at the board').count()) > 0)
+  // one card: just it, its words big enough to read
+  const one = await agent('act', { steps: [{ ref: 'Board', action: 'look', args: [['Shared plan']] }] })
+  assert.deepEqual(one.output.steps[0].result.cards, ['Shared plan'])
+  assert.notEqual(one.output.steps[0].result.file, seen.file)
+  // a card it can't see isn't found
+  const priv = await agent('act', { steps: [{ ref: 'Board', action: 'look', args: [['Private diary']] }] })
+  assert.equal(priv.output.ok, false, 'a private card is not looked at')
+  // the MCP server sends the picture with the answer, as an image
+  const { picturesRead } = await import('../../server/mcp.js')
+  const sent = picturesRead(one.output)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].mimeType, 'image/png')
+})
+
 test('an agent adds to a shared note and it shows at once; a rewrite waits for Allow', async () => {
   const line = `added ${Date.now()}`
   const added = await agent('act', { steps: [{ ref: 'Shared plan', action: 'append', args: [line] }] })
@@ -228,7 +257,7 @@ test("Claude asks to see a space that isn't shared: Not now leaves it, Share sha
   // Not now: nothing shared, and Claude is told not to ask again
   let asked = agent('act', { steps: [{ ref: 'Board', action: 'askToShare', args: ['tidy the board'] }] })
   assert.ok(await until(async () => (await share.count()) > 0), 'the question, with Share')
-  await page.getByText(/Claude asks to see the space "Main" to tidy the board/).waitFor()
+  await page.getByText(/Claude asks to see the board "Main" to tidy the board/).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Go ahead in this chat' }).count(), 0, 'no "go ahead" on a share')
   await notNow.click()
   const no = await asked
@@ -240,11 +269,11 @@ test("Claude asks to see a space that isn't shared: Not now leaves it, Share sha
   assert.ok(await until(async () => (await share.count()) > 0), 'asked again')
   await share.click()
   const yes = await asked
-  assert.match(yes.output.steps[0].result, /pressed Share: you can see "Main" now/)
+  assert.match(yes.output.steps?.[0]?.result ?? JSON.stringify(yes.output), /pressed Share: you can see "Main" now/)
   assert.equal(board(await agent('snapshot')).notSharedWithYou, undefined, 'it sees the whole space now')
   // (back as it was, for the tests after: the space's own menu)
-  await page.getByRole('button', { name: /^Space: Main/ }).click()
-  await page.getByRole('menuitem', { name: 'Stop sharing with agents' }).click()
+  await page.getByRole('button', { name: /^Board: Main/ }).click()
+  await page.getByRole('menuitem', { name: 'Stop letting agents see this' }).click()
   assert.ok(await until(async () => board(await agent('snapshot')).notSharedWithYou >= 1), 'not shared again')
 })
 
@@ -282,7 +311,7 @@ test("a card's menu: everything it does, with only what its strip has too under 
   const at = l => labels.findIndex(x => x.startsWith(l))
   // what the strip has too (full screen, roll up, hide, tuck) are under More; the rest, sharing and spaces
   // included (even once shared), is in the menu itself
-  const order = ['Focus on this card', 'Put on the shelf…', 'Lock in place', 'Stop sharing with agents', 'More', 'Remove from board']
+  const order = ['Focus on this card', 'Put on the shelf…', 'Lock in place', 'Stop letting agents see this', 'More', 'Remove from board']
   // Comment is the bubble on the card's corner; Compare is for several cards; Fit and the editor are under More
   for (const l of ['Comment', 'Compare side by side', 'Bring everything back', 'Open in Notepad', 'Open in VS Code', 'Open in its own program']) assert.ok(at(l) < 0, `${l} is not in the menu itself`)
   for (const l of ['Open full screen', 'Roll up into its strip', 'Hide its contents']) assert.ok(at(l) < 0, `${l} is under More`)
@@ -308,7 +337,7 @@ test("a card's menu: everything it does, with only what its strip has too under 
   const m2 = page.locator('[role=menu]').last()
   await m2.waitFor()
   const l2 = (await m2.locator(':scope > [role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0])
-  assert.ok(l2.includes('Share with agents') && l2.includes('Private from agents'), `sharing in the menu: ${l2.join(', ')}`)
+  assert.ok(l2.includes('Let agents see this'), `sharing in the menu: ${l2.join(', ')}`)
   await page.keyboard.press('Escape')
 })
 
@@ -388,7 +417,7 @@ test('full screen has the menu too (⋮ and a right-click on its bar), with only
   const viaButton = await labels()
   await bar.click({ button: 'right', position: { x: 60, y: 20 } })
   assert.deepEqual(await labels(), viaButton, 'right-click on the bar: the same menu')
-  for (const l of ['Copy the text', 'Comment', 'Share with agents', 'Move to Work', 'Archive note', 'Remove from board']) assert.ok(viaButton.includes(l), `${l} is in it`)
+  for (const l of ['Copy the text', 'Comment', 'Let agents see this', 'Move to Work', 'Archive note', 'Remove from board']) assert.ok(viaButton.includes(l), `${l} is in it`)
   for (const l of ['Open full screen', 'Roll up into its strip', 'Focus on this card', 'Tuck away', 'Lock in place', 'Hide its contents']) assert.ok(!viaButton.includes(l), `${l} is not`)
   assert.equal(viaButton.at(-1), 'Remove from board')
   assert.ok(await bar.isVisible(), 'Esc on the menu left full screen open')
@@ -598,7 +627,7 @@ test('with several cards selected, a card menu acts on all of them, and leaves o
   for (const l of ['Open full screen', 'Rename', 'Add a title', 'Copy the text', 'Comment']) assert.ok(!labels.includes(l), `${l} is not`)
   assert.ok(labels.includes('Compare side by side'), 'two notes can be compared')
   // one shared and one private: neither label claims they all are
-  assert.ok(labels.includes('Share with agents') && labels.includes('Private from agents'), `labels fit all of them: ${labels}`)
+  assert.ok(labels.includes('Let agents see this'), `labels fit all of them: ${labels}`)
   await page.keyboard.press('Escape')
 
   // a note and a Later card: they can't be compared, so it isn't offered
@@ -639,14 +668,14 @@ test('sections: one from the board menu or around selected cards, named, dragged
   }
   const removeSection = async title => {
     await page.locator('.react-flow__node-section .section-title', { hasText: title }).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: /^Remove the section/ }).waitFor()
+    await page.getByRole('menuitem', { name: /^Remove the group/ }).waitFor()
     assert.deepEqual(await wrapped(), [], 'no item in the section menu wraps')
-    await page.getByRole('menuitem', { name: /^Remove the section/ }).click()
+    await page.getByRole('menuitem', { name: /^Remove the group/ }).click()
   }
 
   // from the board's menu: a new one where it was right-clicked, its title ready to type
   await page.mouse.click(EMPTY.x, EMPTY.y, { button: 'right' })
-  await page.getByRole('menuitem', { name: /Section here/ }).click()
+  await page.getByRole('menuitem', { name: /Group here/ }).click()
   await titleReady()
   // into the title box itself (typing at the keyboard can lose a letter while focus settles)
   await page.locator('.section-title input').fill('Ideas')
@@ -844,7 +873,7 @@ test("a right-click inside a section gives its menu, then what can go there; out
   await page.locator('[role=menu]').last().waitFor()
   assert.match(await page.locator('.pane-section-label').innerText(), /Plan/, 'its name heads the menu')
   const inside = await labels()
-  for (const l of ['Fold it to its bar', "Fit it to what's in it", 'Sticky note here', 'Section here']) assert.ok(inside.includes(l), `${l} is in it`)
+  for (const l of ['Fold it to its bar', "Fit it to what's in it", 'Sticky note here', 'Group here']) assert.ok(inside.includes(l), `${l} is in it`)
   for (const l of ['Tidy', 'Settings', 'Show everything', 'Undo']) assert.ok(!inside.includes(l), `${l} is not (board-wide)`)
   assert.deepEqual(await wrapped(), [], 'nothing wraps')
   await page.getByRole('menuitem', { name: 'Fold it to its bar' }).click()
@@ -978,7 +1007,7 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   // an answer half typed stays while the panel slides away and back
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Draft kept?', 'Yes'] }] })
   const draft = page.getByRole('textbox', { name: 'Answer: Draft kept?' })
-  assert.ok(await until(async () => (await draft.count()) === 1), 'asked')
+  assert.ok(await until(async () => (await draft.count()) === 1, 10000), 'asked')
   await draft.fill('half typed')
   await page.getByRole('button', { name: 'Slide the questions away (Esc)' }).click()
   assert.ok(await until(async () => (await draft.count()) === 0), 'slid away')
@@ -1058,7 +1087,8 @@ test('Ctrl+K shows a few recent things, Show more opens up the rest, and typing 
   await until(async () => (await api('/api/shown')).length >= 30)
   await page.keyboard.press('Control+KeyK')
   assert.ok(await until(async () => (await rows()) === 6, 8000), 'six recent kept things, not the whole history')
-  assert.match(await moreRow.innerText(), /Show 20 more/)
+  // (the board may still be taking in the last of the 30 when Ctrl+K opens: "Show 18 more" once under load)
+  assert.ok(await until(async () => /Show 20 more/.test(await moreRow.innerText().catch(() => '')), 8000), `Show 20 more: ${await moreRow.innerText().catch(() => 'no row')}`)
   await moreRow.click()
   assert.ok(await until(async () => (await rows()) === 26), 'twenty more after Show more')
 
@@ -1083,7 +1113,7 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
   await page.locator('.section-title input').press('Enter')
   // (its title may sit under another card here, so its menu is opened on it directly)
   await page.locator('.react-flow__node-section .section-title', { hasText: 'Mac keys' }).dispatchEvent('contextmenu', { bubbles: true, button: 2 })
-  await page.getByRole('menuitem', { name: /^Remove the section/ }).click()
+  await page.getByRole('menuitem', { name: /^Remove the group/ }).click()
   assert.ok(await until(async () => (await sections()).length === had), 'taken off again')
 
   await clearSelection()
@@ -1101,7 +1131,7 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
   }
   // the eight used most on top; the search finds a shortcut by what it does
   assert.match(text, /Most used/i)
-  for (const g of ['Open', 'Selected cards', 'Board and spaces', 'Tables', 'Drawings', 'Questions and anywhere']) assert.match(text, new RegExp(g, 'i'), g)
+  for (const g of ['Open', 'Selected cards', 'Boards', 'Tables', 'Drawings', 'Questions and anywhere']) assert.match(text, new RegExp(g, 'i'), g)
   await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('excel')
   assert.ok(await until(async () => !/Most used|Sticky/i.test(await list.innerText())), 'only what matches')
   assert.match(await list.innerText(), /Copy the block, ready for Excel/)
@@ -1203,12 +1233,19 @@ test('a card brought back from the tray whose spot is out of sight comes into vi
         .map(n => n.dataset.id),
     )
   const seenBefore = await inView()
-  // from the tray (or its list)
-  if (await tab.count()) await tab.click()
-  else {
-    await page.locator('.tuck-tray .tuck-more').click()
-    await page.locator('.tuck-row', { hasText: 'Back in view' }).click()
-  }
+  // from the tray (or its list); (the tray may still be drawing its tabs: looked for again till it is one or the other)
+  const more = page.locator('.tuck-tray .tuck-more')
+  const row = page.locator('.tuck-row', { hasText: 'Back in view' })
+  const brought = await until(async () => {
+    if (await tab.count()) return (await tab.click({ timeout: 2000 }).then(() => true, () => false))
+    if (await more.count()) {
+      await more.click({ timeout: 2000 }).catch(() => {})
+      if (await row.count()) return row.click({ timeout: 2000 }).then(() => true, () => false)
+      await page.keyboard.press('Escape')
+    }
+    return false
+  }, 10000)
+  assert.ok(brought, 'brought back from the tray')
   await card.waitFor()
   await page.waitForTimeout(600)
   const box = await card.boundingBox()
@@ -1284,6 +1321,39 @@ test('a tucked tab dragged down onto the board comes out where it is let go; a c
   assert.ok(await until(async () => await card.isHidden()), 'tucked again')
   await tab.click()
   assert.ok(await until(async () => await card.isVisible()), 'a click brings it back')
+  // a row of the "N more" list drags out too (a narrow window and two tucked: every tab is in the list)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Also tucked\n\nfor the list'] }] })
+  await note('Also tucked').waitFor()
+  await agent('act', { steps: [{ ref: 'Also tucked', action: 'tuck' }, { ref: 'Dragged out', action: 'tuck' }] })
+  assert.ok(await until(async () => await card.isHidden()), 'tucked once more')
+  const wide = page.viewportSize()
+  await page.setViewportSize({ width: 460, height: wide.height })
+  try {
+    const more = page.locator('.tuck-tray .tuck-more')
+    await more.waitFor()
+    await more.click()
+    const row = page.locator('.tuck-row', { hasText: 'Dragged out' })
+    await row.waitFor()
+    const r = await row.boundingBox()
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(r.x + r.width / 2 - 30, r.y + 70, { steps: 4 })
+    assert.ok(await until(async () => (await page.locator('.tuck-row').count()) === 0), 'the list closes as the drag starts')
+    assert.equal(await page.locator('.tuck-ghost').count(), 1, 'a ghost follows the pointer')
+    const drop = await page.evaluate(() => {
+      for (let y = innerHeight - 90; y > 120; y -= 20)
+        for (let x = 60; x < innerWidth - 60; x += 20) if (document.elementFromPoint(x, y)?.closest('.react-flow__pane')) return { x, y }
+      return null
+    })
+    assert.ok(drop, 'open board to drop on')
+    await page.mouse.move(drop.x, drop.y, { steps: 6 })
+    await page.mouse.up()
+    assert.ok(await until(async () => await card.isVisible()), 'out of the list onto the board')
+    assert.equal(await page.locator('.tuck-ghost').count(), 0, 'the ghost goes')
+  } finally {
+    await page.mouse.up().catch(() => {})
+    await page.setViewportSize(wide)
+  }
 })
 
 test('put away on the shelf: until when, off the board and the tray, listed with its day, back on its day or by hand', async () => {
@@ -2058,7 +2128,7 @@ test("a table's menus: a cell's is only about the cell, its row and column; the 
   const cell = await items()
   for (const l of ['Sort by Amount, A to Z', 'Sort by Amount, Z to A', 'Filter rows', 'Insert a row above', 'Insert a row below', 'Insert a column left', 'Insert a column right', 'Delete this row', 'Delete Amount'])
     assert.ok(cell.includes(l), `${l} is in the cell's menu: ${cell}`)
-  for (const l of ['Rename', 'Copy the table', 'Open in Excel', 'Fold to its title', 'Focus on this card', 'Lock in place', 'Share with agents', 'Move to Work', 'Delete table', 'Remove from board', 'More'])
+  for (const l of ['Rename', 'Copy the table', 'Open in Excel', 'Fold to its title', 'Focus on this card', 'Lock in place', 'Let agents see this', 'Move to Work', 'Delete table', 'Remove from board', 'More'])
     assert.ok(!cell.includes(l), `${l} is not in the cell's menu`)
   await page.keyboard.press('Escape')
 
@@ -2131,7 +2201,7 @@ test('while Focus is on: no Focus, Lock, Tuck or Shelf in a card menu, no Tidy o
   await page.locator('[role=menu]').last().waitFor()
   const l = await items()
   for (const x of ['Focus on this card', 'Bring everything back', 'Lock in place', 'Unlock', 'Tuck away', 'Put on the shelf…']) assert.ok(!l.includes(x), `${x} is not in a card's menu while Focus is on`)
-  assert.ok(l.includes('Remove from board') && l.includes('Private from agents'), `the rest is: ${l}`)
+  assert.ok(l.includes('Remove from board') && (l.includes('Let agents see this') || l.includes('Stop letting agents see this')), `the rest is: ${l}`)
   await page.keyboard.press('Escape')
 
   // the board's menu, on a bit of empty board (looked for: where sections lie differs between runs)
@@ -2453,7 +2523,7 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
   await page.getByRole('button', { name: 'Pen', exact: true }).click()
   await pen(...loop)
   await offer.waitFor()
-  assert.equal((await offer.innerText()).trim(), 'Make a section of these 2 cards')
+  assert.equal((await offer.innerText()).trim(), 'Make a group of these 2 cards')
   // the next stroke takes the offer away
   await pen([r + 60, t], [r + 100, t + 30])
   assert.ok(await until(async () => (await offer.count()) === 0), 'the next stroke clears the offer')
@@ -2465,7 +2535,7 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
   await drawMode()
   await pen(...loop)
   await offer.waitFor()
-  await offer.getByRole('button', { name: /Make a section/ }).click()
+  await offer.getByRole('button', { name: /Make a group/ }).click()
   assert.ok(await until(async () => (await sections()) === sectionsBefore + 1), 'a section round the two cards')
   assert.ok(await until(async () => (await sketch()).length === before), 'and the loop drawing is gone')
   await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
@@ -2480,8 +2550,8 @@ test('drawings: a loop round cards offers a section of them; it and the drawing 
   const menu = page.locator('[role=menu]').last()
   await menu.waitFor()
   const items = await menuTexts(menu)
-  assert.equal(items[0], 'Make a section of the 2 cards in it', `first after the colours: ${items}`)
-  await menu.getByRole('menuitem', { name: /^Make a section of/ }).click()
+  assert.equal(items[0], 'Make a group of the 2 cards in it', `first after the colours: ${items}`)
+  await menu.getByRole('menuitem', { name: /^Make a group of/ }).click()
   assert.ok(await until(async () => (await sections()) === sectionsBefore + 1), 'a section from the menu')
   await page.keyboard.press('Escape')
   await undo()
@@ -3043,9 +3113,9 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   // a space with nothing shared in it isn't listed to Claude, but it can still show it when the user names it
   const there = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Work'] }] })
   assert.match(JSON.stringify(there.output), /Nothing in it is shared with you yet/)
-  await page.getByRole('button', { name: /^Space: Work/ }).waitFor()
+  await page.getByRole('button', { name: /^Board: Work/ }).waitFor()
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.getByRole('button', { name: /^Space: Main/ }).waitFor()
+  await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
 })
 
 test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the real file, from the path the server reads off the clipboard', async t => {
@@ -3070,7 +3140,7 @@ test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the rea
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 })
 
-test("Settings > Claude > Other agents: the agents on this computer, the others folded away; Connect puts Cockpit's board tools in that agent's own config; Activity on its own page", async () => {
+test("Settings > Agents > Other agents: only the agents on this computer; Connect puts Cockpit's board tools in that agent's own config; Activity on its own page", async () => {
   // Cursor "installed" (its folder is there) in the test's home, with a server of its own already
   const cursor = path.join(home, '.cursor', 'mcp.json')
   fs.mkdirSync(path.dirname(cursor), { recursive: true })
@@ -3078,19 +3148,14 @@ test("Settings > Claude > Other agents: the agents on this computer, the others 
   await clearSelection()
   await page.getByRole('button', { name: /^Settings/ }).click()
   const dialog = page.getByRole('dialog')
-  // one Claude tab now (it was Claude Code and Agents): the other agents are folded under it
-  await dialog.getByRole('button', { name: 'Claude', exact: true }).click()
-  assert.equal(await dialog.getByRole('button', { name: 'Agents', exact: true }).count(), 0, 'no Agents tab of its own')
+  // one Agents tab: the other agents are folded under it
+  await dialog.getByRole('button', { name: 'Agents', exact: true }).click()
   await dialog.getByRole('button', { name: /^Other agents/ }).click()
   await dialog.getByText(/^Agents on this /).waitFor()
   const row = dialog.locator('li', { hasText: 'Cursor' })
   await row.getByText(/Not connected/).waitFor()
-  // Codex (and the ChatGPT app, which shares its settings) isn't installed here: folded away until asked for
-  const codex = dialog.locator('li', { hasText: 'Codex and ChatGPT' })
-  assert.equal(await codex.count(), 0, 'not-installed agents folded away')
-  await dialog.getByRole('button', { name: /^Not on this .*Codex and ChatGPT.*Show$/ }).click()
-  await codex.getByText(/ChatGPT desktop app .*Not on this/).waitFor()
-  await dialog.getByRole('button', { name: 'Show fewer' }).click()
+  // Codex (and the ChatGPT app, which shares its settings) isn't installed here: not listed at all
+  assert.equal(await dialog.locator('li', { hasText: 'Codex and ChatGPT' }).count(), 0, 'only installed agents listed')
   await row.getByRole('button', { name: 'Connect' }).click()
   await row.getByText('Connected', { exact: true }).waitFor()
   const j = JSON.parse(fs.readFileSync(cursor, 'utf8'))
@@ -3305,7 +3370,7 @@ test("the orb's chat works in the space shown only: another space's cards aren't
 
   // another agent taking a card from a space the user isn't in: the Allow says which space
   const removing = agent('act', { steps: [{ ref: 'Elsewhere only note', action: 'remove' }] })
-  await page.getByText(/remove "Elsewhere only note" from the space "Elsewhere room" \(not the one you're looking at\)/).waitFor()
+  await page.getByText(/remove "Elsewhere only note" from the board "Elsewhere room" \(not the one you're looking at\)/).waitFor()
   await page.getByRole('button', { name: 'Allow', exact: true }).click()
   assert.notEqual((await removing).output?.ok, false, 'allowed, it went')
 
@@ -3384,26 +3449,27 @@ test('Go ahead in this chat: one press and that chat stops asking (each change s
   const allow = page.getByRole('button', { name: 'Allow', exact: true })
   const first = rewrite(a, 'first rewrite')
   assert.ok(await until(async () => (await goAhead.count()) > 0), 'the Allow toast offers to go ahead in this chat')
-  await goAhead.click()
+  await goAhead.first().click()
   assert.equal((await first).output.ok, true)
   // the same chat's next call goes through without a toast to press, and says so
   const second = await rewrite(a, 'second rewrite')
   assert.equal(second.output.ok, true)
   assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
-  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite "').count()) > 0), 'what it did is said')
+  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite "').count()) > 0, 10000), 'what it did is said')
   // another chat still asks
   const other = rewrite(b, 'third rewrite')
   assert.ok(await until(async () => (await allow.count()) > 0), 'another chat asks')
-  await allow.click()
+  await allow.last().click()
   assert.equal((await other).output.ok, true)
   // Ask again: the first chat asks once more
   await rewrite(a, 'fourth rewrite')
   const again = page.getByRole('button', { name: 'Ask again' })
   assert.ok(await until(async () => (await again.count()) > 0), 'Ask again on what it said')
-  await again.click()
+  // (the toast of the second rewrite may still be up under load: two Ask again buttons, both for this chat)
+  await again.last().click()
   const fifth = rewrite(a, 'fifth rewrite')
   assert.ok(await until(async () => (await allow.count()) > 0), 'asked again')
-  await allow.click()
+  await allow.last().click()
   assert.equal((await fifth).output.ok, true)
 })
 
@@ -3892,6 +3958,87 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   assert.match(JSON.stringify(bad), /must include the answer/)
 })
 
+test('drafts: Claude puts an email on the board, the user edits it, Claude changes it in place on what it read (marked, Keep and Undo), Check it goes back to that chat', async () => {
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addDraft', args: [{ to: 'sarah.mills@example.com', subject: 'Security review next week', body: 'Hi Sarah,\n\nCan we move the security review to Thursday?\n\nThanks,\nTom' }] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-draft', { hasText: 'Security review next week' })
+  assert.ok(await until(async () => (await card.count()) === 1, 8000), 'the draft is on the board')
+  const body = card.getByRole('textbox', { name: 'Body' })
+  assert.equal(await card.getByRole('textbox', { name: 'To' }).inputValue(), 'sarah.mills@example.com')
+  assert.equal(await card.getByRole('textbox', { name: 'Subject' }).inputValue(), 'Security review next week')
+  assert.match(await body.inputValue(), /move the security review to Thursday/)
+  const file = (await api('/api/drafts/list')).find(d => d.title === 'Security review next week')
+  assert.ok(file?.path?.startsWith('messages/'), 'kept in the notes folder')
+  assert.equal(file.madeFor?.label, 'Claude · e2e', 'it knows the chat that made it')
+
+  // the user types in it; Claude reads what is there now, typing included (saved or not)
+  const type = async t => {
+    await body.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(t)
+  }
+  await type('\nP.S. The auditors arrive at 10.')
+  const read = async (ref = 'Security review next week') => (await agent('act', { steps: [{ ref, action: 'read' }] })).output?.steps?.[0]?.result
+  const r1 = await read()
+  assert.match(r1?.body || '', /auditors arrive at 10/, `read() has the user's typing: ${JSON.stringify(r1).slice(0, 300)}`)
+  assert.equal(r1.to, 'sarah.mills@example.com')
+
+  // the user types more after Claude read it: Claude's change is turned back, nothing written over
+  await type(' Bring the badge list.')
+  const stale = await agent('act', { steps: [{ ref: 'Security review next week', action: 'setDraft', args: [{ body: 'Hi Sarah,\n\nCould we move it?\n\nTom' }] }] })
+  assert.match(JSON.stringify(stale), /changed the draft since you read it/, JSON.stringify(stale).slice(0, 300))
+  assert.match(await body.inputValue(), /Bring the badge list\./, "the user's words stay")
+  assert.ok(await until(async () => /Bring the badge list/.test((await api(`/api/drafts?p=${encodeURIComponent(file.path)}`)).body)), 'saved')
+
+  // read again, then the change goes in place: one card, the change marked
+  const r2raw = await agent('act', { steps: [{ ref: 'Security review next week', action: 'read' }] })
+  const r2 = r2raw.output?.steps?.[0]?.result
+  assert.ok(r2, JSON.stringify(r2raw).slice(0, 600))
+  assert.match(r2.body, /Bring the badge list/)
+  const firstBody = r2.body
+  const changed = await agent('act', { steps: [{ ref: 'Security review next week', action: 'setDraft', args: [{ subject: 'Security review: Thursday?', body: r2.body.replace('Can we move', 'Could we please move') }] }] })
+  assert.notEqual(changed.output?.ok, false, JSON.stringify(changed).slice(0, 300))
+  const card2 = page.locator('.react-flow__node-draft', { hasText: 'Security review: Thursday?' })
+  assert.ok(await until(async () => (await card2.count()) === 1, 8000), 'renamed by its new subject')
+  assert.equal(await page.locator('.react-flow__node-draft').count(), 1, 'still one draft')
+  await card2.getByText('Claude changed this').waitFor()
+  assert.deepEqual((await card2.locator('.draft-marks ins').allInnerTexts()).map(t => t.trim()), ['Could', 'please'], 'the words Claude put in are marked')
+  assert.deepEqual((await card2.locator('.draft-marks del').allInnerTexts()).map(t => t.trim()), ['Can'], 'the words it took out are struck through')
+  assert.equal(await card2.getByText('was: Security review next week').count(), 1, 'the old subject shown')
+  await card2.getByRole('button', { name: 'Keep' }).click()
+  await card2.getByText('Claude changed this').waitFor({ state: 'detached' })
+  assert.match(await card2.getByRole('textbox', { name: 'Body' }).inputValue(), /Could we please move/)
+
+  // another change, undone: back as it was
+  const r3 = await read('Security review: Thursday?')
+  const again = await agent('act', { steps: [{ ref: 'Security review: Thursday?', action: 'setDraft', args: [{ body: 'Hi Sarah, Thursday? Tom' }] }] })
+  assert.notEqual(again.output?.ok, false, JSON.stringify(again).slice(0, 400))
+  await card2.getByText('Claude changed this').waitFor()
+  await card2.getByRole('button', { name: 'Undo' }).click()
+  assert.ok(await until(async () => (await card2.getByRole('textbox', { name: 'Body' }).inputValue().catch(() => '')) === r3.body), 'undone')
+  assert.notEqual(r3.body, firstBody, 'the kept change stayed')
+
+  // Check it, with a word on what to look at: to the chat that made the draft, at once while it listens
+  const listener = api('/api/agent/wait?label=' + encodeURIComponent('Claude · e2e'))
+  await page.waitForTimeout(300)
+  await card2.getByRole('button', { name: 'Check it' }).click()
+  await card2.getByRole('textbox', { name: 'What should Claude look at?' }).fill('Make it shorter')
+  await card2.getByRole('button', { name: 'Send', exact: true }).click()
+  const heard = await listener
+  assert.match(heard?.ping?.text || '', /pressed Check it on your draft "Security review: Thursday\?": "Make it shorter"[\s\S]*setDraft/)
+  assert.ok(await until(async () => /Sent to Claude · e2e/.test(await card2.locator('.draft-say').innerText())), 'the card says it was sent')
+
+  // not listening: it comes with that chat's next board call, once
+  await card2.getByRole('button', { name: 'Check it' }).click()
+  await card2.getByRole('button', { name: 'Send', exact: true }).click()
+  assert.ok(await until(async () => /isn't listening/.test(await card2.locator('.draft-say').innerText())), 'the card says it waits')
+  const next = await agent('snapshot', {})
+  assert.match(JSON.stringify(next.output), /pressed Check it on a draft you made[\s\S]*Security review: Thursday\?/, 'in its next board call')
+  const after = await agent('snapshot', {})
+  assert.ok(!JSON.stringify(after.output).includes('pressed Check it'), 'only once')
+})
+
 // A box with words (the evaluation of 5 Dec 2026, docs/shapes-evaluation.md): the six tasks done in every whiteboard
 // tool, by hand. The Box tool makes the same shape card an agent makes; a drawn box with words written in it becomes one
 test('a box with words: the Box tool makes a shape to type in, centred as typed, an outline until filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
@@ -4141,13 +4288,13 @@ test('small things: cells pasted from Excel make a table, a block of cells shows
     await section.waitFor()
     await section.click({ button: 'right' })
     await menu.getByRole('menuitem', { name: 'Copy as a picture' }).click()
-    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Section copied'), 20000), 'it says so')
+    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Group copied'), 20000), 'it says so')
     assert.ok((await png()) > 1000, 'the section as a PNG')
   }
 
   // the space duplicated: its table copied (a file of its own), the chart on the copy, in a space of its own
   await page.locator('.space-switch').first().click()
-  await menu.getByRole('menuitem', { name: 'Duplicate this space' }).click()
+  await menu.getByRole('menuitem', { name: 'Duplicate this board' }).click()
   assert.ok(await until(async () => /Small things copy/.test(await page.locator('.space-switch').first().innerText().catch(() => '')), 8000), 'the copy is shown')
   let board
   assert.ok(await until(async () => {

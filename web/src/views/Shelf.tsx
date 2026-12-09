@@ -95,7 +95,7 @@ const shelvedIn = memoNodes<string, string>((nodes, space) =>
   JSON.stringify(
     nodes
       .filter(n => n.data.tucked && n.data.shelf && spaceOf(n) === space)
-      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Section' : n.data.ref, n.data.color || '', n.data.shelf!.at, n.data.shelf!.until ?? 0]),
+      .map(n => [n.id, n.type, n.type === 'section' ? n.data.title || 'Group' : n.data.ref, n.data.color || '', n.data.shelf!.at, n.data.shelf!.until ?? 0]),
   ),
 )
 /** Back from the shelf, still tucked, in this space: ShelfClock puts them on the board. */
@@ -158,7 +158,7 @@ export function ShelfClock() {
     const ids = here.split(',')
     for (const id of ids) board.untuck(id, { quiet: true })
     const n = ids.length === 1 ? rf.getNode(ids[0]) : undefined
-    const title = n ? tuckedTitle(board, String(n.type), n.type === 'section' ? n.data.title || 'Section' : n.data.ref) : ''
+    const title = n ? tuckedTitle(board, String(n.type), n.type === 'section' ? n.data.title || 'Group' : n.data.ref) : ''
     board.toast(ids.length === 1 ? `Back from the shelf${title ? `: ${title}` : ''}` : `${ids.length} back from the shelf`)
   }, [here, board, rf])
   return null

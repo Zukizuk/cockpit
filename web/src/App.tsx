@@ -44,6 +44,7 @@ import { KeyCaps } from './components/KeyCaps'
 import { TableCard, rowsFromText } from './cards/TableCard'
 import { STARTERS, startWith } from './starters'
 import { StudyCard } from './cards/StudyCard'
+import { DraftCard } from './cards/DraftCard'
 import { ChartCard } from './cards/ChartCard'
 import { ShapeCard } from './cards/ShapeCard'
 import { QuestionsPanel } from './cards/QuestionsCard'
@@ -96,7 +97,7 @@ whenIdle(() => {
   for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
 })
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
 
 /** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few
@@ -668,7 +669,7 @@ function Canvas({ initial }: { initial: Board }) {
         n: () => board.newSticky(),
         l: () => board.addCard('later', 'later'),
         c: () => board.addCard('snippets', 'snippets'),
-        o: () => board.setOutputsOpen(true),
+        o: () => board.prefs.extras.outputs && board.setOutputsOpen(true),
         p: () => board.setPinnedOpen(!board.pinnedOpen),
         q: () => board.setPinnedOpen(!board.pinnedOpen),
         // (while drawing, T is the Text tool)
@@ -859,7 +860,7 @@ function Canvas({ initial }: { initial: Board }) {
             <>
               <DropdownMenuLabel className="pane-section-label">
                 <SquareDashed className="size-3.5" strokeWidth={2} />
-                <span className="truncate">{inSection.data.title || 'Section'}</span>
+                <span className="truncate">{inSection.data.title || 'Group'}</span>
               </DropdownMenuLabel>
               <SectionMenuItems id={inSection.id} Item={DropdownMenuItem} Separator={DropdownMenuSeparator} />
               <DropdownMenuSeparator />
@@ -872,7 +873,7 @@ function Canvas({ initial }: { initial: Board }) {
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => paneMenu && board.addSection({ at: paneMenu.at })}>
             <SquareDashed strokeWidth={1.75} />
-            Section here
+            Group here
             <DropdownMenuShortcut>{shortcut('Ctrl Alt G')}</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => board.setPalette(true)}>
@@ -915,7 +916,7 @@ function Canvas({ initial }: { initial: Board }) {
           {hasDrawings && (
             <DropdownMenuItem onSelect={() => board.clearDrawings()}>
               <Eraser strokeWidth={1.75} />
-              Clear the drawings in this space
+              Clear the drawings on this board
             </DropdownMenuItem>
           )}
             </>
@@ -1110,7 +1111,7 @@ function Canvas({ initial }: { initial: Board }) {
       {emptySpace && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="grid justify-items-center gap-3 text-center">
-            <p className="text-[15px] text-foreground/80">{nodes.length === 0 ? 'An empty board' : 'An empty space'}</p>
+            <p className="text-[15px] text-foreground/80">{'An empty board'}</p>
             <p className="max-w-[360px] text-[13.5px] leading-relaxed text-muted-foreground">
               Paste a link anywhere, press <Kbd>N</Kbd> for a sticky note, or <KeyCaps keys={['Ctrl', 'K']} /> for anything else. Or start with:
             </p>
@@ -1168,7 +1169,7 @@ function DrawingMenu() {
       {held.length > 0 && (
         <DropdownMenuItem onSelect={() => board.drawingToSection(one!.id)}>
           <SquareDashed strokeWidth={1.75} />
-          Make a section of {held.length === 1 ? 'the card' : `the ${held.length} cards`} in it
+          Make a group of {held.length === 1 ? 'the card' : `the ${held.length} cards`} in it
         </DropdownMenuItem>
       )}
       {one?.kind === 'text' && one.at && (
@@ -1206,7 +1207,9 @@ function DrawingMenu() {
   )
 }
 
-function DockButton({ label, shortcut, onClick, children, active }: { label: string; shortcut?: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
+/** A dock button; `hint`, a plain sentence under the name, says what a place to keep things is for (five of them,
+ * Quick access, Later, Snippets, Outputs and the + box, read alike by name alone). */
+function DockButton({ label, shortcut, hint, onClick, children, active }: { label: string; shortcut?: string; hint?: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -1222,9 +1225,10 @@ function DockButton({ label, shortcut, onClick, children, active }: { label: str
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={10}>
+      <TooltipContent side="top" sideOffset={10} className={cn(hint && 'max-w-64')}>
         {label}
         {shortcut && <span className="ml-2 opacity-60">{shortcut}</span>}
+        {hint && <span className="mt-0.5 block font-normal opacity-75">{hint}</span>}
       </TooltipContent>
     </Tooltip>
   )
@@ -1284,27 +1288,33 @@ function Dock() {
         {/* a little sticky note that peeks up on hover (FigJam's toolbar does this) */}
         <span aria-hidden className={cn('dock-sticky', `paper-${board.prefs.stickyColor}`)} />
       </DockButton>
-      <DockButton label="Quick access" shortcut="Q" onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
+      <DockButton label="Quick access" shortcut="Q" hint="What you open again and again (a file, folder, site or note): pin it here to open it in one click." onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
         <Pin className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
-      <DockButton label="Later" shortcut="L" onClick={() => board.addCard('later', 'later')}>
+      <DockButton label="Later" shortcut="L" hint="Links and things to read or check later, with how many are left." onClick={() => board.addCard('later', 'later')}>
         <Bookmark className="size-[16px]" strokeWidth={1.75} />
         {later > 0 && <span className="dock-dot">{later > 9 ? '9+' : later}</span>}
       </DockButton>
-      <DockButton label="Snippets: things to copy" shortcut="C" onClick={() => board.addCard('snippets', 'snippets')}>
+      <DockButton label="Snippets: things to copy" shortcut="C" hint="Text you copy again and again: a command, an address, a reply. A key or password is kept hidden." onClick={() => board.addCard('snippets', 'snippets')}>
         <ClipboardList className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
-      {/* what Claude Code chats made; always here, so it can be found before anything has arrived */}
-      <DockButton label="Outputs" shortcut="O" onClick={() => board.setOutputsOpen(true)} active={board.outputsOpen}>
-        <Inbox className="size-[17px]" strokeWidth={1.75} />
-        {board.unseenOutputs > 0 && <span className="dock-dot">{board.unseenOutputs > 9 ? '9+' : board.unseenOutputs}</span>}
-      </DockButton>
+      {/* what Claude Code chats made: an add-on (Settings > Add-ons), off until turned on */}
+      {board.prefs.extras.outputs && (
+        <DockButton label="Outputs" shortcut="O" hint="What your Claude Code chats made, newest first." onClick={() => board.setOutputsOpen(true)} active={board.outputsOpen}>
+          <Inbox className="size-[17px]" strokeWidth={1.75} />
+          {board.unseenOutputs > 0 && <span className="dock-dot">{board.unseenOutputs > 9 ? '9+' : board.unseenOutputs}</span>}
+        </DockButton>
+      )}
       <DockButton label="Draw" shortcut="B" onClick={() => board.setDrawing(!board.drawing)} active={board.drawing}>
         <PenLine className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       <span className="mx-0.5 h-5 w-px bg-ink/10" />
       <DockButton label="Show everything" shortcut="0" onClick={() => fitEverything(rf, board.drawings, board.space)}>
         <Maximize className="size-[16px]" strokeWidth={1.75} />
+      </DockButton>
+      {/* Tidy up was only in the right-click menu and a key few knew (Ctrl+Alt+T) */}
+      <DockButton label="Tidy up: the loose cards in neat rows" shortcut={shortcut('Ctrl Alt T')} onClick={() => board.tidy()}>
+        <LayoutGrid className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       {/* (cards far apart: packed close together, then shown whole) */}
       <DockButton label="Bring cards together" onClick={() => board.bringTogether()}>
@@ -1411,7 +1421,7 @@ function OutputsSheet() {
                   setTimeout(() => emit('settings-section', { section: 'claude' }), 0)
                 }}
               >
-                Settings → Claude Code
+                Settings → Agents
               </Button>
             </div>
           )}
@@ -1543,7 +1553,7 @@ function SelectionBar() {
       <button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)} title="In a row where they are, tops lined up (stays)">
         <AlignStartHorizontal className="size-4" strokeWidth={1.75} /> Line up
       </button>
-      <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A section round them, to move and fold together (Ctrl+Alt+G)">
+      <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A group round them, to move and fold together (Ctrl+Alt+G)">
         <SquareDashed className="size-4" strokeWidth={1.75} /> Group
       </button>
       <button type="button" className="focus-bar-btn" onClick={fold} title="Fold them to their title bars, or open them (F)">
@@ -1634,9 +1644,12 @@ function FailureToasts() {
       onFailure((error, where) => {
         setTimeout(() => {
           const b = latest.current
-          b.toast("Something went wrong that Cockpit can't fix by itself. Copy it for Claude, and it can fix it with you.", {
+          // plain words first; what the server said is behind Details (it was the whole message: "…answered 500…")
+          b.toast('Something went wrong. Copy it for your agent and it can fix it with you.', {
             label: 'Copy for Claude',
-            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to Claude'),
+            ms: 9000,
+            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to your agent'),
+            second: { label: 'Details', run: () => b.toast(`${error} (${where})`, { label: 'Copy', ms: 12000, run: () => void b.copy(`${error} (${where})`, 'Copied') }) },
           })
         }, 80)
       }),

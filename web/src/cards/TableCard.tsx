@@ -1,4 +1,4 @@
-// The Table extra (Settings > Extras): a small grid on the board, kept as a .csv in the notes folder's tables/, so it
+// The Table extra (Settings > Add-ons): a small grid on the board, kept as a .csv in the notes folder's tables/, so it
 // opens in Excel too. Type in a cell; Tab and Enter move along (and add a row at the end); a block copied from Excel
 // pastes across the cells; Copy gives it back for Excel. The first row is the header. Claude can make a table, read it
 // and fill it in, see the cells selected, and walk the person through cells step by step.

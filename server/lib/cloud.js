@@ -1,4 +1,4 @@
-// The cloud space (an extra, Settings > Extras): one space whose cards live on the VPS, in Kokoro's desk, so a Claude
+// The cloud space (an extra, Settings > Add-ons): one space whose cards live on the VPS, in Kokoro's desk, so a Claude
 // session there can work on them too (docs/cloud-space.md). Cockpit reaches out over SSH with its own key, restricted on
 // the VPS to one gate script; nothing on the VPS can reach this PC.
 //
@@ -248,7 +248,7 @@ let queue = Promise.resolve()
 
 async function syncOnce(cfg, nodes = [], { gate } = {}) {
   const s = readState()
-  if (!s.host) throw new UserError('Connect the cloud space first (Settings > Extras > Cloud space)')
+  if (!s.host) throw new UserError('Connect the cloud space first (Settings > Add-ons > Cloud space)')
   const call = gate || gateFor(s.host)
   const progress = {}
   try {

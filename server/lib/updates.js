@@ -10,15 +10,15 @@ import { APP_ROOT } from './app-root.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { DATA_DIR, REPOSITORY, VERSION, writeFileAtomic } from './config.js'
 import * as telemetry from './telemetry.js'
 
 /** The installed layout: <dir>\app (APP_ROOT, where the server is) and <dir>\runtime\node.exe. */
 export const installDir = () => path.dirname(APP_ROOT)
 export const isInstalled = () => process.platform === 'win32' && fs.existsSync(path.join(installDir(), 'runtime', 'node.exe')) && fs.existsSync(path.join(installDir(), 'uninstall.ps1'))
-/** A Mac copy installed from a release: Cockpit.app/Contents/Resources/app, its runtime/node beside it. It's updated
- * by installing again (Settings doesn't install updates on a Mac yet). */
+/** A Mac copy installed from a release: Cockpit.app/Contents/Resources/app, its runtime/node beside it. Updated by
+ * running the install line again, which Update now does for you (applyUnix). */
 export const isMacApp = () =>
   process.platform === 'darwin' && APP_ROOT.endsWith(path.join('Contents', 'Resources', 'app')) && fs.existsSync(path.join(installDir(), 'runtime', 'node'))
 
@@ -26,6 +26,11 @@ export const isMacApp = () =>
  * the install line again, as on a Mac. */
 export const isLinuxApp = () =>
   process.platform === 'linux' && fs.existsSync(path.join(installDir(), 'runtime', 'node')) && fs.existsSync(path.join(installDir(), 'uninstall.sh'))
+/** A copy that can update itself from Settings: installed on Windows, or from a release on a Mac or Linux. */
+export const canUpdate = () => isInstalled() || isMacApp() || isLinuxApp()
+
+/** The install line, as people paste it in Terminal; Update now runs it for them on a Mac or Linux. */
+export const GET_SH = 'https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh'
 
 const CHECK_EVERY = 20 * 3600_000
 /** The one-off Task Scheduler task that runs an update's installer (install.ps1 -Update removes it). */
@@ -95,6 +100,7 @@ export function status(cfg) {
   const latest = s.latest || null
   return {
     installed: isInstalled(),
+    canUpdate: canUpdate(),
     macApp: isMacApp(),
     linuxApp: isLinuxApp(),
     enabled: cfg.updates !== false,
@@ -110,7 +116,7 @@ export function status(cfg) {
 
 /** Asks GitHub for the latest release (at most once in CHECK_EVERY, unless forced). */
 export async function check(cfg, { force = false, get = fetch } = {}) {
-  if (!repoPath() || (!force && (!isInstalled() || cfg.updates === false))) return status(cfg)
+  if (!repoPath() || (!force && (!canUpdate() || cfg.updates === false))) return status(cfg)
   const s = readState()
   if (!force && s.checkedAt && Date.now() - s.checkedAt < CHECK_EVERY) return status(cfg)
   try {
@@ -168,6 +174,7 @@ export async function download(latest, { tries = 3, get = fetch, wait = 2000 } =
  */
 export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) {
   const st = status(cfg)
+  if (!st.installed && (st.macApp || st.linuxApp)) return applyUnix(st, { log, onInstall })
   if (!st.installed) throw new Error('This copy runs from source: update it with git pull')
   if (!st.available) throw new Error('Cockpit is up to date')
   if (busy) throw new Error('An update is already running')
@@ -216,4 +223,66 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
     }
   })()
   return { ok: true, version: latest.version }
+}
+
+/**
+ * The command Update now runs on a Mac or Linux: the install line people paste in Terminal (get.sh: the newest release
+ * for this computer, its checksum checked, then its installer), answered up front so it asks nothing (Claude Code's
+ * link stays as it is), into the folder this copy is in. On Linux under systemd it runs in its own unit
+ * (systemd-run), so stopping Cockpit's service, which the installer does, doesn't stop the update with it.
+ */
+export function unixUpdateCommand({ platform = process.platform, dir = installDir(), systemdRun = '', log = '' } = {}) {
+  const q = v => `'${String(v).replace(/'/g, `'\\''`)}'`
+  // the folder the installer puts Cockpit in: on a Mac the one holding Cockpit.app (Contents/Resources is this copy's)
+  const into = platform === 'darwin' ? path.posix.resolve(dir, '..', '..', '..') : dir
+  const line = `curl -fsSL --proto =https ${q(GET_SH)} | /bin/bash -s -- --claude no --dir ${q(into)}${log ? ` >> ${q(log)} 2>&1` : ''}`
+  const args = ['-c', line]
+  return systemdRun ? { file: systemdRun, args: ['--user', '--collect', '--quiet', '/bin/bash', ...args] } : { file: '/bin/bash', args }
+}
+
+const onPathUnix = name => (process.env.PATH || '').split(':').map(d => path.join(d, name)).find(f => fs.existsSync(f)) || ''
+
+/**
+ * Update now on a Mac or Linux: runs the install line apart from this server (its own session, or its own systemd
+ * unit), which stops this copy, puts the new one in place and opens it again. Its output goes to updates/update.log;
+ * if it ends while this server is still here, it failed, and the last line of that log says why.
+ */
+function applyUnix(st, { log = () => {}, onInstall = () => {} } = {}) {
+  if (!st.available) throw new Error('Cockpit is up to date')
+  if (busy) throw new Error('An update is already running')
+  const dir = path.join(DATA_DIR, 'updates')
+  fs.mkdirSync(dir, { recursive: true })
+  const logFile = path.join(dir, 'update.log')
+  fs.writeFileSync(logFile, `Update to ${st.latest.version} at ${new Date().toISOString()}\n`)
+  // a server started by Cockpit's systemd user service: the update runs in a unit of its own
+  const systemdRun = process.platform === 'linux' && process.env.INVOCATION_ID ? onPathUnix('systemd-run') : ''
+  const { file, args } = unixUpdateCommand({ systemdRun, log: logFile })
+  lastError = ''
+  setBusy('installing')
+  log(`update: running the install line for ${st.latest.version}${systemdRun ? ' (systemd-run)' : ''}`)
+  const child = spawn(file, args, { detached: true, stdio: 'ignore' })
+  child.on('error', e => {
+    setBusy('')
+    lastError = `Update failed: ${e.message}`
+    log(`update: ${lastError}`)
+  })
+  child.on('exit', code => {
+    // systemd-run hands the work to its unit and returns at once; the unit's end isn't seen here (the grace covers it)
+    if (systemdRun && code === 0) return
+    if (code === 0) return
+    let why = ''
+    try {
+      why = fs.readFileSync(logFile, 'utf8').trim().split('\n').pop() || ''
+    } catch {}
+    setBusy('')
+    lastError = `Update failed${why ? `: ${why}` : ''}`
+    log(`update: ${lastError}`)
+    try {
+      telemetry.count('err.update')
+    } catch {}
+  })
+  child.unref()
+  installingAt = Date.now()
+  onInstall(st.latest.version)
+  return { ok: true, version: st.latest.version }
 }

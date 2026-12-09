@@ -139,7 +139,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
           track('section.picture')
           const png = new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))).then(() => boardPicture(ids, arrows, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }))
           copyPng(png).then(
-            () => board.toast('Section copied as a picture: paste it anywhere'),
+            () => board.toast('Group copied as a picture: paste it anywhere'),
             (e: Error) => board.toast(e?.message || "Couldn't copy the picture"),
           )
         }}
@@ -173,7 +173,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
             }}
           >
             <X strokeWidth={1.75} />
-            Remove the section{count ? ' (its cards stay)' : ''}
+            Remove the group{count ? ' (its cards stay)' : ''}
           </Item>
           {count > 0 && (
             <Item variant="destructive" onSelect={() => board.removeCards([id, ...inside().map(n => n.id)])}>
@@ -203,9 +203,9 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
   const fold = (f: boolean) => board.foldSection(id, f)
   // zoomed out, its title stays readable (up to 2.5 times bigger on the board), as a map keeps its place names
   const titleScale = useStore(s => Math.min(2.5, Math.max(1, 1 / s.transform[2])))
-  const name = data.title || 'Section'
+  const name = data.title || 'Group'
   const menu = (
-    <ContextMenuContent className="min-w-64" aria-label="Section">
+    <ContextMenuContent className="min-w-64" aria-label="Group">
       <SectionMenuItems id={id} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
     </ContextMenuContent>
   )
@@ -254,7 +254,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
                 <button
                   type="button"
                   className="section-fold nodrag"
-                  aria-label={folded ? 'Open the section' : 'Fold the section to its bar'}
+                  aria-label={folded ? 'Open the group' : 'Fold the group to its bar'}
                   title={folded ? 'Open it' : 'Fold it to its bar'}
                   onPointerDown={e => e.stopPropagation()}
                   onDoubleClick={e => e.stopPropagation()}

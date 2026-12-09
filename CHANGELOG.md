@@ -2,6 +2,34 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Drafts you write with Claude: an email or a Slack or Teams message Claude writes for you goes on the board as a draft card (To, Subject, Body), not in the chat. You both edit the same draft: Claude reads your edits before it changes anything, changes it in place (no second version), and marks what it changed until you press Keep or Undo, or type over it. Check it asks the chat that wrote it to look again, with a word on what to look at if you like. Copy, or Open in mail to send it from your mail app. New email draft is in Ctrl+K, and a draft caught in Outputs can be opened as a draft card.
+- Claude can look at your board: it gets a picture of what you see, or of the cards or group it names, to check how what it made looks or to answer about what's on your screen. Only cards it may see are in the picture; the rest are left out. It looks only when it needs to, and you see "Claude took a look at the board".
+- Install updates from Settings → Updates on a Mac or Linux too, with one click, as on Windows. No more pasting a line in Terminal.
+- Download buttons for Windows, Mac and Linux at the top of Cockpit's GitHub page.
+- Tidy up is on the dock, beside Bring cards together. It was only in the right-click menu.
+- Drag a card out of the "more" list of tucked cards onto the board, as you can a tab.
+
+**Improved**
+- Simpler words and fewer switches:
+  - Spaces are now called boards, and sections are called groups.
+  - A card or board has one switch, "Let agents see this", in place of Share with agents and Private from agents.
+  - Settings says Agents instead of Claude.
+  - Extras are now Add-ons, and Cloud space stays hidden unless you have a server of your own.
+- Outputs is off unless you turn it on, in Settings → Add-ons. Few people used it.
+- Settings → Agents lists only the agents on your computer. Chat settings show who answers; the model, folder and your own tools are under More.
+- Claude Code's fence round Cockpit's files is set up by Connect; its switch is gone from Settings.
+- Notes: choose your notes folder with a folder picker. Settings calls them plain text files, which they are.
+- Connecting Todoist has three short steps, and says it's optional.
+- Quick access, Later, Snippets and Outputs on the dock each say what they're for when you point at them.
+- A tip says once that a right-click shows what you can do with a card or the board.
+- An error you can't act on says "Something went wrong" in plain words. What the server said is behind Details, and Copy for Claude is still there.
+
+**Fixed**
+- After one of Claude's changes to a card failed, its next step on that card (even a read) was reported as the same failure.
+
 ## 9 December 2026 (version 0.2.64)
 
 **New**
