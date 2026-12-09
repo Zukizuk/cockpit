@@ -1,4 +1,8 @@
 import './styles.css'
+import baked from './release.json'
+import { isNewer, releaseFromGitHub, type Platform, type ReleaseInfo } from './release.ts'
+import { detectPlatform, macChip } from './platform.ts'
+import { filesHtml, heroMetaHtml } from './render.ts'
 
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel) as T
 const $$ = <T extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)]
@@ -219,34 +223,70 @@ for (const el of cards) {
 // ---------- downloads for the visitor's computer ----------
 type UAData = { platform?: string; getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> }
 const uaData = (navigator as Navigator & { userAgentData?: UAData }).userAgentData
-const uaText = (uaData?.platform || navigator.platform || navigator.userAgent).toLowerCase()
-const os = /mac|iphone|ipad/.test(uaText) ? 'mac' : /win/.test(uaText) ? 'win' : /linux|x11|cros/.test(uaText) ? 'linux' : 'mac'
+const os: Platform = detectPlatform(navigator.userAgent, uaData?.platform)
+let chip: 'arm64' | 'x64' = 'arm64'
+const heroDl = $<HTMLAnchorElement>('#heroDl')
+const HERO_TEXT: Record<Platform, string> = { mac: 'Download for Mac', win: 'Download for Windows', linux: 'Install on Linux' }
+
 const mine = document.querySelector<HTMLElement>(`.os[data-os="${os}"]`)
 if (mine) {
   mine.classList.add('mine')
   mine.querySelector<HTMLElement>('.you')!.hidden = false
   mine.parentElement?.prepend(mine)
 }
-const heroDl = $<HTMLAnchorElement>('#heroDl')
-const FIRST: Record<string, [string, string]> = {
-  mac: ['Download for Mac', 'https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-arm64.zip'],
-  win: ['Download for Windows', 'https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-Setup-0.2.64.exe'],
-  linux: ['Install on Linux', '#download'],
+$('#heroDlText').textContent = HERO_TEXT[os]
+
+// The hero button takes its link from this computer's files on the page: the Mac file for this chip,
+// the Windows installer, and for Linux the install line (there's no one file for every Linux).
+function pointHero() {
+  const files = $$<HTMLAnchorElement>(`.os[data-os="${os}"] .files a`)
+  const label = os === 'mac' ? (chip === 'x64' ? 'Intel' : 'Apple silicon') : 'Installer'
+  const pick = files.find((a) => a.dataset.label === label)
+  files.forEach((a) => a.classList.toggle('pick', os === 'mac' && a === pick))
+  heroDl.href = os === 'linux' ? '#download' : (pick ?? files[0])?.href ?? '#download'
 }
-$('#heroDlText').textContent = FIRST[os][0]
-heroDl.href = FIRST[os][1]
+pointHero()
+// Chromium can tell Apple silicon from Intel; Safari can't, so Apple silicon stays the default.
+if (os === 'mac') {
+  uaData?.getHighEntropyValues?.(['architecture'])
+    .then((v) => { chip = macChip(v.architecture); pointHero() })
+    .catch(() => { /* no hint: keep Apple silicon */ })
+}
 // Cockpit takes Cmd for Ctrl on a Mac, so show the Mac key there.
 if (os === 'mac') for (const k of $$('.kbd')) if (k.textContent === 'Ctrl') k.textContent = '⌘'
-// Chromium browsers can tell Apple silicon from Intel; Safari can't, so Apple silicon stays the default.
-const macFiles = $$<HTMLAnchorElement>('.os[data-os="mac"] .files a')
-const pickMac = (arm: boolean) => {
-  macFiles.forEach((a, i) => a.classList.toggle('pick', arm ? i === 0 : i === 1))
-  if (os === 'mac' && macFiles.length > 1) heroDl.href = macFiles[arm ? 0 : 1].href
+
+// The page was built with the newest release then. If GitHub has a newer one, show it: one request per
+// visit, given up after 4 s, and any failure leaves the page as it is.
+const RELEASE_KEY = 'cockpit-release'
+async function newestRelease(): Promise<ReleaseInfo | null> {
+  try {
+    const kept = sessionStorage.getItem(RELEASE_KEY)
+    if (kept) return JSON.parse(kept) as ReleaseInfo
+  } catch { /* storage blocked: ask GitHub */ }
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), 4000)
+  try {
+    const res = await fetch('https://api.github.com/repos/Zukizuk/cockpit/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, signal: stop.signal })
+    if (!res.ok) return null
+    const info = releaseFromGitHub(await res.json(), '')
+    try { sessionStorage.setItem(RELEASE_KEY, JSON.stringify(info)) } catch { /* fine without */ }
+    return info
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
 }
-if (os === 'mac') {
-  pickMac(true)
-  uaData?.getHighEntropyValues?.(['architecture']).then((v) => pickMac(v.architecture !== 'x86')).catch(() => {})
-}
+newestRelease().then((info) => {
+  if (!info || !isNewer(info.version, baked.version)) return
+  $('#heroMeta').innerHTML = heroMetaHtml(info)
+  $('#dlVersion').textContent = info.version
+  for (const p of ['mac', 'win', 'linux'] as const) {
+    const box = document.querySelector(`.os[data-os="${p}"] .files`)
+    if (box) box.innerHTML = filesHtml(info.downloads[p])
+  }
+  pointHero()
+})
 
 // ---------- light and dark: follows the computer until the visitor picks ----------
 const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -272,8 +312,16 @@ applyTheme()
 for (const b of $$<HTMLButtonElement>('.copy')) {
   b.addEventListener('click', async () => {
     const text = b.previousElementSibling?.textContent ?? ''
-    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied' } catch { b.textContent = 'Select it' }
-    setTimeout(() => { b.textContent = 'Copy' }, 1600)
+    const status = $('#copyStatus')
+    try {
+      await navigator.clipboard.writeText(text)
+      b.textContent = 'Copied'
+      status.textContent = 'Copied the install line.'
+    } catch {
+      b.textContent = 'Select it'
+      status.textContent = "Couldn't copy. Select the line and copy it."
+    }
+    setTimeout(() => { b.textContent = 'Copy'; status.textContent = '' }, 1600)
   })
 }
 

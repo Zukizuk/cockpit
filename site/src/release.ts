@@ -96,3 +96,11 @@ export function releaseFromGitHub(json: unknown, changelog: string): ReleaseInfo
     changes: recentChanges(changelog),
   }
 }
+
+// Whether version a (like "0.2.65") is newer than b. Anything that isn't a version is never newer.
+export function isNewer(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number)
+  if (pa.length !== 3 || pb.length !== 3 || [...pa, ...pb].some((n) => !Number.isInteger(n))) return false
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]
+  return false
+}

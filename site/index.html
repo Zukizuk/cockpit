@@ -28,10 +28,10 @@
     </div>
     <div class="get">
       <div class="row">
-        <a class="btn btn-main" id="heroDl" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19h14"/></svg><span id="heroDlText">Download for Mac</span></a>
+        <a class="btn btn-main" id="heroDl" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19h14"/></svg><span id="heroDlText">Download</span></a>
         <a class="btn btn-ghost" href="#download">Other platforms</a>
       </div>
-      <p class="meta" id="heroMeta">Version 0.2.64, 9 December 2026. <a href="https://github.com/Zukizuk/cockpit/releases/latest">Release notes</a></p>
+      <p class="meta" id="heroMeta"><!--release:hero-meta--><!--/release:hero-meta--></p>
     </div>
   </div>
   <div class="board-shell dots" id="shell" aria-label="A sample Cockpit board. The sticky notes can be dragged.">
@@ -181,27 +181,25 @@
 
 <section class="band" id="changelog" style="padding-top:0" aria-labelledby="ch"><div class="wrap">
   <div style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap"><h2 id="ch">New every few days.</h2><a href="https://github.com/Zukizuk/cockpit/releases" style="font-size:15px">All releases</a></div>
-  <div class="log">
-    <article><div class="v"><b>0.2.64</b><span>9 Dec</span></div><p>A card brought back from the tray comes to where you're looking, instead of sending the view away.</p></article>
-    <article><div class="v"><b>0.2.63</b><span>8 Dec</span></div><p>Claude rewrites a page it made in place. <span class="kbd">Ctrl</span> <span class="kbd">K</span> shows what you opened lately.</p></article>
-    <article><div class="v"><b>0.2.62</b><span>7 Dec</span></div><p>Claude circles cells and bars on tables and charts to show you where to look.</p></article>
+  <div class="log"><!--release:changes--><!--/release:changes-->
   </div>
 </div></section>
 
 <section class="band dots" id="download" style="border-top:1px solid var(--line)" aria-labelledby="dh"><div class="wrap">
   <h2 id="dh">Download Cockpit</h2>
-  <p class="lede" style="margin-top:12px">Version 0.2.64. Each download is checked against the checksum GitHub publishes. It isn't code-signed yet, so your computer may ask once before it opens.</p>
+  <p class="lede" style="margin-top:12px">Version <span id="dlVersion"><!--release:version--><!--/release:version--></span>. The Terminal line checks the download against the checksum GitHub publishes. Cockpit isn't code-signed yet, so your computer may ask once before it opens.</p>
+  <p class="sr" id="copyStatus" aria-live="polite"></p>
   <div class="dl" id="dl">
     <article class="os" data-os="mac"><div class="top"><h3>macOS</h3><span class="you" hidden>Your computer</span></div>
-      <div class="files"><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-arm64.zip">Apple silicon <small>.zip</small></a><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-x64.zip">Intel <small>.zip</small></a></div>
+      <div class="files"><!--release:files-mac--><!--/release:files-mac--></div>
       <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button">Copy</button></div>
       <p class="req"><b>macOS 13 or later, Apple silicon or Intel.</b> Not sure which? Apple menu, About This Mac: "Chip: Apple M…" is Apple silicon, "Processor: Intel" is Intel. The Terminal line picks the right one for you.</p></article>
     <article class="os" data-os="win"><div class="top"><h3>Windows</h3><span class="you" hidden>Your computer</span></div>
-      <div class="files"><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-Setup-0.2.64.exe">Installer <small>.exe</small></a><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-win-x64.zip">Portable <small>.zip</small></a></div>
+      <div class="files"><!--release:files-win--><!--/release:files-win--></div>
       <div class="cmd"><code>irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex</code><button class="copy" type="button">Copy</button></div>
       <p class="req"><b>Windows 10 or 11.</b> No admin rights needed. Updates install from Settings.</p></article>
     <article class="os" data-os="linux"><div class="top"><h3>Linux</h3><span class="you" hidden>Your computer</span></div>
-      <div class="files"><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-x64.tar.gz">x64 <small>.tar.gz</small></a><a href="https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-arm64.tar.gz">arm64 <small>.tar.gz</small></a></div>
+      <div class="files"><!--release:files-linux--><!--/release:files-linux--></div>
       <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button">Copy</button></div>
       <p class="req"><b>Needs curl and python3.</b> Installs for you alone, no sudo.</p></article>
   </div>
