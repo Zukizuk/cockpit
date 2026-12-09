@@ -301,6 +301,8 @@ $env:COCKPIT_PORT=4799; $env:COCKPIT_HOME="$env:TEMP\cockpit-test"; $env:COCKPIT
   with Windows' own compiler), and the installer. `scripts/mac/` has the Mac app (`Cockpit.swift`, built by
   `make-app.sh`) and the login start; `scripts/package-mac.mjs` (`npm run package:mac`) builds the Mac release, with
   the installer from `scripts/package/`.
+- `site/`: the website, a single page built with Vite and nothing else. It has its own `package.json`, so the app's
+  build and size don't change. See [site/README.md](site/README.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
