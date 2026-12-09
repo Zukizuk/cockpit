@@ -1,11 +1,10 @@
 // Markup for the release data. The build fills index.html's markers with it (so the page works without
 // JavaScript), and the browser reuses it when GitHub has a newer release than the build.
-import type { Change, Download, Platform, ReleaseInfo } from './release.ts'
+import { MONTHS, type Change, type Download, type Platform, type ReleaseInfo } from './release.ts'
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITIES[c])
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const parts = (iso: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
   return m ? { day: Number(m[3]), month: MONTHS[Number(m[2]) - 1] ?? '', year: m[1] } : null
@@ -21,7 +20,7 @@ export const changesHtml = (changes: Change[]) =>
 
 export const heroMetaHtml = (r: ReleaseInfo) => {
   const date = longDate(r.date)
-  return `Version ${esc(r.version)}${date ? `, ${date}` : ''}. <a href="${esc(r.notesUrl)}">Release notes</a>`
+  return `Version ${esc(r.version)}${date ? `, ${date}` : ''}. <a href="${esc(r.notesUrl)}" aria-label="Release notes for version ${esc(r.version)}">Release notes</a>`
 }
 
 type Marker = { name: string; open: string; close: string; html: (r: ReleaseInfo) => string }

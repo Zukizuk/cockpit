@@ -26,8 +26,8 @@ test('changes are escaped, with a short date', () => {
 })
 
 test('the hero line has the version, the long date and the notes link', () => {
-  assert.equal(heroMetaHtml(R), 'Version 0.2.64, 9 December 2026. <a href="https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64">Release notes</a>')
-  assert.equal(heroMetaHtml({ ...R, date: '' }), 'Version 0.2.64. <a href="https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64">Release notes</a>')
+  assert.equal(heroMetaHtml(R), 'Version 0.2.64, 9 December 2026. <a href="https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64" aria-label="Release notes for version 0.2.64">Release notes</a>')
+  assert.equal(heroMetaHtml({ ...R, date: '' }), 'Version 0.2.64. <a href="https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64" aria-label="Release notes for version 0.2.64">Release notes</a>')
 })
 
 test('fillPage fills every marker, keeping the markers so the browser can find them', () => {
@@ -50,4 +50,22 @@ test('isNewer compares versions as numbers', () => {
   assert.equal(isNewer('0.2.64', '0.2.64'), false)
   assert.equal(isNewer('0.2.63', '0.2.64'), false)
   assert.equal(isNewer('junk', '0.2.64'), false)
+})
+
+test('isNewer says no to anything that is not a plain version', () => {
+  for (const bad of [null, undefined, 1, {}, '1.2', '1.2.3.4', ' 1.2.3', 'v1.2.3', '1.2.3-beta']) {
+    assert.equal(isNewer(bad, '0.2.64'), false, String(bad))
+    assert.equal(isNewer('9.9.9', bad), false, String(bad))
+  }
+})
+
+test('text from GitHub cannot break out of the markup', () => {
+  const evil = '"><img src=x onerror=alert(1)>'
+  const links = filesHtml([{ label: evil, ext: evil, url: `https://x.example/${evil}` }])
+  assert.ok(!links.includes('<img'), links)
+  assert.ok(!links.includes('" onerror'), links)
+  assert.equal(links.match(/"/g).length, 4, links) // only the quotes around href and data-label
+  const meta = heroMetaHtml({ ...R, version: evil, notesUrl: `https://x.example/${evil}` })
+  assert.ok(!meta.includes('<img'), meta)
+  assert.equal(meta.match(/"/g).length, 4, meta) // only the quotes around href and aria-label
 })

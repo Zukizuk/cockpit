@@ -111,3 +111,16 @@ test('underscores in names survive', () => {
   const md = '## 1 December 2026 (version 0.2.50)\n\n**New**\n- Set GITHUB_TOKEN and snake_case_name to go.\n'
   assert.equal(recentChanges(md)[0].text, 'Set GITHUB_TOKEN and snake_case_name to go.')
 })
+
+test("a notes link anywhere but this repo's release page falls back to all releases", () => {
+  for (const html_url of [
+    'https://evil.example/Zukizuk/cockpit/releases/tag/v0.2.64',
+    'https://github.com/Zukizuk/cockpit-evil/releases/tag/v0.2.64',
+    'https://github.com/Zukizuk/cockpit/releases/../../x',
+    'https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64"><b>',
+    'javascript:alert(1)',
+  ]) {
+    const r = releaseFromGitHub({ tag_name: 'v0.2.64', published_at: '2026-12-09T00:00:00Z', html_url, assets: [] }, '')
+    assert.equal(r.notesUrl, 'https://github.com/Zukizuk/cockpit/releases/latest', html_url)
+  }
+})

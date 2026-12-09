@@ -15,6 +15,7 @@ export interface ReleaseInfo {
 const REPO = 'https://github.com/Zukizuk/cockpit'
 const ALL_DOWNLOADS: Download = { label: 'See all downloads', ext: '', url: `${REPO}/releases/latest` }
 const TAG = /^v(\d+\.\d+\.\d+)$/
+const NOTES = /^https:\/\/github\.com\/Zukizuk\/cockpit\/releases\/tag\/v\d+\.\d+\.\d+$/
 
 // Each platform's files, in the order the page lists them.
 const FILES: Record<Platform, { label: string; ext: string; name: (v: string) => string }[]> = {
@@ -47,7 +48,7 @@ export function downloadsFrom(tag: string, assetNames: string[]): Record<Platfor
   return out
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const HEADING = /^## (\d{1,2}) ([A-Z][a-z]+) (\d{4}) \(version (\d+\.\d+\.\d+)\)\s*$/
 
 const plain = (md: string) =>
@@ -87,7 +88,7 @@ export function releaseFromGitHub(json: unknown, changelog: string): ReleaseInfo
     ? r.assets.map((a: { name?: unknown }) => a?.name).filter((n): n is string => typeof n === 'string')
     : []
   const published = typeof r.published_at === 'string' ? r.published_at.slice(0, 10) : ''
-  const notesUrl = typeof r.html_url === 'string' && r.html_url.startsWith(`${REPO}/releases/`) ? r.html_url : `${REPO}/releases/latest`
+  const notesUrl = typeof r.html_url === 'string' && NOTES.test(r.html_url) ? r.html_url : `${REPO}/releases/latest`
   return {
     version: tag.slice(1),
     date: /^\d{4}-\d{2}-\d{2}$/.test(published) ? published : '',
@@ -98,9 +99,10 @@ export function releaseFromGitHub(json: unknown, changelog: string): ReleaseInfo
 }
 
 // Whether version a (like "0.2.65") is newer than b. Anything that isn't a version is never newer.
-export function isNewer(a: string, b: string): boolean {
+export function isNewer(a: unknown, b: unknown): boolean {
+  const VERSION = /^\d+\.\d+\.\d+$/
+  if (typeof a !== 'string' || typeof b !== 'string' || !VERSION.test(a) || !VERSION.test(b)) return false
   const pa = a.split('.').map(Number), pb = b.split('.').map(Number)
-  if (pa.length !== 3 || pb.length !== 3 || [...pa, ...pb].some((n) => !Number.isInteger(n))) return false
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i]
   return false
 }

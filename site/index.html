@@ -32,7 +32,7 @@
   <a class="btn btn-main" href="#download">Download</a>
 </div></header>
 
-<main id="top">
+<main id="top" tabindex="-1">
 <section class="band hero dots" aria-labelledby="h1">
   <div class="wrap hero-top">
     <div class="x2">
@@ -47,36 +47,37 @@
       <p class="meta" id="heroMeta"><!--release:hero-meta--><!--/release:hero-meta--></p>
     </div>
   </div>
-  <div class="board-shell dots" id="shell" aria-label="A sample Cockpit board. The sticky notes can be dragged.">
+  <div class="board-shell dots" id="shell" role="group" aria-label="A sample Cockpit board. Its sticky notes can be moved with the mouse or the arrow keys.">
     <div class="board" id="board">
       <svg class="arrow x3" id="arrow" aria-hidden="true"><path d=""/></svg>
-      <div class="c note n-y" data-k="plan-note" tabindex="0"><div class="band-top"></div><div class="bd"><b>Launch week</b><ul><li>Mac build on Friday</li><li>Update the README</li><li>Record a 60 s demo</li></ul></div></div>
+      <div class="c note n-y" data-k="plan-note" tabindex="0" role="group" aria-roledescription="movable note" aria-describedby="moveHint" aria-label="Sticky note: Launch week"><div class="band-top"></div><div class="bd"><b>Launch week</b><ul><li>Mac build on Friday</li><li>Update the README</li><li>Record a 60 s demo</li></ul></div></div>
       <div class="c drop" data-k="table" data-o="3" data-label="Writing the plan" data-say="Claude lays the plan out as a table."><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Plan</span><span class="x4">plan.csv</span></div>
         <table class="tbl"><thead><tr><th>Step</th><th>Owner</th><th>Do it</th></tr></thead><tbody>
-          <tr><td>Draft the release notes</td><td>Claude</td><td><span class="tick on"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr>
-          <tr><td>Check the Mac download</td><td>You</td><td><span class="tick on"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr>
-          <tr><td>Record the demo</td><td>You</td><td><span class="tick"></span></td></tr>
-          <tr><td>Post in the team channel</td><td>Claude</td><td><span class="tick"></span></td></tr>
+          <tr><td>Draft the release notes</td><td>Claude</td><td><span class="tick on"><span class="sr">Done</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr>
+          <tr><td>Check the Mac download</td><td>You</td><td><span class="tick on"><span class="sr">Done</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr>
+          <tr><td>Record the demo</td><td>You</td><td><span class="tick"><span class="sr">Not done</span></span></td></tr>
+          <tr><td>Post in the team channel</td><td>Claude</td><td><span class="tick"><span class="sr">Not done</span></span></td></tr>
         </tbody></table></div>
       <div class="c link-card drop" data-k="link" data-o="1" data-who="you" data-say="Paste a link and it's a card to read later."><div class="hd"><span class="fav">N</span><span>nngroup.com</span><span class="pill x4">Later</span></div><div class="bd"><b class="x5">Progressive Disclosure</b><span class="x6">Show what most people need first, and the rest on request. 7 min read.</span></div></div>
       <div class="c ask drop" data-k="ask" data-o="5" data-label="Asking you" data-say="Claude asks, guesses, and carries on."><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Claude asks</span></div><div class="bd"><span>Ship on Friday or Monday?</span><span class="guess">I'll go with Friday and carry on.</span><div class="acts"><span>Keep Friday</span><span>Change</span></div></div></div>
       <div class="c drop" data-k="snip" data-o="4" data-who="you" data-say="A pasted key goes to Snippets, encrypted."><div class="hd">Snippets</div><div class="bd"><div class="snip"><span>npm run package:mac</span><span class="pill">Copy</span></div><div class="snip"><span>GITHUB_TOKEN</span><span class="x7">••••••••</span></div></div></div>
-      <div class="c note n-p drop" data-k="pink" tabindex="0" data-o="2" data-who="you" data-say="Jot a sticky note."><div class="band-top"></div><div class="bd"><b>Call Ama, 3 pm</b>About the demo voice-over</div></div>
-      <div class="c note n-g" data-k="green" tabindex="0"><div class="band-top"></div><div class="bd"><b>Done today</b>Notarising can wait</div></div>
-      <div class="frame" id="frame"><i id="frameLabel">Claude</i></div>
+      <div class="c note n-p drop" data-k="pink" tabindex="0" role="group" aria-roledescription="movable note" aria-describedby="moveHint" aria-label="Sticky note: Call Ama, 3 pm" data-o="2" data-who="you" data-say="Jot a sticky note."><div class="band-top"></div><div class="bd"><b>Call Ama, 3 pm</b>About the demo voice-over</div></div>
+      <div class="c note n-g" data-k="green" tabindex="0" role="group" aria-roledescription="movable note" aria-describedby="moveHint" aria-label="Sticky note: Done today"><div class="band-top"></div><div class="bd"><b>Done today</b>Notarising can wait</div></div>
+      <div class="frame" id="frame" aria-hidden="true"><i id="frameLabel">Claude</i></div>
       <div class="orb" id="orb" aria-hidden="true"><div class="glow"></div><div class="body"></div><span class="eyes"><i></i><i></i></span></div>
       <div class="cursor" id="cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="x8" d="M5 3l14 8.2-6.2 1.5L9.6 19z" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
       <div class="whisper" id="whisper" aria-hidden="true"></div>
       <p class="sr" id="live" aria-live="polite"></p>
     </div>
-    <div class="hint"><span>A sample board. Drag the notes.</span><button type="button" id="replay">Play again</button></div>
+    <div class="hint"><span>A sample board. Drag the notes.</span><button type="button" id="replay">Play again</button><button type="button" id="motion">Pause motion</button></div>
+    <p class="sr" id="moveHint">Arrow keys move it.</p>
   </div>
 </section>
 
 <section class="never band" aria-label="What Cockpit doesn't ask of you"><div class="wrap">
-  <div><h3>No account</h3><p>Install it and open it. There's nothing to sign up for.</p></div>
-  <div><h3>No cloud</h3><p>A small server on your own computer, at 127.0.0.1. Your board never leaves it.</p></div>
-  <div><h3>Nothing to pay for</h3><p>Free and MIT-licensed. Every line is on GitHub.</p></div>
+  <div><h2>No account</h2><p>Install it and open it. There's nothing to sign up for.</p></div>
+  <div><h2>No cloud</h2><p>A small server on your own computer, at 127.0.0.1. Your board never leaves it.</p></div>
+  <div><h2>Nothing to pay for</h2><p>Free and MIT-licensed. Every line is on GitHub.</p></div>
 </div></section>
 
 <section class="band" id="features" aria-labelledby="fh"><div class="wrap">
@@ -148,7 +149,7 @@
     <div class="txt"><h2>Claude works on the board, and asks instead of stopping.</h2><p>From Claude Code, Claude reads the cards you share, lays out plans as tables you can tick, draws arrows, and leaves pages that remember what you type.</p>
       <ul><li>A question comes with its guess in grey, and it carries on.</li><li>Untick a step and it follows the table.</li><li>Anything it removes waits for your Allow.</li></ul></div>
     <div class="vig dots" aria-hidden="true">
-      <div class="c x34"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Plan</span></div><table class="tbl"><tbody><tr><td>Rename to retryAfter</td><td><span class="tick on"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr><tr><td>Delete 8 old files</td><td><span class="tick"></span></td></tr><tr><td>Run the tests</td><td><span class="tick on"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr></tbody></table></div>
+      <div class="c x34"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Plan</span></div><table class="tbl"><tbody><tr><td>Rename to retryAfter</td><td><span class="tick on"><span class="sr">Done</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr><tr><td>Delete 8 old files</td><td><span class="tick"><span class="sr">Not done</span></span></td></tr><tr><td>Run the tests</td><td><span class="tick on"><span class="sr">Done</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span></td></tr></tbody></table></div>
       <div class="c ask pop x35"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Allow?</span></div><div class="bd"><span>Delete 8 old files in <code>src/legacy</code></span><div class="acts"><span>Allow</span><span>Don't</span></div></div></div>
     </div>
   </div>
@@ -168,7 +169,7 @@
   <div class="x43"><h2 id="ah">Works with the agents you already use.</h2><p class="lede">Cockpit adds two tools to your agent: <code>show</code> puts a file, page or diagram on the board instead of the chat, and <code>snippet</code> keeps a command or key ready to copy. Settings, Agents connects them in a click.</p>
     <p class="lede">Or press the round chat button on the board and ask Claude or Codex right there, on your own plan.</p>
     <div class="chips"><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Gemini CLI</span><span class="chip">Cursor</span><span class="chip">VS Code</span><span class="chip">Windsurf</span><span class="chip">OpenCode</span><span class="chip">and more</span></div></div>
-  <div class="term" aria-label="An example Claude Code session"><div class="bar"><i></i><i></i><i></i></div><pre><span class="u">› compare the three CRMs we shortlisted and put it on the board</span>
+  <div class="term" role="figure" aria-label="An example Claude Code session"><div class="bar"><i></i><i></i><i></i></div><pre><span class="u">› compare the three CRMs we shortlisted and put it on the board</span>
 
 <span class="t">● cockpit · show (table)</span>
   <span class="ok">✓</span> "CRM comparison" is on your board, cheapest highlighted
@@ -205,15 +206,15 @@
   <div class="dl" id="dl">
     <article class="os" data-os="mac"><div class="top"><h3>macOS</h3><span class="you" hidden>Your computer</span></div>
       <div class="files"><!--release:files-mac--><!--/release:files-mac--></div>
-      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button">Copy</button></div>
+      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button" aria-label="Copy the macOS install line">Copy</button></div>
       <p class="req"><b>macOS 13 or later, Apple silicon or Intel.</b> Not sure which? Apple menu, About This Mac: "Chip: Apple M…" is Apple silicon, "Processor: Intel" is Intel. The Terminal line picks the right one for you.</p></article>
     <article class="os" data-os="win"><div class="top"><h3>Windows</h3><span class="you" hidden>Your computer</span></div>
       <div class="files"><!--release:files-win--><!--/release:files-win--></div>
-      <div class="cmd"><code>irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex</code><button class="copy" type="button">Copy</button></div>
+      <div class="cmd"><code>irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the Windows install line">Copy</button></div>
       <p class="req"><b>Windows 10 or 11.</b> No admin rights needed. Updates install from Settings.</p></article>
     <article class="os" data-os="linux"><div class="top"><h3>Linux</h3><span class="you" hidden>Your computer</span></div>
       <div class="files"><!--release:files-linux--><!--/release:files-linux--></div>
-      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button">Copy</button></div>
+      <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button" aria-label="Copy the Linux install line">Copy</button></div>
       <p class="req"><b>Needs curl and python3.</b> Installs for you alone, no sudo.</p></article>
   </div>
 </div></section>
