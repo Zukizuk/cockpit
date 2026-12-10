@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 10 December 2026 (version 0.2.69)
 
 **Improved**
 - Claude can walk you through a PDF too: once it marks one, the PDF is drawn by Cockpit itself so its passages light up, with notes, full screen, as in a Word file. A PDF with nothing marked keeps the usual viewer. Claude can also read a PDF's words from its card, page by page.
