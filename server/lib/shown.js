@@ -166,6 +166,15 @@ export function cleanTags(tags) {
   if (!Array.isArray(tags)) return []
   return [...new Set(tags.map(t => String(t).trim().toLowerCase().replace(/^#/, '')).filter(t => /^[\p{L}\p{N}_-]{1,30}$/u.test(t)))].slice(0, 12)
 }
+/** Passages marked in a document: each its words as written (a sentence or a few), with a short note; 60 at most. */
+export function cleanMarks(marks) {
+  return marks
+    .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? m : null))
+    .filter(Boolean)
+    .map(m => ({ text: String(m.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500), ...(m.note ? { note: String(m.note).trim().slice(0, 400) } : {}) }))
+    .filter(m => m.text.length >= 3)
+    .slice(0, 60)
+}
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{16}$/
 const MAX_CONTENT = 5 * 1024 * 1024
 const MAX_TEXT_READ = 8 * 1024 * 1024
@@ -292,6 +301,23 @@ export function updateShown(id, patch) {
   // what's typed in a page on the board (pages.js); null starts it over
   if (patch.pageState === null) delete entry.pageState
   else if (patch.pageState !== undefined) entry.pageState = cleanState(patch.pageState)
+  // some boxes filled in (Claude's fill): put over what's kept now, here, so a stale copy elsewhere never wipes the rest
+  if (patch.pageFields && typeof patch.pageFields === 'object' && !Array.isArray(patch.pageFields)) {
+    const now = entry.pageState || {}
+    entry.pageState = cleanState({ ...now, fields: { ...(now.fields || {}), ...patch.pageFields } })
+  }
+  // the chat that made a working page (its Send goes back to that chat): { label, chat }
+  if (patch.madeFor && typeof patch.madeFor === 'object') {
+    const label = String(patch.madeFor.label || '').trim().slice(0, 120)
+    const chat = String(patch.madeFor.chat || '').trim().slice(0, 80)
+    if (label || chat) entry.madeFor = { ...(label ? { label } : {}), ...(chat ? { chat } : {}) }
+  }
+  // the user pressed Send on the page: when, and (once it reached the chat) who was told
+  if (patch.sent === true) entry.sent = { at: new Date().toISOString() }
+  if (typeof patch.sentTold === 'string' && entry.sent) entry.sent.told = patch.sentTold.slice(0, 200)
+  // passages marked in a document (Claude's highlights, each with an optional note, in reading order); null or [] clears
+  if (patch.marks === null || (Array.isArray(patch.marks) && !patch.marks.length)) delete entry.marks
+  else if (Array.isArray(patch.marks)) entry.marks = cleanMarks(patch.marks)
   // a note kept on Later is edited in place: its first line is its name
   if (typeof patch.text === 'string') {
     if (entry.kind !== 'content' || !entry.later) throw new UserError('Only notes kept on Later can be edited here')
@@ -455,6 +481,28 @@ export function entryState(entry) {
  * name, else a file next to it (for images in markdown, scripts and styles of an HTML report). Never outside
  * the entry's folder.
  */
+/**
+ * A page's file:/// links (pictures, styles, scripts) to files in its own folder, made relative, so they load
+ * through /api/shown/<id>/files/ like the rest of the folder (a browser never loads file:/// into Cockpit's page).
+ * The 3 Dec eval: Claude wrote a mock-vs-build page with both screenshots as file:/// pictures, and they came out
+ * broken. Links outside the folder stay as they are: a page reads only its own folder.
+ */
+export function localLinksRelative(html, file) {
+  const dir = path.dirname(path.resolve(file))
+  return String(html).replace(/file:\/\/(?:localhost)?\/?([^"'()\s<>]+)/gi, (m, p) => {
+    let local
+    try {
+      local = decodeURIComponent(p)
+    } catch {
+      return m
+    }
+    if (!/^[a-z]:[\\/]/i.test(local)) local = `/${local}`
+    const target = path.resolve(local)
+    if (!within(dir, target) || target === dir) return m
+    return path.relative(dir, target).split(path.sep).map(encodeURIComponent).join('/')
+  })
+}
+
 export function resolveShownFile(entry, rel) {
   if (!entry.path) throw new UserError('This item has no file', 404)
   const clean = decodeURIComponent(rel || '').replace(/\\/g, '/').replace(/^\/+/, '')

@@ -13,14 +13,14 @@ import * as journalSync from './lib/journal-sync.js'
 import * as pinned from './lib/pinned.js'
 import * as usage from './lib/usage.js'
 import * as snippets from './lib/snippets.js'
-import { listProjects, projectFile, readProject } from './lib/projects.js'
-import { listSessions, readTranscript } from './lib/sessions.js'
 import { readTrackers } from './lib/tracker.js'
 import * as todoist from './lib/todoist.js'
 import * as tasks from './lib/tasks.js'
 import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
 import * as tables from './lib/tables.js'
+import * as study from './lib/study.js'
+import * as drafts from './lib/drafts.js'
 import * as cloud from './lib/cloud.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
@@ -31,15 +31,19 @@ import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleDrawingHook, settleFence } from './lib/claude-link.js'
 import * as folders from './lib/folders.js'
 import { readOffice } from './lib/office.js'
+import { shownText } from './lib/shown-text.js'
 import * as outputs from './lib/outputs.js'
 import { hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
 import * as telemetry from './lib/telemetry.js'
+import { tidyUpdates, trimLog } from './lib/tidy.js'
+import * as storage from './lib/storage.js'
 import * as updates from './lib/updates.js'
 import * as runs from './lib/runs.js'
 import { changesFor } from './lib/changes.js'
 import { pickFiles, pickFolder } from './lib/pick.js'
 import { clearAgentLog, logAgentCall, readAgentLog } from './lib/agent-log.js'
 import { flashWindow } from './lib/attention.js'
+import { whatsNew } from './lib/whats-new.js'
 
 const here = appPath('server')
 const DIST = appPath('web', 'dist')
@@ -157,6 +161,21 @@ function savePasted({ data, type }) {
   return file
 }
 
+let looksMade = 0
+/** Writes a picture of the board ({ data: base64 PNG }) to ~/.cockpit/looks, keeps the newest 20, returns its path. */
+function saveLook({ data }) {
+  const bytes = Buffer.from(String(data || ''), 'base64')
+  if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) throw new UserError('That picture was not a PNG')
+  if (bytes.length > 15 * 1024 * 1024) throw new UserError('That picture is over 15 MB')
+  const dir = path.join(DATA_DIR, 'looks')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `Look ${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}-${process.pid}-${++looksMade}.png`)
+  fs.writeFileSync(file, bytes)
+  const old = fs.readdirSync(dir).filter(f => f.endsWith('.png')).map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(20)
+  for (const { f } of old) fs.rmSync(path.join(dir, f), { force: true })
+  return file
+}
+
 // Cockpit's board tools (experimental, spike/ui-sdk-today): an agent's snapshot, act or query, from the MCP server,
 // goes to one open window (the one used last), which runs it with UI SDK's bridge and posts the result back.
 let nextClient = 0
@@ -212,6 +231,83 @@ function withLateNews(label, output) {
   if (output && typeof output === 'object') return { earlierCalls: text, ...output }
   return output
 }
+/**
+ * The user's answers to this agent's board questions that no listener took yet, put in its next board call's answer,
+ * once each. A chat that isn't listening never heard them otherwise: in the 3 Dec eval Claude never read the Questions
+ * card again and twice called an answered question still open. (A plan's Do it / Don't is left out: it waits for the
+ * chat's next listener, and told twice it could be done twice.)
+ */
+function withAnswers(target, output) {
+  const { label, chat } = targetOf(target)
+  // (a question that says which chat asked it is that chat's only; an older one goes by the label)
+  const mine = x => (x.chat && chat ? x.chat === chat : !x.label || x.label === label)
+  let fresh = []
+  let pagesSent = []
+  try {
+    fresh = questions.listQuestions().filter(q => q.answeredAt && !q.told && q.kind !== 'proposal' && q.by !== 'you' && mine(q))
+  } catch {}
+  try {
+    pagesSent = shown.listShown().filter(e => e.sent && !e.sent.told && e.madeFor && mine(e.madeFor))
+  } catch {}
+  let toCheck = []
+  try {
+    toCheck = drafts.listDrafts(loadConfig()).filter(d => d.check && !d.check.told && d.madeFor && mine(d.madeFor))
+  } catch {}
+  if (!fresh.length && !pagesSent.length && !toCheck.length) return output
+  for (const q of fresh) questions.markTold(q.id, label)
+  if (fresh.length) broadcast('questions', {})
+  for (const e of pagesSent) pageTold(e.id, label || 'its next board call')
+  if (pagesSent.length) broadcast('shown', {})
+  for (const d of toCheck) draftTold(d.path, label || 'its next board call')
+  const answered = fresh.map(q => ({ question: q.question, answer: q.answer, ...(q.guess ? { yourGuess: q.guess } : {}) }))
+  const sent = pagesSent.map(e => ({ page: e.title, at: e.sent.at, answers: e.pageState?.answers || [] }))
+  const checks = toCheck.map(d => ({ draft: d.title, ...(d.check.note ? { note: d.check.note } : {}), at: d.check.at }))
+  const extra = { ...(answered.length ? { answeredOnTheBoard: answered } : {}), ...(sent.length ? { pagesSentToYou: sent } : {}), ...(checks.length ? { draftsToCheck: checks } : {}) }
+  if (Array.isArray(output)) {
+    const notes = []
+    if (answered.length) notes.push({ component: 'note', text: 'The user answered on the board since you last looked.', answered })
+    if (sent.length) notes.push({ component: 'note', text: "The user pressed Send on a page you made: here are their answers (read the page's card for all of it).", pagesSent: sent })
+    if (checks.length) notes.push({ component: 'note', text: "The user pressed Check it on a draft you made: read its card first (their edits are in it), then change it in place with setDraft.", draftsToCheck: checks })
+    return [...notes, ...output]
+  }
+  if (output && typeof output === 'object') return { ...extra, ...output }
+  return output
+}
+/** Who asked a question: the very chat when it's known, else its label. */
+const askerOfQ = q => (q.chat ? `chat:${q.chat}` : `label:${q.label || ''}`)
+const isQuestion = q => q.kind !== 'proposal' && q.by !== 'you'
+/** That chat's questions still waiting for the user (a plan to approve doesn't count: it goes on its own). */
+const openOfAsker = q => questions.listQuestions().filter(x => isQuestion(x) && !x.answeredAt && askerOfQ(x) === askerOfQ(q))
+/**
+ * The answers a chat hasn't had yet, to it as one message: the agent wakes once for them all, not once an answer. Told
+ * only when a listener (or a Cockpit chat) took them; else they come with its next board call (withAnswers).
+ */
+function sendAnswers(q) {
+  const ready = questions.listQuestions().filter(x => isQuestion(x) && x.answeredAt && !x.told && askerOfQ(x) === askerOfQ(q))
+  if (!ready.length) return []
+  const open = openOfAsker(q).length
+  const text =
+    (ready.length === 1
+      ? `On the board, the user answered your question "${ready[0].question}": ${ready[0].answer}`
+      : `On the board, the user answered ${ready.length} of your questions:\n${ready.map(x => `- "${x.question}": ${x.answer}`).join('\n')}`) +
+    (open ? `\n(${open} more of your questions ${open === 1 ? 'is' : 'are'} still open on the board: your guess stands for ${open === 1 ? 'it' : 'them'}.)` : '')
+  const abouts = [...new Set(ready.map(x => x.about).filter(Boolean))]
+  const ping = {
+    text,
+    at: new Date().toISOString(),
+    ...(abouts.length === 1 ? { about: abouts[0] } : {}),
+    answers: ready.map(x => ({ id: x.id, question: x.question, answer: x.answer })),
+  }
+  // (not kept for later: the answers stay on the Questions list, where the agent reads them; a chat Cockpit runs is
+  // started on them)
+  const sent = handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
+  if (!sent.length) return []
+  const who = [...new Set(sent)].join(', ')
+  for (const x of ready) questions.markTold(x.id, who)
+  broadcast('questions', {})
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'answered', subject: ready.map(x => x.question).join('\n'), to: [...new Set(sent)], what: `${ready.length === 1 ? `answered "${ready[0].question.slice(0, 60)}"` : `${ready.length} answers`} for ${who}` })
+  return sent
+}
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
 const pingWaiters = new Set()
 const listeningLabels = () => [...new Set([...pingWaiters].map(w => w.label))]
@@ -232,16 +328,26 @@ const QUEUE_FOR = 10 * 60_000
 const prunePings = (now = Date.now()) => {
   for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > QUEUE_FOR) pingQueue.splice(i, 1)
 }
-// (a listener that doesn't say which chat it is, an older one or another app's, hears everything, as it always did)
-const isFor = (w, label) => !label || !w.from || w.label === label || w.from === label
+// Whom a ping is for: a chat's label ("Claude · cockpit") and, when known, the chat itself (its id: a Cockpit chat's
+// own, or run-<pid> of the agent that started the board tools). Two chats in one folder share a label: the id tells
+// them apart, so a page or question goes back to the very chat that made it.
+const targetOf = t => (typeof t === 'string' ? { label: t, chat: '' } : { label: String(t?.label || ''), chat: String(t?.chat || '') })
+// (a listener that doesn't say which chat it is, an older one or another app's, hears everything, as it always did; one
+// that does is told only what is its own: the same chat when both say, else the same label)
+function isFor(w, t) {
+  const { label, chat } = targetOf(t)
+  if (chat && w.chat) return chat === w.chat
+  return !label || !w.from || w.label === label || w.from === label
+}
 /** Sends a ping to the listeners it is for (all of them when it isn't addressed); with none listening it waits for the next. Answers who was told now. */
-function sendPing(payload, label = '', { queue = true } = {}) {
-  const mine = [...pingWaiters].filter(w => isFor(w, label))
+function sendPing(payload, target = '', { queue = true } = {}) {
+  const t = targetOf(target)
+  const mine = [...pingWaiters].filter(w => isFor(w, t))
   // (an addressed one whose agent isn't listening is not handed to another agent: it waits for its own)
   if (!mine.length) {
     if (!queue) return []
     prunePings()
-    pingQueue.push({ payload, label, at: Date.now() })
+    pingQueue.push({ payload, label: t.label, chat: t.chat, at: Date.now() })
     if (pingQueue.length > QUEUE_MAX) pingQueue.shift()
     return []
   }
@@ -251,24 +357,118 @@ function sendPing(payload, label = '', { queue = true } = {}) {
 /** What waited for this listener, if anything: the oldest that is for it. */
 function takeQueued(w) {
   prunePings()
-  // (one addressed to a chat waits for that chat by name: never handed to a listener that doesn't say which it is)
-  const i = pingQueue.findIndex(q => !q.label || w.label === q.label || w.from === q.label)
+  // (one addressed to a chat waits for that chat: never handed to a listener that doesn't say which it is)
+  const i = pingQueue.findIndex(q => (q.chat && w.chat ? q.chat === w.chat : !q.label || w.label === q.label || w.from === q.label))
   return i < 0 ? null : pingQueue.splice(i, 1)[0].payload
 }
+// A chat Cockpit runs itself (the orb's): it needs no listener, Cockpit starts its next turn with what the user sent.
+// One that is working now gets it as soon as that turn ends (chatTurnEnded), in the order sent.
+const chatWakes = new Map() // chat id -> [text]
+const isCockpitChat = id => {
+  if (!id || id.startsWith('run-')) return false
+  try {
+    return !!chats.readChat(id)
+  } catch {
+    return false
+  }
+}
+function wakeChat(id, text) {
+  if (chats.isWorking(id)) {
+    chatWakes.set(id, [...(chatWakes.get(id) || []), text])
+    return 'after this turn'
+  }
+  chats.sendToChat(id, { text }).catch(e => log(`Couldn't start the chat ${id} from the board: ${e?.message || e}`))
+  return 'now'
+}
+function chatTurnEnded(c) {
+  if (!c?.id || c.state === 'working' || !chatWakes.has(c.id)) return
+  const texts = chatWakes.get(c.id)
+  chatWakes.delete(c.id)
+  // (a moment later: the turn that just ended is still closing)
+  setTimeout(() => wakeChat(c.id, texts.join('\n\n')), 300)
+}
+/**
+ * Something the user did on the board for one chat (sent a page, answered its question, said Do it to its plan) goes
+ * back to that chat only: a chat Cockpit runs is started on it; another is told through its listener, or, with none
+ * running, it waits for its next listener (queue) and comes with its next board call. Answers how it went.
+ */
+function handBack(target, ping, { queue = true } = {}) {
+  const t = targetOf(target)
+  if (isCockpitChat(t.chat)) {
+    const when = wakeChat(t.chat, `(From the Cockpit board) ${ping.text}`)
+    return { how: 'chat', when, to: [t.label || 'the chat'] }
+  }
+  const to = sendPing({ ping }, t, { queue })
+  return { how: to.length ? 'listening' : 'waiting', to }
+}
+/** What a page's Send tells its chat: the page, and the answers in it as the user left them (the start, when long). */
+export function pageSentText(entry, limit = 3000) {
+  const answers = Array.isArray(entry.pageState?.answers) ? entry.pageState.answers : []
+  const lines = answers.map(x => `- ${String(x.question || '').slice(0, 200)}: ${String(x.answer ?? '')}`)
+  let list = lines.join('\n')
+  if (list.length > limit) list = list.slice(0, limit) + '\n…'
+  return (
+    `On the Cockpit board, the user pressed Send on your page "${entry.title}"` +
+    (lines.length ? `. What they put in it:\n${list}\n` : ' (nothing filled in). ') +
+    `Read the page's card ("${entry.title}") for all of it.`
+  )
+}
+/** A page's Send: back to the chat that made it. Answers how it went, for the page to say. */
+function sendPage(entry) {
+  const maker = entry.madeFor
+  const line = `I pressed Send on "${entry.title}" on the Cockpit board: read what I put there.`
+  // a page from before pages knew their chat: no telling whose it is, so no one is woken by guess
+  if (!maker?.label && !maker?.chat) return { how: 'unknown', to: [], line }
+  const ping = { text: pageSentText(entry), at: new Date().toISOString(), about: entry.title, page: { id: entry.id, title: entry.title } }
+  const back = handBack(maker, ping)
+  if (back.how !== 'waiting') pageTold(entry.id, back.to.join(', '))
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'sentPage', subject: String(entry.title || ''), to: back.to, what: `sent the page "${String(entry.title).slice(0, 60)}" to ${back.to.join(', ') || `${maker.label || 'its chat'} (not listening: waits for it)`}` })
+  return { ...back, label: maker.label || '', line }
+}
+/** A draft's Check it: to the chat that made it. Answers how it went, for the card to say. */
+function checkDraft(d) {
+  const maker = d.madeFor
+  const ping = { text: drafts.checkText(d), at: new Date().toISOString(), about: d.title, draft: { path: d.path, title: d.title } }
+  // a draft the user made (or one from before drafts knew their chat): any chat listening hears it
+  const back = handBack(maker?.label || maker?.chat ? maker : '', ping)
+  if (back.how !== 'waiting') draftTold(d.path, back.to.join(', ') || 'listening')
+  logAgentCall({ agent: 'You', tool: 'ping', kind: 'checkDraft', subject: d.title, to: back.to, what: `asked ${back.to.join(', ') || `${maker?.label || 'a chat'} (not listening: waits for it)`} to check the draft "${String(d.title).slice(0, 60)}"` })
+  return { ...back, label: maker?.label || '' }
+}
+/** A draft's Check it has reached its chat: marked so, and no copy of it left waiting for a listener. */
+function draftTold(rel, who) {
+  try {
+    drafts.checkTold(loadConfig(), rel, who)
+    broadcast('drafts', { path: rel })
+  } catch {}
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.draft?.path === rel) pingQueue.splice(i, 1)
+}
+/** A page's Send has reached its chat: marked so, and no copy of it left waiting for a listener (it would come twice). */
+function pageTold(id, who) {
+  try {
+    shown.updateShown(id, { sentTold: who })
+  } catch {}
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.page?.id === id) pingQueue.splice(i, 1)
+}
+/** Whether a chat (by id, else by label) has a listener running now. */
+const isListening = t => [...pingWaiters].some(w => {
+  const { label, chat } = targetOf(t)
+  return chat && w.chat ? chat === w.chat : !!label && (w.label === label || w.from === label)
+})
 // Who asked a question or left a plan: the window asks it on the agent's behalf a moment later, so the call that told
 // the window to ask is remembered, and the question takes its agent's name (askerOf), so the answer goes to that agent.
 const askers = [] // { kind: 'question' | 'proposal', label, at }
 const ASKER_FOR = 2 * 60_000
-function rememberAsker(action, label) {
+function rememberAsker(action, label, chat = '') {
   const kind = action === 'ask' ? 'question' : action === 'propose' ? 'proposal' : ''
   if (!kind) return
-  askers.push({ kind, label, at: Date.now() })
+  askers.push({ kind, label, chat, at: Date.now() })
   if (askers.length > 20) askers.shift()
 }
 function askerOf(kind) {
   const now = Date.now()
   const i = askers.findIndex(a => a.kind === kind && now - a.at < ASKER_FOR)
-  return i < 0 ? '' : askers.splice(i, 1)[0].label
+  return i < 0 ? { label: '', chat: '' } : askers.splice(i, 1)[0]
 }
 // A window's connection can drop for a moment (the computer woke from sleep, the network changed, the page reconnects
 // after a heartbeat went missing): a call that comes then waits a few seconds for it, rather than telling the agent
@@ -281,7 +481,7 @@ async function windowSoon(ms = 6000) {
   }
   return windowForAgent()
 }
-async function callBoard(tool, input, { agent = 'other', label = '', res = null } = {}) {
+async function callBoard(tool, input, { agent = 'other', label = '', chat = '', res = null } = {}) {
   if (!AGENT_TOOLS.has(tool)) throw new UserError(`No board tool ${tool}`)
   const who = AGENTS.includes(agent) ? agent : 'other'
   const name = label || (who === 'claude-code' ? 'Claude Code' : 'An agent')
@@ -317,10 +517,13 @@ async function callBoard(tool, input, { agent = 'other', label = '', res = null 
         }),
       wait,
     )
-    agentCalls.set(id, { resolve: out => resolve(withLateNews(name, out)), reject, timer, target, name, tool, what })
+    agentCalls.set(id, { resolve: out => resolve(withAnswers({ label: name, chat }, withLateNews(name, out))), reject, timer, target, name, tool, what })
     // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
-    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name)
-    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name })}\n\n`)
+    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name, chat)
+    // a chat Cockpit runs itself (the orb's, mid-turn as it calls): the window shows it the space shown only, so it works
+    // where the user is looking and never takes things from a space they aren't in
+    const orb = !!chat && chats.isWorking(chat)
+    target.write(`event: agent-call\ndata: ${JSON.stringify({ id, client: target.cockpitClient, tool, input: input ?? {}, access, agent: name, chat: chat || name, ...(orb ? { orb: true } : {}) })}\n\n`)
   })
 }
 
@@ -386,7 +589,7 @@ function noteNewEntries(announce) {
     if (known.get(e.id) === at) continue
     known.set(e.id, at)
     const fresh = Date.now() - Date.parse(at) < 60_000
-    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id })
+    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id, ...(e.from ? { from: e.from } : {}) })
   }
 }
 
@@ -562,14 +765,14 @@ function startJournalSync() {
   setInterval(tick, 10 * 60_000).unref()
 }
 
-/** Counts one use of a feature (only with a yes; never fails the request). */
+/** Counts one use of a feature, or one failure (unless usage counts are off; never fails the request). */
 const counted = name => {
   try {
     telemetry.count(name)
   } catch {}
 }
 
-/** Anonymous usage counts (only with a yes, see telemetry.js): finished days go out about once an hour. */
+/** Anonymous usage counts (see telemetry.js): finished days go out about once an hour, once the notice is answered. */
 /** An installed copy looks for a newer release about once a day (updates.js keeps it to that). */
 function startUpdateChecks() {
   const tick = () => updates.check(loadConfig()).catch(() => {})
@@ -577,12 +780,17 @@ function startUpdateChecks() {
   setInterval(tick, 60 * 60_000).unref()
 }
 
-/** Originals of edited images kept in Cockpit: removed 30 days after the edit (shown.tidyOriginals), daily. */
+/** Daily housekeeping of what Cockpit leaves in its own folder (never the user's notes or files): originals of edited
+ * images 30 days after the edit (shown.tidyOriginals), spent update downloads, and the logs kept to a size. */
 function startImageTidy() {
   const tick = () => {
     try {
       const n = shown.tidyOriginals()
       if (n) log(`images: removed ${n} original(s) 30 days after their edit`)
+      const freed = tidyUpdates({ busy: !!updates.status(loadConfig()).busy })
+      if (freed) log(`updates: removed spent downloads (${Math.round(freed / 1048576)} MB)`)
+      trimLog(path.join(DATA_DIR, 'chats', 'timings.jsonl'))
+      rotateLog()
     } catch (e) {
       log(String(e?.message || e))
     }
@@ -592,6 +800,8 @@ function startImageTidy() {
 }
 
 function startTelemetry() {
+  // a crash is counted as it happens (the monitor only watches: Node still stops as it would have)
+  process.on('uncaughtExceptionMonitor', () => counted('err.crash'))
   const tick = () => telemetry.sendDue().then(r => r.sent && log(`telemetry: sent ${r.sent} day(s)`), e => log(String(e.message || e)))
   setTimeout(tick, 2 * 60_000).unref()
   setInterval(tick, 60 * 60_000).unref()
@@ -639,7 +849,6 @@ function resolveOpenTarget(cfg, body) {
   if (body.kind === 'note') return notes.resolveNote(cfg, body.path)
   if (body.kind === 'table') return tables.resolveTable(cfg, body.path)
   if (body.kind === 'notes-folder') return notes.ensureNotes(cfg)
-  if (body.kind === 'project') return projectFile(cfg, body.id)
   // a file or folder on a folder card: any full path that is there
   if (body.kind === 'path') {
     const p = String(body.path || '')
@@ -706,10 +915,14 @@ async function api(req, res, url) {
   // as its background command ends. Every 4 minutes it answers "again" and the script asks once more (a fetch gives
   // up on an answer after 5).
   if (area === 'agent' && a === 'wait' && method === 'GET') {
-    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), since: Date.now() }
+    const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80), since: Date.now() }
     // something sent in the gap since this agent's last listener ended: it gets that now
     const waiting = takeQueued(w)
-    if (waiting) return json(res, 200, waiting)
+    if (waiting) {
+      // a page's Send that waited for this listener: told now (so its next board call doesn't bring it again)
+      if (waiting.ping?.page?.id) pageTold(waiting.ping.page.id, w.label)
+      return json(res, 200, waiting)
+    }
     w.timer = setTimeout(() => answerWaiter(w, { again: true }), 4 * 60_000)
     pingWaiters.add(w)
     sayListening()
@@ -720,12 +933,16 @@ async function api(req, res, url) {
     })
     return
   }
-  if (area === 'agent' && a === 'listening' && method === 'GET') return json(res, 200, { listening: listeningLabels() })
+  if (area === 'agent' && a === 'listening' && method === 'GET') {
+    const chat = String(url.searchParams.get('chat') || '')
+    const label = String(url.searchParams.get('label') || '')
+    return json(res, 200, { listening: listeningLabels(), ...(chat || label ? { you: isListening({ chat, label }) || isCockpitChat(chat) } : {}) })
+  }
 
   // board tools (experimental): the MCP server's call, a window's answer, and which window was used last
   if (area === 'agent' && method === 'POST') {
     const body = await readBody(req)
-    if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), res }) })
+    if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), chat: String(body.chat || '').slice(0, 60), res }) })
     if (a === 'result') {
       const c = agentCalls.get(String(body.id || ''))
       // a call the agent had stopped waiting for: it hears that it went through on its next call
@@ -744,7 +961,7 @@ async function api(req, res, url) {
       // the log: what it asked, and the cards it could see or used (titles only)
       if (c) {
         try {
-          logAgentCall({ agent: c.name, tool: c.tool, what: body.what, saw: body.saw })
+          logAgentCall({ agent: c.name, tool: c.tool, what: body.what, saw: body.saw, steps: body.steps, failed: body.failed })
         } catch {}
         endCall(String(body.id))
         c.resolve(body.output ?? null)
@@ -766,7 +983,7 @@ async function api(req, res, url) {
     if (a === 'stop-listening') {
       const stopped = [...pingWaiters].map(w => w.label)
       for (const w of [...pingWaiters]) answerWaiter(w, { stopped: true })
-      logAgentCall({ agent: 'You', tool: 'ping', what: `stopped ${stopped.join(', ') || 'no one'} listening` })
+      logAgentCall({ agent: 'You', tool: 'ping', kind: 'stopped', to: stopped, what: `stopped ${stopped.join(', ') || 'no one'} listening` })
       return json(res, 200, { stopped })
     }
     // the user's Tell Claude: to every agent listening (the board shows who that is)
@@ -774,10 +991,13 @@ async function api(req, res, url) {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
       const sent = sendPing({ ping })
-      logAgentCall({ agent: 'You', tool: 'ping', what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
+      logAgentCall({ agent: 'You', tool: 'ping', kind: 'told', subject: ping.text, to: sent, what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
       return json(res, 200, { told: sent })
     }
   }
+
+  // What's new: every version's New / Improved / Fixed, an update's too before it's installed
+  if (area === 'whats-new' && !a && method === 'GET') return json(res, 200, await whatsNew(cfg))
 
   if (area === 'update') {
     if (!a && method === 'GET') return json(res, 200, updates.status(cfg))
@@ -792,6 +1012,14 @@ async function api(req, res, url) {
     if (!a && method === 'POST') return json(res, 200, telemetry.choose((await readBody(req)).choice))
     if (a === 'count' && method === 'POST') {
       telemetry.count((await readBody(req)).event)
+      return json(res, 200, { ok: true })
+    }
+    // an error in the page: its words go in server.log on this PC (to find it again), only the count goes anywhere
+    if (a === 'page-error' && method === 'POST') {
+      const { message, where } = await readBody(req)
+      const one = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+      log(`page error: ${one(message) || '(no message)'}${one(where) ? ` (${one(where)})` : ''}`)
+      telemetry.count('err.client')
       return json(res, 200, { ok: true })
     }
   }
@@ -814,6 +1042,26 @@ async function api(req, res, url) {
       if (typeof body.todoistToken === 'string') todoist.forgetCache()
       return json(res, 200, { ...publicConfig(next), mcpScript: path.join(here, 'mcp.js') })
     }
+  }
+
+  if (area === 'storage') {
+    if (!a && method === 'GET') return json(res, 200, storage.unused(cfg))
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, storage.archiveUnused(cfg, body?.kinds))
+    }
+    if (a === 'open-archive' && method === 'POST') {
+      fs.mkdirSync(storage.archiveDir(), { recursive: true })
+      openOutside(storage.archiveDir(), 'default')
+      return json(res, 200, { ok: true })
+    }
+  }
+
+  // a picture of the board an agent asked for (Board's look()): kept in ~/.cockpit/looks, the newest 20, and its path
+  // handed back so the board tools can attach it to the answer
+  if (area === 'looks' && !a && method === 'POST') {
+    const body = await readBody(req, 20 * 1024 * 1024)
+    return json(res, 200, { path: saveLook(body) })
   }
 
   if (area === 'shown') {
@@ -851,6 +1099,13 @@ async function api(req, res, url) {
     }
     if (a && !b && method === 'POST') return json(res, 200, shown.updateShown(a, await readBody(req)))
     if (a && b === 'refresh' && method === 'POST') return json(res, 200, await shown.refreshLink(a))
+    // the user pressed Send on a working page: what's in it is kept, and it goes back to the chat that made the page
+    if (a && b === 'send' && method === 'POST') {
+      const body = await readBody(req)
+      const entry = shown.updateShown(a, { ...(body.state && typeof body.state === 'object' ? { pageState: body.state } : {}), sent: true })
+      broadcast('shown', { id: a })
+      return json(res, 200, sendPage(entry))
+    }
     // an image drawn on: the marked-up PNG, and going back to the image as it was
     if (a && b === 'edit' && method === 'POST') {
       const e = shown.saveImageEdit(a, await readBody(req, 60 * 1024 * 1024))
@@ -862,6 +1117,8 @@ async function api(req, res, url) {
       broadcast('shown', { id: e.id })
       return json(res, 200, e)
     }
+    // what the card says, as plain text, for an agent reading it on the board (Word, Excel, decks and articles too)
+    if (a && b === 'text' && method === 'GET') return json(res, 200, await shownText(a))
     if (a && b === 'meta' && method === 'GET') return json(res, 200, shown.entryState(shown.getShown(a)))
     // a deck as it looks: POST makes its PDF (seconds, the first time), GET serves the kept one (in the viewer's frame)
     if (a && b === 'slides' && method === 'POST') {
@@ -891,7 +1148,7 @@ async function api(req, res, url) {
         } catch {
           return json(res, 404, { error: 'That file is no longer there' })
         }
-        return send(res, 200, pages.withKeeper(html, { note: pages.isWorkingPage(loadConfig(), file) }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
+        return send(res, 200, pages.withKeeper(shown.localLinksRelative(html, file), { note: pages.isWorkingPage(loadConfig(), file), to: entry.madeFor?.label || '' }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
       }
       return sendFile(req, res, file, { ...sandbox, 'Cross-Origin-Resource-Policy': 'cross-origin' })
     }
@@ -1107,8 +1364,6 @@ async function api(req, res, url) {
     }
   }
 
-  if (area === 'projects' && method === 'GET') return json(res, 200, a ? readProject(cfg, a) : listProjects(cfg))
-  if (area === 'sessions' && method === 'GET') return json(res, 200, a ? readTranscript(cfg, a) : listSessions(cfg))
   if (area === 'trackers' && method === 'GET') return json(res, 200, readTrackers(cfg))
   // taken off the list: no longer read, and not added back by a chat or the scan
   if (area === 'trackers' && a === 'remove' && method === 'POST') {
@@ -1150,7 +1405,8 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, questions.listQuestions())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: body.label || askerOf(body.kind === 'proposal' ? 'proposal' : 'question') })
+      const asker = body.label ? { label: body.label, chat: body.chat || '' } : askerOf(body.kind === 'proposal' ? 'proposal' : 'question')
+      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: asker.label, chat: asker.chat })
       broadcast('questions', { id: q.id })
       return json(res, 200, q)
     }
@@ -1170,22 +1426,22 @@ async function api(req, res, url) {
           approval: { id: q.id, plan: q.question, answer: yes ? 'do it' : "don't" },
         }
         // to the agent that proposed it (all listeners only when that isn't known)
-        const sent = sendPing({ ping }, q.label || '')
-        logAgentCall({ agent: 'You', tool: 'ping', what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${sent.join(', ') || 'no one listening (waits for them)'}` })
-      } else if (q.answeredAt) {
-        // an answer goes straight to the chats listening too (no Tell Claude needed); one that isn't reads it when it looks
-        const ping = { text: `On the board, the user answered your question "${q.question}": ${q.answer}`, at: new Date().toISOString(), ...(q.about ? { about: q.about } : {}), answer: { id: q.id, question: q.question, answer: q.answer } }
-        // (not kept for later: the answer stays on the Questions list, where the agent reads it)
-        const sent = sendPing({ ping }, q.label || '', { queue: false })
-        if (sent.length) logAgentCall({ agent: 'You', tool: 'ping', what: `answered "${q.question.slice(0, 60)}" for ${sent.join(', ')}` })
-        // told only when a listener actually took it
-        if (sent.length) {
-          const told = questions.markTold(q.id, [...new Set(sent)].join(', '))
-          broadcast('questions', { id: a })
-          return json(res, 200, told ?? q)
-        }
+        const back = handBack({ label: q.label || '', chat: q.chat || '' }, ping)
+        logAgentCall({ agent: 'You', tool: 'ping', kind: yes ? 'approved' : 'turnedDown', subject: q.question, to: back.to, what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
+      } else if (q.answeredAt && !openOfAsker(q).length) {
+        // the last of that chat's questions answered: they all go to it as one message (each one alone woke it once
+        // per answer, a turn each); while some are still open they wait, or go with Send answers now
+        const told = sendAnswers(q)
+        if (told.length) return json(res, 200, questions.listQuestions().find(x => x.id === a) ?? q)
       }
       return json(res, 200, q)
+    }
+    // Send answers now: the answers this question's chat has waiting go to it, though it still has questions open
+    if (a && b === 'send' && method === 'POST') {
+      const q = questions.listQuestions().find(x => x.id === a)
+      if (!q) return json(res, 404, { error: 'That question is gone' })
+      const told = sendAnswers(q)
+      return json(res, 200, { sent: told.length, to: told })
     }
     if (a && b === 'remove' && method === 'POST') {
       const r = questions.removeQuestion(a)
@@ -1220,7 +1476,7 @@ async function api(req, res, url) {
     }
     if (a === 'check' && method === 'POST') return json(res, 200, { ...cloud.status(), check: await cloud.check() })
     if (a === 'sync' && method === 'POST') {
-      if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Extras)')
+      if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Add-ons)')
       const r = await cloud.sync(cfg, (await readBody(req)).nodes)
       // the files written here are read again by their cards
       for (const p of r.written) broadcast(p.startsWith('tables/') ? 'tables' : 'notes', { path: p })
@@ -1236,7 +1492,10 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, chats.listChats())
     if (a === 'agents' && method === 'GET') return json(res, 200, await chats.agentStatus({ fresh: url.searchParams.has('fresh') }))
     if (a === 'models' && method === 'GET') return json(res, 200, chats.chatModels())
-    if (a === 'folder' && method === 'POST') return json(res, 200, await pickFolder({ at: String((await readBody(req)).at || '') }))
+    if (a === 'folder' && method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, await pickFolder({ at: String(body.at || ''), ...(body.title ? { title: String(body.title) } : {}) }))
+    }
     if (a === 'folder' && method === 'GET') return json(res, 200, { default: chats.chatFolder() })
     if (!a && method === 'POST') return json(res, 200, await chats.startChat(await readBody(req)))
     if (a && !b && method === 'GET') return json(res, 200, chats.readChat(a))
@@ -1269,7 +1528,25 @@ async function api(req, res, url) {
     const body = await readBody(req)
     const file = pages.savePage(cfg, body.title, body.html)
     // kept under its title (showing it then finds this entry by its path)
-    shown.addShown({ path: file, title: String(body.title || '').trim().slice(0, 200) || undefined, from: 'Claude' })
+    const made = shown.addShown({ path: file, title: String(body.title || '').trim().slice(0, 200) || undefined, from: 'Claude' })
+    // the chat that made it: the page's Send goes back to that chat only
+    if (body.by && typeof body.by === 'object') shown.updateShown(made.id, { madeFor: { label: body.by.label, chat: body.by.chat } })
+    return json(res, 200, { path: file })
+  }
+  // a page Claude made, written anew in place (or added to): its card draws it again from the file
+  if (area === 'pages' && !a && method === 'PUT') {
+    const body = await readBody(req)
+    const file = pages.rewritePage(cfg, String(body.path || ''), body.html, { append: body.append === true })
+    // what the old page showed goes (its typed boxes stay): read() gives the new one, and its card draws it again now
+    const entry = shown.listShown().find(e => e.path && path.resolve(e.path) === path.resolve(file))
+    if (entry) {
+      if (entry.pageState?.shown !== undefined) {
+        const { shown: _old, ...kept } = entry.pageState
+        shown.updateShown(entry.id, { pageState: Object.keys(kept).length ? kept : null })
+      }
+      broadcast('shown', { id: entry.id })
+      broadcast('page-rewritten', { id: entry.id })
+    }
     return json(res, 200, { path: file })
   }
   if (area === 'tables') {
@@ -1304,6 +1581,98 @@ async function api(req, res, url) {
       const body = await readBody(req)
       const r = tables.renameTable(cfg, body.path, body.title)
       broadcast('tables', { path: body.path, to: r.path })
+      return json(res, 200, r)
+    }
+  }
+
+  // a study deck (flashcards and quiz questions, with how the person did): a .json in the notes folder's study/
+  if (area === 'study') {
+    if (!a && method === 'GET') return json(res, 200, study.readDeck(cfg, url.searchParams.get('p')))
+    if (!a && method === 'PUT') {
+      const body = await readBody(req)
+      const d = study.saveDeck(cfg, body.path, body)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'new' && method === 'POST') {
+      const body = await readBody(req)
+      counted('study.new')
+      const d = study.newDeck(cfg, body.title, body.cards)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'list' && method === 'GET') return json(res, 200, study.listDecks(cfg))
+    if (a === 'cards' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.addCards(cfg, body.path, body.cards)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'result' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.recordResult(cfg, body.path, body.id, body.right === true, body.answer)
+      broadcast('study', { path: d.path })
+      return json(res, 200, d)
+    }
+    if (a === 'reset' && method === 'POST') {
+      const body = await readBody(req)
+      const d = study.resetResults(cfg, body.path)
+      broadcast('study', { path: d.path, reset: true })
+      return json(res, 200, d)
+    }
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      const r = study.archiveDeck(cfg, body.path)
+      broadcast('study', { path: body.path, gone: true })
+      return json(res, 200, r)
+    }
+  }
+
+  // a draft (an email or a message) the user and Claude write together: a .json in the notes folder's messages/
+  if (area === 'drafts') {
+    if (!a && method === 'GET') return json(res, 200, drafts.readDraft(cfg, url.searchParams.get('p')))
+    if (a === 'list' && method === 'GET') return json(res, 200, drafts.listDrafts(cfg))
+    // the user's edit (only the fields given)
+    if (!a && method === 'PUT') {
+      const body = await readBody(req)
+      const d = drafts.saveDraft(cfg, body.path, body)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    if (a === 'new' && method === 'POST') {
+      const body = await readBody(req)
+      counted('draft.new')
+      const d = drafts.newDraft(cfg, body)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    // Claude's change, made only on the text it last read (read)
+    if (a === 'claude' && method === 'POST') {
+      const body = await readBody(req)
+      const d = drafts.claudeChange(cfg, body.path, body.change || {}, body.read)
+      broadcast('drafts', { path: d.path, rev: d.rev, by: 'claude' })
+      return json(res, 200, d)
+    }
+    // Keep or Undo Claude's marked change
+    if ((a === 'keep' || a === 'undo') && method === 'POST') {
+      const body = await readBody(req)
+      const d = drafts.settleChange(cfg, body.path, a === 'undo')
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, d)
+    }
+    // Check it: to the chat that made the draft (a Cockpit chat starts its turn; another hears it through its
+    // listener, or with its next board call)
+    if (a === 'check' && method === 'POST') {
+      const body = await readBody(req)
+      counted('draft.check')
+      const d = drafts.askCheck(cfg, body.path, body.note)
+      broadcast('drafts', { path: d.path, rev: d.rev })
+      return json(res, 200, checkDraft(d))
+    }
+    if (a === 'archive' && method === 'POST') {
+      const body = await readBody(req)
+      const r = drafts.archiveDraft(cfg, body.path)
+      broadcast('drafts', { path: body.path, gone: true })
       return json(res, 200, r)
     }
   }
@@ -1366,7 +1735,10 @@ async function handle(req, res) {
     return serveStatic(req, res, url)
   } catch (err) {
     const status = err?.status || 500
-    if (status >= 500) log(`error ${req.method} ${url.pathname}: ${err?.stack || err}`)
+    if (status >= 500) {
+      log(`error ${req.method} ${url.pathname}: ${err?.stack || err}`)
+      counted('err.server')
+    }
     if (!res.headersSent) json(res, status, { error: err instanceof UserError || status < 500 ? err.message : 'Something went wrong (see server.log in ~/.cockpit)' })
     else res.end()
   }
@@ -1388,7 +1760,10 @@ function isCockpitRunning() {
 }
 
 export function start() {
-  chats.onChatChange(c => broadcast('chat', c))
+  chats.onChatChange(c => {
+    broadcast('chat', c)
+    chatTurnEnded(c)
+  })
   rotateLog()
   settleJournalExtra()
   try {

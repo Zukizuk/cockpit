@@ -1253,6 +1253,88 @@ button.space-switch:active {
   font-size: 13px;
 }
 
+/* a tip (a pilot): top right, small, and it goes by itself; below the agent's pill when that's showing */
+.tip-card {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  gap: 10px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 10px 10px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  animation: tip-in 240ms var(--ease-out);
+}
+body:has(.agent-pill.is-shown) .tip-card {
+  top: 64px;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+.tip-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: oklch(0.7 0.14 85);
+}
+.tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  margin-left: -6px;
+}
+.tip-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  transition: background-color 150ms ease-out;
+}
+.tip-btn:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+.tip-btn.is-main {
+  background: oklch(var(--contrast) / 0.1);
+  font-weight: 500;
+}
+.tip-btn.is-quiet {
+  color: var(--muted-foreground);
+}
+.tip-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+.tip-close:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+
+/* the selection's bar sits where a toast does: the toast goes above it meanwhile */
+.select-bar {
+  padding-left: 12px;
+  gap: 2px;
+}
+.select-bar > span {
+  margin-right: 8px;
+}
+body:has(.select-bar) .toast,
+body:has(.select-bar) .focus-bar:not(.select-bar) {
+  bottom: 120px;
+}
+
 .focus-bar-btn {
   display: flex;
   align-items: center;
@@ -3686,7 +3768,7 @@ table.data tbody tr:hover td {
   opacity: 0;
 }
 
-/* ---- Extras (Settings > Extras) ----------------------------------------------------------------------------- */
+/* ---- Extras (Settings > Add-ons) ----------------------------------------------------------------------------- */
 
 .extra-row {
   display: flex;
@@ -3700,6 +3782,24 @@ table.data tbody tr:hover td {
 .extra-row.is-on {
   background: oklch(0.62 0.15 150 / 0.07);
   box-shadow: inset 0 0 0 1px oklch(0.62 0.15 150 / 0.45);
+}
+
+/* Settings: a heading that opens the less used settings under it (Claude > Other agents, Advanced) */
+.settings-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: var(--foreground);
+  transition: background-color 150ms ease-out;
+}
+.settings-fold:hover {
+  background: oklch(var(--contrast) / 0.04);
+}
+.settings-fold > svg {
+  color: var(--muted-foreground);
 }
 
 /* a switch set to On: green, so which way it's set is plain at a glance (Settings' On/Off) */
@@ -4795,10 +4895,15 @@ body.col-resizing .reader-divider::after {
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
-/* Focus: the sections stay behind, faded, while their cards wait in the column on the left */
+/* Focus: the sections are out of sight (their frames round empty space only got in the way) while their cards wait in
+   the column on the left; Bring back puts both back as they were. (React Flow sets each node's visibility inline.) */
 .is-focusing .react-flow__node-section {
-  opacity: 0.3;
-  transition: opacity 200ms ease-out;
+  opacity: 0;
+  visibility: hidden !important;
+  pointer-events: none;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s 200ms;
 }
 
 /* a folded table is only its label: what's in it, beside the name, so it doesn't look gone */
@@ -5008,16 +5113,20 @@ body.col-resizing .reader-divider::after {
 .col-add:disabled { opacity: 0.4; }
 
 /* ---- A chart of a table's cells ---- */
-.chart-card { position: relative; padding: 4px 6px 6px; }
+.tbl-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 4px 2px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.tbl-stats b { color: var(--foreground); font-weight: 600; }
+.chart-card { position: relative; display: flex; flex-direction: column; height: 100%; padding: 4px 6px 6px; }
+.card-body.chart-body { padding: 6px 8px 8px; overflow: visible; }
 .chart-empty { padding: 24px 12px; color: var(--muted-foreground); font-size: 13px; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 2px 6px 6px; font-size: 12px; color: var(--muted-foreground); }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
-.chart-plot { position: relative; }
+.chart-plot { position: relative; flex: 1 1 0; min-height: 0; }
 .chart-plot svg { display: block; overflow: visible; }
 .chart-axis line { stroke: oklch(var(--contrast) / 0.08); stroke-width: 1; }
 .chart-axis line.is-zero { stroke: oklch(var(--contrast) / 0.28); }
 .chart-axis text, .chart-label { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-value { fill: var(--foreground); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-legend-row text { fill: var(--foreground); font-size: 12px; }
 .chart-muted { fill: var(--muted-foreground); }
 .chart-fill { stroke: var(--card); stroke-width: 2; paint-order: stroke; }
@@ -5029,6 +5138,7 @@ body.col-resizing .reader-divider::after {
 .chart-hit:hover { fill: oklch(var(--contrast) / 0.04); }
 .chart-tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 8px); padding: 6px 9px; border-radius: 8px; background: var(--popover, var(--card)); box-shadow: var(--ring-1), var(--lift); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .chart-tip-head { font-weight: 600; margin-bottom: 2px; }
+.chart-tip.is-below { translate: -50% 8px; }
 .series-1 { color: var(--series-1); fill: var(--series-1); }
 .chart-line.series-1 { stroke: var(--series-1); fill: none; }
 .series-2 { color: var(--series-2); fill: var(--series-2); }
@@ -5052,6 +5162,11 @@ body.col-resizing .reader-divider::after {
 .questions-fold { display: flex; align-items: center; gap: 4px; width: 100%; margin-top: 6px; padding: 6px 4px; border-radius: 7px; font-size: 12px; color: var(--muted-foreground); transition: background-color 150ms ease-out, color 150ms ease-out; }
 .questions-fold:hover { background: oklch(var(--contrast) / 0.06); color: var(--foreground); }
 .questions-none { padding: 4px 4px 2px; font-size: 12.5px; color: var(--muted-foreground); }
+/* answers held until the chat's last question is answered, with Send now */
+.questions-held { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 6px 8px; border-radius: 8px; font-size: 12px; line-height: 1.4; color: var(--muted-foreground); background: oklch(var(--contrast) / 0.04); }
+.questions-held > span { flex: 1; }
+.questions-held-send { flex-shrink: 0; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--foreground); background: oklch(var(--contrast) / 0.07); transition: background-color 150ms ease-out; }
+.questions-held-send:hover { background: oklch(var(--contrast) / 0.12); }
 .question-told { color: var(--muted-foreground); }
 
 /* a table's cell names, as in Excel: letters over the columns, numbers beside the rows; quiet, a click picks it all */
@@ -5186,14 +5301,16 @@ body.col-resizing .reader-divider::after {
 
 /* beside the orb: what it's doing, and what it says while the conversation is folded */
 .orb-whisper { --halo: var(--background); position: fixed; left: 54px; top: 62px; z-index: 34; display: flex; flex-direction: column; gap: 3px; max-width: min(440px, 55vw); min-height: 36px; justify-content: center; padding: 4px 6px; cursor: pointer; text-shadow: 0 0 1px var(--halo), 0 0 6px var(--halo), 0 0 14px var(--halo), 0 0 28px var(--halo); }
-.orb-whisper::before { content: ''; position: absolute; inset: -16px -36px -16px -24px; z-index: -1; background: color-mix(in oklch, var(--background) 35%, transparent); backdrop-filter: blur(10px); mask-image: radial-gradient(closest-side, #000 50%, transparent); pointer-events: none; }
+/* a soft-edged backing, so the answer reads over cards as well as over the empty board */
+.orb-whisper::before { content: ''; position: absolute; inset: -16px -36px -16px -24px; z-index: -1; background: color-mix(in oklch, var(--background) 82%, transparent); backdrop-filter: blur(10px); mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 34px), transparent), linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent); mask-composite: intersect; pointer-events: none; }
 .orb-doing { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--agent); }
 .orb-doing-icon { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--agent); filter: drop-shadow(0 0 6px color-mix(in oklch, var(--agent) 70%, transparent)); animation: orb-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes orb-pop { 0% { scale: 0.3; opacity: 0; } 60% { scale: 1.25; opacity: 1; } 100% { scale: 1; } }
 .orb-doing-words { font-weight: 500; letter-spacing: 0.01em; animation: holo-rise 240ms ease-out; }
 .orb-words { font-size: 13.5px; line-height: 1.45; color: var(--foreground); overflow-wrap: anywhere; }
 .orb-words.is-live { color: var(--muted-foreground); }
-.orb-words.is-answer { font-size: 14px; transition: opacity 300ms linear; animation: orb-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* the whole answer (they're short): its lines as written; a rare long one scrolls instead of being cut */
+.orb-words.is-answer { font-size: 14px; white-space: pre-line; max-height: min(320px, 45vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; transition: opacity 300ms linear; animation: orb-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes orb-slide { from { opacity: 0; translate: -18px 0; filter: blur(4px); } }
 .orb-words.is-error { color: var(--destructive); }
 /* an Allow beside the orb: the question, then its buttons (the first in the agent's colour) */
@@ -5205,9 +5322,21 @@ body.col-resizing .reader-divider::after {
 .orb-ask-buttons .orb-allow { font-weight: 600; color: var(--background); background: var(--agent); }
 .orb-ask-buttons .orb-allow:hover { color: var(--background); background: color-mix(in oklch, var(--agent) 85%, var(--foreground)); }
 .orb-took { font-size: 11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.orb-about { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 0; font-size: 12px; color: var(--agent); }
-.orb-about button { color: var(--muted-foreground); font-size: 13px; line-height: 1; }
-.orb-about button:hover { color: var(--foreground); }
+/* the cards a message is about: a chip each (a clip in the agent's colour, the card's name, × to drop it) */
+.orb-about { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.orb-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 3px 3px 8px; border-radius: 999px; font-size: 12px; line-height: 1.35; color: var(--foreground); text-shadow: none;
+  background: color-mix(in oklch, var(--agent) 13%, var(--background)); border: 1px solid color-mix(in oklch, var(--agent) 40%, transparent); box-shadow: 0 1px 6px -2px color-mix(in oklch, var(--agent) 45%, transparent); animation: orb-chip-in 180ms ease-out; }
+.orb-chip > svg { flex-shrink: 0; color: var(--agent); }
+.orb-chip.is-more { padding-left: 10px; color: var(--muted-foreground); }
+.orb-chip-name { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orb-chip button { display: grid; flex-shrink: 0; place-items: center; width: 18px; height: 18px; border-radius: 999px; color: var(--muted-foreground); transition: color 120ms, background-color 120ms; }
+.orb-chip button:hover { color: var(--foreground); background: color-mix(in oklch, var(--foreground) 12%, transparent); }
+@keyframes orb-chip-in { from { opacity: 0; transform: translateY(3px) scale(0.97); } }
+/* the keys, under an empty line */
+.orb-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.orb-keys kbd { display: inline-block; min-width: 18px; margin-right: 4px; padding: 0 5px; border-radius: 4px; font: inherit; font-size: 11px; line-height: 17px; text-align: center; color: var(--foreground);
+  background: color-mix(in oklch, var(--foreground) 7%, transparent); border: 1px solid color-mix(in oklch, var(--foreground) 16%, transparent); }
+.orb-keys kbd + kbd { margin-left: 4px; }
 .orb-you-about { color: var(--muted-foreground); font-style: normal; }
 .orb-stop { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--foreground); background: oklch(var(--contrast) / 0.12); }
 .orb-stop.is-big { width: 26px; height: 26px; flex-shrink: 0; }
@@ -5247,7 +5376,7 @@ body.col-resizing .reader-divider::after {
 .orb-said.is-note { font-size: 12px; font-style: italic; color: var(--muted-foreground); }
 .orb-said-who { margin-right: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; vertical-align: 0.15em; color: var(--agent); }
 .orb-hint { margin: 0; font-size: 12.5px; color: var(--muted-foreground); }
-@media (prefers-reduced-motion: reduce) { .orb-body, .orb-glow, .orb-eyes i, .orb.is-attention, .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .orb-body, .orb-glow, .orb-eyes i, .orb.is-attention, .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip { animation: none; } }
 
 /* ---- diagram shapes (cards/ShapeCard.tsx): soft fills with dark words, an outline per kind ---- */
 :root {
@@ -5263,7 +5392,8 @@ body.col-resizing .reader-divider::after {
 .shape.is-selected .shape-outline path { stroke: var(--primary); stroke-width: 2; }
 .shape.is-words.is-selected { outline: 1.5px dashed oklch(var(--contrast) / 0.4); outline-offset: 4px; border-radius: 4px; }
 .shape-words { position: relative; width: 100%; max-height: 100%; overflow: hidden; padding: 12px 14px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-.shape.is-words .shape-words { padding: 0; }
+/* words with no box: nothing to keep them inside, so a big title's descenders are never clipped */
+.shape.is-words .shape-words { padding: 0; overflow: visible; }
 .shape-words p { margin: 0; }
 .shape-words p.shape-gap { height: 0.5em; }
 .shape-words b { font-weight: 650; }
@@ -5283,10 +5413,11 @@ body.col-resizing .reader-divider::after {
 .shape-pad-person { padding: 0 4px 2px; }
 .shape-size-small .shape-words { font-size: 12px; }
 .shape-size-large .shape-words { font-size: 24px; font-weight: 600; line-height: 1.2; }
-.shape-size-title .shape-words { font-size: 42px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+/* (1.2, not tighter: at 1.1 the line box was shorter than the bold glyphs and a title's last 5 px were clipped) */
+.shape-size-title .shape-words { font-size: 42px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .shape-size-huge .shape-words { font-size: 84px; font-weight: 700; line-height: 1.05; }
 .shape-ink-orange { color: var(--ink-orange); } .shape-ink-blue { color: var(--ink-blue); } .shape-ink-green { color: var(--ink-green); } .shape-ink-purple { color: var(--ink-purple); } .shape-ink-red { color: var(--ink-red); }
-.shape-edit { width: 100%; height: 100%; min-height: 3em; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; }
+.shape-edit { width: 100%; height: 100%; min-height: 3em; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; field-sizing: content; }
 .arrow-line.ink-orange { stroke: var(--ink-orange); } .arrow-line.ink-blue { stroke: var(--ink-blue); } .arrow-line.ink-green { stroke: var(--ink-green); } .arrow-line.ink-purple { stroke: var(--ink-purple); } .arrow-line.ink-red { stroke: var(--ink-red); }
 .arrow-head.ink-orange { fill: var(--ink-orange); } .arrow-head.ink-blue { fill: var(--ink-blue); } .arrow-head.ink-green { fill: var(--ink-green); } .arrow-head.ink-purple { fill: var(--ink-purple); } .arrow-head.ink-red { fill: var(--ink-red); }
 .arrow-label.ink-orange { color: var(--ink-orange); } .arrow-label.ink-blue { color: var(--ink-blue); } .arrow-label.ink-green { color: var(--ink-green); } .arrow-label.ink-purple { color: var(--ink-purple); }
@@ -5301,7 +5432,16 @@ body.col-resizing .reader-divider::after {
 .goto-item.is-at { background: oklch(var(--contrast) / 0.09); }
 .goto-kind { margin-left: auto; font-size: 11px; color: var(--muted-foreground); }
 .goto-none { padding: 10px; font-size: 13px; color: var(--muted-foreground); }
-.board-map.react-flow__minimap { right: 16px; bottom: 84px; border-radius: 10px; overflow: hidden; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); }
+.board-map.react-flow__minimap { margin: 0; right: 16px; bottom: 84px; border-radius: 0 0 10px 10px; overflow: hidden; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); }
+/* the map can be dragged (and scrolled to zoom): the hand says so */
+.board-map svg { cursor: grab; }
+.board-map svg:active { cursor: grabbing; }
+/* its name and a way to close it, on top of it (the map is 200 × 150, React Flow's default) */
+.board-map-bar { position: absolute; z-index: 6; right: 16px; bottom: calc(84px + 150px); width: 200px; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px 0 10px; border-radius: 10px 10px 0 0; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); font-size: 11.5px; color: var(--muted-foreground); }
+.board-map-label { fill: oklch(0.93 0 0); font-weight: 600; cursor: pointer; }
+.board-map-x { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted-foreground); }
+.board-map-x:hover { background: oklch(var(--contrast) / 0.1); color: var(--foreground); }
+.board-map-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 
 
 /* full screen while it opens (or if it couldn't): said, never a blank page */
@@ -5322,4 +5462,509 @@ body.col-resizing .reader-divider::after {
 }
 .reader-wait-btn:hover {
   background: oklch(var(--contrast) / 0.06);
+}
+
+/* What's new: versions, newest first; New / Improved / Fixed each in its own colour */
+.whats-new { --wn-new: oklch(0.72 0.16 152); --wn-improved: oklch(0.7 0.13 245); --wn-fixed: oklch(0.76 0.14 70); }
+.wn-release { padding: 4px 0 22px; }
+.wn-release + .wn-release { border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent); padding-top: 20px; }
+.wn-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 10px; }
+.wn-version { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.wn-date { font-size: 12.5px; color: var(--muted-foreground); }
+.wn-badge { align-self: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent); }
+.wn-badge.is-ahead { color: var(--wn-new); border-color: color-mix(in oklch, var(--wn-new) 45%, transparent); background: color-mix(in oklch, var(--wn-new) 10%, transparent); }
+.wn-release.is-ahead { margin: 0 -12px 8px; padding: 14px 12px 16px; border-radius: 12px; background: color-mix(in oklch, var(--wn-new) 6%, transparent); border: 1px solid color-mix(in oklch, var(--wn-new) 22%, transparent); }
+.wn-release.is-ahead + .wn-release.is-ahead { border-top: 1px solid color-mix(in oklch, var(--wn-new) 22%, transparent); padding-top: 14px; }
+.wn-divider { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-foreground); }
+.wn-divider::before, .wn-divider::after { content: ''; flex: 1; height: 1px; background: color-mix(in oklch, var(--foreground) 10%, transparent); }
+.wn-note { margin: 0 0 8px; font-size: 13.5px; line-height: 1.55; color: var(--muted-foreground); }
+.wn-group { --wn: var(--wn-new); margin-top: 12px; }
+.wn-group.is-improved { --wn: var(--wn-improved); }
+.wn-group.is-fixed { --wn: var(--wn-fixed); }
+.wn-group h4 { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 6px; padding: 2px 8px 2px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--wn); background: color-mix(in oklch, var(--wn) 12%, transparent); }
+.wn-group ul { margin: 0; padding: 0; list-style: none; }
+.wn-group li { position: relative; padding: 3px 0 3px 16px; font-size: 13.5px; line-height: 1.55; color: color-mix(in oklch, var(--foreground) 88%, transparent); }
+.wn-group li::before { content: ''; position: absolute; left: 3px; top: 0.85em; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in oklch, var(--wn) 70%, transparent); }
+.wn-group li strong { font-weight: 600; color: var(--foreground); }
+.wn-group code, .wn-note code { padding: 0 4px; border-radius: 4px; font-size: 12px; background: color-mix(in oklch, var(--foreground) 8%, transparent); }
+.wn-group a, .wn-note a { color: var(--wn-improved); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Passages Claude marked in a document (marks.ts, Marked.tsx): lit up where they are; the one being walked through stronger */
+::highlight(cockpit-mark) { background-color: oklch(0.93 0.11 95 / 0.6); color: inherit; }
+::highlight(cockpit-mark-now) { background-color: oklch(0.86 0.16 85); color: oklch(0.2 0 0); }
+.doc-marks { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 6px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1), 0 4px 14px oklch(0 0 0 / 0.12); font-size: 12.5px; color: var(--foreground); }
+.doc-marks button { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 7px; color: var(--muted-foreground); }
+.doc-marks button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.doc-marks button:disabled { opacity: 0.35; }
+.doc-marks button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.doc-marks .doc-marks-start { flex: 1; justify-items: start; color: var(--foreground); font-weight: 500; }
+.doc-marks .doc-marks-done { color: var(--foreground); font-weight: 600; }
+.doc-marks-at { flex: none; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.doc-marks-note { flex: 1; min-width: 0; line-height: 1.35; }
+
+/* ---- study card: flashcards and quiz questions (cards/StudyCard.tsx) --------------------------------------- */
+
+.study-body {
+  display: flex;
+  flex-direction: column;
+}
+.study {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  outline: none;
+}
+.study:focus-visible {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1.5px oklch(var(--contrast) / 0.25);
+}
+.study-face {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 130px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: oklch(var(--contrast) / 0.04);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.08);
+  text-align: center;
+  transition-property: background-color, scale;
+  transition-duration: 150ms;
+}
+.study-face:hover {
+  background: oklch(var(--contrast) / 0.06);
+}
+.study-face:active {
+  scale: 0.99;
+}
+.study-face.is-back {
+  background: oklch(var(--contrast) / 0.08);
+}
+.study-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.study-text {
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.45;
+  text-wrap: pretty;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.study-flip {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.study-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.study-hint-btn {
+  align-self: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.study-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.study-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+  transition-property: background-color, scale;
+  transition-duration: 150ms;
+}
+.study-btn:hover {
+  background: oklch(var(--contrast) / 0.07);
+}
+.study-btn:active {
+  scale: 0.96;
+}
+.study-btn.is-primary {
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow: none;
+}
+.study-quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.study-choices {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+.study-choice {
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 1.4;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+  transition-property: background-color, box-shadow, opacity, scale;
+  transition-duration: 150ms;
+}
+.study-choice:not(:disabled):hover {
+  background: oklch(var(--contrast) / 0.07);
+}
+.study-choice:not(:disabled):active {
+  scale: 0.985;
+}
+.study-choice.is-right {
+  background: var(--add-bg);
+  color: var(--add-ink);
+  box-shadow: inset 0 0 0 1.5px var(--add-ink);
+}
+.study-choice.is-wrong {
+  background: var(--del-bg);
+  color: var(--del-ink);
+  box-shadow: inset 0 0 0 1.5px var(--del-ink);
+}
+.study-choice.is-dim {
+  opacity: 0.55;
+}
+.study-verdict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.study-verdict-line {
+  font-size: 13px;
+  font-weight: 550;
+}
+.study-verdict-line.is-right {
+  color: var(--add-ink);
+}
+.study-verdict-line.is-wrong {
+  color: var(--del-ink);
+}
+.study-done {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 130px;
+}
+.study-done-line {
+  font-size: 17px;
+  font-weight: 600;
+}
+.study-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.study-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.study-bar {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: oklch(var(--contrast) / 0.08);
+  overflow: hidden;
+}
+.study-bar > div {
+  height: 100%;
+  background: oklch(var(--contrast) / 0.45);
+  transition: width 200ms;
+}
+.study-count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.study-edit {
+  display: grid;
+  gap: 10px;
+}
+.study-edit-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: oklch(var(--contrast) / 0.04);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.07);
+}
+.study-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.study-edit-x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.study-edit-x:hover {
+  background: oklch(var(--contrast) / 0.08);
+}
+.study-input {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.12);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+  min-height: 32px;
+  outline: none;
+}
+.study-input:focus {
+  box-shadow: inset 0 0 0 1.5px oklch(var(--contrast) / 0.35);
+}
+.study-input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.75;
+}
+.study-edit-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+
+/* starter boards, on an empty space */
+.starters { display: grid; grid-template-columns: repeat(2, minmax(0, 210px)); gap: 8px; margin-top: 6px; }
+.starter { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; text-align: left; background: var(--card); box-shadow: var(--ring-1); font-size: 12.5px; color: var(--muted-foreground); transition: box-shadow 150ms var(--ease-out), translate 150ms var(--ease-out); }
+.starter b { color: var(--foreground); font-size: 13.5px; font-weight: 600; }
+.starter:hover { box-shadow: var(--ring-2), var(--lift); }
+.starter:active { translate: 0 1px; }
+
+/* back from the shelf on its day: a tag over the card's top-left corner until the user touches the card */
+.back-tag {
+  position: absolute;
+  left: 10px;
+  top: -30px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: oklch(0.99 0 0);
+  background: #d97757;
+  box-shadow: 0 2px 8px oklch(0 0 0 / 0.25);
+  cursor: pointer;
+  animation: back-tag-in 420ms var(--ease-out) both;
+}
+.back-tag:hover {
+  background: #c4673f;
+}
+@keyframes back-tag-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* a tucked tab being dragged out onto the board */
+.tuck-tab.is-dragging {
+  opacity: 0.4;
+}
+.tuck-ghost {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px oklch(var(--contrast) / 0.16),
+    0 8px 24px oklch(0 0 0 / 0.3);
+  translate: -50% -50%;
+}
+
+/* ---- the draft card: an email or message written together ---- */
+.draft-body {
+  display: flex;
+  flex-direction: column;
+}
+.draft {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.draft-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  border-bottom: 1px solid oklch(var(--contrast) / 0.1);
+}
+.draft-field > span {
+  flex: none;
+  width: 56px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.draft-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  font-size: 14px;
+  background: transparent;
+  outline: none;
+}
+.draft-was {
+  margin: -2px 0 2px 66px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: oklch(0.62 0.17 30 / 0.7);
+}
+.draft-text {
+  flex: 1;
+  min-height: 120px;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  resize: none;
+  background: transparent;
+  outline: none;
+}
+.draft-marks {
+  cursor: text;
+}
+.draft-marks ins {
+  text-decoration: none;
+  background: oklch(0.85 0.12 150 / 0.45);
+  border-radius: 3px;
+}
+.draft-marks del {
+  margin-right: 3px;
+  color: var(--muted-foreground);
+  text-decoration-color: oklch(0.62 0.17 30 / 0.8);
+}
+.draft.is-locked .draft-text,
+.draft.is-locked .draft-input {
+  opacity: 0.6;
+}
+.draft-changed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: oklch(0.72 0.13 45 / 0.14);
+}
+.draft-changed > span {
+  flex: 1;
+}
+.draft-foot,
+.draft-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+}
+.draft-ask .draft-input {
+  padding: 6px 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+}
+.draft-say {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.draft-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14);
+  transition-property: background-color, scale;
+  transition-duration: 150ms;
+}
+.draft-chip:hover {
+  background: oklch(var(--contrast) / 0.07);
+}
+.draft-chip:active {
+  scale: 0.96;
+}
+.draft-chip.is-icon {
+  padding: 5px 7px;
+}
+.draft-chip.is-primary {
+  background: #d97757;
+  color: #fff;
+  box-shadow: none;
+}
+.draft-chip.is-primary:hover {
+  background: #c4673f;
+}
+
+/* Settings > Tasks: the three steps to connect Todoist */
+.todoist-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  font-size: 13px;
+}
+.todoist-steps li::marker {
+  color: var(--muted-foreground);
 }

@@ -10,20 +10,39 @@ import { agentView, setAgentAccess } from './view'
 import { emit, lastEvent, onEvent } from '../lib'
 import { awake } from './awake'
 
-type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string }
+type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string; /** which chat (each asks on its own: one can be let go ahead) */ chat?: string; /** a chat Cockpit runs itself (the orb's): it sees the space shown only */ orb?: boolean }
 /** Puts a question to the person (a toast with a button); true when they press it. */
 /** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
-export type Ask = (text: string, button?: string) => Promise<boolean | 'no'>
+/** chat and agent: whose call it is; action: what it would do (a removal can be taken back with Undo) */
+export type Ask = (text: string, button?: string, opts?: { strict?: boolean; chat?: string; agent?: string; action?: string }) => Promise<boolean | 'no'>
+
+/** The question for the board's askToShare (the space shown, and why), or null when it's shared already. */
+let shareQuestion: ((why: string) => string | null) | null = null
+export const onShareAsk = (fn: (why: string) => string | null) => {
+  shareQuestion = fn
+  return () => void (shareQuestion === fn && (shareQuestion = null))
+}
 
 // what an agent may reach, and how a removal there is put to the person
 const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from the board', card: 'from the board', 'later-list': 'from Later', 'snippet-list': 'from Snippets', 'question-list': 'from Questions' }
+
+// What Board's look() made (the picture's file and what is in it), in step order: an action that takes a moment
+// answers "pending" to UI SDK, so its result is put on its step here, once the act is done
+let looks: unknown[] = []
+export const lookDone = (r: unknown) => void looks.push(r)
+/** The characters a file name can't hold, which Cockpit turns into spaces when it saves a table, study card or draft. */
+const UNSAFE = /[<>:"/\\|?*]/
+export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Whether a section is all Claude's (it made the section and every card in it): it takes that back without an Allow. */
+let ownSection: (name: string) => boolean = () => false
+export const onOwnSection = (f: (name: string) => boolean) => void (ownSection = f)
 
 /**
  * What an act answers: whether it worked and each step's result (a read() gives its contents there). UI SDK also adds
  * every component's value ("values") and what appeared with its state: the whole board again after each step, which
  * the agent didn't ask for. Those go; what appeared keeps its ref, kind and title, so a new card can be used next.
  */
-function trimAct(out: unknown) {
+function trimAct(out: unknown, asked?: { action?: unknown }[]) {
   if (!out || typeof out !== 'object') return out
   const { values: _values, appeared, ...rest } = out as { values?: unknown; appeared?: { ref?: string; component?: string; label?: string }[]; steps?: { result?: unknown }[] }
   const fresh = Array.isArray(appeared) ? appeared.map(a => ({ ref: a.ref, component: a.component, label: a.label })) : []
@@ -33,7 +52,10 @@ function trimAct(out: unknown) {
   // a step's "changes" (the components it changed, with their whole value: the board's again, for a focus) go too
   if (Array.isArray(steps))
     rest.steps = steps.map(st => {
-      const { changes: _c, ...step } = st as { result?: unknown; changes?: unknown }
+      const { changes: _c, ...step } = st as { step?: number; result?: unknown; changes?: unknown; gone?: unknown }
+      // going to another space takes the cards shown out of view: they aren't gone, so they aren't listed as gone
+      if (step.gone && /^(switchSpace|newSpace|removeSpace)$/.test(String(asked?.[step.step ?? -1]?.action ?? ''))) delete step.gone
+      if (String(asked?.[step.step ?? -1]?.action ?? '') === 'look' && looks.length) return { ...step, result: looks.shift() }
       return step.result === 'pending' ? { ...step, result: 'done' } : step
     })
   return { ...rest, ...(fresh.length ? { appeared: fresh } : {}) }
@@ -44,19 +66,21 @@ function trimAct(out: unknown) {
  * wait. Taking something away is the person's call; so is writing over a whole note or table, taking a row out of a
  * table, or an arrow away. A card is named by its own label; a list item by the step's argument.
  */
-function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown): string | null {
+function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown, elsewhere = ''): string | null {
   const where = WHERE[component]
   if (!where) return null
   const arg = String(args?.[0] ?? '')
-  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${where}`
+  // a card in a space the user isn't looking at says so: they'd take it for one in front of them
+  if (action === 'remove') return `remove "${component === 'card' ? String(label) : arg}" ${component === 'card' && elsewhere ? `from the board "${elsewhere}" (not the one you're looking at)` : where}`
   if (component === 'board' && action === 'removeSection')
     return `remove the section "${arg}"${args?.[1] === true || String(args?.[1]) === 'true' ? ' and everything in it' : ' (its cards stay)'}`
   if (component === 'board' && action === 'eraseDrawing') return `erase the drawing ${arg}`
   if (component !== 'card') return null
-  if (action === 'setRows') return `replace everything in the table "${String(label)}"`
-  if (action === 'setText') return `rewrite the note "${String(label)}"`
-  if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"`
-  if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"`
+  const there = elsewhere ? ` in the space "${elsewhere}"` : ''
+  if (action === 'setRows') return `replace everything in the table "${String(label)}"${there}`
+  if (action === 'setText') return `rewrite "${String(label)}"${there}`
+  if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"${there}`
+  if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"${there}`
   return null
 }
 
@@ -78,6 +102,8 @@ let unanswered: { away: boolean; refused?: boolean } | null = null
 /** The act running now (one at a time), and the calls the agent gave up on while they ran. */
 let current: Call | null = null
 const cancelled = new Set<string>()
+/** The running acts' stops: aborting one ends its waiting step (an Allow, a change still settling) and skips the rest. */
+const stops = new Map<string, AbortController>()
 
 /**
  * Edge freezes a page whose window has been in the background a while (sleeping tabs, efficiency mode): it runs
@@ -94,7 +120,23 @@ function stayUnfrozen() {
 }
 
 let snapshot: (() => unknown) | null = null
+/** Whether the agent can name a card by this label now (what UI SDK has registered, a moment after the board shows it). */
+export const hasLabel = (label: string) => {
+  try {
+    return !!snapshot && (snapshot() as { label?: string }[]).some(c => c.label === label)
+  } catch {
+    return false
+  }
+}
 /** The cards the user has selected, by the titles agents know them by (the board's value says which). */
+/** The chat whose call is running now (a page it makes is its own: the page's Send goes back to that chat). */
+export const currentCaller = (): { chat: string; label: string } | null => {
+  if (!current) return null
+  const label = String(current.agent || '')
+  // (a call that didn't say which chat comes with its label in place of one: no chat, then)
+  const chat = current.chat && current.chat !== label ? String(current.chat) : ''
+  return { chat, label }
+}
 export const selectedTitles = (): string[] => {
   const page = (snapshot?.() ?? []) as { component?: string; value?: { selected?: unknown } }[]
   const sel = page.find(c => c.component === 'board')?.value?.selected
@@ -105,11 +147,11 @@ export function startAgentBridge(asker: Ask) {
   if (started) return
   started = true
   stayUnfrozen()
-  const ask = async (text: string, button?: string): Promise<boolean> => {
+  const ask = async (text: string, button?: string, opts?: { strict?: boolean; action?: string }): Promise<boolean> => {
     // (the agent gave up on this call, or its chat was stopped: nothing more is asked or done for it)
     if (current && cancelled.has(current.id)) return false
     const away = document.hidden
-    const said = await asker(text, button)
+    const said = await asker(text, button, { ...opts, chat: current?.chat, agent: current?.agent })
     if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
     return said === true
   }
@@ -120,12 +162,40 @@ export function startAgentBridge(asker: Ask) {
       : unanswered?.away
       ? "Nobody pressed Allow: Cockpit's window was minimised or behind others, so the user likely didn't see it (its taskbar button flashed). Nothing was changed. Ask the user in the chat to bring Cockpit up, then try again."
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'
+  /** Whether the one card of that title on the page is one Claude made (its madeBy). */
+  const madeByClaude = (label: unknown) => {
+    try {
+      const same = (agent.snapshot() as { component?: string; label?: string; value?: { madeBy?: string } }[]).filter(c => c.component === 'card' && c.label === String(label ?? ''))
+      return same.length === 1 && same[0].value?.madeBy === 'Claude'
+    } catch {
+      return false
+    }
+  }
+  /** The space a card of that title is in, when it isn't the space shown ('' when it is, or can't be told). */
+  const spaceElsewhere = (component: string, label: unknown) => {
+    if (component !== 'card') return ''
+    try {
+      const page = agent.snapshot() as { component?: string; label?: string; value?: { space?: string } }[]
+      const shown = page.find(c => c.component === 'board')?.value?.space
+      const same = page.filter(c => c.component === 'card' && c.label === String(label ?? ''))
+      const there = same.length === 1 ? same[0].value?.space : ''
+      return there && shown && there !== shown ? there : ''
+    } catch {
+      return ''
+    }
+  }
   const agent = createAgent({
     allow: ({ component, action, args, label }) => {
       if (current && cancelled.has(current.id)) return false
       if (!WHERE[component]) return false
-      const what = needsAllow(component, action, args, label)
+      // Claude asking to see the space shown: the person's Share is the go (strict: "for a minute" never shares)
+      if (component === 'board' && action === 'askToShare') {
+        const q = shareQuestion?.(String(args?.[0] ?? '').trim())
+        return q ? ask(q, 'Share', { strict: true }) : true
+      }
+      const what = needsAllow(component, action, args, label, spaceElsewhere(component, label))
       if (!what) return true
+      if (component === 'board' && action === 'removeSection' && ownSection(String(args?.[0] ?? ''))) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
       emit('agent-asking', { component, action, label: String(label ?? ''), arg: String(args?.[0] ?? '') })
       // allowed with the rest of its call
@@ -134,7 +204,9 @@ export function startAgentBridge(asker: Ask) {
         allowed.set(action, left - 1)
         return true
       }
-      return ask(`Claude wants to ${what}`)
+      // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking
+      if (component === 'card' && madeByClaude(label)) return true
+      return ask(`Claude wants to ${what}`, undefined, { action })
     },
   })
 
@@ -162,6 +234,16 @@ export function startAgentBridge(asker: Ask) {
             ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.includes(k) ? swap(x) : x]))
             : v
     return { ...(input as object), steps: steps.map(s => (Array.isArray(s?.args) ? { ...s, args: s.args.map(swap) } : s)) }
+  }
+  /**
+   * A card named with a character a file name can't hold (a table "Office names: examples" is saved, and shown, as
+   * "Office names examples"): named as it shows, unless a card on the page has the name as given.
+   */
+  const withSafeRefs = (input: unknown) => {
+    const steps = (input as { steps?: { ref?: unknown }[] } | null)?.steps
+    if (!Array.isArray(steps) || !steps.some(s => typeof s?.ref === 'string' && UNSAFE.test(s.ref))) return input
+    const labels = new Set((agent.snapshot() as { label?: string }[]).map(c => c.label))
+    return { ...(input as object), steps: steps.map(s => (typeof s?.ref === 'string' && UNSAFE.test(s.ref) && !labels.has(s.ref) ? { ...s, ref: safeName(s.ref) } : s)) }
   }
   /** A step the app refused because nobody pressed Allow: says so, and why, instead of only "refused". */
   const explainRefusal = (out: unknown) => {
@@ -209,7 +291,8 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const what = c && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label)
+      const own = c && ((c.component === 'card' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))))
+      const what = c && !own && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label))
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
     if (asks.length < 2) return true
@@ -224,7 +307,7 @@ export function startAgentBridge(asker: Ask) {
       ...asks.slice(0, asks.length > SHOWN + 1 ? SHOWN : asks.length).map((a, i) => `${i + 1}. ${line(a.what)}`),
       ...(asks.length > SHOWN + 1 ? [`…and ${asks.length - SHOWN} more like these`] : []),
     ].join('\n')
-    const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all')
+    const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all', { action: 'several' })
     if (ok) for (const a of asks) allowed.set(a.action, (allowed.get(a.action) ?? 0) + 1)
     return ok
   }
@@ -244,9 +327,11 @@ export function startAgentBridge(asker: Ask) {
   // for the whole page, and an act's Allow belongs to the act running, so: a call runs alongside others only when they
   // see the board the same way, and one act at a time. The rest wait their turn, in order.
   const accessOf = (c: Call) => (c.access === 'all' || c.access === 'off' ? c.access : 'shared')
+  // (the orb's chat sees the space shown only: a call that sees the board otherwise waits for it, and the other way)
+  const seesAs = (c: Call) => `${accessOf(c)}${c.orb ? ':shown' : ''}`
   const running: Call[] = []
   const waiting: Call[] = []
-  const canStart = (c: Call) => running.every(r => accessOf(r) === accessOf(c)) && !(c.tool === 'act' && running.some(r => r.tool === 'act'))
+  const canStart = (c: Call) => running.every(r => seesAs(r) === seesAs(c)) && !(c.tool === 'act' && running.some(r => r.tool === 'act'))
   const next = () => {
     for (let i = 0; i < waiting.length; i++) {
       const c = waiting[i]
@@ -272,6 +357,7 @@ export function startAgentBridge(asker: Ask) {
     if (i >= 0) return void waiting.splice(i, 1)
     if (!running.some(r => r.id === id)) return
     cancelled.add(id)
+    stops.get(id)?.abort()
     if (current?.id === id) dispatchEvent(new CustomEvent('cockpit:agent-ask-cancel'))
   })
   onEvent('agent-call', (c: Call) => {
@@ -288,7 +374,11 @@ export function startAgentBridge(asker: Ask) {
     let saw: string[] = []
     try {
       // the board shows this agent only what its access allows (agent/view.ts)
-      await setAgentAccess(accessOf(c), c.agent || '')
+      await setAgentAccess(accessOf(c), c.agent || '', !!c.orb)
+      // the board's agent parts load after the page: a call that comes just after a reload waits a moment for them,
+      // instead of finding nothing on the page
+      for (let i = 0; i < 50 && !(agent.snapshot() as { component?: string }[]).some(x => x?.component === 'board'); i++)
+        await new Promise(r => setTimeout(r, 100))
       saw = agentView().titles
       if (c.tool === 'query') what = `looked for "${String((c.input as { text?: unknown })?.text ?? '').slice(0, 80)}"`
       if (c.tool === 'act') {
@@ -307,7 +397,16 @@ export function startAgentBridge(asker: Ask) {
         current = c
         unanswered = null
         if (Array.isArray(steps) && !(await askAllAtOnce(steps))) output = { ok: false, error: { message: `The user did not allow these changes, so none of the steps ran. ${noAllow()}` }, steps: [] }
-        else output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0]))), steps)
+        else {
+          const stop = new AbortController()
+          stops.set(c.id, stop)
+          try {
+            looks = []
+            output = await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
+          } finally {
+            stops.delete(c.id)
+          }
+        }
         allowed = new Map()
         current = null
       }
@@ -316,6 +415,26 @@ export function startAgentBridge(asker: Ask) {
     } catch (e: any) {
       output = { error: e?.message || String(e) }
     }
-    post('/api/agent/result', { id: c.id, output, what, saw }).catch(() => {})
+    // for the Activity page: the steps that ran, card by card (by title), and the one it stopped at
+    let logSteps: { action: string; card: string }[] | undefined
+    let failed: { action: string; card: string; why: string } | undefined
+    if (c.tool === 'act') {
+      const asked = ((c.input as { steps?: { ref?: unknown; action?: unknown }[] })?.steps || []).slice(0, 12)
+      let label = new Map<string, string>()
+      try {
+        label = new Map((agent.snapshot() as { ref?: string; label?: string }[]).filter(x => x.ref && x.label).map(x => [x.ref!, x.label!]))
+      } catch {}
+      const card = (r: unknown) => label.get(String(r ?? '')) || String(r ?? '')
+      const o = output as { ok?: boolean; error?: { step?: number; message?: string } | string; steps?: unknown[] } | null
+      const err = o && typeof o === 'object' ? o.error : undefined
+      const at = err && typeof err === 'object' && typeof err.step === 'number' ? err.step : err ? 0 : -1
+      const ran = at >= 0 ? asked.slice(0, at) : o?.ok === false ? [] : asked
+      logSteps = ran.map(s => ({ action: String(s.action ?? ''), card: card(s.ref) }))
+      if (at >= 0 || o?.ok === false) {
+        const s = asked[Math.max(0, at)]
+        failed = { action: String(s?.action ?? ''), card: card(s?.ref), why: String((typeof err === 'object' ? err?.message : err) || 'it did not go through').slice(0, 240) }
+      }
+    }
+    post('/api/agent/result', { id: c.id, output, what, saw, steps: logSteps, failed }).catch(() => {})
   }
 }

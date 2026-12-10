@@ -31,8 +31,8 @@ export const TIDY_GAPS = [12, 24, 40]
 export const EDITORS = ['notepad', 'vscode', 'default']
 /** Light, dark, or whatever Windows is set to. */
 export const THEMES = ['system', 'dark', 'light']
-/** The extras there are (Settings > Extras). */
-export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud']
+/** The extras there are (Settings > Add-ons). */
+export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud', 'trackers', 'outputs']
 /**
  * What an agent may see on the board through Cockpit's board tools: nothing, only what's shared with agents (cards
  * selected or shared, shared spaces, cards an agent made), or every card that isn't private.
@@ -61,6 +61,8 @@ export function defaults() {
     stickyColor: 'ink',
     /** Single-letter shortcuts on the board (N, L, T…); off leaves only Ctrl combinations. */
     singleKeys: true,
+    /** Now and then a short tip in the top right (a few, each once); off: none. */
+    tips: true,
     /** Space Tidy leaves between cards. */
     tidyGap: 24,
     /** The program "Open in editor" uses (Notepad is on every Windows machine). */
@@ -71,8 +73,8 @@ export function defaults() {
     updates: true,
     /** Look through Projects, Desktop and synced folders for tracker.json files (off: only the ones listed). */
     scanTrackers: false,
-    /** Extras: special things the person turns on themselves (Settings > Extras); each is off until then. */
-    extras: { dictionary: false, tables: false, journal: false, cloud: false },
+    /** Extras: special things the person turns on themselves (Settings > Add-ons); each is off until then. */
+    extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false },
     /** What each agent may see on the board (Settings > Agents). */
     agentAccess: { 'claude-code': 'shared', other: 'shared' },
     /** Connect also asks Claude Code not to read Cockpit's files or call its API directly (deny rules). */
@@ -129,6 +131,7 @@ export function loadConfig() {
   if (Number.isFinite(days) && days >= 1 && days <= 30) cfg.sessionsDays = days
   if (STICKY_COLORS.includes(raw.stickyColor)) cfg.stickyColor = raw.stickyColor
   if (typeof raw.singleKeys === 'boolean') cfg.singleKeys = raw.singleKeys
+  if (typeof raw.tips === 'boolean') cfg.tips = raw.tips
   if (TIDY_GAPS.includes(raw.tidyGap)) cfg.tidyGap = raw.tidyGap
   if (EDITORS.includes(raw.editor)) cfg.editor = raw.editor
   if (THEMES.includes(raw.theme)) cfg.theme = raw.theme
@@ -192,6 +195,10 @@ export function saveConfig(patch) {
   if (patch.singleKeys !== undefined) {
     if (typeof patch.singleKeys !== 'boolean') throw new UserError('singleKeys is true or false')
     raw.singleKeys = patch.singleKeys
+  }
+  if (patch.tips !== undefined) {
+    if (typeof patch.tips !== 'boolean') throw new UserError('tips is true or false')
+    raw.tips = patch.tips
   }
   if (patch.tidyGap !== undefined) {
     if (!TIDY_GAPS.includes(patch.tidyGap)) throw new UserError(`tidyGap is one of ${TIDY_GAPS.join(', ')}`)

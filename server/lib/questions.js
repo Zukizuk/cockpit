@@ -39,7 +39,7 @@ function choicesOf(list) {
 /** A plan the agent proposes for a change to the board (Approve on the board): the person says Do it or Don't. */
 export const PROPOSAL_CHOICES = ['Do it', "Don't"]
 
-export function askQuestion({ question, guess, about, choices, by = 'Claude', kind, space, label }, now = new Date()) {
+export function askQuestion({ question, guess, about, choices, by = 'Claude', kind, space, label, chat }, now = new Date()) {
   const q = clean(question)
   if (!q) throw new UserError(kind === 'proposal' ? 'Write the plan' : 'Write the question')
   const proposal = kind === 'proposal'
@@ -52,6 +52,7 @@ export function askQuestion({ question, guess, about, choices, by = 'Claude', ki
     if (clean(guess)) open.guess = clean(guess)
     if (options.length) open.choices = options
     if (clean(label, 120)) open.label = clean(label, 120)
+    if (clean(chat, 80)) open.chat = clean(chat, 80)
     save(list)
     return open
   }
@@ -67,6 +68,8 @@ export function askQuestion({ question, guess, about, choices, by = 'Claude', ki
     ...(clean(space, 80) ? { space: clean(space, 80) } : {}),
     // the listening chat that asked it (its answer goes to that chat, not to every one listening)
     ...(clean(label, 120) ? { label: clean(label, 120) } : {}),
+    // and which chat that was (two chats in one folder share a label)
+    ...(clean(chat, 80) ? { chat: clean(chat, 80) } : {}),
     by: BY.has(by) ? by : 'An agent',
     at: now.toISOString(),
   }

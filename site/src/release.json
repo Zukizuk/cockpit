@@ -1,0 +1,60 @@
+{
+  "version": "0.2.64",
+  "date": "2026-12-09",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64",
+  "downloads": {
+    "mac": [
+      {
+        "label": "Apple silicon",
+        "ext": ".zip",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-arm64.zip"
+      },
+      {
+        "label": "Intel",
+        "ext": ".zip",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-x64.zip"
+      }
+    ],
+    "win": [
+      {
+        "label": "Installer",
+        "ext": ".exe",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-Setup-0.2.64.exe"
+      },
+      {
+        "label": "Portable",
+        "ext": ".zip",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-win-x64.zip"
+      }
+    ],
+    "linux": [
+      {
+        "label": "x64",
+        "ext": ".tar.gz",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-x64.tar.gz"
+      },
+      {
+        "label": "arm64",
+        "ext": ".tar.gz",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-arm64.tar.gz"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "version": "0.2.64",
+      "date": "2026-12-09",
+      "text": "Drag a tucked tab from the top of the board onto the board: the card comes out where you let it go."
+    },
+    {
+      "version": "0.2.63",
+      "date": "2026-12-08",
+      "text": "Claude can change a page it made in place: the same card, where you put it, with its comments and what you typed, instead of a second copy."
+    },
+    {
+      "version": "0.2.62",
+      "date": "2026-12-07",
+      "text": "Claude can circle cells in a table, or bars, points and slices in a chart, to show you where to look while it explains, with a few words beside the circle."
+    }
+  ]
+}

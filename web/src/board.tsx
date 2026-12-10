@@ -9,9 +9,15 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
+import { noteRecent } from './recent'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
+
+/** Room round what a view is fitted to, so no card ends up under the controls: the space's name and Claude's face at
+ * the top left, the dock at the bottom, the zoom at the bottom right (found by the eval of 2 Dec 2026). */
+export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', left: '56px' } as const
+
 export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
 import { useData, useEvent } from './lib'
@@ -28,6 +34,8 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   snippets: { w: 400, h: 140 },
   folder: { w: 420, h: 520 },
   table: { w: 520, h: 320 },
+  study: { w: 460, h: 400 },
+  draft: { w: 500, h: 470 },
   section: { w: 640, h: 420 },
   questions: { w: 440, h: 460 },
   chart: { w: 470, h: 360 },
@@ -45,6 +53,7 @@ export function minSize(type: CardType, ref = '') {
   if (type === 'later') return { w: 380, h: 260 }
   if (type === 'snippets') return { w: 320, h: SNIPPETS_MIN_H }
   if (type === 'section') return { w: 240, h: 160 }
+  if (type === 'chart') return { w: 300, h: 220 }
   return { w: 260, h: 150 }
 }
 
@@ -61,7 +70,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -79,7 +88,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -103,10 +112,12 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.tucked ? { tucked: true } : {}),
   ...(n.data.tucked && n.data.shelf ? { shelf: n.data.shelf } : {}),
   ...(n.data.veiled ? { veiled: true } : {}),
+  ...(n.data.back ? { back: n.data.back } : {}),
   ...(n.data.agents ? { agents: n.data.agents } : {}),
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
   ...(n.type === 'section' && n.data.title ? { title: n.data.title } : {}),
   ...(n.data.inside ? { inside: n.data.inside } : {}),
+  ...(n.data.diagram ? { diagram: n.data.diagram } : {}),
   ...(n.data.shape ? { shape: n.data.shape } : {}),
 })
 
@@ -284,7 +295,7 @@ export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; 
 /** ms: how long it stays (default 5 s with a button) */
 /** A toast's button (and, rarely, a second one beside it). */
 /** An agent's change waiting for the person's Allow, offered to the chat's orb first (it sets claimed to show it itself). */
-export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; allowMinute: () => void; deny: () => void }
+export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; /** yes, and this chat stops asking */ goAhead: () => void; deny: () => void; /** only its own button says yes (no Go ahead) */ strict?: boolean }
 export type ToastAction ={ label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
@@ -297,8 +308,8 @@ function savedTheme(): Theme {
   }
 }
 
-export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false } }
+export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -351,6 +362,8 @@ interface Ctx {
   tidy: () => void
   /** Everything in the space (sections as one piece with their cards) packed close together, then shown whole. */
   bringTogether: () => void
+  /** The cards named (or the selected ones) side by side in a row, tops lined up, from where the first is; it stays. */
+  lineUp: (ids?: string[]) => void
   /** The keyboard shortcuts list. */
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
@@ -386,7 +399,7 @@ interface Ctx {
   setSettingsOpen: (open: boolean) => void
   prefs: Prefs
   reloadPrefs: () => void
-  /** What's new: the changelog, full screen. */
+  /** What's new: the dialog of every version's New / Improved / Fixed. */
   openChangelog: () => Promise<void>
   /** Send feedback: a new GitHub issue with the version and Windows build (macOS's Darwin version on a Mac) filled in. */
   sendFeedback: () => void
@@ -403,9 +416,13 @@ interface Ctx {
   space: string
   /** False when it can't (in Focus, or no such space). */
   switchSpace: (id: string) => boolean
+  /** Back to a card by type and ref: shown where it is, or put back on the board if it was taken off. */
+  openCard: (type: CardType, ref: string) => void
   /** Makes a space (named, or "Space 2") and goes to it; returns its id. */
   newSpace: (name?: string, opts?: { cloud?: boolean }) => string
   renameSpace: (id: string, name: string) => void
+  /** A copy of a space and what is in it (its stickies, tables and decks copied too), and goes to it; returns its id. */
+  duplicateSpace: (id: string) => Promise<string | undefined>
   /** Removes a space; its cards go to Main. */
   deleteSpace: (id: string) => void
   /** Sends cards to another space (out of view here); Undo brings them back. */
@@ -449,7 +466,10 @@ interface Ctx {
   /** Takes cards off the shelf into the tray at the top (their day came, or asked for). */
   unshelf: (ids: string[], why?: 'due') => void
   /** Brings a tucked card back to where it was. */
-  untuck: (id: string) => void
+  /** quiet: back from the shelf on its day: no Undo step, the selection left alone, tagged until touched */
+  untuck: (id: string, opts?: { quiet?: boolean; at?: XYPosition }) => void
+  /** the "Back from the shelf" tag off (the user touched the card) */
+  clearBack: (id: string) => void
   /** Hides (blurs) cards' contents, or shows them again: for sharing the screen. */
   setVeiled: (ids: string[], veiled: boolean) => void
   /** Shares cards with agents, makes them private, or puts them back to their space's say (null). */
@@ -462,6 +482,9 @@ interface Ctx {
   setShape: (id: string, change: Partial<ShapeData>) => void
   /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown, as one Undo. */
   addDiagram: (cards: BoardCard[], links: BoardLink[]) => void
+  /** A shape card made by hand, at a box on the board (or 200×100 round a spot), the same object an
+   * agent makes. Opens ready to type when it has no words. `erase`: drawings it replaces, in the same Undo. */
+  addShape: (box?: { x: number; y: number; w: number; h: number } | { at: { x: number; y: number } }, shape?: Partial<ShapeData>, erase?: string[]) => string
   /** Changes an arrow: its label, dashes, heads, or which way it points (reverse). */
   setLink: (id: string, change: Partial<LinkData> | 'reverse') => void
   removeLink: (id: string) => void
@@ -602,14 +625,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const layoutRef = useRef<() => { cards: BoardCard[]; links: BoardLink[]; drawings: Drawing[] }>(() => ({ cards: [], links: [], drawings: [] }))
   const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const outputs = useData(() => get<OutputGroup[]>('/api/outputs'), [], { refreshEvery: 60_000 })
+  // (the server says when it changes: the check every five minutes is only a safety net)
+  const outputs = useData(() => get<OutputGroup[]>('/api/outputs'), [], { refreshEvery: 300_000 })
   const items = useData(() => get<ShownEntry[]>('/api/shown'), [], { refreshOn: ['shown'] })
   const notes = useData(() => get<NotesList>('/api/notes'), [], { refreshOn: ['notes'] })
   const trackers = useData(() => get<Tracker[]>('/api/trackers'), [], { refreshEvery: 300_000, refreshOn: ['trackers'] })
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
@@ -660,16 +684,31 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const clearToast = askBack
 
   // Cockpit's board tools (experimental): an agent's call is run here; a removal waits for the person's Allow
-  // Allow for a minute: the person let agents go ahead without asking, until then (an agent removing cards one call at a
-  // time asks once, not six times)
-  const allowUntil = useRef(0)
+  // Go ahead in this chat: the person let one chat do what it would ask about without asking (an agent tidying up asks
+  // once, not six times), till the window reloads or they say Ask again. Each thing it then does says so, with Undo where
+  // Undo takes it back. Sharing is asked every time all the same: going ahead never lets a chat see more.
+  const goingAhead = useRef(new Map<string, string>())
+  // (the toast's Undo for it: the board's undoThis, made further down)
+  const undoThisRef = useRef<() => () => void>(() => () => {})
   useEffect(() => {
+    // a removal, a section or a drawing taken away, an arrow: the board's Undo takes those back (not words rewritten)
+    const UNDOABLE = new Set(['remove', 'removeSection', 'eraseDrawing', 'disconnect'])
     startAgentBridge(
-      (text, button = 'Allow') =>
+      (text, button = 'Allow', opts) =>
         new Promise<boolean | 'no'>(resolve => {
-          if (Date.now() < allowUntil.current) {
-            toast('Allowed: you let agents go ahead for a minute')
-            return resolve(true)
+          const chat = opts?.chat || ''
+          if (chat && goingAhead.current.has(chat) && !opts?.strict) {
+            const what = text.replace(/^Claude wants to /, '').split('\n')[0].replace(/:$/, '')
+            const stop = { label: 'Ask again', run: () => (goingAhead.current.delete(chat), toast('This chat asks again before taking things away')) }
+            resolve(true)
+            // said once it's done (a beat later), so Undo takes back that change and nothing before it
+            setTimeout(() => {
+              toast(
+                `Claude went ahead: ${what}`,
+                opts?.action && UNDOABLE.has(opts.action) ? { label: 'Undo', run: undoThisRef.current(), ms: 8000, second: stop } : { ...stop, ms: 6000 },
+              )
+            }, 500)
+            return
           }
           let answered = false
           // minimised or behind other windows: the person can't see the toast, so the taskbar button flashes and the
@@ -706,11 +745,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             button,
             claimed: false,
             allow: () => done(true),
-            allowMinute: () => {
-              allowUntil.current = Date.now() + 60_000
+            goAhead: () => {
+              if (chat) goingAhead.current.set(chat, opts?.agent || '')
               done(true)
             },
             deny: () => done('no'),
+            strict: !!opts?.strict,
           }
           dispatchEvent(new CustomEvent('cockpit:agent-ask', { detail: claim }))
           if (claim.claimed) {
@@ -725,14 +765,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             ms,
             run: () => {
               done(true)
-              toast(button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
+              toast(opts?.strict ? 'Done' : button === 'Allow all' ? 'Allowed. Claude goes ahead with all of them' : 'Allowed. Claude goes ahead')
             },
-            second: {
-              label: 'Allow for a minute',
+            second: opts?.strict || !chat ? { label: 'Not now', run: () => done('no') } : {
+              label: 'Go ahead in this chat',
               run: () => {
-                allowUntil.current = Date.now() + 60_000
+                goingAhead.current.set(chat, opts?.agent || '')
                 done(true)
-                toast('Allowed. For the next minute agents go ahead without asking')
+                toast('Allowed. This chat goes ahead without asking now; each change says so, with Undo')
               },
             },
             },
@@ -761,6 +801,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const { cards, links, drawings } = layoutRef.current()
     return { cards, viewport, spaces: spacesNow, space: spaceRef.current, links, drawings }
   }, [rf])
+  // (what saving is doing, for a test that finds a change missing after a reload: window.__cockpitSave())
+  const saveLog = useRef({ startedAt: 0, okAt: 0, sent: 0, ok: 0, error: '' })
+  useEffect(() => {
+    ;(window as unknown as { __cockpitSave?: () => unknown }).__cockpitSave = () => ({
+      ...saveLog.current,
+      saving: saving.current,
+      waiting: saveAgain.current || !!saveTimer.current,
+      rev: savedRev.current,
+      visible: document.visibilityState,
+    })
+  }, [])
   const save = useCallback(async () => {
     if (saving.current) {
       saveAgain.current = true
@@ -768,13 +819,24 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     }
     saving.current = true
     const body = bodyNow()
+    saveLog.current.startedAt = Date.now()
+    saveLog.current.sent++
     try {
-      const r = await put<{ rev: number }>('/api/board', { ...body, baseRev: savedRev.current })
+      // A save that hears nothing back for 15 s is given up and tried again: one stuck request must never stop every
+      // save after it (the page would look fine and lose what changed at its next reload)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const r = await Promise.race([
+        put<{ rev: number }>('/api/board', { ...body, baseRev: savedRev.current }),
+        new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('The save got no answer')), 15_000))),
+      ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
       savedBoard.current = body
+      saveLog.current.okAt = Date.now()
+      saveLog.current.ok++
       if (saveFailed.current) toast('The board is saved again')
       saveFailed.current = false
     } catch (e) {
+      saveLog.current.error = e instanceof Error ? e.message : String(e)
       const theirs = e instanceof ApiError && e.status === 409 ? (e.data?.board as Board | undefined) : undefined
       if (theirs) {
         // (what's on the board now, including anything changed while that save was out)
@@ -810,12 +872,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       void saveRef.current()
     }, 600)
   }, [])
-  // the page going (closed, or reloaded for an update) with a change still waiting: sent as it goes
+  // the page going (closed, or reloaded for an update) with a change still waiting: sent as it goes. That includes a
+  // change made while a save was out (it waits for that one to come back): the page won't be there when it does
   useEffect(() => {
     const flush = () => {
-      if (!saveTimer.current) return
-      clearTimeout(saveTimer.current)
+      if (!saveTimer.current && !saveAgain.current) return
+      if (saveTimer.current) clearTimeout(saveTimer.current)
       saveTimer.current = null
+      saveAgain.current = false
       const text = JSON.stringify({ ...bodyNow(), baseRev: savedRev.current })
       try {
         // (keepalive carries it past the page's end, up to 64 KB)
@@ -980,6 +1044,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const n = lastStep()
     return () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since: Ctrl+Z takes back one change at a time'))
   }
+  undoThisRef.current = undoThis
 
   const focus = useCallback(
     (id: string) => {
@@ -1042,8 +1107,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const words =
         set.size === 1 && sections.length === 1
           ? along
-            ? 'Tucked away at the top, with its section'
-            : 'Section tucked away at the top, with what was in it'
+            ? 'Tucked away at the top, with its group'
+            : 'Group tucked away at the top, with what was in it'
           : set.size === 1
           ? 'Tucked away at the top'
           : `${set.size} tucked away at the top`
@@ -1063,7 +1128,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         ns.map(n => {
           if (!set.has(n.id)) return n
           const { shelf: _s, ...data } = n.data
-          return { ...n, data }
+          // its day came: it comes out onto the board, tagged (ShelfClock untucks it when its space is shown)
+          return { ...n, data: why === 'due' ? { ...data, back: Date.now() } : data }
         }),
       )
       persist()
@@ -1072,10 +1138,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
   const untuck = useCallback(
-    (id: string) => {
+    (id: string, opts: { quiet?: boolean; at?: XYPosition } = {}) => {
       const n = rf.getNode(id)
       if (!n) return
-      remember()
+      const quiet = !!opts.quiet
+      if (!quiet) remember()
       // a card held by a section (folded or tucked) comes out with the section, opened
       const out = new Set<string>()
       for (let x: CardNode | undefined = n; x?.data.inside; ) {
@@ -1083,19 +1150,75 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         if (x) out.add(x.id)
       }
       const { tucked: _t, shelf: _sh, ...data } = n.data
+      // what comes back onto the board: the card, or the outermost section holding it, with all that section holds
+      const all = rf.getNodes()
+      const lead = [...out].map(o => all.find(x => x.id === o)).filter((x): x is CardNode => !!x).pop() ?? n
+      const coming = new Set([lead.id, id, ...out, ...heldBy(lead.id, all).map(x => x.id)])
+      // It comes back where it was if that's in sight and clear. Otherwise it comes to a free spot in the middle of
+      // what the user is looking at: the view stays put and no other card moves (the view used to go off to where it
+      // had been, so the cards they were looking at seemed thrown away)
+      let shift: { dx: number; dy: number } | null = null
+      if (lead.hidden) {
+        const size = { w: lead.width ?? lead.measured?.width ?? 400, h: lead.height ?? lead.measured?.height ?? 300 }
+        const tl = rf.screenToFlowPosition({ x: 0, y: 0 })
+        const br = rf.screenToFlowPosition({ x: innerWidth, y: innerHeight })
+        const inView = (p: XYPosition) => p.x + size.w / 2 > tl.x && p.x + size.w / 2 < br.x && p.y + size.h / 2 > tl.y && p.y + size.h / 2 < br.y
+        const others = all.filter(x => !x.hidden && !coming.has(x.id))
+        let to = lead.position
+        // dragged out of the tray and let go here (a point on the board): its top middle there, or beside the card
+        // it was let go on
+        if (opts.at) {
+          const want = { x: opts.at.x - size.w / 2, y: opts.at.y - 20 }
+          to = besideSpot(want, size, others.filter(x => !isSection(x) || !!x.data.diagram)) ?? want
+        }
+        // covered: some card now lies on its spot (one close beside it is fine)
+        const covered = others.some(o => {
+          if (isSection(o) && !o.data.diagram && !isSection(lead)) return false
+          const b = { x: o.position.x, y: o.position.y, w: o.width ?? o.measured?.width ?? 400, h: o.height ?? o.measured?.height ?? 300 }
+          return to.x < b.x + b.w - 4 && b.x < to.x + size.w - 4 && to.y < b.y + b.h - 4 && b.y < to.y + size.h - 4
+        })
+        if (!opts.at && (!inView(to) || covered)) {
+          const mid = { x: (tl.x + br.x) / 2 - size.w / 2, y: (tl.y + br.y) / 2 - size.h / 2 }
+          to = freeSpot(mid, size, others)
+          // a big section across the middle: then beside it is fine, or into it as a new card would go
+          if (!inView(to)) to = freeSpot(mid, size, others.filter(x => !isSection(x) || !!x.data.diagram))
+        }
+        if (to !== lead.position) shift = { dx: to.x - lead.position.x, dy: to.y - lead.position.y }
+      }
+      const moved = (x: CardNode) => (shift && coming.has(x.id) ? { position: { x: x.position.x + shift.dx, y: x.position.y + shift.dy } } : {})
       rf.setNodes(ns =>
         settle(
           ns.map(x => {
-            if (x.id === id) return { ...x, hidden: false, selected: true, data: { ...data, pulse: Date.now() } }
-            if (!out.has(x.id)) return { ...x, selected: false }
+            if (x.id === id) return { ...x, ...moved(x), hidden: false, selected: !quiet, data: quiet ? { ...data, pulse: Date.now() } : (({ back: _b, ...d }) => ({ ...d, pulse: Date.now() }))(data) }
+            if (!out.has(x.id)) return quiet ? { ...x, ...moved(x) } : { ...x, ...moved(x), selected: false }
             const { tucked: _xt, ...d } = foldNode(x, false).data
-            return { ...foldNode(x, false), hidden: offBoard({ ...d }, spaceRef.current), selected: false, data: d }
+            return { ...foldNode(x, false), ...moved(x), hidden: offBoard({ ...d }, spaceRef.current), selected: quiet ? x.selected : false, data: d }
           }),
           spaceRef.current,
         ),
       )
       persist()
-      // back where it was; the view goes to it only if that's out of sight
+      if (lead.hidden) {
+        // no room in view (zoomed in on a full board): it went to the nearest free spot, and the view moves only as far
+        // as it takes to show it, no further
+        if (!shift) return
+        requestAnimationFrame(() => {
+          const m = rf.getNode(lead.id)
+          if (!m) return
+          const z = rf.getZoom()
+          const a = rf.flowToScreenPosition(m.position)
+          const w = (m.measured?.width ?? m.width ?? 400) * z
+          const h = (m.measured?.height ?? m.height ?? 300) * z
+          const pad = 40
+          const dx = a.x < pad ? pad - a.x : a.x + w > innerWidth - pad ? Math.max(innerWidth - pad - w - a.x, pad - a.x) : 0
+          const dy = a.y < 70 ? 70 - a.y : a.y + h > innerHeight - 90 ? Math.max(innerHeight - 90 - h - a.y, 70 - a.y) : 0
+          if (!dx && !dy) return
+          const vp = rf.getViewport()
+          void rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: z }, { duration: 320 })
+        })
+        return
+      }
+      // a card in a section on the board somewhere: the view goes to it only if that's out of sight
       requestAnimationFrame(() => {
         const m = rf.getNode(id)
         if (!m) return
@@ -1108,6 +1231,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       })
     },
     [rf, remember, persist],
+  )
+  const clearBack = useCallback(
+    (id: string) => {
+      if (!rf.getNode(id)?.data.back) return
+      rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: (({ back: _b, ...d }) => d)(n.data) } : n)))
+      persist()
+    },
+    [rf, persist],
   )
   const setCardAgents = useCallback(
     (ids: string[], mark: AgentMark | null) => {
@@ -1156,6 +1287,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const addCard = useCallback(
     (type: CardType, ref: string, opts: PlaceOpts = {}) => {
       track(`card.${type}`)
+      noteRecent(type, ref)
       const existing = rf.getNodes().find(n => n.type === type && n.data.ref === ref)
       // already here: shown; in another space: it comes to this one, to a free spot
       const moving = existing && spaceOf(existing) !== spaceRef.current ? existing : null
@@ -1180,8 +1312,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           })()
       // a new card goes where nothing else is: the nearest free spot to where it was meant to go, in rings
       // around it, so it never lands on top of a card already there
-      // (a section isn't in the way: a card can go in one)
-      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && !isSection(n)))
+      // (a section isn't in the way: a card can go in one; but not into a diagram's, where it would sit among the blocks)
+      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && (!isSection(n) || !!n.data.diagram)))
       const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
       const id = moving ? moving.id : `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       if (moving) {
@@ -1229,6 +1361,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       remember()
       if (focusSavedRef.current && nodes.some(n => inFocus(n.id))) toggleFocusRef.current()
       for (const n of nodes) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
+      for (const n of nodes) noteRecent(String(n.type), n.data.ref, true)
       toast(nodes.length === 1 ? 'Taken off the board' : `${nodes.length} cards taken off the board`, { label: 'Undo', run: undoThis() })
     },
     [remember, discardIfEmpty, toast],
@@ -1635,7 +1768,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     remember()
     setDrawings(drawingsRef.current.filter(d => d.space !== spaceRef.current))
     persist()
-    toast(`Cleared ${here.length === 1 ? 'the drawing' : `${here.length} drawings`} in this space`, { label: 'Undo', run: undoThis() })
+    toast(`Cleared ${here.length === 1 ? 'the drawing' : `${here.length} drawings`} on this board`, { label: 'Undo', run: undoThis() })
   }, [remember, persist, setDrawings, toast])
 
   const addLink = useCallback(
@@ -1676,6 +1809,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       persist()
     },
     [rf, remember, persist],
+  )
+  const addShape = useCallback(
+    (where?: { x: number; y: number; w: number; h: number } | { at: { x: number; y: number } }, shape: Partial<ShapeData> = {}, erase: string[] = []) => {
+      track('board.shape')
+      remember()
+      const spot = !where ? { at: rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 }) } : where
+      const box = 'at' in spot ? { x: spot.at.x - 100, y: spot.at.y - 50, w: 200, h: 100 } : spot
+      const id = `shape-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
+      const data: CardData = { ref: id, born: Date.now(), sized: true, shape: { kind: 'rounded', text: '', ...shape }, ...here }
+      rf.setNodes(ns => [
+        ...ns.map(n => (n.selected ? { ...n, selected: false } : n)),
+        { id, type: 'shape', position: { x: Math.round(box.x), y: Math.round(box.y) }, width: Math.max(24, Math.round(box.w)), height: Math.max(20, Math.round(box.h)), selected: true, dragHandle: '.card-drag', data },
+      ])
+      if (erase.length) setDrawings(drawingsRef.current.filter(d => !erase.includes(d.id)))
+      persist()
+      return id
+    },
+    [rf, remember, persist, setDrawings],
   )
   const setLink = useCallback(
     (id: string, change: Partial<LinkData> | 'reverse') => {
@@ -1880,7 +2032,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         setFocus(null)
         glide()
         persist()
-        requestAnimationFrame(() => rf.fitView({ duration: 320, padding: 0.15, maxZoom: 1 }))
+        requestAnimationFrame(() => rf.fitView({ duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1929,13 +2081,30 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         ),
       )
       persist()
-      requestAnimationFrame(() => rf.fitView({ nodes: targets.map(n => ({ id: n.id })), duration: 320, padding: 0.12, maxZoom: 1 }))
+      requestAnimationFrame(() => rf.fitView({ nodes: targets.map(n => ({ id: n.id })), duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, persist, toast, glide],
   )
   const toggleFocus = useCallback((id?: string | string[]) => (focusSaved.current ? exitFocus() : enterFocus(id)), [exitFocus, enterFocus])
   toggleFocusRef.current = toggleFocus
+
+  // the box round some cards
+  const boundsOf = (ns: CardNode[]) => {
+    const bs = ns.map(n => ({ x: n.position.x, y: n.position.y, ...sizeOf(n) }))
+    const x = Math.min(...bs.map(b => b.x))
+    const y = Math.min(...bs.map(b => b.y))
+    return { x, y, w: Math.max(...bs.map(b => b.x + b.w)) - x, h: Math.max(...bs.map(b => b.y + b.h)) - y }
+  }
+  // cards as the pieces Tidy packs: one each, but the blocks of a diagram drawn at once together
+  const piecesOf = (ns: CardNode[]) => {
+    const groups = new Map<string, CardNode[]>()
+    for (const n of ns) {
+      const key = n.data.diagram ? `d:${n.data.diagram}` : n.id
+      groups.set(key, [...(groups.get(key) || []), n])
+    }
+    return [...groups.values()].map(members => ({ members, box: { ...boundsOf(members), id: members[0].id } }))
+  }
 
   // Tidy, the way design tools do it (Figma's Tidy up): nothing is resized and nothing zooms. Cards are packed from
   // the top-left of the screen as it is now, in the order they're read on the board, each at the highest spot it
@@ -1951,12 +2120,19 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (!free.length) return toast(nodes.length ? 'Every card is locked in place' : 'Nothing on the board yet')
     remember()
     const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+    // a diagram drawn at once moves as one piece, its blocks keeping their places
+    const pieces = piecesOf(free)
     const { zoom } = rf.getViewport()
     const margin = 28
     const topLeft = rf.screenToFlowPosition({ x: margin, y: margin })
-    const spots = pack(free.map(box), nodes.filter(kept).map(box), { x: topLeft.x, y: topLeft.y, w: (innerWidth - margin * 2) / zoom }, prefsRef.current.tidyGap)
+    const spots = pack(pieces.map(p => p.box), nodes.filter(kept).map(box), { x: topLeft.x, y: topLeft.y, w: (innerWidth - margin * 2) / zoom }, prefsRef.current.tidyGap)
+    const moveBy = new Map<string, { dx: number; dy: number }>()
+    for (const p of pieces) {
+      const to = spots.get(p.box.id)
+      if (to) for (const m of p.members) moveBy.set(m.id, { dx: to.x - p.box.x, dy: to.y - p.box.y })
+    }
     glide()
-    rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
+    rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
     persist()
     toast('Tidied', { label: 'Undo', run: undoThis() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1973,14 +2149,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (!nodes.length) return toast('Nothing on the board yet')
     // the pieces: each outermost section with all it holds, and each card in no section
     const pieces: { id: string; members: CardNode[] }[] = []
+    const drawn = new Map<string, { id: string; members: CardNode[] }>()
     for (const n of nodes) {
       if (sectionOf(n, nodes)) continue
+      // (a diagram drawn at once is one piece, its sections and all)
+      const d = n.data.diagram
       const members = isSection(n) ? [n, ...contentsOf(n, nodes), ...heldBy(n.id, all)] : [n]
-      pieces.push({ id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] })
+      if (d && drawn.has(d)) {
+        const piece = drawn.get(d)!
+        piece.members = [...new Map([...piece.members, ...members].map(m => [m.id, m])).values()]
+        continue
+      }
+      const piece = { id: n.id, members: [...new Map(members.map(m => [m.id, m])).values()] }
+      if (d) drawn.set(d, piece)
+      pieces.push(piece)
     }
+    // (a section's box is its own, what it holds lies inside it; a diagram's is round all its blocks)
     const box = (p: { id: string; members: CardNode[] }) => {
       const head = p.members[0]
-      return { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) }
+      return isSection(head) && !head.data.diagram ? { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) } : { ...boundsOf(p.members), id: p.id }
     }
     const fixed = pieces.filter(p => p.members.some(m => m.data.locked))
     const free = pieces.filter(p => !fixed.includes(p))
@@ -1996,22 +2183,54 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     for (const p of free) {
       const to = spots.get(p.id)
       if (!to) continue
-      const dx = to.x - p.members[0].position.x
-      const dy = to.y - p.members[0].position.y
+      const dx = to.x - box(p).x
+      const dy = to.y - box(p).y
       if (dx || dy) for (const m of p.members) moveBy.set(m.id, { dx, dy })
     }
     if (!moveBy.size) {
-      rf.fitView({ duration: 320, padding: 0.08, maxZoom: 1 })
+      rf.fitView({ duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 })
       return toast('Already together')
     }
     remember()
     glide()
     rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
     persist()
-    setTimeout(() => rf.fitView({ nodes: rf.getNodes().filter(n => !n.hidden).map(n => ({ id: n.id })), duration: 360, padding: 0.14, maxZoom: 1 }), 480)
+    setTimeout(() => rf.fitView({ nodes: rf.getNodes().filter(n => !n.hidden).map(n => ({ id: n.id })), duration: 360, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }), 480)
     toast('Brought together', { label: 'Undo', run: undoThis() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, persist, toast, remember, glide])
+
+  // Line up: the chosen cards side by side, tops in a row (rows about the screen's width when there are many), in the
+  // order they're read on the board, from where the first of them is. Unlike Side by side (focus) it stays, and
+  // nothing else is folded away: the other cards stay put and the row goes round them. Undo puts them back.
+  const lineUp = useCallback(
+    (ids?: string[]) => {
+      track('board.lineup')
+      if (focusSaved.current) return toast('Bring everything back first')
+      const visible = rf.getNodes().filter(n => !n.hidden)
+      const chosen = (ids ? visible.filter(n => ids.includes(n.id)) : visible.filter(n => n.selected)).filter(n => !isSection(n) && !n.data.locked)
+      if (chosen.length < 2) return toast('Select two or more cards first: Shift+click them, or drag a box round them')
+      // read as on a page: rows top to bottom (cards within 120 of each other's top are one row), left to right in each
+      chosen.sort((a, b) => (Math.abs(a.position.y - b.position.y) < 120 ? a.position.x - b.position.x : a.position.y - b.position.y))
+      const mine = new Set(chosen.map(n => n.id))
+      const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+      const boxes = chosen.map(box)
+      // in the way: every other card, and a section none of them is in (they may be lined up inside their own)
+      const fixed = visible.filter(n => !mine.has(n.id) && (!isSection(n) || !chosen.some(c => inSection(n, c)))).map(box)
+      const gap = prefsRef.current.tidyGap
+      const { zoom } = rf.getViewport()
+      const width = Math.max(...boxes.map(b => b.w), (innerWidth - 120) / zoom)
+      const spots = pack(boxes, fixed, { x: Math.min(...boxes.map(b => b.x)), y: Math.min(...boxes.map(b => b.y)), w: width }, gap)
+      remember()
+      glide()
+      rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
+      persist()
+      setTimeout(() => rf.fitView({ nodes: chosen.map(n => ({ id: n.id })), duration: 360, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }), 420)
+      toast(`Lined up ${chosen.length} cards`, { label: 'Undo', run: undoThis() })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, toast, remember, glide],
+  )
 
   // ---- comments -------------------------------------------------------------------------------------------------
   const commentsData = useData(() => get<{ cards: Record<string, CardComment[]> }>('/api/comments'), [], { refreshOn: ['comments'] })
@@ -2054,7 +2273,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       cancelAnimationFrame(viewFrame.current)
       viewFrame.current = requestAnimationFrame(() => {
         if (target.viewport) rf.setViewport(target.viewport)
-        else if (rf.getNodes().some(n => spaceOf(n) === id)) rf.fitView({ padding: 0.15, maxZoom: 1 })
+        else if (rf.getNodes().some(n => spaceOf(n) === id)) rf.fitView({ padding: CLEAR_OF_CONTROLS, maxZoom: 1 })
         else rf.setViewport({ x: 0, y: 0, zoom: 1 })
       })
       persist()
@@ -2070,10 +2289,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const list = spacesRef.current
       if (blockedByFocus()) return spaceRef.current
       if (list.length >= 20) {
-        toast('20 spaces is the most')
+        toast('20 boards is the most')
         return spaceRef.current
       }
-      const label = (name || '').trim().slice(0, 40) || `Space ${list.length + 1}`
+      const label = (name || '').trim().slice(0, 40) || `Board ${list.length + 1}`
       const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
       let id = base
       for (let i = 2; list.some(x => x.id === id) || id === 'main'; i++) id = `${base}-${i}`
@@ -2085,6 +2304,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [switchSpace, toast],
   )
 
+  /** Back to a card by what it shows (the + box's Recent): on the board, it's shown, in its own space; taken off, it
+   * comes back here. */
+  const openCard = useCallback(
+    (type: CardType, ref: string) => {
+      const n = rf.getNodes().find(x => x.type === type && x.data.ref === ref)
+      if (n && spaceOf(n) !== spaceRef.current && !switchSpace(spaceOf(n))) return
+      addCard(type, ref)
+    },
+    [rf, switchSpace, addCard],
+  )
+
   const renameSpace = useCallback(
     (id: string, name: string) => {
       const label = name.trim().slice(0, 40)
@@ -2094,6 +2324,88 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [persist],
+  )
+
+  // A copy of a space, to start the next one from: its stickies, tables, study decks and charts are copied (files of
+  // their own, so changing the copy leaves the first as it was), with its sections, shapes, arrows and drawings, in
+  // the same places. A card showing a file, a note, a folder or a link stays where it is: a thing shows once on the board.
+  const duplicateSpace = useCallback(
+    async (id: string) => {
+      const from = spacesRef.current.find(x => x.id === id)
+      if (!from || blockedByFocus()) return undefined
+      if (spacesRef.current.length >= 20) return void toast('20 boards is the most')
+      const cards = rf.getNodes().filter(n => spaceOf(n) === id)
+      const stamp = Date.now().toString(36)
+      const ids = new Map<string, string>()
+      const refs = new Map<string, string>()
+      let left = 0
+      try {
+        const titles = cards.some(n => n.type === 'note') ? new Map((await get<NotesList>('/api/notes')).notes.map(x => [x.path, x.given] as const)) : new Map<string, string>()
+        for (const [i, n] of cards.entries()) {
+          const newId = `${n.type}-${stamp}-${i}${Math.random().toString(36).slice(2, 5)}`
+          const ref = n.data.ref
+          if (ref === n.id) refs.set(ref, newId) // sections and shapes: the card is all there is
+          else if (n.type === 'note' && ref.startsWith('stickies/')) {
+            const { text } = await get<{ text: string }>(`/api/notes/file?p=${encodeURIComponent(ref)}`)
+            const made = await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })
+            if (titles.get(ref)) await post('/api/notes/title', { path: made.path, title: titles.get(ref) })
+            refs.set(ref, made.path)
+          } else if (n.type === 'table') {
+            const t = await get<{ title: string; rows: string[][]; meta?: unknown }>(`/api/tables?p=${encodeURIComponent(ref)}`)
+            const made = await post<{ path: string }>('/api/tables/new', { title: t.title, rows: t.rows })
+            if (t.meta) await put('/api/tables', { path: made.path, rows: t.rows, meta: t.meta })
+            refs.set(ref, made.path)
+          } else if (n.type === 'study') {
+            const d = await get<{ title: string; cards: unknown[] }>(`/api/study?p=${encodeURIComponent(ref)}`)
+            refs.set(ref, (await post<{ path: string }>('/api/study/new', { title: d.title, cards: d.cards })).path)
+          } else if (n.type !== 'chart') {
+            left++
+            continue
+          }
+          ids.set(n.id, newId)
+        }
+      } catch (err: any) {
+        return void toast(err?.message || "Couldn't copy the board")
+      }
+      // a chart follows the copy of its table; one on a table that wasn't copied stays behind
+      for (const n of cards.filter(n => n.type === 'chart')) {
+        const [path, rest] = [n.data.ref.slice(0, n.data.ref.indexOf('#')), n.data.ref.slice(n.data.ref.indexOf('#'))]
+        if (refs.has(path)) refs.set(n.data.ref, refs.get(path)! + rest)
+        else {
+          ids.delete(n.id)
+          left++
+        }
+      }
+      const list = spacesRef.current
+      const label = `${from.name} copy`.slice(0, 40)
+      const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
+      let to = base
+      for (let i = 2; list.some(x => x.id === to) || to === 'main'; i++) to = `${base}-${i}`
+      remember() // (one Undo takes the copy away again)
+      const viewport = from.id === spaceRef.current ? rf.getViewport() : from.viewport
+      setSpaces([...list, { id: to, name: label, ...(viewport ? { viewport } : {}), ...(from.agents ? { agents: from.agents } : {}) }])
+      const copies = cards
+        .filter(n => ids.has(n.id))
+        .map(n => {
+          const inside = n.data.inside && ids.has(n.data.inside) ? ids.get(n.data.inside) : undefined
+          const { pulse: _p, born: _b, inside: _i, ...data } = n.data
+          return { ...n, id: ids.get(n.id)!, selected: false, hidden: true, data: { ...data, ref: refs.get(n.data.ref) ?? n.data.ref, space: to, ...(inside ? { inside } : {}) } }
+        })
+      rf.setNodes(ns => [...ns, ...copies])
+      rf.setEdges(es => [
+        ...es,
+        ...es.filter(e => ids.has(e.source) && ids.has(e.target)).map((e, i) => ({ ...e, id: `a${stamp}${i}${Math.random().toString(36).slice(2, 5)}`, source: ids.get(e.source)!, target: ids.get(e.target)!, selected: false })),
+      ])
+      setDrawings([
+        ...drawingsRef.current,
+        ...drawingsRef.current.filter(d => (d.space ?? 'main') === id).map((d, i) => ({ ...d, id: `w${stamp}${i}${Math.random().toString(36).slice(2, 6)}`, space: to })),
+      ])
+      switchSpace(to)
+      toast(left ? `${label}: ${left === 1 ? 'one card stays' : `${left} cards stay`} in ${from.name} (a file, a note or a link shows once on the board)` : label)
+      return to
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, toast, switchSpace, setDrawings],
   )
 
   const deleteSpace = useCallback(
@@ -2206,11 +2518,18 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // Something a chat showed (or the tray's Cockpit button sent) comes onto the board by itself.
   // A folder sent from Explorer (Send to > Cockpit) comes as a folder card.
-  useEvent('opened', (d: { id?: string; folder?: string }) => {
+  useEvent('opened', (d: { id?: string; folder?: string; from?: string }) => {
     if (d.folder) return void addCard('folder', d.folder)
     if (!d.id) return
-    addCard('item', d.id)
+    const id = addCard('item', d.id)
     items.reload()
+    // an agent's show (from "Claude · <folder>", "Codex · …"): shared with agents and marked as its own, like the cards it
+    // makes on the board, so it doesn't drop out of its sight once another card is selected
+    const agent = d.from && d.from !== 'you' && d.from !== 'Send to' ? d.from.split(' · ')[0].trim() : ''
+    if (id && agent) {
+      setCardAgents([id], 'shared')
+      rf.setNodes(ns => ns.map(n => (n.id === id && !n.data.madeBy ? { ...n, data: { ...n.data, madeBy: agent } } : n)))
+    }
   })
   useEvent('notice', (d: { text: string }) => toast(d.text))
   // Claude left something to copy: its card comes up
@@ -2366,16 +2685,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [toast],
   )
 
+  // What's new: a dialog of every version, newest first (views/WhatsNew.tsx listens for this)
   const openChangelog = useCallback(async () => {
-    try {
-      const path = prefsRef.current.changelog || (await get<Config>('/api/config')).changelog
-      const e = await post<ShownEntry>('/api/shown', { path, title: "What's new in Cockpit" })
-      items.reload()
-      expand({ type: 'item', ref: e.id })
-    } catch (err: any) {
-      toast(err.message)
-    }
-  }, [expand, items, toast])
+    track('whatsnew.open')
+    // (a moment later: the menu, Ctrl+K box or Settings it's opened from closes first, and would take it with it)
+    setTimeout(() => dispatchEvent(new Event('cockpit:whats-new')), 60)
+  }, [])
 
   const sendFeedback = useCallback(() => {
     const c = config.data
@@ -2390,13 +2705,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
     addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, expand, toast, copy, openLink, setPalette,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, newSpace, renameSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram,
+    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
+    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

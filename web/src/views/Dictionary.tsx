@@ -1,4 +1,4 @@
-// The Dictionary extra (Settings > Extras), offline: 128,000 English words kept with Cockpit. Two ways in:
+// The Dictionary extra (Settings > Add-ons), offline: 128,000 English words kept with Cockpit. Two ways in:
 //  - the Dictionary itself, a dialog (D on the board, or "Dictionary" in the + box): type a word, get its meanings;
 //  - Look Up, as on a Mac: select a word anywhere (a note, a page, a card) and press Ctrl+D, and its meaning shows
 //    right there, next to the word. With nothing selected in a note, the word at the cursor.

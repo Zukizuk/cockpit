@@ -3,7 +3,7 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X } from 'lucide-react'
+import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
 import { foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
@@ -41,16 +41,11 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
   }
   return [
     [
-      {
-        label: mark === 'shared' ? 'Stop sharing with agents' : 'Share with agents',
-        icon: Bot,
-        run: () => (mark === 'shared' ? setMark(null, 'Not shared with agents') : setMark('shared', 'Shared with agents: Claude can read it')),
-      },
-      {
-        label: mark === 'private' ? 'Not private any more' : 'Private from agents',
-        icon: ShieldOff,
-        run: () => (mark === 'private' ? setMark(null, 'Not private any more') : setMark('private', 'Private: agents never see it')),
-      },
+      // one switch (it was two, Share with agents and Private from agents): on, agents can read it; off, only while
+      // it's selected (a card made private before stays private until it's let)
+      mark === 'shared'
+        ? { label: 'Stop letting agents see this', icon: ShieldOff, run: () => setMark(null, "Agents don't see it now, unless you select it") }
+        : { label: 'Let agents see this', icon: Bot, run: () => setMark('shared', 'Agents can see it now') },
     ],
     // other spaces: out of view here, there when you go to that space
     [
@@ -59,14 +54,14 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
         .slice(0, 8)
         .map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
       {
-        label: 'Move to a new space',
+        label: 'Move to a new board',
         icon: Layers,
         run: () => {
           if (!nodeId) return
           const was = board.space
           const to = board.newSpace()
           board.moveToSpace(ids(), to)
-          board.toast('Moved to a new space', { label: 'Go back', run: () => board.switchSpace(was) })
+          board.toast('Moved to a new board', { label: 'Go back', run: () => board.switchSpace(was) })
         },
       },
     ],
@@ -236,7 +231,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
         { label: 'Focus on these cards', icon: Focus, run: () => board.toggleFocus(nodeId || undefined), hidden: focusing },
         // only two files, pages or notes open side by side
         { label: 'Compare side by side', icon: SquareSplitHorizontal, run: () => board.compareCards(pickedIds()), hidden: n !== 2 || !allComparable, keys: 'Space' },
-        { label: `Put these ${n} in a section`, icon: SquareDashed, run: () => board.addSection({ around: pickedIds() }), keys: 'Ctrl+Alt+G' },
+        { label: `Group these ${n}`, icon: SquareDashed, run: () => board.addSection({ around: pickedIds() }), keys: 'Ctrl+Alt+G' },
       ],
       [
         {
@@ -414,6 +409,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     <>
       {/* the comments hang off the card's top-right corner, outside it */}
       {nodeId && <CardComments nodeId={nodeId} />}
+      {nodeId && <BackTag nodeId={nodeId} back={node?.data.back} selected={selected} />}
       {/* a dot just outside each side, on hover: drag from it to another card for an arrow */}
       {(['top', 'right', 'bottom', 'left'] as const).map(side => (
         <Handle key={side} id={side} type="source" position={SIDE_POS[side]} className={`link-handle link-${side}`} title="Drag to another card for an arrow" />
@@ -537,5 +533,23 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
         <ContextMenuContent className="min-w-60">{items(ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, true)}</ContextMenuContent>
       </ContextMenu>
     </>
+  )
+}
+
+/**
+ * "Back from the shelf", over the card's top-left corner, from the day it came back until the user touches it
+ * (picks it, or clicks the tag): among the cards on the board, the one they put away for today.
+ */
+export function BackTag({ nodeId, back, selected }: { nodeId: string; back?: number; selected?: boolean }) {
+  const board = useBoardActions()
+  useEffect(() => {
+    if (back && selected) board.clearBack(nodeId)
+  }, [back, selected, nodeId, board])
+  if (!back) return null
+  return (
+    <button type="button" className="back-tag nodrag" title="You put this on the shelf until today. Click to take the tag off" onClick={() => board.clearBack(nodeId)}>
+      <CalendarClock className="size-[13px]" strokeWidth={2} aria-hidden />
+      Back from the shelf
+    </button>
   )
 }

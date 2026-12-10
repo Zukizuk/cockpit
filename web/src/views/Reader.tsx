@@ -479,7 +479,11 @@ function ItemPage({ id }: { id: string }) {
   const load = useCallback(() => {
     const mine = ++loadSeq.current
     setWait({})
-    const slow = setTimeout(() => mine === loadSeq.current && setWait(w => (w.error ? w : { slow: true })), 6000)
+    const slow = setTimeout(() => {
+      if (mine !== loadSeq.current) return
+      setWait(w => (w.error ? w : { slow: true }))
+      track('reader.slow')
+    }, 6000)
     return get<ShownRead>(`/api/shown/${id}`)
       .then(
         r => {
@@ -490,6 +494,7 @@ function ItemPage({ id }: { id: string }) {
         e => {
           if (mine !== loadSeq.current) return
           setWait({ error: e.message })
+          track('reader.failed')
           // (with nothing drawn the page says it; over what's drawn, a toast does)
           if (hasRead.current) board.toast(e.message)
         },
@@ -588,7 +593,7 @@ function ItemPage({ id }: { id: string }) {
             </p>
           </>
         )}
-        <Viewer read={read} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
+        <Viewer read={read} marks={board.items.find(x => x.id === read.entry.id)?.marks} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
       </div>
     </div>
   )

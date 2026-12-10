@@ -12,6 +12,7 @@ import { Markdown, highlightIn } from './Markdown'
 import { CodeView, CsvView, DiffView, JsonView } from './Views'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { Marked } from './Marked'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -458,11 +459,34 @@ export interface ViewerProps {
   read: ShownRead
   /** In a card: tighter type, frames fill the card. Full screen: reading sizes. */
   compact?: boolean
+  /** Passages marked in it, as they are now (the read is kept a while; marks change under it) */
+  marks?: ShownEntry['marks']
   onOpenNative: () => void
   onOpenPath?: (entry: ShownEntry) => void
   onReadAgain?: () => void
   /** An image finished loading: a card uses it to take the image's shape. */
   onImageLoad?: (img: HTMLImageElement) => void
+}
+
+/** How a page's Send went (server: sendPage): to a chat Cockpit runs, to a chat listening, waiting for one, or no telling whose. */
+type PageSent = { how: 'chat' | 'listening' | 'waiting' | 'unknown'; when?: string; to: string[]; label?: string; line: string }
+
+/** What the page says under its Send button once the board has it. */
+async function sentWords(r: PageSent): Promise<string> {
+  const who = r.label || 'Claude'
+  if (r.how === 'chat') return r.when === 'now' ? `Sent: ${who} is on it.` : `Sent: ${who} gets it as soon as it finishes what it's doing.`
+  if (r.how === 'listening') return `Sent to ${r.to.join(', ')}.`
+  // nobody to wake: the line to say in that chat, copied when the browser lets it
+  let copied = false
+  try {
+    await navigator.clipboard.writeText(r.line)
+    copied = true
+  } catch {
+    // (no clipboard here: the line is on the page to copy by hand)
+  }
+  const tell = copied ? 'A line to paste in its chat is copied.' : `To tell it now, say in its chat: "${r.line}"`
+  if (r.how === 'unknown') return `Saved. Cockpit doesn't know which chat made this page (it's older than Send). ${tell}`
+  return `Saved. ${who} isn't listening right now: it gets this the next time it looks at the board. ${tell}`
 }
 
 /**
@@ -500,14 +524,51 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         saved.current = true
         post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
       }
+      // Send on the page: what's in it goes back to the chat that made it; the page says how that went
+      else if (m.data.cockpitPage === 'send') {
+        if (m.data.state && typeof m.data.state === 'object') {
+          kept.current = m.data.state
+          saved.current = true
+        }
+        const say = (text: string) => win.postMessage({ cockpitPage: 'sent', text }, '*')
+        post<PageSent>(`/api/shown/${id}/send`, { state: m.data.state })
+          .then(async r => say(await sentWords(r)))
+          .catch(e => say(`Couldn't send: ${e?.message || e}. Try again.`))
+      }
+      // a picture pasted in the page: on the board, to the right of the page's card
+      else if (m.data.cockpitPage === 'pasteImage' && m.data.file instanceof Blob) {
+        const r = frame.current?.getBoundingClientRect()
+        const file = m.data.file instanceof File ? m.data.file : new File([m.data.file], 'Pasted picture.png', { type: m.data.file.type || 'image/png' })
+        dispatchEvent(new CustomEvent('cockpit:paste-image', { detail: { file, x: r ? r.right + 40 : innerWidth / 2, y: r ? r.top : innerHeight / 2 } }))
+      }
+      // a zoom over the page (which can't reach the board's own handlers): the board zooms, round the page's middle
+      else if (m.data.cockpitPage === 'zoom') {
+        // (open full screen, nothing zooms: the window's own zoom is still kept off)
+        if (!frame.current?.closest('.react-flow__node')) return
+        const r = frame.current.getBoundingClientRect()
+        const detail = { deltaY: Number(m.data.deltaY) || 0, key: typeof m.data.key === 'string' ? m.data.key : '', x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        dispatchEvent(new CustomEvent('cockpit:frame-zoom', { detail }))
+      }
     }
     addEventListener('message', on)
-    return () => removeEventListener('message', on)
+    // Claude filled in some of its boxes (the card's fill): kept here too, so a reload doesn't put the old ones back
+    const fill = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; fields: Record<string, unknown> }>).detail
+      if (d?.id !== id) return
+      const k = kept.current as { fields?: Record<string, unknown> }
+      kept.current = { ...k, fields: { ...(k.fields || {}), ...d.fields } }
+      frame.current?.contentWindow?.postMessage({ cockpitPage: 'fill', fields: d.fields }, '*')
+    }
+    addEventListener('cockpit:page-fill', fill)
+    return () => {
+      removeEventListener('message', on)
+      removeEventListener('cockpit:page-fill', fill)
+    }
   }, [id])
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }
 
-export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {
+export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
   const [fit, setFit] = useState(true)
@@ -533,7 +594,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
 
   switch (e.format) {
     case 'article':
-      return <SafeHtml html={text} className={cn('article', md)} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <SafeHtml html={text} className={cn('article', md)} />
+        </Marked>
+      )
     case 'link':
       return (
         <div className="grid gap-3">
@@ -557,7 +622,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
         </div>
       )
     case 'docx':
-      return <SafeHtml html={read.html || ''} className={cn('docx', md)} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <SafeHtml html={read.html || ''} className={cn('docx', md)} />
+        </Marked>
+      )
     case 'sheet':
       return <SheetView read={read} />
     case 'slides':
@@ -565,7 +634,11 @@ export function Viewer({ read, compact, onOpenNative, onOpenPath, onReadAgain, o
     case 'compare':
       return <CompareView before={text} after={read.text2 ?? ''} leftName={basename(e.path)} rightName={basename(e.path2 || '')} />
     case 'markdown':
-      return <Markdown text={text} className={md} resolveAsset={e.kind === 'file' ? resolveAsset : undefined} onLocalLink={onLocalLink} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+          <Markdown text={text} className={md} resolveAsset={e.kind === 'file' ? resolveAsset : undefined} onLocalLink={onLocalLink} />
+        </Marked>
+      )
     case 'mermaid':
       return <Markdown text={'```mermaid\n' + text + '\n```'} className={md} />
     case 'code':

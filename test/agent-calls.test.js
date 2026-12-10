@@ -11,10 +11,10 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-calls-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
 
-async function withServer(fn) {
+async function withServer(fn, env = {}) {
   const port = 4960 + Math.floor(Math.random() * 9)
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], {
-    env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_HOME: T, COCKPIT_DATA: path.join(T, `data-${port}`) },
+    env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_HOME: T, COCKPIT_DATA: path.join(T, `data-${port}`), ...env },
     stdio: 'ignore',
   })
   const base = `http://127.0.0.1:${port}`
@@ -105,6 +105,26 @@ test('pings: one sent while nobody listens waits for the next listener', async (
   })
 })
 
+test('pings: the listener tells the agent to answer on the board and hands it the very command to listen again', async () => {
+  await withServer(async ({ post, base }) => {
+    const port = new URL(base).port
+    const script = path.join(here, '..', 'scripts', 'wait-ping.mjs')
+    const child = spawn(process.execPath, [script, 'Claude · picks', '--chat', 'run-42'], { env: { ...process.env, COCKPIT_PORT: port } })
+    let out = ''
+    child.stdout.on('data', d => (out += d))
+    const ended = new Promise(r => child.on('exit', r))
+    for (let i = 0; i < 50 && !(await fetch(`${base}/api/agent/listening?chat=run-42`, { headers: { 'X-Cockpit': '1' } }).then(r => r.json()).then(j => j.you, () => false)); i++)
+      await new Promise(r => setTimeout(r, 100))
+    await post('/api/agent/ping', { text: 'done with the page' })
+    assert.equal(await ended, 0)
+    assert.match(out, /The user, on the Cockpit board: done with the page/)
+    assert.match(out, /answer it there, not only in the chat/)
+    assert.match(out, /Questions list's ask/)
+    assert.match(out, /beyond the board .* in the chat in one line/)
+    assert.ok(out.includes(`"${script}" "Claude · picks" --chat run-42`), 'the command to listen again, for this chat')
+  })
+})
+
 test('approvals: Do it goes to the agent that proposed the plan, not to every listener; one not listening waits for it', async () => {
   await withServer(async ({ post, get }) => {
     const q = await post('/api/questions', { question: 'Move X', kind: 'proposal', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
@@ -128,6 +148,165 @@ test('approvals: Do it goes to the agent that proposed the plan, not to every li
     const old = get('/api/agent/wait?label=' + encodeURIComponent('Claude · listening')).then(r => r.json())
     await new Promise(r => setTimeout(r, 300))
     await post('/api/questions/' + q4.id, { answer: 'sure' })
-    assert.equal((await old).ping.answer.answer, 'sure')
+    assert.equal((await old).ping.answers[0].answer, 'sure')
   })
+})
+
+test('answers: a chat with several questions open hears its answers once, together, when the last is answered (or on Send answers now)', async () => {
+  await withServer(async ({ post, get }) => {
+    const ask = (question, chat = 'run-7') => post('/api/questions', { question, guess: 'x', by: 'Claude', label: 'Claude · picks', chat }).then(r => r.json())
+    const [q1, q2, q3] = [await ask('One?'), await ask('Two?'), await ask('Three?')]
+    const other = await ask('Elsewhere?', 'run-8') // another chat's open question holds nothing back here
+    let woke = 0
+    const listen = () => get('/api/agent/wait?label=' + encodeURIComponent('Claude · picks') + '&chat=run-7').then(r => r.json()).then(j => (woke++, j))
+    let heard = listen()
+    await new Promise(r => setTimeout(r, 300))
+    const held = await post('/api/questions/' + q1.id, { answer: 'a' }).then(r => r.json())
+    assert.equal(held.told, undefined, 'held while Two and Three are open')
+    await post('/api/questions/' + q2.id, { answer: 'b' })
+    await new Promise(r => setTimeout(r, 200))
+    assert.equal(woke, 0, 'not woken per answer')
+    // Send answers now: the two so far, saying one is still open
+    const now = await post(`/api/questions/${q1.id}/send`).then(r => r.json())
+    assert.equal(now.sent, 1)
+    let got = await heard
+    assert.deepEqual(got.ping.answers.map(x => x.answer), ['a', 'b'])
+    assert.match(got.ping.text, /answered 2 of your questions[\s\S]*"One\?": a[\s\S]*1 more of your questions is still open/)
+    // the last one answered goes at once, alone (the first two were told already)
+    heard = listen()
+    await new Promise(r => setTimeout(r, 300))
+    const last = await post('/api/questions/' + q3.id, { answer: 'c' }).then(r => r.json())
+    got = await heard
+    assert.deepEqual(got.ping.answers.map(x => x.answer), ['c'])
+    assert.doesNotMatch(got.ping.text, /still open/)
+    assert.ok(last.told, 'the card says the chat has it')
+    const list = await get('/api/questions').then(r => r.json())
+    assert.ok(list.filter(x => x.chat === 'run-7').every(x => x.told), 'all three told')
+    assert.equal(list.find(x => x.id === other.id).answeredAt, undefined)
+  })
+})
+
+test('answers: a question answered while its chat was not listening comes once in that chat\'s next board call', async () => {
+  await withServer(async ({ post, get, window }) => {
+    const w = await window()
+    await w.until(/event: hello/)
+    // the window answers every call with a plain result
+    const callAs = async label => {
+      w.clear()
+      const answer = post('/api/agent/call', { ...ACT, label }).then(r => r.json())
+      const asked = asCall(await w.until(/event: agent-call\ndata: ({.*})/))
+      await post('/api/agent/result', { id: asked.id, output: { ok: true, steps: [] }, what: 'x' })
+      return (await answer).output
+    }
+    const q = await post('/api/questions', { question: 'Which record makes an alias?', guess: 'A', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
+    const other = await post('/api/questions', { question: 'Which port?', by: 'Claude', label: 'Claude · beta' }).then(r => r.json())
+    const plan = await post('/api/questions', { question: 'Move X', kind: 'proposal', by: 'Claude', label: 'Claude · alpha' }).then(r => r.json())
+    await post('/api/questions/' + q.id, { answer: 'CNAME' })
+    await post('/api/questions/' + other.id, { answer: '53' })
+    await post('/api/questions/' + plan.id, { answer: 'Do it' })
+
+    const first = await callAs('Claude · alpha')
+    assert.deepEqual(first.answeredOnTheBoard, [{ question: 'Which record makes an alias?', answer: 'CNAME', yourGuess: 'A' }], "alpha's answer, not beta's, and not the plan (that waits for its listener)")
+    assert.equal(first.ok, true)
+    const again = await callAs('Claude · alpha')
+    assert.equal(again.answeredOnTheBoard, undefined, 'once only')
+    const list = await get('/api/questions').then(r => r.json())
+    assert.equal(list.find(x => x.id === q.id).told, 'Claude · alpha', 'the card says Claude has it')
+    assert.equal(list.find(x => x.id === other.id).told, undefined)
+    const beta = await callAs('Claude · beta')
+    assert.equal(beta.answeredOnTheBoard[0].answer, '53')
+    w.close()
+  })
+})
+
+test("pages: Send goes back to the very chat that made the page (not another in the same folder), once", async () => {
+  await withServer(async ({ post, get, window }) => {
+    const label = 'Claude · cockpit'
+    const made = await post('/api/pages', { title: 'Picks', html: '<p>Pick one</p>', by: { label, chat: 'run-111' } }).then(r => r.json())
+    const entry = (await get('/api/shown').then(r => r.json())).find(e => e.path === made.path)
+    assert.deepEqual(entry.madeFor, { label, chat: 'run-111' }, 'the page knows its chat')
+    const wait = chat => get(`/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(label)}&chat=${chat}`).then(r => r.json())
+    const mine = wait('run-111')
+    let otherGot = null
+    // (still waiting when the server stops: that ends it)
+    wait('run-222').then(j => (otherGot = j), () => {})
+    await new Promise(r => setTimeout(r, 300))
+    const state = { fields: { '#fix1': true }, answers: [{ question: '1. Shortcuts on by default', answer: 'Fix' }] }
+    const sent = await post(`/api/shown/${entry.id}/send`, { state }).then(r => r.json())
+    assert.equal(sent.how, 'listening')
+    assert.deepEqual(sent.to, [label])
+    const got = await mine
+    assert.equal(got.ping.page.title, 'Picks')
+    assert.match(got.ping.text, /pressed Send on your page "Picks"[\s\S]*1\. Shortcuts on by default: Fix/)
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(otherGot, null, 'the other chat in the same folder heard nothing')
+
+    // its chat not listening: it waits, and comes once, with that chat's next board call (not with the other chat's)
+    const later = await post(`/api/shown/${entry.id}/send`, { state }).then(r => r.json())
+    assert.equal(later.how, 'waiting')
+    assert.match(later.line, /pressed Send on "Picks"/)
+    const w = await window()
+    await w.until(/event: hello/)
+    const callAs = async chat => {
+      w.clear()
+      const answer = post('/api/agent/call', { ...ACT, label, chat }).then(r => r.json())
+      const asked = asCall(await w.until(/event: agent-call\ndata: ({.*})/))
+      await post('/api/agent/result', { id: asked.id, output: { ok: true, steps: [] }, what: 'x' })
+      return (await answer).output
+    }
+    assert.equal((await callAs('run-333')).pagesSentToYou, undefined, 'another chat with the same label is not given it')
+    const first = await callAs('run-111')
+    assert.equal(first.pagesSentToYou?.[0]?.page, 'Picks')
+    assert.equal(first.pagesSentToYou[0].answers[0].answer, 'Fix')
+    assert.equal((await callAs('run-111')).pagesSentToYou, undefined, 'only once')
+    // ...and the copy that waited for a listener is gone with it: the next listener of that chat isn't told again
+    const again = wait('run-111')
+    again.catch(() => {})
+    await new Promise(r => setTimeout(r, 300))
+    const unknown = await post('/api/pages', { title: 'Old', html: '<p>x</p>' }).then(r => r.json())
+    const old = (await get('/api/shown').then(r => r.json())).find(e => e.path === unknown.path)
+    // a page from before pages knew their chat: no one is woken by guess
+    assert.equal((await post(`/api/shown/${old.id}/send`, { state: {} }).then(r => r.json())).how, 'unknown')
+    let heard = null
+    again.then(j => (heard = j), () => {})
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(heard, null, 'nothing came twice, and the old page woke no one')
+    w.close()
+  })
+})
+
+test("pages: Send on a page a Cockpit chat made starts that chat's next turn (after the one running, if any)", async () => {
+  await withServer(
+    async ({ post, get, base }) => {
+      // (starting and steering a chat is for Cockpit's own window)
+      const own = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) }).then(r => r.json())
+      const chatNow = id => get(`/api/chats/${id}`).then(r => r.json())
+      const until = async (id, ok, ms = 8000) => {
+        for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) {
+          const c = await chatNow(id)
+          if (ok(c)) return c
+        }
+        return chatNow(id)
+      }
+      const chat = await own('/api/chats', { agent: 'claude', text: 'hello' })
+      await until(chat.id, c => c.state !== 'working')
+      const made = await post('/api/pages', { title: 'Plan', html: '<p>Which?</p>', by: { label: 'Claude · Cockpit', chat: chat.id } }).then(r => r.json())
+      const entry = (await get('/api/shown').then(r => r.json())).find(e => e.path === made.path)
+      const sent = await post(`/api/shown/${entry.id}/send`, { state: { answers: [{ question: 'Which?', answer: 'B' }] } }).then(r => r.json())
+      assert.equal(sent.how, 'chat')
+      assert.equal(sent.when, 'now')
+      const woke = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /From the Cockpit board[\s\S]*Which\?: B/.test(i.text)) && c.state !== 'working')
+      assert.ok(woke.items.some(i => i.kind === 'you' && /pressed Send on your page "Plan"/.test(i.text)), 'the chat was given what was sent')
+
+      // working when it's sent: it comes as soon as that turn ends
+      await own(`/api/chats/${chat.id}/send`, { text: 'work slowly' })
+      await until(chat.id, c => c.state === 'working')
+      const busy = await post(`/api/shown/${entry.id}/send`, { state: { answers: [{ question: 'Which?', answer: 'C' }] } }).then(r => r.json())
+      assert.equal(busy.when, 'after this turn')
+      await own(`/api/chats/${chat.id}/stop`, {})
+      const after = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /Which\?: C/.test(i.text)))
+      assert.ok(after.items.some(i => i.kind === 'you' && /Which\?: C/.test(i.text)), 'started once the slow turn ended')
+    },
+    { COCKPIT_FAKE_AGENTS: '1' },
+  )
 })

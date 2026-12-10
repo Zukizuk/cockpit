@@ -8,7 +8,230 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Sticky notes show their Markdown: a table, headings, lists and code show formatted on the board, as Read shows other notes. Click to write, and it's formatted again once you click away. Sticky notes of plain lines look as before.
 - A table copied from the terminal (drawn with ┌─┬─┐ lines, as Claude Code and psql draw them) becomes a real table when you paste it into a note or onto the board.
 
-## 2 December 2026 (version 0.2.53)
+## 10 December 2026 (version 0.2.66)
+
+**Fixed**
+- Claude couldn't name a sticky note it had just written until its next message (meant to be fixed in 0.2.65).
+
+## 10 December 2026 (version 0.2.65)
+
+**New**
+- Drafts you write with Claude: an email or a Slack or Teams message Claude writes for you goes on the board as a draft card (To, Subject, Body), not in the chat. You both edit the same draft: Claude reads your edits before it changes anything, changes it in place (no second version), and marks what it changed until you press Keep or Undo, or type over it. Check it asks the chat that wrote it to look again, with a word on what to look at if you like. Copy, or Open in mail to send it from your mail app. New email draft is in Ctrl+K, and a draft caught in Outputs can be opened as a draft card.
+- Claude can look at your board: it gets a picture of what you see, or of the cards or group it names, to check how what it made looks or to answer about what's on your screen. Only cards it may see are in the picture; the rest are left out. It looks only when it needs to, and you see "Claude took a look at the board".
+- Install updates from Settings → Updates on a Mac or Linux too, with one click, as on Windows. No more pasting a line in Terminal.
+- Download buttons for Windows, Mac and Linux at the top of Cockpit's GitHub page.
+- Tidy up is on the dock, beside Bring cards together. It was only in the right-click menu.
+- Drag a card out of the "more" list of tucked cards onto the board, as you can a tab.
+
+**Improved**
+- Simpler words and fewer switches:
+  - Spaces are now called boards, and sections are called groups.
+  - A card or board has one switch, "Let agents see this", in place of Share with agents and Private from agents.
+  - Settings says Agents instead of Claude.
+  - Extras are now Add-ons, and Cloud space stays hidden unless you have a server of your own.
+- Outputs is off unless you turn it on, in Settings → Add-ons. Few people used it.
+- Settings → Agents lists only the agents on your computer. Chat settings show who answers; the model, folder and your own tools are under More.
+- Claude Code's fence round Cockpit's files is set up by Connect; its switch is gone from Settings.
+- Notes: choose your notes folder with a folder picker. Settings calls them plain text files, which they are.
+- Connecting Todoist has three short steps, and says it's optional.
+- Quick access, Later, Snippets and Outputs on the dock each say what they're for when you point at them.
+- A tip says once that a right-click shows what you can do with a card or the board.
+- An error you can't act on says "Something went wrong" in plain words. What the server said is behind Details, and Copy for Claude is still there.
+- Claude draws how something is built or flows as a diagram on the board, not as a page or a mermaid chart.
+- Claude redraws a diagram it made in place, without asking you to Allow, and takes off a group it made (with only its own cards in it) without asking either.
+- Arrows between the layers of a diagram cross less.
+- A new group Claude makes no longer lands on your other cards.
+
+**Fixed**
+- After one of Claude's changes to a card failed, its next step on that card (even a read) was reported as the same failure.
+- Claude saw only part of what it can do on the board: its tools' instructions were too long for Claude Code, which cut them off. They are shorter now, with the details Claude asks for when it needs them.
+- Claude couldn't find a card it had just named with a ":" in its title, or a sticky note it had just written, until its next message.
+- Claude's board search failed when it asked with the wrong word for the search text.
+
+## 9 December 2026 (version 0.2.64)
+
+**New**
+- Drag a tucked tab from the top of the board onto the board: the card comes out where you let it go. A click still brings it back as before.
+
+**Improved**
+- A card back from the shelf on its day comes onto the board where you're looking, tagged "Back from the shelf" until you touch it, instead of waiting unseen among the tucked tabs. One in another space comes out when you go there.
+
+**Fixed**
+- A card brought back from the tray no longer sends the view away: if its old spot is out of sight or covered, it comes to a free spot where you're looking, and the cards you were looking at stay put.
+
+## 8 December 2026 (version 0.2.63)
+
+**New**
+- Claude can change a page it made in place: the same card, where you put it, with its comments and what you typed, instead of a second copy.
+- Claude can remove a space once it's empty, so "clean up and remove the space" is done in one go.
+- Recent, at the top of Ctrl+K: the cards you opened or closed lately. A click goes to a card (in whichever space it's in) or puts a closed one back.
+
+**Improved**
+- Trackers are an extra now, off unless you turn them on in Settings > Extras (their list moved there from Claude > Advanced), so Ctrl+K stays short.
+- Pages Claude writes share one clean look (headings, tables, boxes, buttons) and come out faster.
+- Diagrams keep the note under each block's name, and Claude's diagrams go right the first time more often.
+- A new table or page lands clear of what's on the board, and Bring together no longer stacks cards when Claude switches space first.
+- When Claude keeps listening to the board, each later message is a line, not the same instructions again.
+
+**Fixed**
+- Claude was told the cards of the space it left were gone when it switched spaces.
+- The orb went grey, as if Claude were signed out, when the PC was short of memory: checking the sign-in took longer than Cockpit waited. A check that doesn't answer now keeps the last answer.
+- Claude made a new space for almost everything, even when you said which space to use. It now puts things in the space you're looking at or the one you name, makes a new space only when you ask, and never waits to ask where: if unsure, it puts it where you are and asks on the board.
+
+## 7 December 2026 (version 0.2.62)
+
+**New**
+- Claude can circle cells in a table, or bars, points and slices in a chart, to show you where to look while it explains, with a few words beside the circle.
+- Circle part of a table or a chart yourself and ask about it: Claude is told which cells or bars you circled and what they hold.
+
+**Improved**
+- Drawings on a card show over it instead of behind it.
+- The answer beside the orb is easy to read over cards.
+- An error in the Cockpit window is written to Cockpit's log on your PC, so it can be looked into.
+
+**Fixed**
+- In a table walk-through, the Back and Next buttons are no longer under the Focus bar.
+- In Focus, the circles on cards folded aside no longer float where those cards were.
+- A small circle round one row of a table no longer counts as circling the whole table.
+
+## 5 December 2026 (version 0.2.61)
+
+**Fixed**
+- The orb works in the space you're in. Asked to clean up, its Claude could take cards from another space you weren't looking at; now it sees and changes only the space shown, and switches the board in plain sight when you ask for work in another space.
+- When an agent asks to remove or rewrite a card in a space you aren't looking at, the Allow says which space.
+- The orb's answer shows in full beside it, from its first words, instead of only its last few lines.
+- A table or note Claude places next to a card keeps clear of a layered diagram's sections.
+
+## 5 December 2026 (version 0.2.60)
+
+**Fixed**
+- A diagram Claude draws in layers stays whole: a table or note added after it no longer lands inside one of its layers, and Bring together moves the diagram as one piece instead of leaving its boxes behind.
+
+## 5 December 2026 (version 0.2.59)
+
+**New**
+- Totals by a column, straight from your rows: right-click a cell in a column whose values repeat (a team, a category, a month) and pick Chart totals by Team. You get a bar per team with each number column added up, with no summary table to build first. From the chart's menu, switch to averages or a count of the rows. Claude can make one too.
+- Chart this on a CSV or Excel file card: its rows go into a table beside it and a chart opens at once: totals by the first column whose values repeat (Region, Team), or a line when the first column is dates.
+- Paste cells copied from Excel or Google Sheets onto the board and they become a table, where your mouse is.
+- Select a few cells in a table and their sum, average, min, max and count show under it, as in Excel.
+- Copy a chart as a picture (from its menu), ready to paste into Slack, a slide or an email.
+- Copy a section as a picture: the section, its cards and the arrows between them, as they look on the board.
+- Show the numbers on a chart's bars or points, from its menu.
+- Duplicate a space from the space menu: its stickies, tables, study decks and charts are copied (change the copy, the first stays as it was), with its sections, shapes, arrows and drawings in the same places.
+- An empty space offers a few starters, one click each: a weekly plan, a budget with its chart, a project kickoff, a study plan with flashcards.
+
+**Improved**
+- Drag an arrow from a card onto empty board and you get a shape there, ready to type in, instead of a sticky note. From a shape, the new one is just like it: the same kind, fill and size.
+- A shape you draw starts as an outline only; fill it when you want to (right-click, pick a colour).
+- A shape's words are centred while you type them, not only once you click away.
+- Charts can be made any size: drag a corner and the chart fills the card.
+- Charts show money and dates as their columns do: GH₵ 2,050.00 in the tooltip, GH₵ on the axis, 29 Nov under the bars. The axis stops nearer the biggest value, and long labels are cut only when they must be.
+
+## 5 December 2026 (version 0.2.58)
+
+**New**
+- Make a shape yourself: in Draw (B), the Box tool now makes a shape you type in, the same kind Claude makes. Fill it (right-click, pick a colour), make words **bold**, drag an arrow from its side to another card. A box drawn over or round cards still marks them (and offers a section); hold Shift for just an outline.
+- A box you drew earlier with words written in it becomes one shape: right-click its edge, Make it a shape. The words go inside, centred.
+
+**Improved**
+- A shape's words are never cut off: when they need more room, the shape grows to hold them, and it can't be made shorter than they are.
+
+**Fixed**
+- Double-clicking a shape to change its words no longer closes the box again straight away.
+- Your board is always saved: a save that gets no answer is tried again after 15 seconds, and a change still waiting when you close the window goes too. Before, one stuck save could quietly stop every save after it.
+
+## 5 December 2026 (version 0.2.57)
+
+**New**
+- Every page Claude makes for you to fill in has a Send button. Press it when you're done and what you put in goes back to the very chat that made the page: a Cockpit chat starts its next step on it, a listening chat hears it at once, and any other gets it with its next look at the board (the page tells you how to let it know). Claude reads your answers with the questions they sit under.
+- Answers go together: while Claude still has questions open for you, your answers wait and go to it as one message when you answer the last, instead of waking it once per answer. Send now on the Questions card sends what you've answered so far.
+
+**Improved**
+- What you do on the board gets its reply on the board: a follow-up comes as a question on the Questions card or a comment on the card, not in the chat. Changes beyond the board (files, commands) are still asked in the chat.
+- Settings > Activity reads plainly: "Claude added rows to Cockpit roadmap" instead of "did: addRows on Cockpit roadmap", your answers and the questions they answer on their own lines, who got them, and a step that didn't go through in red with the reason.
+
+**Fixed**
+- The orb gets its colour back within seconds of signing Claude in again, instead of staying grey.
+
+## 4 December 2026 (version 0.2.56)
+
+**New**
+- Claude's diagrams come out laid out: for a flow, a cycle, an org chart, a roadmap (Now / Next / Later) or an architecture in layers, Claude says what the parts are and how they join, and Cockpit sizes every block to its words and places it, evenly spaced, nothing overlapping, arrows running short and straight. No more cut-off words or boxes on top of each other.
+
+**Improved**
+- Ask Claude how something fits together (an app, a team, a plan) and it draws it on your board, instead of text art in the chat. A roadmap comes as columns, not a table.
+- Tidy and Bring together keep a diagram whole: its blocks move as one piece instead of being packed apart.
+- A second diagram Claude draws goes under the first, so they read top to bottom.
+- A block that says "2. Triage" shows 2, not 1.
+
+**Fixed**
+- Your answer to a question Claude left on the board reaches Claude in its next step, even when that chat wasn't listening, and the Questions card says Claude has it.
+
+## 4 December 2026 (version 0.2.55)
+
+**New**
+- Flashcards and quizzes on one card: flip a card, press Got it or Missed it, or pick from choices, and see how you're doing. Ask Claude for flashcards from your notes and it makes a study card; it can read which ones you missed and help with those. You can start one yourself from Ctrl+K (New flashcards).
+- Let a chat go ahead: when Claude asks before changing something, "Go ahead in this chat" (or "Don't ask again" by the orb) lets that chat carry on without asking. Each change it then makes says so, with Undo and Ask again beside it. Sharing a space with Claude is always asked. This replaces "Allow for a minute".
+- Each space keeps its own chats: a chat stays with the space it started in, switching space shows that space's chat, and Past chats lists this space's first, then the others with their space's name.
+- Settings > Storage: pages, pasted pictures, drawings and outputs that no card uses any more, with their size, and one press to archive them to a folder you can open (and empty when you like). Nothing is deleted, nothing from the last day is touched, and saved links no card shows are only archived when you ask for them too.
+
+**Improved**
+- Claude no longer asks before changing or removing cards it made itself.
+
+**Fixed**
+- Claude reading a Word, Excel or PowerPoint file it has just shown you gets its text, instead of "still being read" until it gives up.
+- Pictures in a page Claude shows you (a mock beside a screenshot, say) show, instead of broken-picture icons, when they sit in the page's own folder.
+- Claude filling in a page's boxes no longer puts back what was in another box a moment before.
+- The map keeps a section's name at the top inside the map, instead of cut off.
+
+## 3 December 2026 (version 0.2.54)
+
+**New**
+- Select several cards (drag a box round them, or Shift+click) and a bar comes up with what to do with them together: Side by side, Line up (in a row where they are, and it stays), Group (a section round them) and Fold. No right-click or shortcut to know, and no dragging cards about one by one. Line up is in Ctrl+K too, and Claude can do it.
+- Tips, a few to start with: now and then a short one in the top right that fits what's on your board, each shown once, never more than three a day. Turn off tips is on every tip, and in Settings > Board.
+- Claude asks before it's stuck: when you ask for something on cards it can't see (nothing in the space is shared with it yet), it asks "Share this space with Claude?" with a Share button, instead of telling you where to click. Nothing is shared until you press Share, and "Allow for a minute" never shares anything.
+- Claude can give Cockpit a check-up when you're stuck: what's on and off, where cards out of sight are and why (tucked, on the shelf, in a folded section), any recent errors, and whether an update is waiting. Then it fixes what it finds.
+- Claude can mark what matters in a long document: in a Word file, a saved article or a markdown card, it lights up the passages you should read (the terms that bite, the dates, the money), each with a short note, and walks you through them one at a time with Next and Back. The bar under the document starts the walk again whenever you want; Claude takes the marks off when you're done.
+- The map (M) names each section, and a click on a section or card in it takes you there. G (go to a card by name) is shown on the map too.
+- What's new opens a window of every version, the newest at the top, each with its New, Improved and Fixed, and older ones coming in as you scroll. When an update is waiting, what it brings is at the top before you install it, with Install beside it. Before, it opened the GitHub release page, which only pointed back to this file.
+
+**Improved**
+- Fewer sticky notes from Claude: headings and labels are now plain words on the board, steps and parts are shapes joined by labelled arrows, lists are tables, and sticky notes are kept for notes, three or four to a space at most. Claude also knows a video or sound file plays in its card.
+- Claude has one place in Settings: Claude Code and Agents were two tabs, now one called Claude. Connecting it, what it can see and the chat come first; other agents and the finer settings are folded away underneath.
+- Anonymous usage counts are now on unless you turn them off, and they include how often something fails (a count only, never the error's text), so problems can be found and fixed sooner. A notice says so once, with Turn off beside it, and nothing is sent until you've answered it. Settings > Privacy shows exactly what's sent. If you said no before, it stays off.
+- Claude's board tools are on a newer UI SDK: a change that doesn't take now tells Claude why instead of reporting "done", a badly formed request is turned back before anything changes, and Stop in the chat also ends a change Claude was still waiting on.
+- Cockpit tidies up after itself: once an update is installed, its download (a whole copy of the app, hundreds of megabytes each time) is removed, and its logs are kept to a size. Your notes, pages, tables and files are never touched.
+- Claude uses your board without being told to: a plan, numbers to understand or present, revision notes, flashcards or a quiz, research links, a report or a screenshot to point at now go on the board as well as into the chat, even when you don't mention it. Before, it mostly did so only when asked (found by trying twelve everyday requests with a fresh Claude). It also lays them out better: a space per topic, sections in reading order, short sticky notes, the takeaway before the numbers, and quizzes that don't give the answer away.
+- Claude can read the Word, Excel and PowerPoint files on your board, and web articles you saved, in full: before, it saw only the file's name and often gave up on a contract it couldn't open.
+- When Claude has finished, the board moves so you see all it made, instead of half a table off the edge (not if you moved the board yourself meanwhile). Showing a whole space keeps cards clear of the space's name, the dock and the zoom.
+- Sticky notes show **bold**, *italic*, `code`, headings and bullets as they read, instead of the marks: notes Claude writes come out clean.
+- The cards a chat message is about show as chips under the line, one per card, each with × to leave it out. The keys under an empty line are plain: Enter send, Shift+Enter new line, Tab ask the next agent, Esc close. Tab goes round every agent that's set up and signed in, not just between two, and Shift+Tab goes back.
+
+**Fixed**
+- The board asks for its cards as soon as the window opens again (the browser's own safety rule had been blocking that early start, so every window waited a little longer).
+- Claude can show a space you name even when nothing in it is shared with it yet (it was told there was no such space), and then asks to see it if it needs to.
+- A web link Claude added that couldn't be read now says so to Claude, which tells you or takes the card off, instead of leaving a broken card behind.
+- Claude no longer counts the welcome notes of a new board as your cards it can't see.
+- A request from Claude that comes just as the window reloads waits a moment for the board, instead of finding nothing on it.
+- A Word or Excel card shows its name while it opens, instead of "Loading…".
+- In the chat line, a click on its words no longer drops you out of typing, and Tab switches the agent even when the text box has lost focus, instead of jumping from card to card on the board behind it.
+- A link to something Claude showed you (#/shown/…) opens that card in full screen, instead of just the board.
+- A file Claude shows you stays visible to Claude: before, its card wasn't shared with it, so once Claude added a table next to it, Claude lost sight of the file and said it was gone.
+- Claude reading a Word or PDF card no longer gets "still being read" over and over: each card's text is read once and kept, instead of all of them again whenever anything was shown.
+- A sticky note Claude writes shows as it reads, instead of opening for typing with its ** marks showing.
+- A comparison table's blank top-left heading stays blank, instead of showing "Column 1".
+- Ctrl+scroll, a pinch, or Ctrl + / Ctrl − over a page card zooms the board, as everywhere else, instead of the whole window (which Edge then remembered, pushing the tray and Claude's pill off screen). If the window is zoomed anyway, Cockpit says so, and Ctrl+0 puts it back to 100%.
+- Z zooms to the card you have selected now, even after you picked another card or moved the board since the last Z (before, that Z went back first, and a second Z was needed). Z goes back only when nothing changed since it zoomed in.
+- The map (M) says it can be dragged, with a hand over it, and has a × to close it; Esc closes it too, so a map opened by mistake is never stuck there.
+- In Focus, sections are out of sight instead of faded frames round empty space; Bring back shows them again as they were.
+- Pages Claude makes are less likely to come up blank: it is told how its page scripts can break (a name like `top` at the top level, an unescaped quote).
+- A screenshot pasted while you're in a page card, or in a text box on the board, goes on the board as a picture card beside it, instead of nothing happening (you had to paste it into the chat).
+- Claude can fill in the boxes and ticks of a page it made, in place: the page works itself out again at once. Before, it made a second copy of the page with the new values.
+- When you're working on the board, Claude asks its questions there (on a card, with buttons) instead of only in the chat you aren't looking at.
+- Clear all in Claude outputs says "Clearing…" and empties the list at once, instead of looking as if nothing happened until you clicked again. Cleared chats are archived, not deleted, and chats untouched for 30 days are archived by themselves, so the list loads faster and is checked less often.
+- Claude no longer stops seeing new cards after the computer's clock is set back (a time sync, or a change by hand): it kept seeing the board as it was until the clock caught up again.
+
+## 2 December 2026 (version 0.2.52)
 
 **New**
 - Bring cards together: one button on the dock (next to Show everything) packs everything in the space close together, each section as one piece with its cards, and shows it all on the screen. Undo puts everything back. Claude can do it too.

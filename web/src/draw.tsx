@@ -89,18 +89,48 @@ export function openTextEdit(e: Omit<Edit, 'stamp'>) {
 }
 const useEditing = () => useSyncExternalStore(cb => (editWatchers.add(cb), () => void editWatchers.delete(cb)), () => editing)
 
-/** The drawings of the space shown, under the cards, and a dashed line round the ones picked. Inside <ReactFlow>. */
+/** Where the cards are (not sections), as "x,y,w,h;…": a drawing that lies on one of them is drawn over the cards. */
+const cardBoxes = (nodes: { id: string; type?: string; hidden?: boolean; position: { x: number; y: number }; width?: number; height?: number; measured?: { width?: number; height?: number } }[]) =>
+  nodes
+    .filter(n => !n.hidden && n.type !== 'section')
+    .map(n => [n.position.x, n.position.y, n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0].map(Math.round).join(','))
+    .join(';')
+
+/** A drawing on a card: all of it inside one card (a little past its edge allowed), as a ring round some cells or a
+ * bar is, or words that run onto one (a ring's label beside a bar). Those are drawn over the cards, so they show; the
+ * rest stay behind them. */
+export function onACard(d: Drawing, boxes: Rect[]) {
+  const b = boundsOf(d)
+  const m = 28
+  if (d.kind === 'text') return boxes.some(c => c.w > 0 && b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y)
+  return boxes.some(c => c.w > 0 && b.x >= c.x - m && b.y >= c.y - m && b.x + b.w <= c.x + c.w + m && b.y + b.h <= c.y + c.h + m)
+}
+
+/** The drawings of the space shown, under the cards (those on a card over it), and a dashed line round the ones
+ * picked. Inside <ReactFlow>. */
 export function Drawings() {
   const board = useBoard()
   const writing = useEditing()
+  const boxesKey = useStore(s => cardBoxes(s.nodes))
   const here = board.drawings.filter(d => d.space === board.space)
   if (!here.length) return null
   const picked = new Set(board.pickedDrawings)
+  const boxes: Rect[] = boxesKey ? boxesKey.split(';').map(k => { const [x, y, w, h] = k.split(',').map(Number); return { x, y, w, h } }) : []
+  const over = new Set(here.filter(d => onACard(d, boxes)).map(d => d.id))
+  // in Focus the other cards are folded aside and their drawings would be left floating where they were: only those on
+  // a card shown stay
+  const shown = board.focusing ? here.filter(d => over.has(d.id) || d.id === writing?.id) : here
   return (
     <ViewportPortal>
+      {/* over the cards: rings and boxes drawn on a card (pointing at its cells or bars); the pointer goes through */}
+      {over.size > 0 && (
+        <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: 2000 }} aria-hidden data-testid="drawings-over">
+          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <g key={d.id} data-drawing={d.id}><Shape d={d} /></g> : null))}
+        </svg>
+      )}
       {/* z-index -1: behind the arrows and the cards, inside the board's own layer */}
       <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: -1 }} aria-hidden data-testid="drawings">
-        {here.map(d => (d.id === writing?.id ? null : <Shape key={d.id} d={d} />))}
+        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <g key={d.id} data-drawing={d.id}><Shape d={d} /></g>))}
         <g data-testid="draw-outlines">
           {here
             .filter(d => picked.has(d.id))
@@ -429,6 +459,14 @@ export function DrawTools() {
     const last = d.points[d.points.length - 1]
     if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= THIN) keep({ kind: 'pen', points: [...d.points, p] })
   }
+  // whether a box touches a card of this space (not a section: a shape can be drawn in one)
+  const overCards = (r: Rect) =>
+    rf.getNodes().some(n => {
+      if (n.hidden || n.type === 'section') return false
+      const w = n.measured?.width ?? n.width ?? 0
+      const h = n.measured?.height ?? n.height ?? 0
+      return n.position.x < r.x + r.w && n.position.x + w > r.x && n.position.y < r.y + r.h && n.position.y + h > r.y
+    })
   const up = (e: React.PointerEvent) => {
     const d = draftRef.current
     keep(null)
@@ -446,6 +484,14 @@ export function DrawTools() {
       end = d.to
     }
     if (!made) return
+    // a box on empty board is a shape card, ready to type: the same card an agent makes, one text in it, an outline until
+    // you fill it (right-click), joined by arrows. A box over or round cards stays a drawing (a mark on them; round
+    // them, it offers a section), and so does one drawn with Shift held (an outline only)
+    if (made.kind === 'box' && made.rect && !e.shiftKey && made.rect.w >= 24 && made.rect.h >= 20 && !overCards(made.rect)) {
+      board.setDrawing(false)
+      board.addShape(made.rect, { hollow: true })
+      return
+    }
     const id = board.addDrawing(made)
     // a closed shape with cards in it: offer to make them a section
     const cards = board.cardsIn(made, zoom)
@@ -501,7 +547,7 @@ export function DrawTools() {
               board.setDrawing(false)
             }}
           >
-            Make a section of {offer.cards === 1 ? 'this card' : `these ${offer.cards} cards`}
+            Make a group of {offer.cards === 1 ? 'this card' : `these ${offer.cards} cards`}
           </button>
           <button type="button" aria-label="Dismiss" className="draw-offer-x" onClick={() => setOffer(null)}>
             <X className="size-[13px]" strokeWidth={2} />
@@ -519,6 +565,7 @@ export function DrawTools() {
             <TooltipContent side="top" sideOffset={8}>
               {t.label}
               {t.id === 'text' && <span className="ml-2 opacity-60">T</span>}
+              {t.id === 'box' && <span className="ml-2 opacity-60">a shape to type in · Shift: outline only</span>}
             </TooltipContent>
           </Tooltip>
         ))}
@@ -534,4 +581,16 @@ export function DrawTools() {
       </div>
     </>
   )
+}
+
+/** A drawn box (from before the Box tool made shapes) becomes a shape card where it is, with the words of the texts written inside it (top to
+ * bottom), and those drawings go: one Undo. */
+export function toShape(board: { drawings: Drawing[]; space: string; addShape: (box: { x: number; y: number; w: number; h: number }, shape?: { text?: string; hollow?: boolean }, erase?: string[]) => string }, id: string) {
+  const box = board.drawings.find(d => d.id === id)
+  if (!box?.rect) return
+  const r = box.rect
+  const inside = board.drawings
+    .filter(d => d.kind === 'text' && d.space === box.space && d.at && d.at.x >= r.x - 4 && d.at.x <= r.x + r.w && d.at.y >= r.y - 4 && d.at.y <= r.y + r.h)
+    .sort((a, b) => a.at!.y - b.at!.y || a.at!.x - b.at!.x)
+  return board.addShape(r, { hollow: true, text: inside.map(d => (d.text ?? '').trim()).filter(Boolean).join('\n\n') }, [id, ...inside.map(d => d.id)])
 }

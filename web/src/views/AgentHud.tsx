@@ -4,11 +4,11 @@
 // each kind of work (looking at the board, arranging cards, writing, reading files…), then its whole answer slides in
 // at once (its words never stream in there: only the open conversation shows them as they come), stays long enough to
 // read, and goes. Right-click the orb for who answers, each one's model and the folder (the same as Settings > Agents);
-// the folder icon in the line picks the folder too. Tab sends one message to the other agent. No boxes: words carry a halo of the board's colour, and a light frosted haze,
+// the folder icon in the line picks the folder too. Tab (anywhere in the open line) switches this message to the next agent that can answer. No boxes: words carry a halo of the board's colour, and a light frosted haze,
 // feathered at its edges, keeps them off the cards behind.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
-import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, PenLine, Plus, Sparkles, Square, Terminal, type LucideIcon } from 'lucide-react'
+import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, Paperclip, PenLine, Plus, Sparkles, Square, Terminal, X, type LucideIcon } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,12 +33,15 @@ import { cn } from '@/lib/utils'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
-type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string }
+/** space: the board space it was started in (none: an older chat, taken as Main's) */
+type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string; space?: string }
+const spaceOfChat = (c: { space?: string } | null | undefined) => c?.space || 'main'
 type Turn = { agent: AgentId; model?: string; at: number; first: number; text: number; done: number }
 type Chat = {
   id: string
   agent: AgentId
   cwd: string
+  space?: string
   edit: boolean
   title: string
   state: 'working' | 'ready' | 'stopped' | 'failed'
@@ -83,14 +86,6 @@ export const plain = (md: string) =>
     .replace(/\s+\n/g, '\n')
     .trim()
 
-/** The last sentences of what's being said, as much as fits two short lines (about 180 characters). */
-export function subtitle(text: string, max = 180) {
-  const words = plain(text).replace(/\n+/g, ' ')
-  if (words.length <= max) return words
-  const tail = words.slice(-max)
-  const s = tail.search(/[.!?…]\s+[A-Z“"(]/)
-  return s >= 0 && s < max - 40 ? tail.slice(s + 2) : '…' + tail.slice(tail.indexOf(' ') + 1)
-}
 
 const MAKE = new Set(['addSticky', 'addTable', 'addPage', 'addSection', 'addRows', 'jot', 'show', 'draw', 'makeChart', 'newSpace', 'ask', 'propose', 'addLink'])
 const ARRANGE = new Set([
@@ -150,6 +145,8 @@ export const asks = (text: string) => /\?\s*$/.test(plain(text))
 export function AgentHud() {
   const board = useBoard()
   const space = board.spaces.find(s => s.id === board.space)?.name || ''
+  const spaceNow = useRef(board.space)
+  spaceNow.current = board.space
   const [open, setOpen] = useState(false)
   const [hover, setHover] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -204,18 +201,7 @@ export function AgentHud() {
       () => {},
     )
     void loadSettings()
-    // the newest chat, whichever window it was in (so every window shows the same one)
-    get<ChatSummary[]>('/api/chats').then(
-      list => {
-        const last = list[0]?.id || remembered().open
-        if (last)
-          get<Chat>(`/api/chats/${last}`).then(
-            c => setChat(cur => cur ?? c),
-            () => {},
-          )
-      },
-      () => {},
-    )
+    // (the chat it opens with: the newest of the space shown, below, whichever window it was in)
   }, [])
   // a chat changed; one started or working in another window is followed here too
   // (but only taken over when this window's chat is new and empty: never the conversation someone has open or is typing)
@@ -230,6 +216,34 @@ export function AgentHud() {
       ),
     [],
   )
+
+  // Chats belong to the space they were started in: another space shown, its own newest chat shows (or a new one
+  // starts there). A chat still working stays till it's done, and nothing typed is lost (the draft isn't the chat's).
+  const chatNow = useRef(chat)
+  chatNow.current = chat
+  useEffect(() => {
+    const cur = chatNow.current
+    if (cur && (spaceOfChat(cur) === board.space || cur.state === 'working')) return
+    let gone = false
+    get<ChatSummary[]>('/api/chats').then(
+      list => {
+        if (gone) return
+        const mine = list.find(c => spaceOfChat(c) === board.space)
+        if (!mine) return setChat(null), setNewChatNext(false), setLastTurn(null)
+        get<Chat>(`/api/chats/${mine.id}`).then(
+          c => {
+            if (gone || spaceNow.current !== spaceOfChat(c)) return
+            setChat(c)
+            setNewChatNext(false)
+            setLastTurn(null)
+          },
+          () => {},
+        )
+      },
+      () => {},
+    )
+    return () => void (gone = true)
+  }, [board.space])
 
   const show = () => {
     // cards selected on the board: the message is about them
@@ -257,6 +271,15 @@ export function AgentHud() {
         e.preventDefault()
         show()
       } else if (e.key === 'Escape' && open) fold()
+      else if (e.key === 'Tab' && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Tab is "the next agent" anywhere in the open line, not only in its text box: after a click on the hint or a
+        // button, focus is on the page or the panel, and Tab would otherwise walk off onto the board's cards
+        const now = document.activeElement as HTMLElement | null
+        if (!now || now === document.body || now.closest?.('.orb-panel')) {
+          e.preventDefault()
+          switchAgent(e.shiftKey)
+        }
+      }
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
@@ -275,6 +298,15 @@ export function AgentHud() {
   const items = chat?.items || []
   const working = chat?.state === 'working'
   workingNow.current = working
+  // who is signed in, asked again when a turn ends and when the window comes back (the user may have signed in
+  // in a terminal meanwhile): the orb's colour comes back without a restart
+  useEffect(() => {
+    if (working) return
+    const ask = () => get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => {})
+    void ask()
+    addEventListener('focus', ask)
+    return () => removeEventListener('focus', ask)
+  }, [working])
   useEffect(() => {
     const on = (e: Event) => {
       const ask = (e as CustomEvent<AgentAsk>).detail
@@ -336,7 +368,7 @@ export function AgentHud() {
   }
   const loadPast = () =>
     void get<ChatSummary[]>('/api/chats').then(
-      l => setPastChats(l.slice(0, 12)),
+      l => setPastChats(l),
       () => setPastChats([]),
     )
   const openChat = (id: string) =>
@@ -359,6 +391,17 @@ export function AgentHud() {
   const who = working ? chat!.agent : agent
   const info = agents?.find(a => a.id === agent)
   const ready = !agents || (!!info && info.found && info.signedIn)
+  // Tab goes round every agent that can answer here (installed and signed in), in order; Shift+Tab goes back
+  const usable = ORDER.filter(a => !agents || agents.some(x => x.id === a && x.found && x.signedIn))
+  const nextAgent = (back = false) => {
+    const list = usable.length ? usable : ORDER
+    const i = list.indexOf(agent)
+    return list[(i + (back ? -1 : 1) + list.length) % list.length]
+  }
+  const switchAgent = (back = false) => {
+    setAgent(nextAgent(back))
+    box.current?.focus()
+  }
   const lastWordsAt = Math.max(said?.at ?? 0, failed?.at ?? 0)
   const waitsOnYou = !working && !!(failed || (said && asks(said.text))) && lastWordsAt > seenAt
 
@@ -419,7 +462,7 @@ export function AgentHud() {
     // sent: it all folds back into the orb, which shows what happens next
     fold()
     try {
-      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, about })
+      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
       setAbout([])
       setNewChatNext(false)
       setChat(cur => newer(cur, c, false))
@@ -497,9 +540,11 @@ export function AgentHud() {
         <button type="button" className="orb-allow" onClick={asking.allow}>
           {asking.button}
         </button>
-        <button type="button" onClick={asking.allowMinute} title="Agents go ahead without asking for the next minute">
-          For a minute
-        </button>
+        {!asking.strict && (
+          <button type="button" onClick={asking.goAhead} title="This chat stops asking before it changes things (sharing is still asked); each change says so, with Undo">
+            Don't ask again
+          </button>
+        )}
         <button type="button" onClick={asking.deny}>
           No
         </button>
@@ -566,12 +611,25 @@ export function AgentHud() {
         <ContextMenuSub>
           <ContextMenuSubTrigger disabled={!pastChats?.length}>Past chats</ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-w-80">
-            {(pastChats || []).map(p => (
+            {/* this space's chats first; another space's opens with its space */}
+            {(pastChats || []).filter(p => spaceOfChat(p) === board.space).slice(0, 12).map(p => (
               <ContextMenuItem key={p.id} onSelect={() => openChat(p.id)} className={cn(p.id === chat?.id && 'font-medium')}>
                 <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
                 <span className="pl-3 text-xs text-muted-foreground">{ago(p.updatedAt)}</span>
               </ContextMenuItem>
             ))}
+            {(pastChats || []).some(p => spaceOfChat(p) !== board.space) && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuLabel className="text-xs font-normal text-muted-foreground">On other boards</ContextMenuLabel>
+                {(pastChats || []).filter(p => spaceOfChat(p) !== board.space && board.spaces.some(s => s.id === spaceOfChat(p))).slice(0, 8).map(p => (
+                  <ContextMenuItem key={p.id} onSelect={() => (board.switchSpace(spaceOfChat(p)), openChat(p.id))}>
+                    <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
+                    <span className="pl-3 text-xs text-muted-foreground">{board.spaces.find(s => s.id === spaceOfChat(p))?.name}</span>
+                  </ContextMenuItem>
+                ))}
+              </>
+            )}
           </ContextMenuSubContent>
         </ContextMenuSub>
         </ContextMenuContent>
@@ -612,7 +670,7 @@ export function AgentHud() {
           )}
           {showAnswer && (
             <span key={answer!.at} className="orb-words is-answer" style={{ opacity: answerFade }}>
-              {subtitle(answer!.text, 240)}
+              {plain(answer!.text)}
             </span>
           )}
           {showAnswer && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (
@@ -638,9 +696,19 @@ export function AgentHud() {
       )}
 
       {open && (
-        <div className={cn('orb-panel', `is-${agent}`)} onMouseEnter={() => (setHover(true), touch())} onMouseLeave={() => (setHover(false), touch())}>
+        <div
+          className={cn('orb-panel', `is-${agent}`)}
+          onMouseEnter={() => (setHover(true), touch())}
+          onMouseLeave={() => (setHover(false), touch())}
+          onMouseUp={e => {
+            // a click on the panel's words (not a button, not a drag to select text) keeps you typing: back to the box
+            const el = e.target as HTMLElement
+            if (el.closest('button, a, textarea, input, [role=menu]') || String(getSelection() ?? '')) return
+            box.current?.focus()
+          }}
+        >
           <div className="orb-input">
-            <span className="orb-who" title="Who answers is set in Settings > Agents; Tab sends this message to the other one">
+            <span className="orb-who" title={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; Tab switches to the next agent' : ''}.`}>
               {NAMES[agent]}
             </span>
             <textarea
@@ -648,7 +716,7 @@ export function AgentHud() {
               rows={1}
               value={text}
               spellCheck={false}
-              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about the board`}
+              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about ${space ? `"${space}"` : 'the board'}`}
               aria-label={`Message to ${NAMES[agent]}`}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
@@ -658,10 +726,8 @@ export function AgentHud() {
                 touch()
               }}
               onKeyDown={e => {
-                if (e.key === 'Tab') {
-                  e.preventDefault()
-                  setAgent(ORDER[(ORDER.indexOf(agent) + 1) % ORDER.length])
-                } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                // (Tab, the next agent, is the window's: see the key handler above)
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   void send()
                 }
@@ -684,17 +750,47 @@ export function AgentHud() {
           </div>
           {askView}
           {about.length > 0 && (
-            <p className="orb-about">
-              About {about.length === 1 ? `"${about[0]}"` : `${about.length} cards: ${about.map(t => `"${t}"`).join(', ')}`}
-              <button type="button" onClick={() => setAbout([])} aria-label="Not about these cards" title="Not about these cards">
-                ×
-              </button>
-            </p>
+            <div className="orb-about" aria-label="The cards this message is about">
+              {about.slice(0, about.length > 4 ? 3 : 4).map((t, i) => (
+                <span key={`${i}:${t}`} className="orb-chip" title={t}>
+                  <Paperclip className="size-3" strokeWidth={2} />
+                  <span className="orb-chip-name">{t || 'Untitled'}</span>
+                  <button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`} title="Not about this card">
+                    <X className="size-3" strokeWidth={2} />
+                  </button>
+                </span>
+              ))}
+              {about.length > 4 && (
+                <span className="orb-chip is-more" title={about.slice(3).join('\n')}>
+                  +{about.length - 3} more
+                  <button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others" title="Not about these">
+                    <X className="size-3" strokeWidth={2} />
+                  </button>
+                </span>
+              )}
+            </div>
           )}
           {err && <p className="orb-err">{err}</p>}
           {newChatNext && <p className="orb-hint">Your next message starts a new chat in {folderName(folderNow)}.</p>}
           <div className="orb-log" role="log" aria-label="The conversation">
-            {turns.length === 0 && <p className="orb-hint">Enter sends, and this folds away while it works. Tab: this message to {NAMES[ORDER[(ORDER.indexOf(agent) + 1) % 2]]}.</p>}
+            {turns.length === 0 && (
+              <p className="orb-hint orb-keys">
+                <span>
+                  <kbd>Enter</kbd> send
+                </span>
+                <span>
+                  <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
+                </span>
+                {usable.length > 1 && (
+                  <span>
+                    <kbd>Tab</kbd> ask {NAMES[nextAgent()]} instead
+                  </span>
+                )}
+                <span>
+                  <kbd>Esc</kbd> close
+                </span>
+              </p>
+            )}
             {turns.map((t, i) => (
               <div key={t.at + ':' + i} className="orb-turn">
                 {t.you && (

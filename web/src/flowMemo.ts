@@ -61,15 +61,22 @@ export function useThrottledStore<T>(select: (s: ReactFlowState) => T, { ms = 0,
     let seen: Looked | null = null
     const look = () => {
       timer = undefined
-      last = Date.now()
+      last = performance.now()
       const s = api.getState()
       seen = { nodes: s.nodes, edges: s.edges }
-      setValue(pick.current(s))
+      try {
+        setValue(pick.current(s))
+      } catch (err) {
+        // (one odd card must not freeze what's worked out from all of them: said, and looked at again next change)
+        seen = null
+        console.error('Cockpit: working out the board failed', err)
+      }
     }
     const unsub = api.subscribe(s => {
       if (timer) return
       if (onlyCards && seen && seen.nodes === s.nodes && seen.edges === s.edges) return
-      const wait = last + ms - Date.now()
+      // (performance.now, not Date.now: a clock set back would put the next look days away, and nothing seen till then)
+      const wait = Math.min(ms, last + ms - performance.now())
       if (wait <= 0) look()
       else timer = setTimeout(look, wait)
     })

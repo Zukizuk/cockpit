@@ -144,3 +144,20 @@
 .editor.is-rich .md td {
   min-width: 10ch;
 }
+/* markdown as it reads: the marks hidden, what they mean shown */
+.editor.is-lite .lite-mark {
+  display: none;
+}
+.editor.is-lite .lite-strong {
+  font-weight: 650;
+}
+.editor.is-lite .lite-em {
+  font-style: italic;
+}
+.editor.is-lite .lite-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.9em;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}

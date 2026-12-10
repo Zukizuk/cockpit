@@ -14,12 +14,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { DATA_DIR, HOME, PORT, UserError, loadConfig, writeFileAtomic } from './config.js'
 import { appPath } from './app-root.js'
+import * as telemetry from './telemetry.js'
 
 /**
  * Cockpit's board tools for a chat's agent: this Cockpit's own (its server, its port, its home), whatever the agent's
  * own settings name, so a dev copy's chat moves the dev copy's cards, and a chat works without Connect.
  */
-export const boardTools = () => ({ command: process.execPath, args: [appPath('server', 'mcp.js')], env: { COCKPIT_PORT: String(PORT), COCKPIT_HOME: HOME, COCKPIT_DATA: DATA_DIR } })
+// (with the chat's id, so the board knows which chat a call comes from: one the person lets go ahead, say)
+export const boardTools = (chat = '') => ({ command: process.execPath, args: [appPath('server', 'mcp.js')], env: { COCKPIT_PORT: String(PORT), COCKPIT_HOME: HOME, COCKPIT_DATA: DATA_DIR, ...(chat ? { COCKPIT_CHAT: chat } : {}) } })
 
 export const AGENTS = [
   { id: 'claude', name: 'Claude' },
@@ -141,14 +143,19 @@ export function cleanEnv(env = process.env) {
 }
 
 let agentsCache = { at: 0, list: null }
+// signed in at some point since Cockpit started: a check that can't tell then keeps that, rather than saying signed out
+const lastIn = {}
 let looking = null // the look running now: everyone asking meanwhile shares it
 /**
  * The agents on this computer: found, signed in (checked with each CLI's own status command), with the board tools.
- * Kept a minute; asked after that, the last answer comes at once and a fresh look runs behind it (unless fresh).
+ * Kept a minute; asked after that, the last answer comes at once and a fresh look runs behind it (unless fresh). An
+ * answer that says an installed agent isn't signed in is looked at again when asked (10 s apart at most): the user
+ * may have just signed in, and the orb stays grey until it knows.
  */
 export async function agentStatus({ fresh = false } = {}) {
   if (process.env.COCKPIT_FAKE_AGENTS) return AGENTS.map(a => ({ ...a, found: true, signedIn: true, boardTools: true, problem: '' }))
-  if (!fresh && agentsCache.list) {
+  const out = agentsCache.list?.some(a => a.found && !a.signedIn) && Date.now() - agentsCache.at >= 10_000
+  if (!fresh && !out && agentsCache.list) {
     if (Date.now() - agentsCache.at >= 60_000 && !looking) void lookForAgents().catch(() => {})
     return agentsCache.list
   }
@@ -160,8 +167,15 @@ function lookForAgents() {
 }
 async function findAgents() {
   const env = cleanEnv()
+  // (a check that didn't answer in time, or couldn't start, says nothing about the sign-in: on a PC short of memory
+  // starting the CLI took longer than the wait, and the orb went grey though the user was signed in)
   const status = (file, args) =>
-    new Promise(resolve => execFile(file, args, { env, windowsHide: true, timeout: 15_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) => resolve({ ok: !err, out: String(out || '') })))
+    new Promise(resolve =>
+      execFile(file, args, { env, windowsHide: true, timeout: 20_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) =>
+        resolve({ ok: !err, out: String(out || ''), unsure: !!err && (err.killed || !!err.signal || typeof err.code === 'string') }),
+      ),
+    )
+  const before = id => agentsCache.list?.find(a => a.id === id)?.signedIn
   // (both at once: each takes a second or two)
   const lookClaude = async () => {
     const found = await onPath('claude')
@@ -171,15 +185,20 @@ async function findAgents() {
       try {
         signedIn = !!JSON.parse(r.out).loggedIn
       } catch {
-        signedIn = r.ok && /logged in/i.test(r.out)
+        signedIn = r.unsure ? (before('claude') ?? !!lastIn.claude) : r.ok && /logged in/i.test(r.out)
       }
+      if (signedIn) lastIn.claude = true
     }
     return { found, signedIn }
   }
   const lookCodex = async () => {
     const found = await onPath('codex')
     const exe = codexBinary(found)
-    return { found, signedIn: exe ? (await status(exe, ['login', 'status'])).ok : false }
+    if (!exe) return { found, signedIn: false }
+    const r = await status(exe, ['login', 'status'])
+    const signedIn = r.unsure ? (before('codex') ?? !!lastIn.codex) : r.ok
+    if (signedIn) lastIn.codex = true
+    return { found, signedIn }
   }
   const [c1, c2] = await Promise.all([lookClaude(), lookCodex()])
   const claudeFound = c1.found
@@ -199,6 +218,14 @@ async function findAgents() {
   const list = [await one('claude', claude, claudeFound, claudeIn, 'claude auth login'), await one('codex', codex, codexFound, codexIn, 'codex login')]
   agentsCache = { at: Date.now(), list, paths: { claude, codex } }
   return list
+}
+/** What a turn showed about an agent's sign-in: one that answered is signed in; one refused for it is not. */
+function sawSignIn(id, signedIn) {
+  const a = agentsCache.list?.find(x => x.id === id)
+  if (!a || a.signedIn === signedIn || !a.found) return
+  a.signedIn = signedIn
+  a.problem = signedIn ? '' : `Not signed in: run ${id === 'codex' ? 'codex login' : 'claude auth login'} in a terminal`
+  agentsCache.at = Date.now()
 }
 const pathOf = async id => {
   if (!agentsCache.paths) await agentStatus()
@@ -263,7 +290,7 @@ export const chatFolder = () => path.join(HOME, 'Cockpit')
  * Starts a chat in a folder, with its first message to an agent. A chat isn't tied to one agent: each message goes to
  * the agent picked for it, Claude or Codex, and each keeps a session of its own in the chat.
  */
-export async function startChat({ agent, model = '', cwd, text, edit = false, space = '', about = [] }) {
+export async function startChat({ agent, model = '', cwd, text, edit = false, space = '', spaceId = '', about = [] }) {
   // (what Settings > Agents says, where the message doesn't: the agent, its model, the folder)
   const set = loadConfig().chat
   agent ||= set.agent
@@ -281,6 +308,8 @@ export async function startChat({ agent, model = '', cwd, text, edit = false, sp
     models: {},
     cwd: folder,
     edit: !!edit,
+    // the board space it was started in: the orb shows a space's own chats there (the chat still works anywhere)
+    space: /^[a-z0-9-]{1,40}$/.test(String(spaceId)) ? String(spaceId) : '',
     title: String(text).trim().split('\n')[0].slice(0, 80),
     sessions: {},
     state: 'ready',
@@ -302,6 +331,9 @@ export async function sendToChat(id, { text, edit, space = '', agent, model, abo
   if (!AGENTS.some(a => a.id === who)) throw new UserError('Pick Claude or Codex')
   return send(chat, text, { agent: who, model: model || chat.models?.[who] || loadConfig().chat.models[who] || '', edit: edit ?? chat.edit, space, about })
 }
+
+/** Whether a turn is running in that chat now. */
+export const isWorking = id => live.has(id)
 
 /** Stops the turn running now (what was said so far stays). */
 export function stopChat(id) {
@@ -425,7 +457,14 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
     if (state === 'failed') {
       chat.error = String(err?.message || err).slice(0, 600)
       chat.items.push({ kind: 'error', text: chat.error, agent, at: Date.now() })
+      // how often a chat fails, and how often because the agent isn't signed in (never the text)
+      try {
+        telemetry.count(/\b401\b|oauth|authenticat|not logged in|log ?in|sign ?in/i.test(chat.error) ? 'err.chat.signin' : 'err.chat')
+      } catch {}
     }
+    // (an answer proves the agent is signed in; a refusal for it, that it isn't: the orb's colour follows)
+    if (state === 'ready') sawSignIn(agent, true)
+    else if (state === 'failed' && /\b401\b|oauth|authenticat|not (logged|signed) in|\/login|invalid api key|token (is )?(invalid|expired|revoked)/i.test(chat.error)) sawSignIn(agent, false)
     if (state === 'stopped') chat.items.push({ kind: 'note', text: 'Stopped', agent, at: Date.now() })
     // streamed text that came to nothing isn't kept
     chat.items = chat.items.filter(i => i.kind !== 'text' || i.text.trim())
@@ -477,13 +516,14 @@ export function chatNote({ space, edit }) {
     "You're talking with the user through the chat in Cockpit, their board app, beside the board.",
     space ? `They're looking at the board's "${space}" space.` : '',
     "To see or change the board, use Cockpit's board tools (board_snapshot, board_query, board_act): you see the cards they share. Moving, making and arranging cards there is the point of most requests from this chat.",
-    "Ask the user anything, and get their go for a change, here in the chat: don't use the board's questions (ask, propose), whose answers don't reach this chat. When they've asked for a change, just make it.",
+    "Ask the user anything, and get their go for a change, here in the chat, not with the board's questions (ask, propose): the chat is right beside them. When they've asked for a change, just make it.",
+    'A page you make for them to fill in (addPage) gets a Send button from Cockpit: when they press it, what they put in comes to this chat as their next message, so you need nothing else to hear back.',
     'Several changes go as steps of one board_act call, never one call each: removing cards waits for the user to press Allow in Cockpit, and one call gets one Allow all for everything in it.',
     edit ? '' : "You may read files in the folder but not change them: the user hasn't ticked Can edit.",
     "Your reply shows for a few seconds beside a small orb, so it is one or two short sentences, never more, and no lists or headings. Anything longer (a plan, a summary, a list, a comparison) goes on the board as a note, table or page with Cockpit's board tools, where the user reads it; then say in one sentence that it's there.",
     'This chat has its own style, over any style rules in your instructions files: plain sentences, no bold, no closing line in bold, no "nothing is pending".',
-    'A diagram, plan, roadmap, flow, architecture, org chart or timeline is drawn on the board with Board\'s drawDiagram (shapes in sections, joined by arrows), never as text in the chat and not as a page: a page is only for something that has to work (a calculator, a form). A table or note goes beside it only for details.',
-    "When you've made or moved cards, finish with the card action focus() on the main one, which brings it into view, so the user sees your work; not the board's focusOn, which folds every other card away. After drawDiagram, don't: it already brings the whole diagram into view.",
+    'A diagram, plan, roadmap, flow, architecture, org chart or timeline is drawn on the board with Board\'s drawLayout (you give the structure: a flow, cycle, tree, columns or lanes; Cockpit lays it out), or drawDiagram for a shape none of those fit, never as text in the chat and not as a page: a page is only for something that has to work (a calculator, a form). A table or note goes beside it only for details.',
+    "When you've made or moved cards, finish with the card action focus() on the main one, which brings it into view, so the user sees your work; not the board's focusOn, which folds every other card away. After drawLayout or drawDiagram, don't: it already brings the whole diagram into view.",
     'A table cell holds a few words, never a sentence: a cell shows one line, so a long one is cut off. Longer text goes in a note or page beside the table.',
     "Answer only what was asked: don't bring up leftovers or offer more work.",
     'A question about the board is answered from the board tools, not by searching files or code.',
@@ -606,7 +646,7 @@ async function launchClaude(c, chat, { session, model, edit, space }) {
       allowedTools: ['mcp__cockpit', ...READ_TOOLS, ...(edit ? EDIT_TOOLS : [])],
       disallowedTools: edit ? [] : EDIT_TOOLS,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: chatNote({ space, edit }) },
-      mcpServers: { cockpit: { type: 'stdio', ...boardTools() } },
+      mcpServers: { cockpit: { type: 'stdio', ...boardTools(chat.id) } },
       // only Cockpit's board tools unless Settings says all of the person's own: Claude starts every turn by starting
       // each MCP server it has, which with many takes half a minute
       ...(loadConfig().chat.allTools ? {} : { strictMcpConfig: true }),
@@ -734,7 +774,7 @@ async function codexTurn({ chat, text, first, session, model, edit, space, signa
   const { Codex } = await import('@openai/codex-sdk')
   // (code mode off: through it, Codex once failed to reach the board tools and, remembering that, stopped trying for
   // the rest of the chat; called directly they work every time)
-  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv(), config: { features: { code_mode: false }, mcp_servers: { cockpit: boardTools() } } })
+  const codex = new Codex({ codexPathOverride: exe, env: cleanEnv(), config: { features: { code_mode: false }, mcp_servers: { cockpit: boardTools(chat.id) } } })
   const options = { workingDirectory: chat.cwd, sandboxMode: edit ? 'workspace-write' : 'read-only', approvalPolicy: 'never', skipGitRepoCheck: true, ...(model ? { model } : {}) }
   const thread = session ? codex.resumeThread(session, options) : codex.startThread(options)
   const { events } = await thread.runStreamed(first ? `${chatNote({ space, edit })}\n\n${text}` : text, { signal })

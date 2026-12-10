@@ -6,12 +6,19 @@ export class ApiError extends Error {
   status: number
   /** What the server answered with the error (a refused board save: the board as it is now). */
   data: any
-  constructor(message: string, status: number, data: any = null) {
+  /** The technical words behind a plain message (what the server said, where), for Details and Copy for Claude. */
+  details: string
+  constructor(message: string, status: number, data: any = null, details = '') {
     super(message)
     this.status = status
     this.data = data
+    this.details = details
   }
 }
+
+/** Said in place of a server error people can't act on (a 500, an answer that isn't JSON); its words stay in details. */
+export const SOMETHING_WRONG = "Something went wrong. Try again; if it keeps happening, Details says what."
+
 
 // GETs of one address asked for at once (the board, Settings and the orb all asking for the config as the page
 // starts) share one request; each caller still gets its own copy of the answer
@@ -24,6 +31,9 @@ const send = (method: string, url: string, body?: unknown) =>
   }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
 
 const failures = new Set<(error: string, where: string) => void>()
+const recent: { at: number; error: string; where: string }[] = []
+/** The last few errors the server didn't expect, in this window (for Claude's check-up). */
+export const recentFailures = () => [...recent]
 /** Hears each error the server didn't expect (a 500: written in its log), with the request it came from. */
 export function onFailure(fn: (error: string, where: string) => void) {
   failures.add(fn)
@@ -40,17 +50,26 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       got.then(done, done)
     }
   }
-  const res = await got
+  const res = await got.catch((e: Error) => {
+    throw new ApiError("Cockpit isn't answering. Is it still running?", 0, null, `${method} ${url.split('?')[0]}: ${e.message}`)
+  })
   const text = res.text
   let data: any = null
   try {
     data = text ? JSON.parse(text) : null
   } catch {
-    throw new ApiError(`The server answered ${res.status} with something that isn't JSON`, res.status)
+    throw new ApiError(SOMETHING_WRONG, res.status, null, `${method} ${url.split('?')[0]}: the server answered ${res.status} with something that isn't JSON: ${text.slice(0, 200)}`)
   }
   if (!res.ok) {
     // something the server didn't expect (it's in its log): said to whoever listens, so the person can hand it on
-    if (res.status >= 500) for (const f of failures) f(data?.error || `HTTP ${res.status}`, `${method} ${url.split('?')[0]}`)
+    if (res.status >= 500) {
+      const error = data?.error || `HTTP ${res.status}`
+      const where = `${method} ${url.split('?')[0]}`
+      recent.push({ at: Date.now(), error, where })
+      if (recent.length > 8) recent.shift()
+      for (const f of failures) f(error, where)
+      throw new ApiError(SOMETHING_WRONG, res.status, data, `${where}: ${error}`)
+    }
     throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)
   }
   return data as T
@@ -118,6 +137,8 @@ export type PinInput = { path?: string; url?: string; note?: string; title?: str
 export interface ShownEntry {
   /** What's typed in a page on the board (fields and what the page keeps itself), kept by the board for it. */
   pageState?: Record<string, unknown>
+  /** Passages Claude marked in a document (Word, article, markdown), in reading order, each with an optional note. */
+  marks?: { text: string; note?: string }[]
   /** An image drawn on: the image it started from (kept; one that lives in Cockpit is removed 30 days after the edit). */
   original?: { path: string; cockpit?: boolean; at: string; editedAt: string }
   id: string
@@ -324,7 +345,7 @@ export interface Config {
   trackers: string[]
   hiddenTrackers: string[]
   scanTrackers: boolean
-  /** Extras turned on in Settings > Extras (each off until then). */
+  /** Extras turned on in Settings > Add-ons (each off until then). */
   extras?: Extras
   /** What each agent may see on the board (Settings > Agents). */
   agentAccess?: Record<AgentName, AgentAccess>
@@ -342,6 +363,7 @@ export interface Config {
   stickyColor: StickyColor
   /** Single-letter shortcuts on the board. */
   singleKeys: boolean
+  tips?: boolean
   /** Space Tidy leaves between cards. */
   tidyGap: number
   /** Where CHANGELOG.md is (What's new). */
@@ -376,6 +398,8 @@ export interface ClaudeLink {
 
 export interface UpdateStatus {
   installed: boolean
+  /** installed (Windows) or from a release on a Mac or Linux: Install runs the update from here */
+  canUpdate?: boolean
   /** a Mac copy installed from a release: updated by running the install line again */
   macApp?: boolean
   /** a Linux copy installed from a release: updated with the install line, like a Mac's */
@@ -402,7 +426,7 @@ export const EDITORS: { value: Editor; label: string }[] = [
 /** The menu line for opening in the chosen editor. */
 export const editorLabel = (e: Editor) => (e === 'notepad' ? (mac ? 'Open in TextEdit' : linux ? 'Open in Text Editor' : 'Open in Notepad') : e === 'vscode' ? 'Open in VS Code' : 'Open in its own program')
 
-export const openOutside = (body: { kind: 'shown' | 'note' | 'table' | 'project' | 'notes-folder' | 'output' | 'path'; id?: string; path?: string; index?: number | string; side?: 'left' | 'right'; how?: 'default' | 'reveal' | 'vscode' | 'notepad' | 'editor' }) =>
+export const openOutside = (body: { kind: 'shown' | 'note' | 'table' | 'notes-folder' | 'output' | 'path'; id?: string; path?: string; index?: number | string; side?: 'left' | 'right'; how?: 'default' | 'reveal' | 'vscode' | 'notepad' | 'editor' }) =>
   post<{ ok: true }>('/api/open', body)
 
 export type OutputKind = 'file' | 'link' | 'draft' | 'command' | 'prompt'
@@ -443,7 +467,7 @@ export interface OutputGroup {
   items: OutputItem[]
 }
 
-export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean }
+export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean; trackers: boolean; outputs: boolean }
 
 /** A table (the Table extra): a .csv in the notes folder's tables/; the first row is the header. */
 export interface TableData {
@@ -452,6 +476,45 @@ export interface TableData {
   rows: string[][]
   /** each column's type and highlight rules (kept beside the .csv) */
   meta?: import('./lib/tableFormat').TableMeta
+  mtime: number
+}
+
+/** A study card's deck: flashcards and quiz questions (choices: 2 to 6, the answer among them), and how the person did. */
+export interface StudyCardData {
+  id: string
+  q: string
+  a: string
+  choices?: string[]
+  hint?: string
+}
+export interface StudyDeck {
+  path: string
+  title: string
+  cards: StudyCardData[]
+  /** by card id: times right, times missed, and the last answer */
+  results: Record<string, { right: number; missed: number; last?: { right: boolean; answer?: string; at: string } }>
+  mtime: number
+}
+
+/** A draft card: an email or a message the person and Claude write together (one draft, changed in place). */
+export interface DraftData {
+  path: string
+  title: string
+  kind: 'email' | 'message'
+  to: string
+  subject: string
+  body: string
+  /** goes up with every change, whoever made it */
+  rev: number
+  /** who made the last change */
+  by: 'you' | 'claude'
+  at: string
+  /** the chat that made it: Check it goes back to it */
+  madeFor?: { label: string; chat: string }
+  /** the draft before Claude's last change, while the person hasn't kept or undone it (the card marks the change) */
+  before?: { to: string; subject: string; body: string }
+  /** Check it pressed (told: the chat has it) */
+  check?: { at: string; note?: string; told?: string }
   mtime: number
 }
 
@@ -468,7 +531,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'section' | 'questions' | 'chart' | 'shape'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape'
 
 /** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
 export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'
@@ -550,8 +613,12 @@ export interface BoardCard {
   shelf?: Shelf
   /** Held by a section that's folded or tucked away (its id): hidden where it was until the section opens again. */
   inside?: string
+  /** One of the cards of a diagram drawn at once (its id): Tidy and Bring together move them as one piece. */
+  diagram?: string
   /** Its contents hidden (blurred), as when sharing the screen. */
   veiled?: boolean
+  /** back from the shelf on its day (when): tagged on the board until the user touches it */
+  back?: number
   /** Shared with agents, or private (agents never see it); left out: as its space and Settings say. */
   agents?: AgentMark
   /** Made by an agent: its name ("Claude"), so a later chat knows which cards are its own. */
@@ -576,6 +643,14 @@ export interface AgentLogEntry {
   what?: string
   saw?: string[]
   refused?: string
+  /** what an act did, card by card */
+  steps?: { action: string; card: string }[]
+  /** the step it stopped at (the ones after it never ran) */
+  failed?: { action: string; card: string; why: string }
+  /** what the user did: answered, approved, turnedDown, sentPage, told, stopped */
+  kind?: string
+  subject?: string
+  to?: string[]
 }
 
 /** A board of its own: cards in other spaces stay saved, out of view. Each keeps where its view was. */
@@ -618,6 +693,9 @@ export interface Question {
   space?: string
   /** the chats the answer went straight to (listening when it was given) */
   told?: string
+  /** the chat that asked it (its name, and which chat it was) */
+  label?: string
+  chat?: string
 }
 
 export type Side = 'top' | 'right' | 'bottom' | 'left'
@@ -692,14 +770,46 @@ export interface RunView {
   offset: number
 }
 
-/** Counts one use of a feature for the anonymous usage counts (the server ignores it unless you said yes). */
+/** Counts one use of a feature (or a failure) for the anonymous usage counts (the server ignores it if they're off). */
 export const track = (event: string) => {
   post('/api/telemetry/count', { event }).catch(() => {})
+}
+
+/** Chrome's "ResizeObserver loop completed with undelivered notifications": a layout took two passes. Harmless, and
+ * the board's resizing cards set it off in bursts, so it isn't counted as an error. */
+const harmless = (message: string) => /^ResizeObserver loop/.test(message)
+
+/** Where an error came from: the first line of its stack that names a file, or the file and line the browser gives,
+ * without this page's address. */
+export function errorPlace(stack: string | undefined, file?: string, line?: number, col?: number) {
+  const at = (stack || '').split('\n').find(l => /:\d+:\d+\)?\s*$/.test(l))
+  const place = at ? at.trim().replace(/^at\s+/, '') : file ? `${file}:${line ?? 0}:${col ?? 0}` : ''
+  return place.replace(location.origin, '')
+}
+
+/** Errors in the page itself: what and where goes in server.log on this PC (and Claude's check-up), only the count
+ * anywhere else. At most 10 a session, so a loop can't flood the log or the count. */
+export function countPageErrors() {
+  let n = 0
+  const report = (message: string, where: string) => {
+    if (harmless(message) || n++ >= 10) return
+    recent.push({ at: Date.now(), error: message, where: `page ${where}`.trim() })
+    if (recent.length > 8) recent.shift()
+    send('POST', '/api/telemetry/page-error', { message, where }).catch(() => {})
+  }
+  window.addEventListener('error', e => report(e.message || String(e.error ?? 'Error'), errorPlace(e.error?.stack, e.filename, e.lineno, e.colno)))
+  window.addEventListener('unhandledrejection', e => {
+    const r = e.reason
+    report(r instanceof Error ? `${r.name}: ${r.message}` : String(r), errorPlace(r instanceof Error ? r.stack : undefined))
+  })
 }
 
 export interface TelemetryStatus {
   available: boolean
   choice: 'yes' | 'no' | null
+  /** Counting: on unless turned off. */
+  on: boolean
+  /** The one-time notice is due. */
   ask: boolean
   /** Exactly what would be sent next. */
   preview: unknown[]

@@ -3,6 +3,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -17,10 +18,8 @@ const { checkApiRequest } = await import('../server/lib/security.js')
 const { detect, macOpenArgs } = await import('../server/lib/files.js')
 const shown = await import('../server/lib/shown.js')
 const notes = await import('../server/lib/notes.js')
-const sessions = await import('../server/lib/sessions.js')
 const tracker = await import('../server/lib/tracker.js')
 const todoist = await import('../server/lib/todoist.js')
-const { summarizeProject } = await import('../server/lib/projects.js')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
@@ -47,9 +46,9 @@ test('config: board settings are checked, kept, and have defaults', async () => 
 
 test('extras: off until turned on, one at a time, nothing else accepted', async () => {
   const { saveConfig, loadConfig: load } = await import('../server/lib/config.js')
-  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false })
-  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false })
-  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false }, 'turning one on leaves the other')
+  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
+  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
+  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false, outputs: false }, 'turning one on leaves the other')
   assert.throws(() => saveConfig({ extras: { calculator: true } }), /extras/)
   assert.throws(() => saveConfig({ extras: { tables: 'yes' } }), /extras/)
   saveConfig({ extras: { dictionary: false, tables: false } })
@@ -203,6 +202,40 @@ test('tables: csv in the notes folder, quotes and commas kept, renamed by title,
   assert.ok(fs.existsSync(path.join(cfg.notesDir, '.archive', 'tables', '.cockpit', 'Budget 2027.json')), 'archived with its table')
 })
 
+test('study decks: cards checked, results counted per card and read back, cleared, archived rather than deleted', async () => {
+  const study = await import('../server/lib/study.js')
+  const cfg = loadConfig()
+  const d = study.newDeck(cfg, 'Spanish – preterite: or imperfect?', [{ q: 'hablar, yo', a: 'hablé' }, { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'], hint: 'once' }])
+  assert.equal(d.path, 'study/Spanish – preterite or imperfect.json')
+  assert.deepEqual(d.cards.map(c => c.id), ['c1', 'c2'])
+  assert.deepEqual(d.cards[1].choices, ['fue', 'era', 'fui'])
+  assert.equal(study.newDeck(cfg, 'Spanish – preterite: or imperfect?').path, 'study/Spanish – preterite or imperfect 2.json', 'never over another')
+  assert.equal(study.readDeck(cfg, study.newDeck(cfg, 'Blank').path).cards.length, 1, 'a blank deck has one card to type into')
+  // what an agent got wrong is said
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['p', 'q'] }]), /must include the answer/)
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['y'] }]), /2 to 6 choices/)
+  assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x' }]), /Card 1.*both q/)
+  // added to, then answered
+  const more = study.addCards(cfg, d.path, [{ q: 'ir, nosotros', a: 'fuimos' }])
+  assert.deepEqual(more.cards.map(c => c.id), ['c1', 'c2', 'c3'])
+  study.recordResult(cfg, d.path, 'c1', true)
+  study.recordResult(cfg, d.path, 'c2', false, 'era')
+  const r = study.recordResult(cfg, d.path, 'c2', true, 'fue')
+  assert.deepEqual([r.results.c1.right, r.results.c1.missed, r.results.c2.right, r.results.c2.missed], [1, 0, 1, 1])
+  assert.equal(r.results.c2.last.answer, 'fue')
+  assert.ok(r.results.c2.last.at)
+  assert.throws(() => study.recordResult(cfg, d.path, 'c9', true), /not in the deck/)
+  // edited by the person: results stay with the cards that stay
+  const kept = study.saveDeck(cfg, d.path, { title: 'Spanish', cards: r.cards.filter(c => c.id !== 'c1') })
+  assert.equal(kept.title, 'Spanish')
+  assert.deepEqual(Object.keys(kept.results), ['c2'])
+  assert.equal(study.resetResults(cfg, d.path).results.c2, undefined)
+  assert.throws(() => study.readDeck(cfg, 'tables/x.csv'), /study/)
+  assert.ok(study.listDecks(cfg).some(x => x.path === d.path && x.cards === 2))
+  const gone = study.archiveDeck(cfg, d.path)
+  assert.ok(gone.archivedTo.startsWith('.archive/study/') && fs.existsSync(path.join(cfg.notesDir, gone.archivedTo)) && !fs.existsSync(path.join(cfg.notesDir, d.path)))
+})
+
 test('security: only Cockpit itself may read or change anything', () => {
   assert.equal(checkApiRequest(req({}), 4790), null, 'a local client without browser headers')
   assert.equal(checkApiRequest(req({ host: 'evil.example:4790' }), 4790), 'host', 'DNS rebinding')
@@ -256,6 +289,16 @@ test('shown: files and content; a file can only reach files beside it', () => {
   assert.throws(() => shown.resolveShownFile(e, '../secret.txt'))
   assert.throws(() => shown.resolveShownFile(e, '..%2Fsecret.txt'))
 
+  // a page's file:/// pictures in its own folder load through Cockpit; anything outside it is left alone
+  const page = path.join(dir, 'page.html')
+  const url = f => `file:///${f.replace(/\\/g, '/').replace(/^\//, '')}`
+  const html = `<img src="${url(path.join(dir, 'img', 'x.png'))}"><div style="background:url(${url(path.join(dir, 'my pic.png')).replace(/ /g, '%20')})"></div><img src="${url(path.join(T, 'secret.txt'))}"><a href="https://x.test/a">x</a>`
+  const out = shown.localLinksRelative(html, page)
+  assert.match(out, /<img src="img\/x\.png">/)
+  assert.match(out, /url\(my%20pic\.png\)/)
+  assert.ok(out.includes(url(path.join(T, 'secret.txt'))), 'outside the folder stays as it was')
+  assert.ok(out.includes('https://x.test/a'))
+
   const c = shown.addShown({ content: '# Report\n\nbody', from: 'test' })
   assert.equal(c.title, 'Report')
   assert.equal(shown.readShown(c.id).text, '# Report\n\nbody')
@@ -264,6 +307,14 @@ test('shown: files and content; a file can only reach files beside it', () => {
   assert.throws(() => shown.addShown({ path: dir }), /folder/)
   assert.throws(() => shown.addShown({ path: path.join(T, 'missing.md') }), /No file/)
   assert.throws(() => shown.getShown('../../config'))
+
+  // passages marked in it: kept tidy (spaces, a note), empty ones dropped; null takes them off
+  const marked = shown.updateShown(e.id, { marks: [{ text: '  Invoices are\n paid ', note: ' why ' }, 'ok', 'A whole sentence', { note: 'no text' }] })
+  assert.deepEqual(marked.marks, [{ text: 'Invoices are paid', note: 'why' }, { text: 'A whole sentence' }])
+  assert.equal(shown.updateShown(e.id, { marks: null }).marks, undefined)
+  // Claude's fill goes over what a page keeps, never wiping the rest
+  shown.updateShown(e.id, { pageState: { fields: { '#cost': '300', '#people': '4' }, data: { items: ['a'] } } })
+  assert.deepEqual(shown.updateShown(e.id, { pageFields: { '#people': '6' } }).pageState, { fields: { '#cost': '300', '#people': '6' }, data: { items: ['a'] } })
 
   shown.updateShown(e.id, { hidden: true })
   assert.ok(!shown.listShown().some(x => x.id === e.id))
@@ -285,6 +336,7 @@ test('notes: journal, jotting, conflicts, drafts, archive', () => {
   assert.match(notes.readNote(cfg, rel).text, /^# Sunday, 15 November 2026/)
   notes.appendJournal(cfg, 'first thought', at)
   assert.match(notes.readNote(cfg, rel).text, /- 09:05 first thought\n$/)
+  assert.throws(() => notes.appendJournal(cfg, '   '), 'nothing to add')
 
   const loaded = notes.readNote(cfg, rel)
   const abs = notes.resolveNote(cfg, rel)
@@ -356,51 +408,6 @@ test('board: the first launch gets welcome sticky notes, once', async () => {
   fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
 })
 
-test('sessions: whose turn it is', () => {
-  const said = (tools = [], text = '') => ({ role: 'assistant', text, tools: tools.map(name => ({ name, summary: '' })) })
-  assert.equal(sessions.stateOf(said([], 'done'), 60_000), 'your-turn')
-  assert.equal(sessions.stateOf(said([], 'done'), 5_000), 'working', 'may still be mid-reply')
-  assert.equal(sessions.stateOf(said(['AskUserQuestion']), 3_600_000), 'question')
-  assert.equal(sessions.stateOf(said(['Bash']), 60_000), 'working')
-  assert.equal(sessions.stateOf(said(['Bash']), 3_600_000), 'quiet')
-  assert.equal(sessions.stateOf({ role: 'user', text: '[Request interrupted by user]' }, 3_600_000), 'your-turn')
-})
-
-test('sessions: reading a transcript', () => {
-  const dir = path.join(T, '.claude', 'projects', 'C--work')
-  fs.mkdirSync(dir, { recursive: true })
-  const work = path.join(path.parse(T).root, 'work') // C:\work on Windows, /work elsewhere
-  const lines = [
-    { type: 'user', origin: { kind: 'task-notification', subkind: 'scheduled-trigger' }, cwd: work, message: { role: 'user', content: '<scheduled-task name="daily">do it</scheduled-task>' } },
-    { type: 'custom-title', customTitle: 'My chat' },
-    { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Looking.' }] } },
-    { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls -la' } }] } },
-    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } },
-    { type: 'user', message: { role: 'user', content: 'real question <system-reminder>noise</system-reminder>' } },
-    { type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'Answer.' }] } },
-    { type: 'assistant', isSidechain: true, message: { id: 's', content: [{ type: 'text', text: 'a sub-agent' }] } },
-  ]
-  fs.writeFileSync(path.join(dir, 'abc-123.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
-  fs.writeFileSync(path.join(dir, 'agent-xyz.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
-  const cfg = loadConfig()
-
-  const s = sessions.summarizeSession(cfg, 'C--work', 'abc-123', Date.now() + 3_600_000)
-  assert.equal(s.title, 'My chat')
-  assert.equal(s.automatic, true)
-  assert.equal(s.state, 'your-turn')
-  assert.equal(s.project, 'work')
-  assert.equal(s.lastPrompt, 'real question')
-  assert.deepEqual(sessions.listSessions(cfg).map(x => x.id), ['abc-123'], 'sub-agent transcripts are left out')
-
-  const t = sessions.readTranscript(cfg, 'C--work~abc-123')
-  assert.deepEqual(t.messages.map(m => m.role), ['user', 'assistant', 'tool-result', 'user', 'assistant'])
-  assert.equal(t.messages[0].text, '⏰ Scheduled task: daily')
-  assert.equal(t.messages[1].text, 'Looking.')
-  assert.equal(t.messages[1].tools[0].summary, 'ls -la')
-  assert.throws(() => sessions.readTranscript(cfg, '..~x'))
-  assert.throws(() => sessions.readTranscript(cfg, 'C--work~../../x'))
-})
-
 test('trackers: open items, mine first, archived hidden, a missing file reported', () => {
   const hub = path.join(T, 'hub')
   fs.mkdirSync(hub, { recursive: true })
@@ -470,11 +477,6 @@ test('todoist: tasks shaped, overdue first, calls made the documented way', asyn
   assert.deepEqual(await todoist.todayTasks(''), { configured: false, tasks: [] })
 })
 
-test('projects: title, in-short line and last update read from a page', () => {
-  const s = summarizeProject('<!-- picture -->\n# Acme\n## In short\nThe line.\nMore.\n\nUpdated 2026-11-05 16:46 UTC by x.\nUpdated 2026-11-06 10:00 UTC by y.\n')
-  assert.deepEqual(s, { title: 'Acme', inShort: 'The line.', updated: '2026-11-06 10:00' })
-})
-
 function rpc(child) {
   let buf = ''
   const waiting = new Map()
@@ -505,7 +507,9 @@ test('mcp: initialize, list and show over stdio', async () => {
     assert.equal(init.result.serverInfo.name, 'cockpit')
     assert.equal(init.result.protocolVersion, '2025-06-18')
     const list = await send(2, 'tools/list', {})
-    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_snapshot', 'board_act', 'board_query'])
+    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_guide', 'board_act', 'board_query', 'board_snapshot'])
+    const guide = await send(7, 'tools/call', { name: 'board_guide', arguments: { topic: 'diagrams' } })
+    assert.match(guide.result.content[0].text, /drawLayout/)
     const snip = await send(6, 'tools/call', { name: 'snippet', arguments: { text: 'npm run build', title: 'Build', secret: false } })
     assert.match(snip.result.content[0].text, /Left in Cockpit's Snippets as "Build", kept until deleted/)
     const ok = await send(3, 'tools/call', { name: 'show', arguments: { content: '# Hi', title: 'Hi' } })
@@ -517,6 +521,81 @@ test('mcp: initialize, list and show over stdio', async () => {
   } finally {
     child.stdin.end()
     child.kill()
+  }
+})
+
+test('mcp: the board tools fit what a client shows; the how-to of each part is a guide, sent back when a step of it fails', async () => {
+  const m = await import('../server/mcp.js')
+  // (Claude Code cut a 30,670-character board_act at about 17,800: drawLayout's spec was never seen)
+  for (const t of m.TOOLS) assert.ok(t.description.length <= (t.name === 'board_act' ? m.BOARD_MAX : 4000), `${t.name}: ${t.description.length} characters`)
+  const act = m.TOOLS.find(t => t.name === 'board_act').description
+  assert.match(act, /drawLayout\(spec, at\?\)/, 'drawLayout stays in the core')
+  assert.match(act, /replaces/, 'and how to redraw a diagram in place')
+  for (const [topic, text] of Object.entries(m.BOARD_GUIDES)) {
+    assert.ok(text.length > 100, `guide ${topic}`)
+    assert.match(act, new RegExp(`board_guide topic ${topic}|board_guide topic diagrams`), `the core points at ${topic}`)
+  }
+  assert.ok(m.INSTRUCTIONS.length < 2000)
+  const failed = m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout', args: [{}] }] }, { ok: false, error: { step: 0, message: 'Give the layout' } })
+  assert.match(failed, /^How diagrams work/)
+  assert.match(failed, /drawDiagram\(elements, at\?\) takes/, 'the whole diagram guide comes back')
+  assert.equal(m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout' }] }, { ok: true }), '')
+  assert.deepEqual(m.queryArgs({ query: 'Post ideas' }), { text: 'Post ideas' })
+  assert.deepEqual(m.queryArgs({ text: 'a', query: 'b' }), { text: 'a', query: 'b' })
+})
+
+test('mcp: show waits for a Word file\'s text; a read still being read is asked again, a change never', async () => {
+  // a stand-in Cockpit: the Word text takes a moment, and the first two reads of the card aren't ready
+  const seen = { text: [], calls: [] }
+  let reads = 0
+  const fake = http.createServer((req, res) => {
+    const send = body => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    if (req.url === '/api/health') return send({ ok: true })
+    if (/^\/api\/shown\/[^/]+\/text$/.test(req.url)) {
+      seen.text.push(Date.now())
+      return setTimeout(() => (seen.textDone = Date.now(), send({ text: 'the contract' })), 600)
+    }
+    if (req.url === '/api/agent/call') {
+      let s = ''
+      req.on('data', c => (s += c))
+      req.on('end', () => {
+        const steps = JSON.parse(s).input.steps
+        seen.calls.push(steps.map(x => x.action).join(','))
+        const ready = ++reads > 2
+        send({ output: { ok: true, steps: steps.map((x, i) => ({ step: i, result: { text: ready ? 'the contract' : '(Its full text is still being read: read it again in a moment for all of it.)' } })) } })
+      })
+      return
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise(r => fake.listen(0, '127.0.0.1', r))
+  const docx = path.join(T, 'contract.docx')
+  fs.writeFileSync(docx, 'PK')
+  const child = spawn(process.execPath, [path.join(here, '..', 'server', 'mcp.js')], {
+    env: { ...process.env, COCKPIT_NO_AUTOSTART: '1', COCKPIT_PORT: String(fake.address().port) },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const send = rpc(child)
+  try {
+    await send(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } })
+    const shown = await send(2, 'tools/call', { name: 'show', arguments: { path: docx } })
+    assert.match(shown.result.content[0].text, /Shown in Cockpit/)
+    assert.equal(seen.text.length, 1, 'show asked for the text')
+    assert.ok(seen.textDone, 'show answered only once the text was ready')
+
+    const read = await send(3, 'tools/call', { name: 'board_act', arguments: { steps: [{ ref: 'contract.docx', action: 'read' }] } })
+    assert.match(read.result.content[0].text, /the contract/)
+    assert.deepEqual(seen.calls, ['read', 'read', 'read'])
+
+    reads = 0
+    seen.calls = []
+    const mixed = await send(4, 'tools/call', { name: 'board_act', arguments: { steps: [{ ref: 'contract.docx', action: 'read' }, { ref: 'Board', action: 'addSticky', args: ['x'] }] } })
+    assert.match(mixed.result.content[0].text, /still being read/)
+    assert.deepEqual(seen.calls, ['read,addSticky'], 'a call that changes something runs once')
+  } finally {
+    child.stdin.end()
+    child.kill()
+    fake.close()
   }
 })
 
@@ -544,6 +623,16 @@ test('http: health, refusals, a note made through the API, and no way out of a s
     const raw = await fetch(`${base}/api/shown/${entry.id}/files/${entry.id}.txt`)
     assert.equal(raw.status, 200)
     assert.match(raw.headers.get('content-security-policy') || '', /^sandbox/)
+    // a page's file:/// picture beside it comes through Cockpit, so it shows
+    const pageDir = path.join(T, 'page-pics')
+    fs.mkdirSync(pageDir, { recursive: true })
+    fs.writeFileSync(path.join(pageDir, 'shot.png'), 'png')
+    const pagePath = path.join(pageDir, 'compare.html')
+    fs.writeFileSync(pagePath, `<img src="file:///${path.join(pageDir, 'shot.png').replace(/\\/g, '/').replace(/^\//, '')}">`)
+    const page = shown.addShown({ path: pagePath })
+    const served = await (await fetch(`${base}/api/shown/${page.id}/files/compare.html`)).text()
+    assert.match(served, /<img src="shot\.png">/)
+    assert.equal((await fetch(`${base}/api/shown/${page.id}/files/shot.png`)).status, 200)
   } finally {
     child.kill()
   }
@@ -640,15 +729,6 @@ test('compare: two text files side by side; refuses a missing or binary file', (
   assert.throws(() => shown.addCompare({ left: a, right: path.join(T, 'nope.txt') }), /No file/)
   fs.writeFileSync(path.join(T, 'bin.dat'), Buffer.from([0, 1, 2]))
   assert.throws(() => shown.addCompare({ left: a, right: path.join(T, 'bin.dat') }), /isn't text/)
-})
-
-test('thoughts go into the journal of the day', () => {
-  const cfg = loadConfig()
-  const at = new Date(2026, 10, 16, 8, 30)
-  const r = notes.appendJournal(cfg, 'Save links into the library', at)
-  assert.equal(r.path, 'journal/2026-11-16.md')
-  assert.match(notes.readNote(cfg, r.path).text, /- 08:30 Save links into the library\n$/)
-  assert.throws(() => notes.appendJournal(cfg, '   '))
 })
 
 test('journal sync: pushes pages, pulls phone entries, keeps both on a clash, never deletes', async () => {
@@ -983,6 +1063,27 @@ test('office: Word, Excel and PowerPoint previews', async () => {
   assert.deepEqual((await readOffice(p)).slides, [{ n: 1, lines: ['Plan & scope', 'Point one'] }, { n: 2, lines: ['Second'] }])
   fs.writeFileSync(path.join(dir, 'broken.docx'), 'not a zip')
   assert.match((await readOffice(shown.addShown({ path: path.join(dir, 'broken.docx') }))).previewError, /Couldn't preview/)
+
+  // the same files as text, for an agent reading their cards on the board (its own tools can't open them)
+  const { shownText, htmlToText } = await import('../server/lib/shown-text.js')
+  assert.equal((await shownText(d.id)).text, 'Hello Word')
+  assert.equal((await shownText(x.id)).text, '## Sheet "Spend"\nSupplier\tSpend\nAcme\t1200\nGlobex\t300')
+  assert.equal((await shownText(p.id)).text, '## Slide 1\nPlan & scope\nPoint one\n\n## Slide 2\nSecond')
+  assert.match((await shownText(shown.addShown({ path: path.join(dir, 'broken.docx') }).id)).note, /Couldn't preview/)
+  const page = shown.addShown({ content: '<h1>Report</h1><p>Sales &amp; costs</p><ul><li>up</li></ul><script>x()</script>', format: 'html', title: 'Report' })
+  assert.equal((await shownText(page.id)).text, 'Report\n\nSales & costs\n\n- up')
+  const md = shown.addShown({ content: '# Notes\n\n' + 'word '.repeat(5000), format: 'markdown', title: 'Long' })
+  const long = await shownText(md.id)
+  assert.equal(long.truncated, true)
+  assert.equal(long.text.length, 20_001)
+  assert.equal(htmlToText('<td>a</td><td>b</td>'), 'a | b')
+})
+
+test('MCP: every chat is told when the board helps, without the user naming it', async () => {
+  const { INSTRUCTIONS } = await import('../server/mcp.js')
+  for (const w of ["even when they don't mention the board", 'study material', 'numbers to understand or present', 'only seen once you show it', 'snippet'])
+    assert.ok(INSTRUCTIONS.includes(w), w)
+  assert.ok(INSTRUCTIONS.length < 2000, 'kept short: it is in every chat')
 })
 
 test('slides as they look: with neither PowerPoint nor LibreOffice there is no PDF, and the reason says Text has it', async () => {
@@ -1020,6 +1121,14 @@ test('outputs: a turn kept as one group; only listed targets can be opened', asy
   assert.throws(() => outputs.addOutputs({ items: [] }), /Nothing/)
   outputs.updateOutputs(g.id, { hidden: true })
   assert.ok(!outputs.listOutputs().some(x => x.id === g.id))
+  // cleared: archived in a folder of its own (never deleted, never read for the list), still found by its id
+  assert.ok(fs.existsSync(path.join(outputs.clearedDir(), `${g.id}.json`)), 'archived')
+  assert.ok(!fs.existsSync(path.join(outputs.outputsDir(), `${g.id}.json`)), 'out of the list folder')
+  assert.equal(outputs.getOutputs(g.id).id, g.id)
+  // a chat with nothing new for IDLE_DAYS leaves the list by itself, archived the same way
+  const old = outputs.addOutputs({ from: 'Claude · old', items: [{ kind: 'link', target: 'https://example.org', text: 'https://example.org' }] }, new Date(Date.now() - (outputs.IDLE_DAYS + 1) * 86_400_000))
+  assert.ok(!outputs.listOutputs().some(x => x.id === old.id), 'an idle chat is not listed')
+  assert.ok(fs.existsSync(path.join(outputs.clearedDir(), `${old.id}.json`)), 'and is archived')
 })
 
 test('board: cards saved and read back, bad ones dropped, sizes kept sane', async () => {
@@ -1167,7 +1276,7 @@ test('changes: uncommitted edits, a new file, and the last commit, the way git s
   assert.deepEqual(countDiff('--- a\n+++ b\n+x\n-y\n context'), { added: 1, removed: 1 })
 })
 
-test('telemetry: nothing without a key or a yes; only counts are sent, and a no forgets them', async () => {
+test('telemetry: on by default but sent only once the notice is answered; only counts are sent, and a no forgets them', async () => {
   const t = await import('../server/lib/telemetry.js')
   const { DATA_DIR } = await import('../server/lib/config.js')
   fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true })
@@ -1180,7 +1289,13 @@ test('telemetry: nothing without a key or a yes; only counts are sent, and a no 
   assert.deepEqual(t.readState().days, {}, 'no key: nothing counted even with a yes')
 
   process.env.COCKPIT_TELEMETRY_KEY = 'phc_test'
+  fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true })
+  t.count('err.server', day1)
+  assert.deepEqual(t.readState().days['2026-11-18'], { 'err.server': 1 }, 'on by default: counted before any answer')
+  assert.equal(t.status().on, true)
+  assert.equal((await t.sendDue({ post: async () => assert.fail('not sent before the notice is answered'), at: new Date('2026-11-19T09:00:00Z') })).sent, 0)
   t.choose('no')
+  assert.deepEqual(t.readState().days, {}, 'Turn off forgets what was counted')
   t.count('sticky.new', day1)
   assert.deepEqual(t.readState().days, {}, 'a no: nothing counted')
   assert.equal(t.status(Date.now()).ask, false, 'asked already')
@@ -1198,7 +1313,7 @@ test('telemetry: nothing without a key or a yes; only counts are sent, and a no 
   assert.equal(r.sent, 1)
   assert.match(sent.url, /\/batch\/$/)
   const props = sent.body.batch[0].properties
-  assert.deepEqual(Object.keys(props).sort(), ['$geoip_disable', '$process_person_profile', 'app.open', 'day', 'sticky.new', 'version', 'windows'].sort(), 'only counts, the day, the version and the Windows build')
+  assert.deepEqual(Object.keys(props).sort(), ['$geoip_disable', '$process_person_profile', 'app.open', 'arch', 'day', 'sticky.new', 'version', 'windows'].sort(), 'only counts, the day, the version, the Windows build and the kind of PC')
   assert.deepEqual(t.readState().days, {}, 'sent days are forgotten')
   assert.equal((await t.sendDue({ post: async () => assert.fail('nothing to send') })).sent, 0)
 
@@ -1207,6 +1322,32 @@ test('telemetry: nothing without a key or a yes; only counts are sent, and a no 
   t.choose('no')
   assert.deepEqual(t.readState().days, {}, 'a no forgets what was counted')
   delete process.env.COCKPIT_TELEMETRY_KEY
+})
+
+test('page errors: what and where go in server.log on one line, cut short; only the count goes in telemetry', async () => {
+  const port = 4980 + Math.floor(Math.random() * 9)
+  const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_TELEMETRY_KEY: 'phc_test' }, stdio: 'ignore' })
+  const base = `http://127.0.0.1:${port}`
+  const logFile = path.join(process.env.COCKPIT_DATA, 'server.log')
+  const { DATA_DIR } = await import('../server/lib/config.js')
+  fs.rmSync(path.join(DATA_DIR, 'telemetry.json'), { force: true }) // a fresh install: counting on (an earlier test said no)
+  try {
+    for (let i = 0; i < 100; i++) {
+      await new Promise(r => setTimeout(r, 100))
+      if (await fetch(`${base}/api/health`).then(r => r.ok, () => false)) break
+    }
+    const send = body => fetch(`${base}/api/telemetry/page-error`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    assert.equal((await send({ message: 'TypeError: x is undefined\n  second line', where: '/assets/index-abc.js:12:345' })).status, 200)
+    assert.equal((await send({ message: 'y'.repeat(1000) })).status, 200)
+    const lines = fs.readFileSync(logFile, 'utf8').split('\n').filter(l => l.includes('page error:'))
+    assert.match(lines.at(-2), /page error: TypeError: x is undefined second line \(\/assets\/index-abc\.js:12:345\)$/)
+    assert.ok(lines.at(-1).length < 360, 'a long message is cut short')
+    const counted = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'telemetry.json'), 'utf8')).days
+    assert.ok(Object.values(counted).some(d => d['err.client'] >= 2), 'counted as err.client')
+    assert.ok(!JSON.stringify(counted).includes('undefined'), 'the words are not in what telemetry keeps')
+  } finally {
+    child.kill()
+  }
 })
 
 test('updates: versions compare by number; a release is read for its zip and checksum; a clone never checks', async () => {
@@ -1417,7 +1558,7 @@ test('send to: a file and a folder sent with no window open come up when one con
       text += Buffer.from(got.value).toString('utf8')
     }
     assert.match(text, /event: opened\ndata: \{"folder":/)
-    assert.ok(text.includes(JSON.stringify({ id: entry.id })), 'the file comes up as its card')
+    assert.ok(text.includes(`{"id":${JSON.stringify(entry.id)}`), 'the file comes up as its card')
     assert.ok(text.includes(JSON.stringify(dir).slice(1, -1)), 'the folder comes up as a folder card')
   } finally {
     ac.abort()
@@ -1970,4 +2111,197 @@ test('a working page Claude makes ends with an "Anything else for Claude" box, u
   const own = '<body><label>Notes for Claude</label><textarea id="n"></textarea></body>'
   assert.doesNotMatch(pages.withKeeper(own, { note: true }), /cockpit-anything-else/, 'a page with its own notes box gets no second one')
   assert.match(pages.withKeeper('<p>bare</p>', { note: true }), /cockpit-anything-else/, 'a fragment gets it too')
+})
+
+test('pages: a fragment gets Cockpit\'s look; Claude rewrites its own page in place or adds to it, never a file of the user\'s', async () => {
+  const pages = await import('../server/lib/pages.js')
+  const { loadConfig } = await import('../server/lib/config.js')
+  const cfg = loadConfig()
+  const file = pages.savePage(cfg, 'Draft reply', '<h1>Draft</h1><p class="box">v1</p>')
+  const first = fs.readFileSync(file, 'utf8')
+  assert.match(first, /<style data-cockpit-style>[\s\S]*<\/head>/, 'a fragment gets the plain look in its head')
+  const own = pages.savePage(cfg, 'Own', '<html><head></head><body>own look</body></html>')
+  assert.doesNotMatch(fs.readFileSync(own, 'utf8'), /data-cockpit-style/, 'a whole page of its own is left as it is')
+  // written anew: the same file (so the same card), the title kept
+  assert.equal(pages.rewritePage(cfg, file, '<h1>Draft</h1><p>v2</p>'), file)
+  const second = fs.readFileSync(file, 'utf8')
+  assert.match(second, /<p>v2<\/p>/)
+  assert.doesNotMatch(second, /v1/)
+  assert.match(second, /<title>Draft reply<\/title>/)
+  // added to: before the end of its body
+  pages.rewritePage(cfg, file, '<p>PS</p>', { append: true })
+  assert.match(fs.readFileSync(file, 'utf8'), /<p>v2<\/p>[\s\S]*<p>PS<\/p>\n<\/body>/)
+  // a file the user put on the board is not Claude's to rewrite
+  const theirs = path.join(os.tmpdir(), `theirs-${Date.now()}.html`)
+  fs.writeFileSync(theirs, '<p>mine</p>')
+  assert.throws(() => pages.rewritePage(cfg, theirs, '<p>x</p>'), /Only a page Claude made/)
+  assert.equal(fs.readFileSync(theirs, 'utf8'), '<p>mine</p>')
+  fs.rmSync(theirs, { force: true })
+})
+
+test('tidy: spent update downloads go (install.log stays), and a long log keeps its newest lines', async () => {
+  const { tidyUpdates, trimLog } = await import('../server/lib/tidy.js')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-tidy-'))
+  const put = (rel, text = 'x') => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+    fs.writeFileSync(path.join(root, rel), text)
+  }
+  put('0.2.40/cockpit.zip', 'zipzip')
+  put('0.2.40/Cockpit/server/index.js')
+  put('0.2.41/cockpit.zip', 'zip')
+  put('0.2.41/Cockpit/package.json')
+  put('0.2.41/install.log', 'went fine')
+  assert.equal(tidyUpdates({ dir: root, version: '0.2.41', busy: true }), 0, 'never while an update runs')
+  assert.ok(tidyUpdates({ dir: root, version: '0.2.41' }) > 0)
+  assert.deepEqual(fs.readdirSync(root), ['0.2.41'])
+  assert.deepEqual(fs.readdirSync(path.join(root, '0.2.41')), ['install.log'])
+
+  const log = path.join(root, 'timings.jsonl')
+  fs.writeFileSync(log, Array.from({ length: 50 }, (_, i) => `{"n":${i}}`).join('\n') + '\n')
+  assert.equal(trimLog(log, { maxBytes: 100, keepLines: 5 }), true)
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['{"n":45}', '{"n":46}', '{"n":47}', '{"n":48}', '{"n":49}'])
+  assert.equal(trimLog(log, { maxBytes: 100, keepLines: 5 }), false, 'small enough: left alone')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test("What's new: the changelog as versions, newest first, and an update's notes before it's installed", async () => {
+  const { parseChangelog, whatsNew } = await import('../server/lib/whats-new.js')
+  const { VERSION, DATA_DIR } = await import('../server/lib/config.js')
+  const md = [
+    "# What's new in Cockpit",
+    '',
+    '## Coming next',
+    '**New**',
+    '- not out yet',
+    '',
+    '## 3 December 2026 (version 9.9.9)',
+    '',
+    '**New**',
+    '- **Bold** thing',
+    '  carried on',
+    '',
+    '**Fixed**',
+    '- a fix',
+    '',
+    '## 16 November 2026',
+    '- a first note',
+  ].join('\n')
+  const v = parseChangelog(md)
+  assert.equal(v.length, 2, 'Coming next is left out')
+  assert.deepEqual(v[0], { title: '3 December 2026 (version 9.9.9)', version: '9.9.9', date: '3 December 2026', notes: [], groups: [{ kind: 'new', items: ['**Bold** thing carried on'] }, { kind: 'fixed', items: ['a fix'] }] })
+  assert.equal(v[1].version, '')
+  assert.deepEqual(v[1].notes, ['a first note'])
+  // the real changelog parses, newest first
+  const real = parseChangelog(fs.readFileSync(path.join(here, '..', 'CHANGELOG.md'), 'utf8'))
+  assert.ok(real.length > 20 && real[0].groups.length)
+
+  // an update waiting: its CHANGELOG (kept from an earlier read) gives what it brings, on top, marked ahead
+  const next = VERSION.replace(/\d+$/, n => String(Number(n) + 1))
+  fs.mkdirSync(path.join(DATA_DIR, 'updates'), { recursive: true })
+  fs.writeFileSync(path.join(DATA_DIR, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: { version: next, page: 'https://example.test/r' } }))
+  fs.writeFileSync(path.join(DATA_DIR, 'updates', `CHANGELOG-${next}.md`), `## today (version ${next})\n\n**New**\n- the next thing\n\n## before (version ${VERSION})\n\n**Fixed**\n- old\n`)
+  const w = await whatsNew({}, { get: () => assert.fail('no GitHub read when it was kept') })
+  assert.equal(w.latest.version, next)
+  assert.equal(w.versions[0].version, next)
+  assert.equal(w.versions[0].ahead, true)
+  assert.ok(!w.versions.slice(1).some(r => r.ahead), 'only what the update brings is ahead')
+  // it can't be read: the installed versions still come, and why is said
+  fs.rmSync(path.join(DATA_DIR, 'updates', `CHANGELOG-${next}.md`))
+  const w2 = await whatsNew({}, { get: async () => ({ ok: false, status: 404 }) })
+  assert.match(w2.aheadError, /404/)
+  assert.ok(w2.versions.length > 20 && !w2.versions.some(r => r.ahead))
+  fs.rmSync(path.join(DATA_DIR, 'update.json'))
+})
+
+test('storage: what no card uses is found and archived; cards, Later, user files and anything under a day old stay', async () => {
+  const storage = await import('../server/lib/storage.js')
+  const { DATA_DIR } = await import('../server/lib/config.js')
+  const cfg = loadConfig()
+  const root = path.join(T, 'storage-case')
+  fs.rmSync(shown.shownDir(), { recursive: true, force: true })
+  fs.mkdirSync(shown.shownDir(), { recursive: true })
+  fs.mkdirSync(shown.pastedDir(), { recursive: true })
+  const pages = path.join(notes.notesRoot(cfg), 'pages')
+  fs.mkdirSync(pages, { recursive: true })
+  fs.mkdirSync(root, { recursive: true })
+  const make = (file, extra = {}) => {
+    fs.writeFileSync(file, 'x'.repeat(100))
+    const id = shown.newId()
+    fs.writeFileSync(path.join(shown.shownDir(), `${id}.json`), JSON.stringify({ id, kind: 'file', path: file, format: 'image', title: path.basename(file), createdAt: new Date().toISOString(), ...extra }))
+    return id
+  }
+  const pic = make(path.join(shown.pastedDir(), 'loose.png'))
+  const page = make(path.join(pages, 'loose.html'))
+  const onCard = make(path.join(shown.pastedDir(), 'card.png'))
+  make(path.join(shown.pastedDir(), 'later.png'), { later: 'todo' })
+  const mine = make(path.join(root, 'mine.png'))
+  fs.writeFileSync(path.join(DATA_DIR, 'board.json'), JSON.stringify({ cards: [{ id: 'c1', type: 'item', ref: onCard }] }))
+  shown.shownChanged()
+
+  // everything was made just now: nothing is offered
+  assert.equal(storage.unused(cfg).groups.length, 0)
+
+  const later3 = Date.now() + 3 * 86_400_000
+  const found = storage.unused(cfg, later3)
+  const ids = found.groups.flatMap(g => g.items.map(i => i.id))
+  assert.deepEqual(new Set(ids), new Set([pic, page, mine]), 'a card and Later keep theirs')
+  assert.deepEqual(found.groups.map(g => g.kind).sort(), ['pages', 'pictures', 'shown'])
+  assert.equal(found.groups.find(g => g.kind === 'pictures').bytes, 100)
+
+  const r = storage.archiveUnused(cfg, undefined, later3)
+  assert.equal(r.count, 2, 'the files; shown items wait to be asked for by name')
+  assert.equal(!!shown.getShown(mine).hidden, false)
+  assert.equal(storage.archiveUnused(cfg, ['shown'], later3).count, 1)
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'loose.png')), false, 'the picture moved')
+  assert.equal(fs.existsSync(path.join(pages, 'loose.html')), false, 'the page moved')
+  assert.equal(fs.existsSync(path.join(root, 'mine.png')), true, 'a file you own never moves')
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'card.png')), true)
+  assert.equal(fs.existsSync(path.join(shown.pastedDir(), 'later.png')), true)
+  for (const id of [pic, page, mine]) assert.equal(shown.getShown(id).hidden, true)
+  assert.equal(!!shown.getShown(onCard).hidden, false)
+  assert.equal(storage.unused(cfg, later3).groups.length, 0)
+  assert.ok(storage.unused(cfg, later3).archive.bytes >= 200)
+  fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
+})
+
+test('mcp: a page, question or plan left on the board while the chat is not listening comes back with the listen command for this very chat', async () => {
+  const { listenHint: hintFor, listenCommand } = await import('../server/mcp.js')
+  // (never the real Cockpit: whether this chat listens is said here)
+  let listens = null
+  const listenHint = (a, o) => hintFor(a, o, { listening: async () => listens })
+  const page = { steps: [{ ref: 'Board', action: 'addPage', args: ['Form', '<p>x</p>'] }] }
+  const ok = { ok: true, steps: [{ step: 0, ref: 'c1', result: 'done' }] }
+  const was = { ...process.env }
+  try {
+    process.env.CLAUDECODE = '1'
+    delete process.env.COCKPIT_CHAT
+    const hint = await listenHint(page, ok)
+    assert.match(hint, /Start this now as a background command/)
+    assert.ok(hint.includes(listenCommand()), 'the very command')
+    assert.match(listenCommand(), /wait-ping\.mjs" ".*" --chat run-\d+$/, 'for this chat (its process)')
+    assert.equal(await listenHint({ steps: [{ ref: 'Board', action: 'tidy' }] }, ok), '', 'nothing to answer: no hint')
+    assert.equal(await listenHint(page, { ok: false, steps: [{ step: 0, error: { message: 'no' } }] }), '', 'a step that failed left nothing to answer')
+    assert.match(await listenHint({ steps: [{ ref: 'Questions list', action: 'ask', args: ['Which?', 'A'] }] }, ok), /background command/, 'a question too')
+    listens = { you: true }
+    assert.equal(await listenHint(page, ok), '', 'listening already: nothing to say')
+    listens = null
+    delete process.env.CLAUDECODE
+    assert.match(await listenHint(page, ok), /next board call[\s\S]*tell you in the chat/, "an agent that can't be woken is told how it gets the answers")
+    process.env.COCKPIT_CHAT = 'abc'
+    assert.equal(await listenHint(page, ok), '', 'a Cockpit chat needs none: Cockpit starts its next turn itself')
+  } finally {
+    for (const k of ['CLAUDECODE', 'COCKPIT_CHAT']) if (k in was) process.env[k] = was[k]
+    else delete process.env[k]
+  }
+})
+
+test('pages: a working page ends with its notes box and a Send button naming the agent that made it', async () => {
+  const { withKeeper } = await import('../server/lib/pages.js')
+  const page = withKeeper('<html><head></head><body><p>Pick</p></body></html>', { note: true, to: 'Codex · trip' })
+  assert.match(page, /id="cockpit-anything-else"[\s\S]*data-cockpit-send[\s\S]*Send to Codex[\s\S]*<\/body>/)
+  assert.match(withKeeper('<p>x</p>', { note: true }), /Send to Claude/, 'Claude when no one is named')
+  // (the keeper script names the bar too: the bar itself is a div)
+  assert.doesNotMatch(withKeeper('<p>x</p>'), /<div data-cockpit-send/, 'not on any other page')
+  const own = withKeeper('<p>x</p><div data-cockpit-send><button>Go</button></div>', { note: true })
+  assert.equal(own.match(/<div data-cockpit-send/g).length, 1, 'a page with its own keeps it')
 })

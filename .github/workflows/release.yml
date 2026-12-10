@@ -5,6 +5,11 @@ on:
 # read-only unless a job says otherwise: only the jobs that publish can change the release
 permissions:
   contents: read
+# npm ci on a runner sometimes drops its connection (ECONNRESET, the cause of 0.2.53's failed run): try again
+env:
+  npm_config_fetch_retries: 5
+  npm_config_fetch_retry_mintimeout: 20000
+  npm_config_fetch_retry_maxtimeout: 120000
 jobs:
   release:
     runs-on: windows-latest
@@ -35,7 +40,10 @@ jobs:
           $zip = Get-ChildItem release/*.zip | Select-Object -First 1
           $setup = Get-ChildItem release/Cockpit-Setup-*.exe | Select-Object -First 1
           if (-not $setup) { throw 'Setup.exe was not built' }
-          gh release create $env:GITHUB_REF_NAME $zip.FullName $setup.FullName --title "Cockpit $($env:GITHUB_REF_NAME)" --notes "To install, download $($setup.Name) and run it (no admin rights needed; Windows may say it protected your PC: More info, then Run anyway). Or paste this in PowerShell: ``irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex``. What changed: see CHANGELOG.md."
+          # the same Setup under a name without the version, for the README's download button (releases/latest/download/...)
+          New-Item -ItemType Directory -Force latest | Out-Null
+          Copy-Item $setup.FullName latest/Cockpit-Setup.exe
+          gh release create $env:GITHUB_REF_NAME $zip.FullName $setup.FullName latest/Cockpit-Setup.exe --title "Cockpit $($env:GITHUB_REF_NAME)" --notes "To install, download $($setup.Name) and run it (no admin rights needed; Windows may say it protected your PC: More info, then Run anyway). Or paste this in PowerShell: ``irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex``. What changed: see CHANGELOG.md."
       - name: winget (opens the pull request that updates Zukizuk.Cockpit)
         if: ${{ env.WINGET_TOKEN != '' }}
         continue-on-error: true
@@ -59,7 +67,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # (no tests here: CI runs them on macOS for the same commit; the Windows job keeps the quick unit tests as a gate)
       - run: npm run package:mac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -83,6 +91,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "$GITHUB_REF_NAME" mac/Cockpit-*-mac-arm64.zip mac/Cockpit-*-mac-x64.zip --clobber
+          # without the version too, for the README's download buttons (releases/latest/download/...)
+          mkdir -p latest
+          cp mac/Cockpit-*-mac-arm64.zip latest/Cockpit-mac-arm64.zip
+          cp mac/Cockpit-*-mac-x64.zip latest/Cockpit-mac-x64.zip
+          gh release upload "$GITHUB_REF_NAME" latest/Cockpit-mac-arm64.zip latest/Cockpit-mac-x64.zip --clobber
           notes="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
           # (once: a re-run doesn't add it again)
           case "$notes" in *get.sh*) exit 0 ;; esac
@@ -102,7 +115,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm test
+      # (no tests here: CI runs them on Linux for the same commit)
       - run: npm run package:linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -127,6 +140,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "$GITHUB_REF_NAME" linux/Cockpit-*-linux-x64.tar.gz linux/Cockpit-*-linux-arm64.tar.gz --clobber
+          # without the version too, for the README's download buttons
+          mkdir -p latest
+          cp linux/Cockpit-*-linux-x64.tar.gz latest/Cockpit-linux-x64.tar.gz
+          cp linux/Cockpit-*-linux-arm64.tar.gz latest/Cockpit-linux-arm64.tar.gz
+          gh release upload "$GITHUB_REF_NAME" latest/Cockpit-linux-x64.tar.gz latest/Cockpit-linux-arm64.tar.gz --clobber
           notes="$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)"
           # (once: a re-run doesn't add it again)
           case "$notes" in *"On Linux"*) exit 0 ;; esac

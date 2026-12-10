@@ -62,7 +62,7 @@ export function parseCsv(text: string, delimiter: string, maxRows = 5000): { row
   return { rows, more: false }
 }
 
-function guessDelimiter(text: string, path?: string) {
+export function guessDelimiter(text: string, path?: string) {
   if (path?.toLowerCase().endsWith('.tsv')) return '\t'
   const first = text.slice(0, text.indexOf('\n') > 0 ? text.indexOf('\n') : 2000)
   const counts = [',', ';', '\t', '|'].map(d => [d, first.split(d).length] as const)

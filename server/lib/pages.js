@@ -33,7 +33,7 @@ const KEEPER = `(function () {
   var SKIP = ['button', 'submit', 'reset', 'file', 'password', 'hidden', 'image']
   function fields() {
     return Array.prototype.slice.call(document.querySelectorAll('input, textarea, select, [contenteditable]')).filter(function (e) {
-      if (e.hasAttribute('data-cockpit-skip')) return false
+      if (e.hasAttribute('data-cockpit-skip') || e.closest('[data-cockpit-send]')) return false
       if (e.tagName === 'INPUT' && SKIP.indexOf((e.type || '').toLowerCase()) >= 0) return false
       if (e.hasAttribute('contenteditable') && e.getAttribute('contenteditable') === 'false') return false
       return true
@@ -73,13 +73,82 @@ const KEEPER = `(function () {
       }
     })
   }
+  // Each answer with the words it sits under, as the user sees them, so whoever reads it back knows what was asked
+  // (a field's id alone says nothing): a choice's group under its question, a box under its label or question.
+  function words(e) { return ((e && (e.innerText || e.textContent)) || '').replace(/\\s+/g, ' ').trim() }
+  function ownLabel(e) {
+    var l = (e.id && document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(e.id) : e.id) + '"]')) || e.closest('label')
+    var t = l ? words(l) : ''
+    return t || e.getAttribute('aria-label') || ''
+  }
+  // the question a field is under: its fieldset's legend, else the nearest block round it with words of its own
+  // (what is left of its text once the fields, their labels and buttons are taken out)
+  var NOT_OWN = ['LABEL', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION', 'BUTTON', 'SCRIPT', 'STYLE']
+  function own(n) {
+    var out = ''
+    Array.prototype.forEach.call(n.childNodes, function (c) {
+      if (c.nodeType === 3) out += ' ' + c.nodeValue
+      else if (c.nodeType === 1 && NOT_OWN.indexOf(c.tagName) < 0 && !c.hasAttribute('contenteditable') && !c.hasAttribute('data-cockpit-send')) out += ' ' + own(c)
+    })
+    return out
+  }
+  function questionOf(e) {
+    var set = e.closest('fieldset'), legend = set && set.querySelector('legend')
+    if (legend && words(legend)) return words(legend)
+    for (var n = e.parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+      // (the field's own label is its option's name, not the question)
+      if (NOT_OWN.indexOf(n.tagName) >= 0) continue
+      var t = own(n).replace(/\\s+/g, ' ').trim()
+      if (t) return t.slice(0, 240)
+    }
+    return ''
+  }
+  function answers() {
+    var out = [], groups = {}
+    fields().forEach(function (e) {
+      var t = (e.type || '').toLowerCase(), q = questionOf(e)
+      if (t === 'radio' || t === 'checkbox') {
+        var g = t + ':' + (e.name || q)
+        if (!(g in groups)) { groups[g] = out.length; out.push({ question: q || ownLabel(e), picked: [] }) }
+        if (e.checked) out[groups[g]].picked.push(ownLabel(e) || e.value || 'ticked')
+        return
+      }
+      var a = e.isContentEditable && editable(e) ? words(e) : String(e.value || '').trim()
+      if (e.tagName === 'SELECT' && e.selectedOptions && e.selectedOptions[0]) a = words(e.selectedOptions[0])
+      // (a box under a question with a choice too: its own label or placeholder says which box it is)
+      var label = ownLabel(e) || e.getAttribute('placeholder') || ''
+      out.push({ question: label && q && label !== q ? q + ' (' + label + ')' : label || q, answer: a })
+    })
+    return out.map(function (x) {
+      return x.picked ? { question: x.question, answer: x.picked.join(', ') } : x
+    }).filter(function (x) { return x.answer !== '' })
+  }
   function flush() {
     clearTimeout(timer)
     timer = 0
     if (!ready) return
     state.fields = read()
+    try { state.answers = answers() } catch (err) {}
+    // the page as the user sees it (one drawn by a script reads, from its file, as little more than its heading)
+    try { state.shown = (document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) } catch (err) {}
     parent.postMessage({ cockpitPage: 'save', state: state }, '*')
   }
+  // Send: what's in the page goes now to the chat that made it; the board answers how that went, said under the button
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest && e.target.closest('[data-cockpit-send] button')
+    if (!btn || !ready) return
+    flush()
+    btn.disabled = true
+    var say = document.querySelector('[data-cockpit-send] [data-say]')
+    if (say) say.textContent = 'Sending…'
+    parent.postMessage({ cockpitPage: 'send', state: state }, '*')
+  }, true)
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'sent') return
+    var btn = document.querySelector('[data-cockpit-send] button'), say = document.querySelector('[data-cockpit-send] [data-say]')
+    if (btn) btn.disabled = false
+    if (say) say.textContent = String(e.data.text || '')
+  })
   function save() {
     clearTimeout(timer)
     timer = setTimeout(flush, 300)
@@ -91,6 +160,13 @@ const KEEPER = `(function () {
     set: function (k, v) { state.data = state.data || {}; state.data[k] = v; save() },
     onReady: function (fn) { ready ? fn() : readyFns.push(fn) },
   }
+  // Claude filling in boxes on the page as it is (its card's fill): put in, kept like anything typed
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'fill' || !e.data.fields || typeof e.data.fields !== 'object') return
+    for (var k in e.data.fields) pending[k] = e.data.fields[k]
+    apply(e.data.fields)
+    if (ready) flush()
+  })
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.cockpitPage !== 'state' || ready) return
     state = e.data.state && typeof e.data.state === 'object' ? e.data.state : {}
@@ -111,6 +187,28 @@ const KEEPER = `(function () {
   })
   document.addEventListener('input', save, true)
   document.addEventListener('change', save, true)
+  // a pinch or Ctrl+wheel, or Ctrl + / Ctrl − / Ctrl 0, over the page would zoom the whole window (Edge remembers it,
+  // pushing the tray and the pill off screen): it zooms the board instead, as everywhere else on it
+  addEventListener('wheel', function (e) {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'zoom', deltaY: e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY }, '*')
+  }, { passive: false })
+  addEventListener('keydown', function (e) {
+    if ((!e.ctrlKey && !e.metaKey) || e.altKey || ['=', '+', '-', '0'].indexOf(e.key) < 0) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'zoom', key: e.key }, '*')
+  }, true)
+  // a screenshot pasted here (a page has nowhere to keep a picture): it goes on the board, as a picture card beside it
+  addEventListener('paste', function (e) {
+    var cd = e.clipboardData
+    if (!cd || (cd.getData('text') || '').trim()) return
+    var img = Array.prototype.slice.call(cd.items || []).filter(function (i) { return i.kind === 'file' && i.type.indexOf('image/') === 0 })[0]
+    var file = img && img.getAsFile()
+    if (!file) return
+    e.preventDefault()
+    parent.postMessage({ cockpitPage: 'pasteImage', file: file }, '*')
+  }, true)
   function hello() { parent.postMessage({ cockpitPage: 'hello' }, '*') }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello)
   else hello()
@@ -127,6 +225,17 @@ export const ANYTHING_ELSE = `<div data-cockpit-note style="margin:24px 0 8px;pa
 </div>`
 const hasOwnNote = html => /cockpit-anything-else|data-cockpit-note|anything else for claude|notes? for claude/i.test(html)
 
+/** Who a page's Send goes to, in a word: the agent of the chat that made it ("Claude · cockpit" is Claude). */
+const agentWord = to => (String(to || '').split(' · ')[0].trim() || 'Claude').replace(/[<&>"]/g, '').slice(0, 40)
+/**
+ * The bar at the end of every working page: Send, which hands what's in it back to the chat that made it (that chat is
+ * woken, or told on its next look at the board), and a line saying how it went.
+ */
+export const sendBar = to =>
+  `<div data-cockpit-send style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 8px;font:13px/1.4 system-ui,sans-serif;color:inherit">` +
+  `<button type="button" title="${String(to || '').replace(/[<&>"]/g, '')}" style="padding:7px 16px;border-radius:8px;border:0;background:#d97757;color:#fff;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer">Send to ${agentWord(to)}</button>` +
+  `<span data-say style="opacity:.75">Done? Send it, and ${agentWord(to)} gets what you put here.</span></div>`
+
 /** Whether a file is a working page Claude made (kept in the notes folder's pages/). */
 export function isWorkingPage(cfg, file) {
   try {
@@ -138,11 +247,13 @@ export function isWorkingPage(cfg, file) {
 }
 
 /** The page as served on the board: the keeper put in at the top of its head (or of the page); a working page gets its "Anything else for Claude" box at the end. */
-export function withKeeper(html, { note = false } = {}) {
+export function withKeeper(html, { note = false, to = '' } = {}) {
   const tag = `<script>${KEEPER}</script>`
-  if (note && !hasOwnNote(html)) {
+  if (note) {
+    // its "Anything else for Claude" box (unless it has its own), then Send (unless it has its own: data-cockpit-send)
+    const add = (hasOwnNote(html) ? '' : ANYTHING_ELSE) + (/data-cockpit-send/i.test(html) ? '' : sendBar(to))
     const end = html.search(/<\/body>/i)
-    html = end >= 0 ? html.slice(0, end) + ANYTHING_ELSE + html.slice(end) : html + ANYTHING_ELSE
+    html = end >= 0 ? html.slice(0, end) + add + html.slice(end) : html + add
   }
   const head = /<head[^>]*>/i.exec(html)
   if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)
@@ -161,8 +272,55 @@ export function savePage(cfg, title, html) {
   const base = slug(t) || 'page'
   let file = path.join(dir, `${base}.html`)
   for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base}-${i}.html`)
-  // a bare fragment gets a page round it, with the title
-  const page = /<html[\s>]/i.test(body) ? body : `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${t.replace(/[<&>]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c])}</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`
+  writeFileAtomic(file, wrapPage(t, body))
+  return file
+}
+
+/**
+ * Cockpit's look for a page Claude writes as a fragment: plain type, tables, boxes, buttons and inputs, so Claude needn't
+ * send CSS (each page used to carry its own, and each looked different). Claude's own <style> comes after it and wins.
+ */
+export const PAGE_STYLE = `<style data-cockpit-style>
+:root{--ink:#1f2937;--soft:#6b7280;--line:#e5e7eb;--tint:#f6f7f9;--accent:#d97757;--ok:#1a7f37;--no:#c0392b;--warn:#b26a00}
+body{font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);margin:0;padding:16px 20px;max-width:760px}
+h1{font-size:20px;margin:4px 0 6px}h2{font-size:16px;margin:18px 0 6px}h3{font-size:14px;margin:14px 0 4px}
+p{margin:6px 0 10px}ul,ol{margin:6px 0 10px;padding-left:22px}li{margin:3px 0}a{color:#2563eb}
+table{border-collapse:collapse;margin:8px 0 12px;font-size:13px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--tint);font-weight:600}
+code{font:12.5px Consolas,ui-monospace,monospace;background:var(--tint);padding:1px 4px;border-radius:4px}pre{background:var(--tint);padding:10px 12px;border-radius:8px;overflow:auto}
+.box{background:var(--tint);border-radius:10px;padding:12px 14px;margin:10px 0}.muted,.meta{color:var(--soft);font-size:12.5px}
+.ok{color:var(--ok)}.no{color:var(--no)}.warn{color:var(--warn)}
+button{font:600 13px/1.2 inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+input,select,textarea{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:5px 8px}textarea{width:100%;min-height:70px;box-sizing:border-box}
+label{cursor:pointer}fieldset{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:10px 14px}legend{font-weight:600;padding:0 4px}
+</style>`
+
+// a bare fragment gets a page round it, with the title and Cockpit's look
+const wrapPage = (t, body) =>
+  /<html[\s>]/i.test(body)
+    ? body
+    : `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${t.replace(/[<&>]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c])}</title>\n${PAGE_STYLE}\n</head>\n<body>\n${body}\n</body>\n</html>\n`
+
+/**
+ * A page Claude made, written anew in place (same file, so the same card, place and comments; its boxes keep what was
+ * typed, by their ids), or added to at its end (append). Only a working page, never a file the user put on the board.
+ */
+export function rewritePage(cfg, file, html, { append = false } = {}) {
+  const body = String(html || '')
+  if (!body.trim()) throw new UserError('Give the HTML for the page')
+  if (!file || !isWorkingPage(cfg, file)) throw new UserError('Only a page Claude made with addPage can be rewritten')
+  let now
+  try {
+    now = fs.readFileSync(file, 'utf8')
+  } catch {
+    throw new UserError('That page is no longer there')
+  }
+  const title = (/<title>([^<]*)<\/title>/i.exec(now)?.[1] || 'Page').replace(/&lt;|&gt;|&amp;/g, m => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' })[m])
+  let page
+  if (append) {
+    const end = now.search(/<\/body>/i)
+    page = end >= 0 ? `${now.slice(0, end)}${body}\n${now.slice(end)}` : now + body
+  } else page = wrapPage(title, body)
+  if (Buffer.byteLength(page) > MAX_PAGE) throw new UserError('That page is over 2 MB')
   writeFileAtomic(file, page)
   return file
 }

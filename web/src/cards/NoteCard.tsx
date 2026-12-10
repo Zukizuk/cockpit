@@ -21,8 +21,9 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const sticky = isSticky('note', data.ref)
   const journal = useJournalSync(data.ref.startsWith('journal/'))
   const [reading, setReading] = useState(false)
-  // only a note put on the board just now takes the cursor (not every note card when the board loads)
-  const [fresh] = useState(() => !!data.born && Date.now() - data.born < 2500)
+  // only a note put on the board just now takes the cursor (not every note card when the board loads, nor one an
+  // agent wrote: that stays as it reads, without its ** showing in the editor)
+  const [fresh] = useState(() => !!data.born && !data.madeBy && Date.now() - data.born < 2500)
   const listed = useBoardData(d => d.notes?.notes.find(n => n.path === data.ref)?.given) ?? ''
   const editor = useBoardData(d => d.prefs.editor)
   const stickyColor = useBoardData(d => d.prefs.stickyColor)

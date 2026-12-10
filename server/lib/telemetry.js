@@ -1,7 +1,10 @@
-// Anonymous usage counts, only with your yes. Cockpit asks once (after its first day) and does nothing until then.
+// Anonymous usage counts: on unless you turn them off. A notice says so once (a few minutes after Cockpit first opens),
+// with Turn off beside it, and nothing leaves this PC until it has been seen and answered. Turning off forgets
+// anything counted. (Someone who said no before stays off.)
 //
-// What's kept: how many times each feature was used each day (a fixed list of names, below), the Cockpit version and
-// the Windows build, under a random id made on this PC. Never what's on your board: no text, titles, links, paths or
+// What's kept: how many times each feature was used each day, and how often something failed (a fixed list of names,
+// below: never an error's text), the Cockpit version, the Windows build and the kind of PC (x64 or arm64), under a
+// random id made on this PC. Never what's on your board: no text, titles, links, paths or
 // file names. It's sent once a day, as one event per day, to the project's PostHog (EU). "See what's sent" in Settings
 // shows the exact data. PostHog is told not to look up where it came from ($geoip_disable): no city or country.
 //
@@ -24,17 +27,25 @@ export const EVENTS = new Set([
   'snippet.add', 'snippet.copy',
   'quick.open', 'quick.pin',
   'board.tidy', 'board.together', 'board.undo', 'board.lock', 'board.foldall', 'board.menu',
-  'palette.open', 'keys.open', 'settings.open', 'feedback.open',
+  'palette.open', 'keys.open', 'settings.open', 'feedback.open', 'whatsnew.open',
   'outputs.open', 'mcp.show', 'mcp.snippet',
   'add.pick', 'add.sendto', 'card.folder',
-  'dictionary.lookup', 'table.new', 'card.table',
+  'dictionary.lookup', 'table.new', 'card.table', 'study.new', 'card.study', 'draft.new', 'card.draft', 'draft.check',
+  'board.drawmenu', 'board.section', 'board.arrow', 'board.lineup', 'section.fold', 'section.unfold', 'section.tidy', 'section.remove',
+  'card.questions', 'card.chart', 'card.shape', 'card.section',
+  'tip.shown', 'tip.used', 'tips.off', 'claude.turnon', 'claude.health',
+  'reader.slow', 'reader.failed',
+  // something failed: how often, never what or where (the text stays in server.log on this PC)
+  'err.server', 'err.client', 'err.chat', 'err.chat.signin', 'err.update', 'err.crash',
 ])
-const ASK_AFTER = 24 * 3600_000
+/** The notice waits this long after Cockpit first opens, so the welcome comes first. */
+const ASK_AFTER = 10 * 60_000
 const MAX_DAYS = 30
 
 const pkg = JSON.parse(fs.readFileSync(appPath('package.json'), 'utf8'))
 /** Where counts go (empty key: telemetry is off for this build). */
-export const target = () => ({ host: pkg.cockpitTelemetry?.host || '', key: process.env.COCKPIT_TELEMETRY_KEY ?? pkg.cockpitTelemetry?.key ?? '' })
+// (a dev copy, COCKPIT_DEV, counts nothing unless given a key itself: its clicking about isn't anyone's usage)
+export const target = () => ({ host: pkg.cockpitTelemetry?.host || '', key: process.env.COCKPIT_TELEMETRY_KEY ?? (process.env.COCKPIT_DEV ? '' : pkg.cockpitTelemetry?.key) ?? '' })
 
 const file = () => path.join(DATA_DIR, 'telemetry.json')
 const today = (d = new Date()) => d.toISOString().slice(0, 10)
@@ -59,10 +70,10 @@ function writeState(s) {
 export function status(now = Date.now()) {
   const s = readState()
   const available = !!target().key
-  return { available, choice: s.choice, ask: available && s.choice === null && now - s.firstSeen > ASK_AFTER, preview: preview(s), lastSent: s.lastSent || null }
+  return { available, choice: s.choice, on: available && s.choice !== 'no', ask: available && s.choice === null && now - s.firstSeen > ASK_AFTER, preview: preview(s), lastSent: s.lastSent || null }
 }
 
-/** Yes or no (asked once; changeable in Settings). No also forgets anything counted. */
+/** Yes (the notice's OK, or On in Settings) or no (Turn off). No also forgets anything counted. */
 export function choose(choice) {
   if (choice !== 'yes' && choice !== 'no') throw new UserError('Choose yes or no')
   const s = readState()
@@ -72,11 +83,11 @@ export function choose(choice) {
   return status()
 }
 
-/** One use of a feature, counted only with a yes. Unknown names are ignored. */
+/** One use of a feature (or one failure), counted unless turned off. Unknown names are ignored. */
 export function count(event, at = new Date()) {
   if (!EVENTS.has(event) || !target().key) return
   const s = readState()
-  if (s.choice !== 'yes') return
+  if (s.choice === 'no') return
   const day = today(at)
   const d = (s.days[day] ||= {})
   if (event === 'app.open' && d[event]) return
@@ -95,11 +106,12 @@ export function preview(s = readState(), at = new Date()) {
       event: 'daily_usage',
       distinct_id: s.id,
       timestamp: `${day}T12:00:00Z`,
-      properties: { day, ...counts, version: VERSION, windows: os.release(), $process_person_profile: false, $geoip_disable: true },
+      properties: { day, ...counts, version: VERSION, windows: os.release(), arch: process.arch, $process_person_profile: false, $geoip_disable: true },
     }))
 }
 
-/** Sends finished days (called now and then by the server); forgets them once sent. */
+/** Sends finished days (called now and then by the server); forgets them once sent. Only once the notice has been
+ * answered: until then they wait on this PC (30 days at most are ever sent). */
 export async function sendDue({ post = defaultPost, at = new Date() } = {}) {
   const t = target()
   const s = readState()

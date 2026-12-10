@@ -4,14 +4,15 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { ArrowLeftRight, Bookmark, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
-import { get, onFailure, post, track, type Board, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
+import { Shapes, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
-import { BoardProvider, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
+import { Tips } from './views/Tips'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -37,11 +38,14 @@ import { TuckedTray } from './views/TuckedTray'
 import { PutAwayDialog, ShelfClock, ShelfCorner } from './views/Shelf'
 import { looksSecret } from './cards/SnippetsCard'
 import { AgentFrames, AgentPill } from './agent/presence'
-import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit } from './draw'
+import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit, toShape } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
-import { TableCard } from './cards/TableCard'
+import { TableCard, rowsFromText } from './cards/TableCard'
+import { STARTERS, startWith } from './starters'
+import { StudyCard } from './cards/StudyCard'
+import { DraftCard } from './cards/DraftCard'
 import { ChartCard } from './cards/ChartCard'
 import { ShapeCard } from './cards/ShapeCard'
 import { QuestionsPanel } from './cards/QuestionsCard'
@@ -83,6 +87,7 @@ const PinnedSheet = lazy(() => importPinned().then(m => ({ default: m.PinnedShee
 const Reader = lazy(() => importReader().then(m => ({ default: m.Reader })))
 const SettingsDialog = lazy(() => importSettings().then(m => ({ default: m.SettingsDialog })))
 const KeysDialog = lazy(() => importKeys().then(m => ({ default: m.KeysDialog })))
+const WhatsNew = lazy(() => import('./views/WhatsNew').then(m => ({ default: m.WhatsNew })))
 const AgentHud = lazy(() => importHud().then(m => ({ default: m.AgentHud })))
 const BoardAgent = lazy(() => importAgent().then(m => ({ default: m.BoardAgent })))
 // the agent's parts answer calls from the first moment, so they start loading at once
@@ -93,8 +98,12 @@ whenIdle(() => {
   for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
 })
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard }
 const edgeTypes = { arrow: Arrow }
+
+/** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few
+ * pixels at most, so its outer width over its inner one is the zoom. */
+const windowZoom = () => (innerWidth > 0 && outerWidth > 0 ? outerWidth / innerWidth : 1)
 
 export function App() {
   const [board, setBoard] = useState<Board | null>(null)
@@ -126,8 +135,11 @@ export function App() {
           <UpdateWatcher />
           <Suspense fallback={null}>
             <KeysDialog />
+            <WhatsNew />
           </Suspense>
           <FocusBar />
+          <SelectionBar />
+          <Tips />
           <UsageAsk />
           <CornerTools />
           <DrawPick />
@@ -168,6 +180,8 @@ function Canvas({ initial }: { initial: Board }) {
   const space = useBoardData(d => d.space)
   const drawings = useBoardData(d => d.drawings)
   const prefs = useBoardData(d => d.prefs)
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const pickedDrawings = useBoardData(d => d.pickedDrawings)
   const focusing = useBoardData(d => d.focusing)
   const drawing = useBoardData(d => d.drawing)
@@ -183,6 +197,9 @@ function Canvas({ initial }: { initial: Board }) {
   const [nodes, , onNodesChange] = useNodesState<CardNode>(
     useMemo(() => gatherStrays(initial.cards).map(c => ({ ...toNode(c), hidden: offBoard(c, initial.space || 'main') })), [initial]),
   )
+  // nothing in the space shown (tucked cards and drawings count): it offers starter boards
+  const drawingsHere = useBoardData(d => d.drawings.some(x => (x.space ?? 'main') === d.space))
+  const emptySpace = !drawingsHere && !nodes.some(n => (n.data.space ?? 'main') === space)
 
   const onChange = useCallback(
     (changes: NodeChange<CardNode>[]) => {
@@ -330,22 +347,48 @@ function Canvas({ initial }: { initial: Board }) {
   useEffect(() => {
     const el = document.querySelector('.board')
     if (!el) return
+    const zoomAt = (deltaY: number, clientX: number, clientY: number) => {
+      const { x, y, zoom } = rf.getViewport()
+      const delta = Math.max(-120, Math.min(120, deltaY))
+      const next = Math.min(2, Math.max(0.15, zoom * Math.pow(2, -delta * 0.006)))
+      if (next === zoom) return
+      const rect = (el as HTMLElement).getBoundingClientRect()
+      const px = clientX - rect.left
+      const py = clientY - rect.top
+      rf.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next })
+      board.persist()
+    }
     const onWheel = (e: Event) => {
       const w = e as WheelEvent
       if (!w.ctrlKey && !w.metaKey) return
       if ((w.target as HTMLElement | null)?.closest('[role="dialog"]')) return
       w.preventDefault()
       w.stopPropagation() // React Flow would otherwise pan with the same scroll
-      const { x, y, zoom } = rf.getViewport()
-      const delta = Math.max(-120, Math.min(120, w.deltaMode === 1 ? w.deltaY * 40 : w.deltaY))
-      const next = Math.min(2, Math.max(0.15, zoom * Math.pow(2, -delta * 0.006)))
-      if (next === zoom) return
-      const rect = (el as HTMLElement).getBoundingClientRect()
-      const px = w.clientX - rect.left
-      const py = w.clientY - rect.top
-      rf.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next })
+      zoomAt(w.deltaMode === 1 ? w.deltaY * 40 : w.deltaY, w.clientX, w.clientY)
+    }
+    // the same over a page card: its frame can't be reached from here, so the page says so (pages.js) and Viewer passes
+    // it on, with the page's middle as where to zoom round
+    const onFrameZoom = (e: Event) => {
+      const d = (e as CustomEvent<{ deltaY: number; key: string; x: number; y: number }>).detail
+      if (d.key === '0') rf.zoomTo(1, { duration: 200 })
+      else if (d.key === '-') rf.zoomOut({ duration: 200 })
+      else if (d.key) rf.zoomIn({ duration: 200 })
+      else return zoomAt(d.deltaY, d.x, d.y)
       board.persist()
     }
+    addEventListener('cockpit:frame-zoom', onFrameZoom)
+    // A window zoomed already (Edge keeps a zoom from before, or one from a place still out of reach, such as a PDF):
+    // say so once per zoom, and Ctrl 0 (see the keys below) puts it back
+    let toldAt = 1
+    const checkWindowZoom = () => {
+      const z = windowZoom()
+      if (Math.abs(z - 1) < 0.08) return void (toldAt = 1)
+      if (Math.abs(z - toldAt) < 0.04) return
+      toldAt = z
+      board.toast(`The window is zoomed to ${Math.round(z * 100)}%, so its edges are off screen: Ctrl+0 puts it back`)
+    }
+    const zoomCheck = setTimeout(checkWindowZoom, 1500)
+    addEventListener('resize', checkWindowZoom)
     // capture phase: React Flow's own wheel handler on the empty board stops the event before it bubbles here
     el.addEventListener('wheel', onWheel, { passive: false, capture: true })
     // A pinch (Ctrl+wheel) anywhere else (a page full screen, a panel, the side column) must never zoom the window
@@ -365,6 +408,9 @@ function Canvas({ initial }: { initial: Board }) {
       el.removeEventListener('wheel', onWheel, { capture: true })
       removeEventListener('wheel', noPageZoom)
       removeEventListener('keydown', noPageZoomKeys)
+      removeEventListener('cockpit:frame-zoom', onFrameZoom)
+      removeEventListener('resize', checkWindowZoom)
+      clearTimeout(zoomCheck)
     }
   }, [rf, board])
 
@@ -392,8 +438,11 @@ function Canvas({ initial }: { initial: Board }) {
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (t?.closest('input, textarea, [contenteditable="true"], .cm-editor')) return
       const raw = e.clipboardData?.getData('text') || ''
+      // in a text box a paste is the box's, except a screenshot with no text: a box can't hold a picture, so it goes on
+      // the board as a picture card (selected, so a chat line open asks about it), instead of nothing happening
+      const picture = !raw.trim() && [...(e.clipboardData?.items || [])].some(i => i.kind === 'file' && i.type.startsWith('image/'))
+      if (t?.closest('input, textarea, [contenteditable="true"], .cm-editor') && !picture) return
       // the Snippets card selected: whatever is pasted is kept there, exactly as copied
       if (raw.trim() && rf.getNodes().some(n => n.selected && n.type === 'snippets')) {
         e.preventDefault()
@@ -442,6 +491,23 @@ function Canvas({ initial }: { initial: Board }) {
           })
         })
       } else if (isPath(text)) board.showItem({ path: text }, at ? { at } : {})
+      // cells copied from Excel or Google Sheets (rows of tab-separated cells): a table, where the mouse is
+      else if (raw.includes('\t') && /\n./.test(raw.trim())) {
+        const rows = rowsFromText(raw.replace(/\r/g, '').replace(/\n+$/, ''))
+        void (async () => {
+          try {
+            if (!prefsRef.current.extras.tables) {
+              await post('/api/config', { extras: { tables: true } })
+              await Promise.resolve(board.reloadPrefs())
+            }
+            const t = await post<{ path: string }>('/api/tables/new', { title: 'Pasted table', rows })
+            board.addCard('table', t.path, at ? { at } : {})
+            board.toast(`A table of ${rows.length - 1} rows from what you copied`)
+          } catch (err: any) {
+            board.toast(err.message)
+          }
+        })()
+      }
       else if (looksSecret(text))
         post('/api/snippets', { text, secret: true }).then(
           () => board.toast('Kept in Snippets as a secret: hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
@@ -451,7 +517,16 @@ function Canvas({ initial }: { initial: Board }) {
       else board.setPalette(true, boxTablesToMarkdown(text) ?? text)
     }
     addEventListener('paste', onPaste)
-    return () => removeEventListener('paste', onPaste)
+    // a picture pasted inside a page card (its frame can't be reached from here: the page passes it on, Viewer.tsx)
+    const onFramePaste = (e: Event) => {
+      const d = (e as CustomEvent<{ file: File; x: number; y: number }>).detail
+      void board.showImage(d.file, { at: rf.screenToFlowPosition({ x: d.x, y: d.y }) })
+    }
+    addEventListener('cockpit:paste-image', onFramePaste)
+    return () => {
+      removeEventListener('paste', onPaste)
+      removeEventListener('cockpit:paste-image', onFramePaste)
+    }
   }, [board, rf])
 
   useEffect(() => {
@@ -519,7 +594,9 @@ function Canvas({ initial }: { initial: Board }) {
           return
         }
       }
-      // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%
+      // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%. With the window itself zoomed,
+      // Ctrl 0 is left to the browser, which puts the window back to 100%
+      if (ctrl && !alt && (e.key === '0' || digit === '0') && Math.abs(windowZoom() - 1) >= 0.08) return
       if (ctrl && !alt && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0' || digit === '0')) {
         e.preventDefault()
         if (e.key === '0' || digit === '0') rf.zoomTo(1, { duration: 200 })
@@ -594,7 +671,7 @@ function Canvas({ initial }: { initial: Board }) {
         n: () => board.newSticky(),
         l: () => board.addCard('later', 'later'),
         c: () => board.addCard('snippets', 'snippets'),
-        o: () => board.setOutputsOpen(true),
+        o: () => board.prefs.extras.outputs && board.setOutputsOpen(true),
         p: () => board.setPinnedOpen(!board.pinnedOpen),
         q: () => board.setPinnedOpen(!board.pinnedOpen),
         // (while drawing, T is the Text tool)
@@ -785,7 +862,7 @@ function Canvas({ initial }: { initial: Board }) {
             <>
               <DropdownMenuLabel className="pane-section-label">
                 <SquareDashed className="size-3.5" strokeWidth={2} />
-                <span className="truncate">{inSection.data.title || 'Section'}</span>
+                <span className="truncate">{inSection.data.title || 'Group'}</span>
               </DropdownMenuLabel>
               <SectionMenuItems id={inSection.id} Item={DropdownMenuItem} Separator={DropdownMenuSeparator} />
               <DropdownMenuSeparator />
@@ -798,7 +875,7 @@ function Canvas({ initial }: { initial: Board }) {
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => paneMenu && board.addSection({ at: paneMenu.at })}>
             <SquareDashed strokeWidth={1.75} />
-            Section here
+            Group here
             <DropdownMenuShortcut>{shortcut('Ctrl Alt G')}</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => board.setPalette(true)}>
@@ -841,7 +918,7 @@ function Canvas({ initial }: { initial: Board }) {
           {hasDrawings && (
             <DropdownMenuItem onSelect={() => board.clearDrawings()}>
               <Eraser strokeWidth={1.75} />
-              Clear the drawings in this space
+              Clear the drawings on this board
             </DropdownMenuItem>
           )}
             </>
@@ -904,8 +981,8 @@ function Canvas({ initial }: { initial: Board }) {
         edges={edges}
         onEdgesChange={onEdgeChange}
         edgeTypes={edgeTypes}
-        // an arrow: drag from the dot on any side of a card to another card; let go on empty board for a new sticky
-        // note there, with the arrow to it
+        // an arrow: drag from the dot on any side of a card to another card; let go on empty board for a new shape
+        // there, with the arrow to it
         connectionMode={ConnectionMode.Loose}
         connectionRadius={36}
         onConnect={c => c.source && c.target && board.addLink(c.source, c.target)}
@@ -916,7 +993,16 @@ function Canvas({ initial }: { initial: Board }) {
           // let go anywhere on a card (not only near one of its dots): the arrow goes to that card
           const over = (document.elementFromPoint(p.clientX, p.clientY)?.closest('.react-flow__node') as HTMLElement | null)?.dataset.id
           if (over) return void (over !== from && board.addLink(from, over))
-          board.newSticky('', { at: rf.screenToFlowPosition({ x: p.clientX, y: p.clientY }) }).then(id => id && board.addLink(from, id))
+          // let go on empty board: the next shape in the chart, ready to type, as in a whiteboard. From a shape, one like
+          // it (its kind, fill and size); from any other card, an outline box
+          const at = rf.screenToFlowPosition({ x: p.clientX, y: p.clientY })
+          const src = state.fromNode
+          const was = src.type === 'shape' ? (src.data as CardData).shape : undefined
+          const w = was ? (src.width ?? src.measured?.width ?? 200) : 200
+          const h = was ? (src.height ?? src.measured?.height ?? 100) : 100
+          const like: Partial<ShapeData> = was && was.kind !== 'text' ? { kind: was.kind, color: was.color, hollow: was.hollow, outline: was.outline, size: was.size, align: was.align } : { hollow: true }
+          for (const k of Object.keys(like) as (keyof ShapeData)[]) if (like[k] === undefined) delete like[k]
+          board.addLink(from, board.addShape({ x: at.x - w / 2, y: at.y - h / 2, w, h }, like))
         }}
         onEdgeDoubleClick={(_e, edge) => emit('arrow-label', { id: edge.id })}
         onEdgeContextMenu={(e, edge) => {
@@ -927,7 +1013,7 @@ function Canvas({ initial }: { initial: Board }) {
         connectOnClick={false}
         defaultViewport={initial.viewport ?? { x: 0, y: 0, zoom: 1 }}
         fitView={!initial.viewport && nodes.some(n => !n.hidden)}
-        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+        fitViewOptions={{ maxZoom: 1, padding: CLEAR_OF_CONTROLS }}
         minZoom={0.15}
         nodeExtent={BOARD_EXTENT}
         translateExtent={VIEW_EXTENT}
@@ -1024,13 +1110,30 @@ function Canvas({ initial }: { initial: Board }) {
         <Drawings />
         <Navigator />
       </ReactFlow>
-      {nodes.length === 0 && (
+      {emptySpace && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="grid justify-items-center gap-3 text-center">
-            <p className="text-[15px] text-foreground/80">An empty board</p>
+            <p className="text-[15px] text-foreground/80">{'An empty board'}</p>
             <p className="max-w-[360px] text-[13.5px] leading-relaxed text-muted-foreground">
-              Paste a link anywhere, press <Kbd>N</Kbd> for a sticky note, or <KeyCaps keys={['Ctrl', 'K']} /> for anything else.
+              Paste a link anywhere, press <Kbd>N</Kbd> for a sticky note, or <KeyCaps keys={['Ctrl', 'K']} /> for anything else. Or start with:
             </p>
+            {/* starter boards: a few ready cards, all yours to change */}
+            <div className="starters pointer-events-auto" role="group" aria-label="Start with">
+              {STARTERS.map(st => (
+                <button
+                  key={st.id}
+                  type="button"
+                  className="starter"
+                  onClick={() => {
+                    track(`starter.${st.id}`)
+                    void startWith(board, !!prefs.extras.tables, st.id, rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 }))
+                  }}
+                >
+                  <b>{st.title}</b>
+                  <span>{st.what}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1058,11 +1161,17 @@ function DrawingMenu() {
           <DropdownMenuItem key={c} aria-label={NAMES[c]} title={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} />
         ))}
       </div>
-      {(held.length > 0 || one?.kind === 'text') && <DropdownMenuSeparator />}
+      {(held.length > 0 || one?.kind === 'text' || (one?.kind === 'box' && !held.length)) && <DropdownMenuSeparator />}
+      {one?.kind === 'box' && !held.length && (
+        <DropdownMenuItem onSelect={() => toShape(board, one.id)}>
+          <Shapes strokeWidth={1.75} />
+          Make it a shape
+        </DropdownMenuItem>
+      )}
       {held.length > 0 && (
         <DropdownMenuItem onSelect={() => board.drawingToSection(one!.id)}>
           <SquareDashed strokeWidth={1.75} />
-          Make a section of {held.length === 1 ? 'the card' : `the ${held.length} cards`} in it
+          Make a group of {held.length === 1 ? 'the card' : `the ${held.length} cards`} in it
         </DropdownMenuItem>
       )}
       {one?.kind === 'text' && one.at && (
@@ -1100,7 +1209,9 @@ function DrawingMenu() {
   )
 }
 
-function DockButton({ label, shortcut, onClick, children, active }: { label: string; shortcut?: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
+/** A dock button; `hint`, a plain sentence under the name, says what a place to keep things is for (five of them,
+ * Quick access, Later, Snippets, Outputs and the + box, read alike by name alone). */
+function DockButton({ label, shortcut, hint, onClick, children, active }: { label: string; shortcut?: string; hint?: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -1116,9 +1227,10 @@ function DockButton({ label, shortcut, onClick, children, active }: { label: str
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={10}>
+      <TooltipContent side="top" sideOffset={10} className={cn(hint && 'max-w-64')}>
         {label}
         {shortcut && <span className="ml-2 opacity-60">{shortcut}</span>}
+        {hint && <span className="mt-0.5 block font-normal opacity-75">{hint}</span>}
       </TooltipContent>
     </Tooltip>
   )
@@ -1178,27 +1290,33 @@ function Dock() {
         {/* a little sticky note that peeks up on hover (FigJam's toolbar does this) */}
         <span aria-hidden className={cn('dock-sticky', `paper-${board.prefs.stickyColor}`)} />
       </DockButton>
-      <DockButton label="Quick access" shortcut="Q" onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
+      <DockButton label="Quick access" shortcut="Q" hint="What you open again and again (a file, folder, site or note): pin it here to open it in one click." onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
         <Pin className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
-      <DockButton label="Later" shortcut="L" onClick={() => board.addCard('later', 'later')}>
+      <DockButton label="Later" shortcut="L" hint="Links and things to read or check later, with how many are left." onClick={() => board.addCard('later', 'later')}>
         <Bookmark className="size-[16px]" strokeWidth={1.75} />
         {later > 0 && <span className="dock-dot">{later > 9 ? '9+' : later}</span>}
       </DockButton>
-      <DockButton label="Snippets: things to copy" shortcut="C" onClick={() => board.addCard('snippets', 'snippets')}>
+      <DockButton label="Snippets: things to copy" shortcut="C" hint="Text you copy again and again: a command, an address, a reply. A key or password is kept hidden." onClick={() => board.addCard('snippets', 'snippets')}>
         <ClipboardList className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
-      {/* what Claude Code chats made; always here, so it can be found before anything has arrived */}
-      <DockButton label="Outputs" shortcut="O" onClick={() => board.setOutputsOpen(true)} active={board.outputsOpen}>
-        <Inbox className="size-[17px]" strokeWidth={1.75} />
-        {board.unseenOutputs > 0 && <span className="dock-dot">{board.unseenOutputs > 9 ? '9+' : board.unseenOutputs}</span>}
-      </DockButton>
+      {/* what Claude Code chats made: an add-on (Settings > Add-ons), off until turned on */}
+      {board.prefs.extras.outputs && (
+        <DockButton label="Outputs" shortcut="O" hint="What your Claude Code chats made, newest first." onClick={() => board.setOutputsOpen(true)} active={board.outputsOpen}>
+          <Inbox className="size-[17px]" strokeWidth={1.75} />
+          {board.unseenOutputs > 0 && <span className="dock-dot">{board.unseenOutputs > 9 ? '9+' : board.unseenOutputs}</span>}
+        </DockButton>
+      )}
       <DockButton label="Draw" shortcut="B" onClick={() => board.setDrawing(!board.drawing)} active={board.drawing}>
         <PenLine className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       <span className="mx-0.5 h-5 w-px bg-ink/10" />
       <DockButton label="Show everything" shortcut="0" onClick={() => fitEverything(rf, board.drawings, board.space)}>
         <Maximize className="size-[16px]" strokeWidth={1.75} />
+      </DockButton>
+      {/* Tidy up was only in the right-click menu and a key few knew (Ctrl+Alt+T) */}
+      <DockButton label="Tidy up: the loose cards in neat rows" shortcut={shortcut('Ctrl Alt T')} onClick={() => board.tidy()}>
+        <LayoutGrid className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       {/* (cards far apart: packed close together, then shown whole) */}
       <DockButton label="Bring cards together" onClick={() => board.bringTogether()}>
@@ -1248,14 +1366,35 @@ function OutputsSheet() {
       return next
     })
   const [filters, setFilters] = useState<Record<string, KindFilter>>({})
+  // cleared ones leave the list at once (a click showed nothing until the list came back, so it got clicked again)
+  const [gone, setGone] = useState<Set<string>>(() => new Set())
+  const [clearing, setClearing] = useState(false)
+  const shownGroups = board.outputs.filter(g => !gone.has(g.id))
   const clear = async (id: string) => {
-    await post(`/api/outputs/${id}`, { hidden: true })
+    setGone(s => new Set([...s, id]))
+    try {
+      await post(`/api/outputs/${id}`, { hidden: true })
+    } catch (err) {
+      setGone(s => new Set([...s].filter(x => x !== id)))
+      board.toast((err as Error).message)
+    }
     board.reloadOutputs()
   }
   const clearAll = async () => {
-    const r = await post<{ cleared: number }>('/api/outputs/clear')
-    board.reloadOutputs()
-    board.toast(`Cleared ${r.cleared} ${r.cleared === 1 ? 'chat' : 'chats'} (kept on disk, just hidden)`)
+    if (clearing) return
+    setClearing(true)
+    const ids = board.outputs.map(g => g.id)
+    setGone(s => new Set([...s, ...ids]))
+    try {
+      const r = await post<{ cleared: number }>('/api/outputs/clear')
+      board.toast(`Cleared ${r.cleared} ${r.cleared === 1 ? 'chat' : 'chats'} (archived, not deleted)`)
+    } catch (err) {
+      setGone(s => new Set([...s].filter(x => !ids.includes(x))))
+      board.toast((err as Error).message)
+    } finally {
+      setClearing(false)
+      board.reloadOutputs()
+    }
   }
   return (
     <Sheet open={board.outputsOpen} onOpenChange={board.setOutputsOpen} modal={false}>
@@ -1263,14 +1402,14 @@ function OutputsSheet() {
         <SheetHeader className="pb-2">
           <SheetTitle>Outputs</SheetTitle>
           <SheetDescription className="sr-only">What Claude made, one group per chat, newest turn on top.</SheetDescription>
-          {board.outputs.length > 0 && (
-            <Button size="sm" variant="ghost" className="absolute top-3.5 right-12 h-7 text-[12.5px] text-muted-foreground" onClick={clearAll}>
-              Clear all
+          {(shownGroups.length > 0 || clearing) && (
+            <Button size="sm" variant="ghost" className="absolute top-3.5 right-12 h-7 text-[12.5px] text-muted-foreground" onClick={clearAll} disabled={clearing} aria-busy={clearing}>
+              {clearing ? 'Clearing…' : 'Clear all'}
             </Button>
           )}
         </SheetHeader>
         <div className="grid min-w-0 grid-cols-1 gap-3 overflow-x-hidden overflow-y-auto px-3 pb-6">
-          {!board.outputs.length && (
+          {!shownGroups.length && !clearing && (
             <div className="grid gap-3 px-2">
               <p className="text-[13.5px] text-muted-foreground">Nothing here yet. Each Claude Code chat's files, links, drafts and commands arrive as its turns end.</p>
               <p className="text-[13px] text-muted-foreground">Nothing arriving? Check that Cockpit is connected to Claude Code.</p>
@@ -1284,11 +1423,11 @@ function OutputsSheet() {
                   setTimeout(() => emit('settings-section', { section: 'claude' }), 0)
                 }}
               >
-                Settings → Claude Code
+                Settings → Agents
               </Button>
             </div>
           )}
-          {board.outputs.map((g, n) => (
+          {shownGroups.map((g, n) => (
             <section key={g.id} className={cn('out-group min-w-0', !isOpen(g.id, n) && 'is-folded')}>
               <header className="group/head flex items-center gap-2 px-2 pb-1">
                 <button type="button" className="out-fold" aria-expanded={isOpen(g.id, n)} onClick={() => toggle(g.id, n)}>
@@ -1367,8 +1506,14 @@ function UrlState() {
       // for checks: ?focus=<card id> focuses that card, ?tidy tidies
       if (p.get('focus')) setTimeout(() => board.enterFocus(p.get('focus') || undefined), 300)
       if (p.has('tidy')) setTimeout(() => board.tidy(), 300)
-      if ((target.pathname !== '/' || target.search) && !p.has('static')) history.replaceState(null, '', '/')
+      // the link Claude gives after show (…/#/shown/<id>): that card, full screen
+      const shownId = /^#\/shown\/([^/?#]+)/.exec(target.hash)?.[1]
+      if (shownId) setTimeout(() => board.expand({ type: 'item', ref: decodeURIComponent(shownId) }), 300)
+      if ((target.pathname !== '/' || target.search || target.hash) && !p.has('static')) history.replaceState(null, '', '/')
     }
+    // (a link to a card followed in a window already open on the board)
+    const onHash = () => location.hash.startsWith('#/shown/') && handle(new URL(location.href))
+    addEventListener('hashchange', onHash)
     // this page's own address first; then later launches of the app, skipping the queue's copy of this one
     const first = location.href
     handle(new URL(first))
@@ -1378,12 +1523,51 @@ function UrlState() {
       if (params.targetURL && !(initial && params.targetURL === first)) handle(new URL(params.targetURL))
       initial = false
     })
+    return () => removeEventListener('hashchange', onHash)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return null
 }
 
-/** While focusing on one card: a small bar to bring everything back. */
+/** Two or more cards selected: what can be done with them together, in reach, so nobody needs to know a right-click
+ * or a shortcut (or drag cards about one by one) to put them side by side, line them up or group them. */
+function SelectionBar() {
+  const board = useBoard()
+  const rf = useReactFlow<CardNode>()
+  const key = useStore(s => s.nodes.filter(n => n.selected && !n.hidden && n.type !== 'section').map(n => n.id).join(','))
+  const dragging = useStore(s => s.userSelectionActive || s.nodes.some(n => n.dragging))
+  const ids = key ? key.split(',') : []
+  if (ids.length < 2 || board.focusing || board.drawing || dragging) return null
+  const fold = () => {
+    const cards = ids.map(id => rf.getNode(id)).filter((n): n is CardNode => !!n)
+    const f = !cards.every(n => n.data.folded)
+    board.remember()
+    rf.setNodes(ns => ns.map(n => (ids.includes(n.id) ? foldNode(n, f) : n)))
+    board.persist()
+  }
+  const clear = () => rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+  return (
+    <div className="focus-bar select-bar glass whitespace-nowrap" role="toolbar" aria-label="The selected cards">
+      <span className="text-muted-foreground">{ids.length} cards</span>
+      <button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)} title="Side by side, the rest folded away (Esc or Back to return)">
+        <Columns2 className="size-4" strokeWidth={1.75} /> Side by side
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)} title="In a row where they are, tops lined up (stays)">
+        <AlignStartHorizontal className="size-4" strokeWidth={1.75} /> Line up
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A group round them, to move and fold together (Ctrl+Alt+G)">
+        <SquareDashed className="size-4" strokeWidth={1.75} /> Group
+      </button>
+      <button type="button" className="focus-bar-btn" onClick={fold} title="Fold them to their title bars, or open them (F)">
+        <ChevronsDownUp className="size-4" strokeWidth={1.75} /> Fold
+      </button>
+      <button type="button" className="focus-bar-btn text-muted-foreground" onClick={clear} aria-label="Clear the selection" title="Clear the selection (Esc)">
+        <X className="size-4" strokeWidth={1.75} />
+      </button>
+    </div>
+  )
+}
+
 function FocusBar() {
   const board = useBoard()
   if (!board.focusing) return null
@@ -1397,8 +1581,9 @@ function FocusBar() {
   )
 }
 
-/** Asked once, after Cockpit's first day: may it send anonymous usage counts? (Never asked in a build with no
- * telemetry key; changeable in Settings, where "See what's sent" shows the exact data.) */
+/** Said once, a few minutes after Cockpit first opens: anonymous usage counts are on, with Turn off beside it. Nothing
+ * is sent until this is answered. (Never shown in a build with no telemetry key; changeable in Settings, where "See
+ * what's sent" shows the exact data.) */
 function UsageAsk() {
   const board = useBoard()
   const [ask, setAsk] = useState(false)
@@ -1409,20 +1594,20 @@ function UsageAsk() {
   const choose = (choice: 'yes' | 'no') => {
     setAsk(false)
     post('/api/telemetry', { choice })
-      .then(() => board.toast(choice === 'yes' ? 'Thanks. You can change this in Settings.' : 'Nothing will be sent.'))
+      .then(() => board.toast(choice === 'yes' ? 'Thanks. Settings > Privacy turns it off any time.' : 'Usage counts are off. Nothing will be sent.'))
       .catch((e: Error) => board.toast(e.message))
   }
   return (
     <div className="focus-bar glass whitespace-nowrap" role="dialog" aria-label="Anonymous usage counts">
-      <span>Share anonymous usage counts? Never what's on your board.</span>
+      <span>Cockpit counts how often features are used and how often something fails, anonymously. Never what's on your board.</span>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => board.setSettingsOpen(true)}>
         What's sent
       </button>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => choose('no')}>
-        No thanks
+        Turn off
       </button>
       <button type="button" className="focus-bar-btn bg-ink/10" onClick={() => choose('yes')}>
-        Share
+        OK
       </button>
     </div>
   )
@@ -1461,9 +1646,12 @@ function FailureToasts() {
       onFailure((error, where) => {
         setTimeout(() => {
           const b = latest.current
-          b.toast("Something went wrong that Cockpit can't fix by itself. Copy it for Claude, and it can fix it with you.", {
+          // plain words first; what the server said is behind Details (it was the whole message: "…answered 500…")
+          b.toast('Something went wrong. Copy it for your agent and it can fix it with you.', {
             label: 'Copy for Claude',
-            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to Claude'),
+            ms: 9000,
+            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to your agent'),
+            second: { label: 'Details', run: () => b.toast(`${error} (${where})`, { label: 'Copy', ms: 12000, run: () => void b.copy(`${error} (${where})`, 'Copied') }) },
           })
         }, 80)
       }),

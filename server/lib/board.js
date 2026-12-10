@@ -7,7 +7,7 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'section', 'questions', 'chart', 'shape'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape'])
 const SHAPE_KINDS = new Set(['rect', 'rounded', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text'])
 const SHAPE_COLORS = new Set(['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'])
 const INKS = new Set(['ink', 'orange', 'blue', 'green', 'purple', 'red'])
@@ -166,8 +166,8 @@ const WELCOME = [
   ['green', 'Paste anything', `Paste a link, an image, or files copied in ${MAC ? 'Finder' : 'Explorer'} anywhere on the board and each becomes a card where your mouse is, tied to the real file.`, 'A key or password you paste goes into Snippets instead, hidden.'],
   ['pink', 'Sticky notes', 'Press N for a new one, or select one and just type. Click the top of a note to give it a title.', 'Hover any card for a + to leave a comment on it.'],
   ['orange', 'Read and compare', 'Select a card and press Space to open it full screen. Select two (Shift+click) and press Space to see them side by side.', "In an Excel file, click a cell to read all of it, and drag a column's edge to widen it."],
-  ['ink', 'Claude on your board', 'Use Claude Code? Settings → Claude Code → Connect.', 'Then select a card and say "the selected card", or right-click one: Share with agents. Claude sees only what you share, and can read it, comment on it, and add notes, tasks and tables. What a chat makes shows under Outputs (O).'],
-  ['green', 'Finding your way', `Scroll to move around, and drag on empty board to select several cards. ${MAC ? '⌘K' : 'Ctrl+K'} adds or finds anything; ? lists every shortcut.`, 'The name at the top left keeps more than one board (spaces). Sharing your screen? H hides what is in the selected cards.'],
+  ['ink', 'Agents on your board', 'Use Claude Code, Codex or another agent? Settings → Agents → Connect.', 'Then select a card and say "the selected card", or right-click one: Let agents see this. Agents see only what you let them, and can read it, comment on it, and add notes, tasks and tables.'],
+  ['green', 'Finding your way', `Scroll to move around, and drag on empty board to select several cards. ${MAC ? '⌘K' : 'Ctrl+K'} adds or finds anything; ? lists every shortcut.`, 'The name at the top left keeps more than one board: click it for another. Sharing your screen? H hides what is in the selected cards.'],
 ].map(([color, title, ...paragraphs]) => ({ color, title, text: paragraphs.join('\n\n') }))
 
 export function hasBoard() {
@@ -231,10 +231,14 @@ export function saveBoard(body) {
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }
         : {}),
       ...(c.veiled === true ? { veiled: true } : {}),
+      // back from the shelf on its day: tagged on the board until the user touches it
+      ...(Number.isFinite(c.back) && c.back > 0 ? { back: Math.round(c.back) } : {}),
       // shared with agents, or private (agents never see it)
       ...(AGENT_MARKS.has(c.agents) ? { agents: c.agents } : {}),
       // made by an agent (its name): so a later chat knows which cards are its own
       ...(typeof c.madeBy === 'string' && c.madeBy.trim() ? { madeBy: c.madeBy.trim().slice(0, 40) } : {}),
+      // one of the cards of a diagram drawn at once: tidied as one piece
+      ...(typeof c.diagram === 'string' && c.diagram.trim() ? { diagram: c.diagram.trim().slice(0, 40) } : {}),
       // a section's title
       ...(c.type === 'section' && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
       // held by a section that's folded or tucked away (hidden where it was, until the section opens or comes back)

@@ -11,3 +11,6 @@ tracker.json
 e2e-shots/
 
 .dev-home/
+
+site/node_modules/
+site/dist/

@@ -2,7 +2,19 @@ name: CI
 on:
   push:
     branches: [main]
+    # notes only (the changelog, the task list, docs): nothing to test
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
+# a newer push to the same branch replaces a run still going: only the latest commit is worth waiting for
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+# npm ci on a runner sometimes drops its connection (ECONNRESET): try again rather than fail the run
+env:
+  npm_config_fetch_retries: 5
+  npm_config_fetch_retry_mintimeout: 20000
+  npm_config_fetch_retry_maxtimeout: 120000
 # the checks only read the code
 permissions:
   contents: read
@@ -46,11 +58,11 @@ jobs:
           path: e2e-shots/
           if-no-files-found: ignore
           retention-days: 7
-  # macOS: the same, in the Edge on every macOS runner, then in WebKit
+  # macOS: the browser tests in WebKit only (the Mac app's window is WebKit; Edge is tested on Windows already)
   check-macos:
     runs-on: macos-latest
-    # two browser runs, and the Mac app built from Swift: a hang stops here, not hours later
-    timeout-minutes: 40
+    # a hang stops here, not hours later
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,8 +73,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm run test:e2e
-      # the Mac app's window is WebKit (Safari's engine): the same browser tests in Playwright's build of it
+      # the Mac app's window is WebKit (Safari's engine): the browser tests in Playwright's build of it
       - run: npx playwright-core install webkit
       - run: npm run test:e2e
         env:

@@ -2,11 +2,12 @@
 // It keeps one size whichever section is open, and everything it shows is loaded before it's drawn (and kept
 // between openings), so nothing jumps in after it opens.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ago, onEvent, useData } from '../lib'
-import { BookA, Cloud, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
+import { ago, bytes, onEvent, useData } from '../lib'
+import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
+import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
 import { placeOf } from '../components/Viewer'
 import { Button } from '@/components/ui/button'
@@ -28,7 +29,7 @@ const GAPS = [
   { value: 40, label: 'Roomy' },
 ]
 
-type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'updates' | 'privacy'
+type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'storage' | 'updates' | 'privacy'
 
 /** One setting: its name (and a short line under it) on the left, the control on the right. */
 function Row({ name, hint, children }: { name: string; hint?: string; children: React.ReactNode }) {
@@ -36,7 +37,7 @@ function Row({ name, hint, children }: { name: string; hint?: string; children: 
     <div className="flex items-center justify-between gap-4">
       <div className="min-w-0">
         <div className="text-[13.5px]">{name}</div>
-        {hint && <div className="text-[12px] text-muted-foreground">{hint}</div>}
+        {hint && <div className="text-[12px] [overflow-wrap:anywhere] text-muted-foreground">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -64,7 +65,7 @@ export function SettingsDialog() {
   const [upd, setUpd] = useState<UpdateStatus | null>(null)
   const [section, setSection] = useState<Section>('board')
   // opened at a section from elsewhere (the empty Outputs panel points to Claude Code)
-  useEffect(() => onEvent('settings-section', (d: { section?: Section }) => d.section && setSection(d.section)), [])
+  useEffect(() => onEvent('settings-section', (d: { section?: Section }) => d.section && setSection(d.section === 'agents' ? 'claude' : d.section)), [])
   const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null)
 
   // loaded together (at start, and again on each opening), drawn once all three are here
@@ -107,10 +108,10 @@ export function SettingsDialog() {
     { id: 'board', label: 'Board' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'notes', label: 'Notes' },
-    { id: 'claude', label: 'Claude Code' },
-    { id: 'agents', label: 'Agents' },
+    { id: 'claude', label: 'Agents' },
     { id: 'activity', label: 'Activity' },
-    { id: 'extras', label: 'Extras' },
+    { id: 'extras', label: 'Add-ons' },
+    { id: 'storage', label: 'Storage' },
     { id: 'updates', label: 'Updates', dot: !!upd?.available },
     ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy' }] : []),
   ]
@@ -159,12 +160,12 @@ export function SettingsDialog() {
                 <NotesSection cfg={cfg} save={save} />
               ) : section === 'claude' ? (
                 <ClaudeSection cfg={cfg} save={save} />
-              ) : section === 'agents' ? (
-                <AgentsSection cfg={cfg} save={save} />
               ) : section === 'activity' ? (
                 <ActivitySection />
               ) : section === 'extras' ? (
                 <ExtrasSection cfg={cfg} save={save} />
+              ) : section === 'storage' ? (
+                <StorageSection setMsg={setMsg} />
               ) : section === 'updates' ? (
                 <Updates st={upd} setSt={setUpd} />
               ) : (
@@ -261,6 +262,9 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
       <Row name="Single-letter shortcuts" hint={`N, L, T… Off keeps only the ${mod} ones`}>
         <OnOff on={cfg.singleKeys !== false} onChange={on => save({ singleKeys: on }, on ? 'Single-letter shortcuts on.' : 'Single-letter shortcuts off.')} />
       </Row>
+      <Row name="Tips" hint="Now and then a short one in the top right, each shown once">
+        <OnOff on={cfg.tips !== false} onChange={on => save({ tips: on }, on ? 'Tips on.' : 'Tips off.')} />
+      </Row>
     </section>
   )
 }
@@ -286,7 +290,7 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     id: 'journal',
     name: 'Journal',
     icon: NotebookPen,
-    about: 'One page a day for what you did and thought. The card always shows today; earlier days are a click back. Each page is a Markdown file in your notes folder.',
+    about: 'One page a day for what you did and thought. The card always shows today; earlier days are a click back. Each page is a plain text file in your notes folder.',
     how: "Press J. A thought typed in the + box goes into today's page, and Claude can add a line to it.",
   },
   {
@@ -296,14 +300,30 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     about: 'One space whose cards are kept on your VPS too (in Kokoro), so a Claude session there can work on them with you. Its notes and tables stay files here as well; the other spaces never leave this ' + computer + '.',
     how: 'Connect it below, then make it from the space menu at the top left (New cloud space). It syncs while you have it open.',
   },
+  {
+    id: 'outputs',
+    name: 'Outputs',
+    icon: Inbox,
+    about: 'A list of what your Claude Code chats made (files, pages, links), each chat’s after every turn, with a dot when something new comes in.',
+    how: 'Press O, or the Outputs button on the dock. Drag one onto the board to keep it there.',
+  },
+  {
+    id: 'trackers',
+    name: 'Trackers',
+    icon: ListChecks,
+    about: "A tracker card shows a project's to-dos, checks and decisions that its Claude chats keep (from the tracker mod), with what's waiting on you first.",
+    how: `Put one on the board from ${shortcut('Ctrl+K')} ("Tracker: …"). A tracker a chat works in is listed below by itself.`,
+  },
 ]
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false }
+  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false }
+  // the cloud space needs a server of your own: out of sight unless it's on, or asked for at the bottom
+  const [server, setServer] = useState(false)
   return (
     <section className="grid gap-3">
-      <Heading hint="Special things you can add to Cockpit. Each stays out of the way until you turn it on.">Extras</Heading>
-      {EXTRAS.map(x => (
+      <Heading hint="Things you can add to Cockpit. Each stays out of the way until you turn it on.">Add-ons</Heading>
+      {EXTRAS.filter(x => x.id !== 'cloud' || on.cloud || server).map(x => (
         <div key={x.id} className={cn('extra-row', on[x.id] && 'is-on')}>
           <span className="extra-icon">
             <x.icon className="size-[18px]" strokeWidth={1.75} />
@@ -316,9 +336,15 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
             <p className="mt-1 text-[12.5px] text-muted-foreground">{x.about}</p>
             <p className="mt-1.5 text-[12.5px]">{x.how}</p>
             {x.id === 'cloud' && on.cloud && <CloudConnect />}
+            {x.id === 'trackers' && on.trackers && <TrackerList cfg={cfg} save={save} />}
           </div>
         </div>
       ))}
+      {!on.cloud && !server && (
+        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setServer(true)}>
+          Have a server of your own? Show Cloud space
+        </button>
+      )}
       <p className="text-[11.5px] text-muted-foreground">
         The dictionary's words come from Open English WordNet (CC BY 4.0) and the CMU Pronouncing Dictionary.
       </p>
@@ -404,7 +430,7 @@ function TasksSection({ cfg, save, setMsg }: { cfg: Config; save: Save; setMsg: 
   const [replacing, setReplacing] = useState(false)
   return (
     <section className="grid gap-3">
-      <Heading hint={`The Today card (T) keeps a simple list on this ${computer}. Connect Todoist to use your Todoist tasks there instead.`}>Tasks</Heading>
+      <Heading hint={`The Today card (T) keeps a simple list on this ${computer}. Use Todoist? Connect it to see your Todoist tasks there instead. It's optional.`}>Tasks</Heading>
       {cfg.hasTodoistToken && !replacing ? (
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-2 text-[13.5px]">
@@ -431,13 +457,19 @@ function TasksSection({ cfg, save, setMsg }: { cfg: Config; save: Save; setMsg: 
         </div>
       ) : (
         <>
-          <p className="text-[13px] text-muted-foreground">
-            Your Todoist API token is under Settings → Integrations → Developer in Todoist (
-            <a className="underline underline-offset-4" href="https://app.todoist.com/app/settings/integrations/developer" target="_blank" rel="noopener noreferrer">
-              open
-            </a>
-            ). It only goes to api.todoist.com.
-          </p>
+          <h4 className="text-[13.5px] font-medium">Connect Todoist</h4>
+          <ol className="todoist-steps">
+            <li>
+              Open{' '}
+              <a className="underline underline-offset-4" href="https://app.todoist.com/app/settings/integrations/developer" target="_blank" rel="noopener noreferrer">
+                Todoist's Developer settings
+              </a>{' '}
+              (sign in if it asks).
+            </li>
+            <li>Under API token, press Copy API token.</li>
+            <li>Paste it below and press Connect.</li>
+          </ol>
+          <p className="text-[12px] text-muted-foreground">The token stays on this {computer} and is only sent to Todoist.</p>
           <form
             className="flex gap-2"
             onSubmit={async e => {
@@ -463,9 +495,29 @@ function TasksSection({ cfg, save, setMsg }: { cfg: Config; save: Save; setMsg: 
 
 function NotesSection({ cfg, save }: { cfg: Config; save: Save }) {
   const [notesDir, setNotesDir] = useState(cfg.notesDir)
+  const [typing, setTyping] = useState(false)
+  const choose = async () => {
+    try {
+      const r = await post<{ path?: string; busy?: boolean }>('/api/chats/folder', { at: cfg.notesDir, title: 'The folder for your notes' })
+      if (r.path && r.path !== cfg.notesDir) await save({ notesDir: r.path }, `Your notes are kept in ${r.path}`)
+    } catch {
+      // no folder dialog on this system (a Linux without zenity): type it instead
+      setTyping(true)
+    }
+  }
   return (
     <section className="grid gap-3">
-      <Heading hint="Sticky notes, the journal and drafts are plain Markdown files in this folder.">Notes</Heading>
+      <Heading hint="Sticky notes, the journal, tables and pages are kept as plain text files in this folder, so you can open them in any app.">Notes</Heading>
+      <Row name="Kept in" hint={cfg.notesDir}>
+        <Button size="sm" variant="secondary" onClick={choose}>
+          Choose folder…
+        </Button>
+      </Row>
+      {!typing ? (
+        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setTyping(true)}>
+          Type the path instead
+        </button>
+      ) : (
       <form
         className="flex gap-2"
         onSubmit={e => {
@@ -478,12 +530,40 @@ function NotesSection({ cfg, save }: { cfg: Config; save: Save }) {
           Save
         </Button>
       </form>
+      )}
     </section>
   )
 }
 
 /** Claude Code: Outputs come by themselves; trackers too, once a chat works in a folder that has one. */
+/**
+ * Claude, all in one place (it was two tabs, Claude Code and Agents, which read as two things): connecting it, what it
+ * may see on the board, and the chat first; other agents and the finer settings folded away under their own headings.
+ */
 function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
+  const access = cfg.agentAccess ?? { 'claude-code': 'shared', other: 'shared' }
+  return (
+    <section className="grid grid-cols-1 gap-5">
+      <Heading hint="Agents (Claude, Codex and others) work on your board with you and answer in the chat (the orb at the top left).">Agents</Heading>
+      <ClaudeConnection />
+      <div className="grid grid-cols-1 gap-2">
+        <AccessRow id="claude-code" name="What Claude can see" access={access} save={save} />
+        <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[12.5px] text-muted-foreground">
+          What I share: the cards you select, cards you let agents see (right-click a card), the cards on a board agents can see, and cards an
+          agent made. Nothing else is shown, whatever is set here.
+        </p>
+      </div>
+      <ChatSettingsBlock cfg={cfg} save={save} />
+      <Fold title="Other agents" hint={`Codex, Cursor, Gemini and others on this ${computer}`}>
+        <ConnectAgents />
+        <AccessRow id="other" name="What they can see" access={access} save={save} />
+      </Fold>
+    </section>
+  )
+}
+
+/** The trackers listed (the Trackers extra, when on): each with its count, and Remove. */
+function TrackerList({ cfg, save }: { cfg: Config; save: Save }) {
   const board = useBoard()
   const remove = async (t: Tracker) => {
     try {
@@ -494,37 +574,67 @@ function ClaudeSection({ cfg, save }: { cfg: Config; save: Save }) {
     }
   }
   return (
-    <section className="grid gap-5">
-      <Heading hint="What your Claude Code chats make shows up under Outputs by itself, and Claude can put things on your board.">Claude Code</Heading>
-      <ClaudeConnection />
-      <FenceRow cfg={cfg} save={save} />
-      <div className="grid gap-2">
-        <h4 className="text-[13.5px] font-medium">Trackers</h4>
-        <p className="text-[12.5px] text-muted-foreground">A tracker a chat works in (from the tracker mod) is added here by itself. Put one on the board from {shortcut('Ctrl+K')}.</p>
-        {board.trackers.length > 0 ? (
-          <ul className="grid">
-            {board.trackers.map(t => (
-              <li key={t.file} className="group/row flex items-center gap-3 border-b border-ink/[0.06] py-2 last:border-0">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px]">{t.name}</div>
-                  <div className="truncate text-[12px] text-muted-foreground" title={t.file}>
-                    {t.ok ? `${t.open.length} open${t.counts.yours ? ` · ${t.counts.yours} for you` : ''}` : t.error} · {placeOf(t.file.replace(/[\\/]\.claude(?=[\\/][^\\/]*$)/, ''))}
+    <div className="mt-3 grid gap-2">
+          {board.trackers.length > 0 ? (
+            <ul className="grid">
+              {board.trackers.map(t => (
+                <li key={t.file} className="group/row flex items-center gap-3 border-b border-ink/[0.06] py-2 last:border-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13.5px]">{t.name}</div>
+                    <div className="truncate text-[12px] text-muted-foreground" title={t.file}>
+                      {t.ok ? `${t.open.length} open${t.counts.yours ? ` · ${t.counts.yours} for you` : ''}` : t.error} · {placeOf(t.file.replace(/[\\/]\.claude(?=[\\/][^\\/]*$)/, ''))}
+                    </div>
                   </div>
-                </div>
-                <Button size="sm" variant="ghost" className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" onClick={() => remove(t)}>
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">None yet.</p>
-        )}
-      </div>
+                  <Button size="sm" variant="ghost" className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" onClick={() => remove(t)}>
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">None yet: a chat that uses a tracker adds it.</p>
+          )}
       <Row name="Look for more trackers" hint="In Projects, Desktop and synced OneDrive folders">
         <OnOff on={cfg.scanTrackers} onChange={on => save({ scanTrackers: on }, on ? 'Looking for trackers in your folders.' : 'Only trackers your chats use are listed.')} />
       </Row>
-    </section>
+    </div>
+  )
+}
+
+/** A heading that opens what's under it: the less used settings, out of the way until wanted. */
+function Fold({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="grid grid-cols-1 gap-3">
+      <button type="button" className="settings-fold" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} strokeWidth={1.75} />
+        <span className="min-w-0 flex-1 text-left">
+          <span className="block text-[13.5px] font-medium">{title}</span>
+          <span className="block text-[12px] text-muted-foreground">{hint}</span>
+        </span>
+      </button>
+      {open && <div className="grid grid-cols-1 gap-4 pl-6">{children}</div>}
+    </div>
+  )
+}
+
+const ACCESS_SAID: Record<AgentAccess, string> = {
+  off: "can't see or use the board.",
+  shared: 'sees only cards you select or let agents see, and the boards you let them see.',
+  all: 'sees every card except private ones.',
+}
+function AccessRow({ id, name, access, save }: { id: AgentName; name: string; access: Record<AgentName, AgentAccess>; save: Save }) {
+  const who = id === 'claude-code' ? 'Claude' : 'Other agents'
+  return (
+    <Row name={name}>
+      <ToggleGroup type="single" variant="outline" size="sm" value={access[id]} onValueChange={v => v && save({ agentAccess: { [id]: v } }, `${who} ${ACCESS_SAID[v as AgentAccess]}`)}>
+        {ACCESS.map(x => (
+          <ToggleGroupItem key={x.value} value={x.value} className="px-3">
+            {x.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Row>
   )
 }
 
@@ -536,7 +646,7 @@ const ACCESS: { value: AgentAccess; label: string }[] = [
 type Harness = { id: string; name: string; also?: string; file: string; installed: boolean; connected: 'yes' | 'no' | 'other'; problem?: string }
 
 const harnessState = (h: Harness) =>
-  h.problem ? h.problem : h.connected === 'yes' ? 'Connected' : h.connected === 'other' ? 'Connected to another copy of Cockpit' : h.installed ? 'Not connected' : 'Not on this ' + computer
+  h.problem ? h.problem : h.connected === 'yes' ? 'Connected' : h.connected === 'other' ? 'Connected to another copy of Cockpit' : 'Not connected'
 
 /**
  * The agents on this computer and Cockpit's board tools in each: Claude Code (set up under Claude Code), then one row
@@ -549,7 +659,6 @@ function ConnectAgents() {
   // (undefined until it's asked; null if it couldn't be: the list waits for both, so nothing jumps in above it)
   const [claude, setClaude] = useState<ClaudeLink | null | undefined>(undefined)
   const [busy, setBusy] = useState('')
-  const [more, setMore] = useState(false)
   useEffect(() => {
     get<Harness[]>('/api/harnesses').then(setList, () => setList([]))
     get<ClaudeLink>('/api/claude-link').then(setClaude, () => setClaude(null))
@@ -580,7 +689,6 @@ function ConnectAgents() {
   }
   if (!list || claude === undefined) return null
   const here = list.filter(h => h.installed)
-  const away = list.filter(h => !h.installed)
   const todo = here.filter(h => h.connected !== 'yes' && !h.problem)
   const connectAll = async () => {
     setBusy('all')
@@ -627,7 +735,7 @@ function ConnectAgents() {
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h4 className="text-[13.5px] font-medium">Agents on this {computer}</h4>
-          <p className="text-[12.5px] text-muted-foreground">Connect gives an agent show, snippet and the board, in its own settings; the rest of them stay as they are.</p>
+          <p className="text-[12.5px] text-muted-foreground">Connect lets an agent work on your board. Only the ones on this {computer} are listed.</p>
         </div>
         {todo.length > 1 && (
           <Button size="sm" variant="secondary" disabled={!!busy} onClick={connectAll}>
@@ -636,7 +744,7 @@ function ConnectAgents() {
         )}
       </div>
       <ul className="grid grid-cols-1">
-        {claude && (
+        {false && claude && (
           <li className="flex items-center gap-3 border-b border-ink/[0.06] py-2">
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px]">Claude Code</span>
@@ -652,22 +760,12 @@ function ConnectAgents() {
           </li>
         )}
         {here.map(row)}
-        {more && away.map(row)}
       </ul>
-      {away.length > 0 && (
-        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setMore(m => !m)}>
-          {more ? 'Show fewer' : `Not on this ${computer}: ${away.map(h => h.name).join(', ')}. Show`}
-        </button>
-      )}
+      {!here.length && <p className="text-[12.5px] text-muted-foreground">None found. Once you install one (Codex, Cursor, Gemini…), it shows here.</p>}
       {!mac && !linux && <p className="text-[12px] text-muted-foreground">Agents inside WSL aren't listed: they keep their settings in Linux's home folder.</p>}
     </div>
   )
 }
-
-const AGENT_ROWS: { id: AgentName; name: string }[] = [
-  { id: 'claude-code', name: 'Claude Code' },
-  { id: 'other', name: 'Other agents' },
-]
 
 /**
  * The chat (the orb under the space switcher): set once here, not in the chat. Who answers, the model each uses, the
@@ -687,13 +785,14 @@ function ChatSettingsBlock({ cfg, save }: { cfg: Config; save: Save }) {
   return (
     <div className="grid grid-cols-1 gap-2">
       <h4 className="text-[13.5px] font-medium">The chat</h4>
-      <p className="text-[12.5px] text-muted-foreground">The orb under the space switcher: click it, or press Enter on the board, and talk. Tab switches agent for one message.</p>
-      <Row name="Answers" hint="Who a message goes to">
+      <p className="text-[12.5px] text-muted-foreground">The orb under the board's name at the top left: click it, or press Enter on the board, and talk. Tab switches agent for one message.</p>
+      <Row name="Who answers" hint="The agent a message goes to">
         <ToggleGroup type="single" variant="outline" size="sm" value={chat.agent} onValueChange={v => v && save({ chat: { agent: v } }, `${names[v as 'claude' | 'codex']} answers in the chat.`)}>
           <ToggleGroupItem value="claude" className="px-3">Claude</ToggleGroupItem>
           <ToggleGroupItem value="codex" className="px-3">Codex</ToggleGroupItem>
         </ToggleGroup>
       </Row>
+      <Fold title="More" hint="The model each uses, the folder a chat works in, your own tools">
       {(['claude', 'codex'] as const).map(a => (
         <Row key={a} name={`${names[a]}'s model`} hint="Default: its own setting">
           <select
@@ -715,80 +814,16 @@ function ChatSettingsBlock({ cfg, save }: { cfg: Config; save: Save }) {
           Choose…
         </Button>
       </Row>
-      <Row name="All my tools" hint="Off: only Cockpit's board tools, so Claude starts in seconds. On: your own MCP tools too (Slack, Notion…), which can take half a minute to start">
+      <Row name="All my tools" hint="Off: only the board, so a chat starts in seconds. On: your own tools too (Slack, Notion…), which can take half a minute to start">
         <OnOff on={chat.allTools} onChange={on => save({ chat: { allTools: on } }, on ? 'Chats bring all your tools (slower to start).' : 'Chats bring only the board tools (quick to start).')} />
       </Row>
+      </Fold>
     </div>
   )
 }
 
-/** Agents: the agents on this computer, connected or not, and what each may see on the board. */
-function AgentsSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const access = cfg.agentAccess ?? { 'claude-code': 'shared', other: 'shared' }
-  const said: Record<AgentAccess, string> = {
-    off: "can't see or use the board.",
-    shared: 'sees only cards you share, select, or put in a shared space.',
-    all: 'sees every card except private ones.',
-  }
-  return (
-    <section className="grid grid-cols-1 gap-5">
-      <Heading hint="Give your agents Cockpit's board, and choose what they can see on it.">Agents</Heading>
-      <ChatSettingsBlock cfg={cfg} save={save} />
-      <ConnectAgents />
-      <div className="grid grid-cols-1 gap-2">
-        <h4 className="text-[13.5px] font-medium">What they can see</h4>
-        {AGENT_ROWS.map(a => (
-          <Row key={a.id} name={a.name} hint={a.id === 'other' ? 'Every other agent connected to Cockpit' : undefined}>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={access[a.id]}
-              onValueChange={v => v && save({ agentAccess: { [a.id]: v } }, `${a.name} ${said[v as AgentAccess]}`)}
-            >
-              {ACCESS.map(x => (
-                <ToggleGroupItem key={x.value} value={x.value} className="px-3">
-                  {x.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </Row>
-        ))}
-        <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[12.5px] text-muted-foreground">
-          What I share: the cards you select, cards you share (right-click: Share with agents), the cards in a shared space, and cards an agent made. A
-          private card or space is never shown, whatever is set here.
-        </p>
-      </div>
-    </section>
-  )
-}
-
-/** Claude Code's fence round Cockpit's files: rules in its settings, said plainly to be a fence and not a lock. */
-function FenceRow({ cfg, save }: { cfg: Config; save: Save }) {
-  const [fence, setFence] = useState<'yes' | 'no' | undefined>()
-  const load = () => void get<ClaudeLink>('/api/claude-link').then(l => setFence(l.fence), () => {})
-  useEffect(load, [])
-  return (
-    <div className="grid gap-1.5">
-      <Row name="Keep Claude Code out of Cockpit's files" hint="Rules in Claude Code's settings for your notes folder and Cockpit's data">
-        <OnOff
-          on={cfg.agentFence !== false}
-          onChange={on =>
-            save({ agentFence: on }, on ? "Claude Code is asked not to read Cockpit's files. Restart open chats." : "Claude Code's rules for Cockpit's files are gone.").then(load)
-          }
-        />
-      </Row>
-      <p className="text-[12px] text-muted-foreground">
-        {fence === 'yes' ? 'The rules are in place. ' : cfg.agentFence !== false ? "The rules aren't there yet: Connect (above) adds them. " : ''}
-        They stop Claude Code's own file tools and the common shell commands.{' '}
-        {mac || linux
-          ? 'A command that reads files another way still could.'
-          : "On Windows, Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could."}{' '}
-        It's a fence, not a lock.
-      </p>
-    </div>
-  )
-}
+// (The fence round Cockpit's files, rules in Claude Code's settings, is put in by Connect and kept on: it was a
+// switch here, a developer's idea most people didn't follow. The agentFence setting still turns it off.)
 
 /** Activity: what agents looked at and did on the board, newest first. */
 function ActivitySection() {
@@ -817,25 +852,35 @@ function ActivitySection() {
         )}
       </div>
       {log && log.length > 0 ? (
-        <ul className="grid">
-          {log.slice(0, 100).map((e, i) => (
-            <li key={`${e.at}-${i}`} className="border-b border-ink/[0.06] py-1.5 text-[12.5px] last:border-0">
-              <span className="text-muted-foreground">{ago(e.at)} · </span>
-              {/* (a ping is the person's Tell Claude: "You told Claude: …", nothing seen) */}
-              {e.agent}{' '}
-              {e.refused
-                ? `was refused (${e.refused})`
-                : e.tool === 'act'
-                ? `did: ${e.what || 'something'}`
-                : e.tool === 'query'
-                ? e.what || 'looked'
-                : e.tool === 'ping'
-                ? e.what || 'told Claude'
-                : 'looked at the board'}
-              {e.saw?.length ? <span className="text-muted-foreground"> · could see {e.saw.length === 1 ? e.saw[0] : `${e.saw.length} cards: ${e.saw.slice(0, 6).join(', ')}${e.saw.length > 6 ? '…' : ''}`}</span> : null}
-              {!e.refused && e.tool !== 'act' && e.tool !== 'ping' && !e.saw?.length ? <span className="text-muted-foreground"> · could see no cards</span> : null}
-            </li>
-          ))}
+        <ul className="grid" aria-label="Activity">
+          {log.slice(0, 100).map((e, i) => {
+            const r = describeActivity(e)
+            return (
+              <li key={`${e.at}-${i}`} className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 border-b border-ink/[0.06] py-2.5 last:border-0">
+                <time className="pt-px text-[12px] tabular-nums text-muted-foreground" dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+                  {ago(e.at)}
+                </time>
+                <div className="grid min-w-0 gap-1">
+                  <p className="text-[13px] font-normal leading-snug">
+                    <span className="font-medium">{r.who}</span>
+                    {r.from && <span className="text-muted-foreground"> · {r.from}</span>} {r.says}
+                  </p>
+                  {r.details.length > 0 && (
+                    <div className="grid gap-0.5 border-l-2 border-ink/[0.08] pl-2.5">
+                      {r.details.slice(0, 6).map((d, j) => (
+                        <p key={j} className="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
+                          {d}
+                        </p>
+                      ))}
+                      {r.details.length > 6 && <p className="text-[12px] text-muted-foreground">and {r.details.length - 6} more</p>}
+                    </div>
+                  )}
+                  {r.stopped && <p className="text-[12.5px] leading-snug text-destructive">{r.stopped}</p>}
+                  {r.to && <p className="text-[12px] text-muted-foreground">{r.to.charAt(0).toUpperCase() + r.to.slice(1)}</p>}
+                </div>
+              </li>
+            )
+          })}
         </ul>
       ) : log ? (
         <p className="rounded-md bg-ink/[0.03] px-3 py-2.5 text-[13px] text-muted-foreground">When an agent uses the board, it shows here.</p>
@@ -872,12 +917,12 @@ function ClaudeConnection() {
   const word = (s: string) => (s === 'yes' ? 'Connected' : s === 'other' ? 'Connected to another copy of Cockpit' : 'Not connected')
   return (
     <div className="grid gap-2.5 rounded-lg bg-ink/[0.03] p-3">
-      <LinkRow on={outputs === 'yes'} name="Outputs" what="What each chat made: files, links, drafts, commands" state={word(outputs)} />
-      <LinkRow on={st.tools === 'yes'} name="Board tools" what="Claude can show you things and work on your board" state={word(st.tools)} />
+      <LinkRow on={outputs === 'yes'} name="What chats make" what="Drawings, files and drafts a chat makes come to Cockpit" state={word(outputs)} />
+      <LinkRow on={st.tools === 'yes'} name="Board tools" what="Claude can show you things and work on your board with you" state={word(st.tools)} />
       {!all && (
         <div className="flex items-center gap-3 pt-1">
           <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-            {st.claude ? 'Connect them now: Cockpit adds itself to Claude Code for you.' : `Claude Code's command (claude) isn't on this ${computer}, so only Outputs can be connected from here.`}
+            {st.claude ? 'Connect them now: Cockpit adds itself to Claude Code for you.' : `Claude Code's command (claude) isn't on this ${computer}, so only what chats make can be connected from here.`}
           </p>
           <Button size="sm" onClick={connect} disabled={busy}>
             {busy ? 'Connecting…' : 'Connect'}
@@ -912,7 +957,7 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
   const choose = async (choice: 'yes' | 'no') => {
     try {
       setUsage(await post<TelemetryStatus>('/api/telemetry', { choice }))
-      setMsg({ t: choice === 'yes' ? 'Thanks: usage counts are on.' : 'Usage counts are off, and anything counted is gone.' })
+      setMsg({ t: choice === 'yes' ? 'Usage counts are on. Thanks.' : 'Usage counts are off, and anything counted is gone.' })
     } catch (e: any) {
       setMsg({ t: e.message, bad: true })
     }
@@ -920,15 +965,15 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
   return (
     <section className="grid gap-3">
       <Heading>Privacy</Heading>
-      <Row name="Anonymous usage counts" hint="How often features are used. Never what's on your board">
-        <OnOff on={usage.choice === 'yes'} onChange={on => choose(on ? 'yes' : 'no')} />
+      <Row name="Anonymous usage counts" hint="How often features are used and how often something fails. Never what's on your board">
+        <OnOff on={usage.on} onChange={on => choose(on ? 'yes' : 'no')} />
       </Row>
       <Button variant="ghost" size="sm" className="w-fit px-2 text-muted-foreground" onClick={() => setShowSent(!showSent)}>
         {showSent ? 'Hide' : "See what's sent"}
       </Button>
       {showSent && (
         <pre className="max-h-56 overflow-auto rounded-md bg-ink/[0.03] p-3 font-mono text-[11.5px] text-muted-foreground">
-          {usage.preview.length ? JSON.stringify(usage.preview, null, 2) : usage.choice === 'yes' ? 'Nothing waiting. Today is sent tomorrow.' : 'Nothing: usage counts are off.'}
+          {usage.preview.length ? JSON.stringify(usage.preview, null, 2) : usage.on ? 'Nothing waiting. Today is sent tomorrow.' : 'Nothing: usage counts are off.'}
         </pre>
       )}
       {usage.choice === 'yes' && (
@@ -938,6 +983,84 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
             : 'Nothing sent yet. Each day is sent once it has ended.'}
         </p>
       )}
+    </section>
+  )
+}
+
+interface StorageGroup {
+  kind: string
+  label: string
+  count: number
+  bytes: number
+}
+interface StorageInfo {
+  groups: StorageGroup[]
+  totalBytes: number
+  archive: { dir: string; bytes: number }
+}
+
+/** Storage: files no card uses any more, archived on one press (moved to a folder you can open and empty). */
+function StorageSection({ setMsg }: { setMsg: SetMsg }) {
+  const [info, setInfo] = useState<StorageInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState('')
+  useEffect(() => {
+    get<StorageInfo>('/api/storage').then(setInfo, e => setMsg({ t: e.message, bad: true }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (!info) return <Heading>Storage</Heading>
+  // the files (pictures, pages, drawings, old Outputs) go on the main press; shown items (links, articles) on their own
+  const files = info.groups.filter(g => g.kind !== 'shown')
+  const shownGroup = info.groups.find(g => g.kind === 'shown')
+  const count = files.reduce((n, g) => n + g.count, 0)
+  const size = files.reduce((n, g) => n + g.bytes, 0)
+  const archive = async (kinds?: string[]) => {
+    setBusy(true)
+    try {
+      const r = await post<{ count: number; bytes: number }>('/api/storage/archive', kinds ? { kinds } : {})
+      setDone(`Archived ${r.count} ${r.count === 1 ? 'file' : 'files'} (${bytes(r.bytes)}).`)
+      setInfo(await get<StorageInfo>('/api/storage'))
+    } catch (e: any) {
+      setMsg({ t: e.message, bad: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="grid gap-3">
+      <Heading>Storage</Heading>
+      {count ? (
+        <>
+          <ul className="grid gap-1 text-[13.5px]">
+            {files.map(g => (
+              <li key={g.kind}>
+                {g.label} · {g.count} · {bytes(g.bytes)}
+              </li>
+            ))}
+          </ul>
+          <p className="text-[12.5px] text-muted-foreground">No card uses these. Archiving moves them to a folder you can open and empty yourself; nothing is deleted.</p>
+          <Button className="w-fit" disabled={busy} onClick={() => archive()}>
+            Archive {count} {count === 1 ? 'file' : 'files'} ({bytes(size)})
+          </Button>
+        </>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">Nothing to clean up: every file Cockpit keeps is in use.</p>
+      )}
+      {shownGroup && (
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          {shownGroup.count} shown {shownGroup.count === 1 ? 'item' : 'items'} (links, articles) on no card · {bytes(shownGroup.bytes)}
+          <Button variant="ghost" size="sm" className="px-2" disabled={busy} onClick={() => archive(['shown'])}>
+            Archive these too
+          </Button>
+        </div>
+      )}
+      {done && <p className="text-[12.5px]">{done}</p>}
+      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        Archive folder: {bytes(info.archive.bytes)}
+        <Button variant="ghost" size="sm" className="px-2" onClick={() => post('/api/storage/open-archive').catch(e => setMsg({ t: e.message, bad: true }))}>
+          Open
+        </Button>
+      </div>
     </section>
   )
 }
@@ -997,7 +1120,7 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
           {st.error && <p className="mt-1 text-[12.5px] text-destructive">{st.error}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {st.available && st.installed && (
+          {st.available && (st.installed || st.canUpdate) && (
             <Button size="sm" onClick={updateNow} disabled={!!busy || !!running}>
               {running === 'downloading'
                 ? st.progress?.total
@@ -1012,8 +1135,8 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
                       : `Install ${st.latest?.version}`}
             </Button>
           )}
-          {st.available && st.latest?.page && (
-            <Button size="sm" variant="ghost" onClick={() => board.openLink(st.latest!.page)}>
+          {st.available && (
+            <Button size="sm" variant="ghost" onClick={() => (board.setSettingsOpen(false), board.openChangelog())}>
               What's new
             </Button>
           )}
@@ -1023,12 +1146,8 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
             </Button>
           )}
         </div>
-        {!st.installed && (st.macApp || st.linuxApp) && (
-          <p className="text-[12.5px] text-muted-foreground">
-            To update Cockpit on this {st.macApp ? 'Mac' : 'computer'}, paste the install line in Terminal again:{' '}
-            <code className="break-all">curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code>. Your notes
-            and board stay as they are.
-          </p>
+        {!st.installed && (st.macApp || st.linuxApp) && st.available && (
+          <p className="text-[12.5px] text-muted-foreground">Cockpit closes while it installs and opens again by itself, in under a minute.</p>
         )}
         {!st.installed && !st.macApp && !st.linuxApp && (
           <p className="text-[12.5px] text-muted-foreground">
@@ -1037,7 +1156,7 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
           </p>
         )}
       </div>
-      {st.installed && (
+      {(st.installed || st.canUpdate) && (
         <Row name="Look for updates every day" hint="A dot on Settings when there's a new version">
           <OnOff on={st.enabled} onChange={setAuto} />
         </Row>

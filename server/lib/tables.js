@@ -180,6 +180,7 @@ export function discardEmpty(cfg, rel) {
   if (!fs.existsSync(abs)) return { discarded: false }
   if (!untouched(parseCsv(fs.readFileSync(abs, 'utf8')))) throw new UserError('That table has something in it, so it was kept', 409)
   fs.unlinkSync(abs)
+  fs.rmSync(metaOf(cfg, rel), { force: true }) // its column settings go with it
   return { discarded: true }
 }
 

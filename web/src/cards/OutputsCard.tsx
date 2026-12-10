@@ -4,7 +4,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import {
-  Bookmark, Copy, Eye, ExternalLink, FileCode2, FileSpreadsheet, FileText, FileType2, FolderOpen, GitCompareArrows, Globe, Maximize2, MessageSquareText, Play,
+  Bookmark, Copy, Eye, ExternalLink, FileCode2, FileSpreadsheet, FileText, FileType2, FolderOpen, GitCompareArrows, Globe, Maximize2, MessageSquareText, Play, SquarePen,
   Presentation, Sparkles, Square, SquareTerminal, TerminalSquare, X, type LucideIcon,
 } from 'lucide-react'
 import { get, openOutside, post, type Changes, type OutputGroup, type OutputItem, type RunView } from '../api'
@@ -14,6 +14,7 @@ import { basename, tidyPath } from '../components/Viewer'
 import { dragToBoard } from '../drag'
 import { CardShell, type CardAction } from './CardShell'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { draftFromText, newDraft } from './DraftCard'
 import { cn } from '@/lib/utils'
 import { terminalApp } from '../platform'
 
@@ -264,6 +265,13 @@ export function OutputRow({ group, item, index, near, onView, counts }: { group:
               board.saveLater(item.kind === 'link' ? { url: item.target } : item.kind === 'file' ? { path: item.target } : { text: item.text, title: item.label.slice(0, 120) })
             }
           />
+          {item.kind === 'draft' && (
+            <RowButton
+              icon={SquarePen}
+              label="Edit as a draft card (you and Claude both edit it)"
+              onClick={() => void newDraft(board, draftFromText(item.text || '')).catch((e: Error) => board.toast(e.message))}
+            />
+          )}
           <RowButton icon={Copy} label={item.kind === 'file' ? 'Copy path' : item.kind === 'link' ? 'Copy link' : 'Copy'} onClick={() => board.copy(item.text || item.target)} />
         </div>
       </div>

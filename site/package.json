@@ -1,0 +1,17 @@
+{
+  "name": "cockpit-site",
+  "private": true,
+  "type": "module",
+  "description": "Cockpit's website: one static page, built with Vite.",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/fetch-release.mjs && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "8.3.8"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

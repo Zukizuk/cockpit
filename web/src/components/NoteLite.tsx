@@ -19,15 +19,59 @@ function offsetAt(e: React.MouseEvent, text: string): number {
       off = r.startOffset
     }
   }
+  // (a piece of a line, or the line itself: each says where in the text it starts)
   const line = node && ((node.nodeType === 3 ? node.parentElement : (node as HTMLElement))?.closest('[data-from]') as HTMLElement | null)
   if (!line || !e.currentTarget.contains(line)) return text.length
   const from = Number(line.dataset.from)
-  // a click inside the line's one text node counts characters; one on the line itself is its start or its end
+  // a click inside a piece's one text node counts characters; one on the line itself is its start or its end
   const inLine = node!.nodeType === 3 ? off : off > 0 ? (line.textContent || '').length : 0
   return Math.min(text.length, from + inLine)
 }
 
 const MAX_LINES = 2000
+
+// A line drawn as it reads: **bold**, *italic*, `code`, a heading's #s and a list's "- " shown, their marks hidden
+// (agents write notes in markdown: the eval of 2 Dec 2026 showed stickies full of **). Each piece of text carries
+// where it starts in the note, so a click still lands the cursor on the right character.
+const INLINE = /(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(\*|_)(?=[^\s*_])([^*_]+?)(?<=[^\s*_])\3(?![*_\w])|`([^`\n]+)`/g
+function Pieces({ t, from }: { t: string; from: number }) {
+  const out: React.ReactNode[] = []
+  let at = 0
+  const text = (s: string, start: number, cls?: string) =>
+    s && out.push(<span key={start} data-from={from + start} className={cls}>{s}</span>)
+  const mark = (s: string, start: number) => out.push(<span key={`m${start}`} className="lite-mark">{s}</span>)
+  const head = /^(#{1,6} |\s*[-*+] (?!\[)|\s*[-*+] \[[ xX]\] )/.exec(t)?.[0] ?? ''
+  if (head) {
+    if (/^#/.test(head)) mark(head, 0)
+    else if (/\[[ xX]\]/.test(head)) text(head, 0)
+    else {
+      out.push(<span key="b" className="lite-bullet" data-from={from + head.length}>{head.replace(/[-*+] $/, '• ')}</span>)
+    }
+    at = head.length
+  }
+  INLINE.lastIndex = at
+  let m: RegExpExecArray | null
+  while ((m = INLINE.exec(t))) {
+    text(t.slice(at, m.index), at)
+    const [whole] = m
+    if (m[1]) {
+      mark(m[1], m.index)
+      text(m[2], m.index + m[1].length, 'lite-strong')
+      mark(m[1], m.index + whole.length - m[1].length)
+    } else if (m[3]) {
+      mark(m[3], m.index)
+      text(m[4], m.index + 1, 'lite-em')
+      mark(m[3], m.index + whole.length - 1)
+    } else {
+      mark('`', m.index)
+      text(m[5], m.index + 1, 'lite-code')
+      mark('`', m.index + whole.length - 1)
+    }
+    at = m.index + whole.length
+  }
+  text(t.slice(at), at)
+  return <>{out}</>
+}
 
 export function NoteLite({ text, placeholder, onWake }: { text: string; placeholder: string; onWake: (at: number) => void }) {
   const downAt = useRef<number | null>(null)
@@ -65,7 +109,7 @@ export function NoteLite({ text, placeholder, onWake }: { text: string; placehol
             {text ? (
               lines.map(l => (
                 <div key={l.from} className={`cm-line${l.h ? ` h${Math.min(l.h, 4)}` : ''}`} data-from={l.from}>
-                  {l.t || <br />}
+                  {l.t ? <Pieces t={l.t} from={l.from} /> : <br />}
                 </div>
               ))
             ) : (

@@ -7,12 +7,14 @@
 //   Home: everything.
 // - Alt+drag anywhere on a card moves it, even over a table's cells. M shows or hides a map of the space.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MiniMap, getViewportForBounds, useReactFlow, type Viewport } from '@xyflow/react'
+import { MiniMap, getViewportForBounds, useReactFlow, type MiniMapNodeProps, type Viewport } from '@xyflow/react'
 import { useBoard, isSection, type CardNode } from '../board'
 import { readingOrder } from '../layout'
 import { fitEverything } from '../draw'
 import { emit, onEvent } from '../lib'
+import { useThrottledStore } from '../flowMemo'
 import { cn } from '@/lib/utils'
+import { X } from 'lucide-react'
 
 const KEY = 'cockpit.nav'
 const read = (): { map?: boolean; hinted?: boolean } => {
@@ -61,10 +63,18 @@ export function Navigator() {
   const future = useRef<Viewport[]>([])
   // where Z (or a section walk) came from: Z, Esc or Backspace goes back there
   const zoomedFrom = useRef<Viewport | null>(null)
+  // where Z went, and for which cards: Z goes back only from there; with other cards picked, or the board moved since,
+  // Z zooms to what's picked now (before, it went back first, and a second Z was needed)
+  const zoomedTo = useRef<{ key: string; v: Viewport } | null>(null)
   const sectionAt = useRef(-1)
   const nudging = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [goTo, setGoTo] = useState(false)
   const [map, setMap] = useState(() => !!read().map)
+  // (kept across reloads; M, Esc or its × closes it)
+  const showMap = (on: boolean) => {
+    keep({ map: on })
+    setMap(on)
+  }
   // another space: the way back (Z, Esc, Alt+arrows) was about the space left, never glided to in this one
   useEffect(() => {
     zoomedFrom.current = null
@@ -98,7 +108,9 @@ export function Navigator() {
     const x0 = Math.min(...bs.map(b => b.x))
     const y0 = Math.min(...bs.map(b => b.y))
     const bounds = { x: x0, y: y0, width: Math.max(...bs.map(b => b.x + b.w)) - x0, height: Math.max(...bs.map(b => b.y + b.h)) - y0 }
-    void rf.setViewport(getViewportForBounds(bounds, el.clientWidth, el.clientHeight, 0.15, 1.6, 0.08), { duration: 360 })
+    const v = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, 0.15, 1.6, 0.08)
+    zoomedTo.current = { key: [...ids].sort().join('|'), v }
+    void rf.setViewport(v, { duration: 360 })
     hint()
   }
   const back = () => {
@@ -139,6 +151,8 @@ export function Navigator() {
       if (el?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .orb-panel, .card-body, .goto')) return
       if (board.expanded || board.palette || board.drawing || document.querySelector('[role="menu"], [role="dialog"]')) return
       if (e.getModifierState('AltGraph')) return
+      // the chat line is open: Tab is its (the next agent), even when focus has slipped off its box onto the page
+      if (e.key === 'Tab' && document.querySelector('.orb-panel')) return
       const ctrl = e.ctrlKey || e.metaKey
       const picked = (rf.getNodes() as CardNode[]).filter(n => n.selected)
       const cards = shown().filter(n => !isSection(n))
@@ -184,13 +198,24 @@ export function Navigator() {
       if (key === 'z' || key === 'Z') {
         done()
         if (e.shiftKey) return board.toggleFocus(board.focusing ? undefined : picked.length ? picked.map(n => n.id) : undefined)
-        if (zoomedFrom.current) return back()
-        if (!picked.length) return board.toast('Select a card first, then Z zooms to it')
-        return zoomTo(picked.map(n => n.id))
+        const ids = picked.map(n => n.id)
+        const was = zoomedTo.current
+        const now = rf.getViewport()
+        const still = !!was && Math.abs(now.x - was.v.x) < 4 && Math.abs(now.y - was.v.y) < 4 && Math.abs(now.zoom - was.v.zoom) < 0.01
+        if (zoomedFrom.current && (!ids.length || (still && was!.key === [...ids].sort().join('|')))) return back()
+        if (!ids.length) return board.toast('Select a card first, then Z zooms to it')
+        // the board was moved since the last Z: the way back starts from here
+        if (!still) zoomedFrom.current = null
+        return zoomTo(ids)
       }
       if ((key === 'Escape' || (key === 'Backspace' && !board.pickedDrawings.length)) && zoomedFrom.current) {
         done()
         return back()
+      }
+      // Esc closes the map when nothing else is waiting on it (opened by M by mistake, it's not stuck there)
+      if (e.key === 'Escape' && map && !board.focusing && !picked.length) {
+        done()
+        return showMap(false)
       }
       if (e.key === 'Escape' && board.focusing) {
         done()
@@ -229,7 +254,7 @@ export function Navigator() {
       // section to section, like slides; Home: everything
       if (key === 'PageDown' || key === 'PageUp') {
         const sections = readingOrder(shown().filter(n => isSection(n) && !n.data.folded).map(boxOfNode))
-        if (!sections.length) return board.toast('No sections on this space')
+        if (!sections.length) return board.toast('No groups on this board')
         done()
         const sel = picked.find(isSection)
         let i = sel ? sections.findIndex(s => s.id === sel.id) : sectionAt.current
@@ -249,10 +274,7 @@ export function Navigator() {
       // M: a map of the space
       if ((key === 'm' || key === 'M') && !e.shiftKey && board.prefs.singleKeys) {
         done()
-        setMap(m => {
-          keep({ map: !m })
-          return !m
-        })
+        showMap(!map)
       }
     }
     // (before the board's own keys, so Esc goes back before it lets the selection go)
@@ -295,9 +317,66 @@ export function Navigator() {
     return () => removeEventListener('pointerdown', down, true)
   })
 
+  // The map names each section, so you can tell what you're dragging over, and a click on one goes there. Its words
+  // are sized to the map: the map is about 200 px across whatever the space's width, so 11 px on it is this many units.
+  const mapFont = useThrottledStore(s => {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const n of s.nodes as CardNode[]) {
+      if (n.hidden) continue
+      const w = n.measured?.width ?? n.width ?? 0
+      const h = n.measured?.height ?? n.height ?? 0
+      x0 = Math.min(x0, n.position.x)
+      y0 = Math.min(y0, n.position.y)
+      x1 = Math.max(x1, n.position.x + w)
+      y1 = Math.max(y1, n.position.y + h)
+    }
+    // (the map takes in what's on screen too)
+    const [tx, ty, z] = s.transform
+    x0 = Math.min(x0, -tx / z)
+    y0 = Math.min(y0, -ty / z)
+    x1 = Math.max(x1, (s.width - tx) / z)
+    y1 = Math.max(y1, (s.height - ty) / z)
+    if (!Number.isFinite(x0)) return 11
+    // (the map is 200 by 150, and fits the wider way)
+    return Math.round((Math.max(x1 - x0, ((y1 - y0) * 200) / 150) / 200) * 11)
+    // (the screen moves on a pan: looked at a few times a second)
+  }, { onlyCards: false, ms: 200 })
+  const MapNode = useMemo(
+    () =>
+      function MapNode({ id, x, y, width, height, color, strokeColor, strokeWidth, borderRadius, className, shapeRendering, style, onClick }: MiniMapNodeProps) {
+        const n = rf.getNode(id) as CardNode | undefined
+        const title = n && isSection(n) ? String(n.data.title || 'Group') : ''
+        // (above the section, as its title stands on the board: a section is small on the map, its name isn't cut to it)
+        const words = title.length > 16 ? `${title.slice(0, 15)}…` : title
+        return (
+          <g>
+            <rect className={className} x={x} y={y} rx={borderRadius} ry={borderRadius} width={width} height={height} fill={color} stroke={strokeColor} strokeWidth={strokeWidth} shapeRendering={shapeRendering} style={style} />
+            {!!words && (
+              <text className="board-map-label" x={x} y={y - mapFont * 0.35} fontSize={mapFont} onClick={e => onClick?.(e, id)}>
+                {words}
+              </text>
+            )}
+          </g>
+        )
+      },
+    [rf, mapFont],
+  )
+
   return (
     <>
-      {map && <MiniMap className="board-map" pannable zoomable ariaLabel="Map of this space" nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {map && (
+        <div className="board-map-bar nokey">
+          <span title="Drag to move around; click a card or group to go to it; G finds one by name">Click to go · G finds</span>
+          <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
+            <X size={14} strokeWidth={2} />
+          </button>
+        </div>
+      )}
+      {/* (offsetScale: room round the edge, so a section at the very top keeps its name on the map) */}
+      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this board" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>
   )
@@ -311,7 +390,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
   const all = useMemo(() => {
     const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
     const name = (n: CardNode) => {
-      if (isSection(n)) return n.data.title || 'Section'
+      if (isSection(n)) return n.data.title || 'Group'
       // the name agents know it by (its title, a note's first line, a shape's words), else what its header says
       const agentName = document.querySelector(`[data-card="${CSS.escape(n.id)}"] > [aria-label]`)?.getAttribute('aria-label')
       const head = document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .card-head .truncate, .react-flow__node[data-id="${CSS.escape(n.id)}"] .note-title`)?.textContent
@@ -328,7 +407,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
         <input
           autoFocus
           className="goto-input"
-          placeholder="Go to a card or section on this space…"
+          placeholder="Go to a card or group on this board…"
           aria-label="Go to"
           value={q}
           onChange={e => {
@@ -347,7 +426,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
             }
           }}
         />
-        <div className="goto-list" role="listbox" aria-label="Cards and sections">
+        <div className="goto-list" role="listbox" aria-label="Cards and groups">
           {list.length === 0 && <p className="goto-none">Nothing on this space by that name</p>}
           {list.map((c, i) => (
             <button key={c.id} type="button" role="option" aria-selected={i === at} className={cn('goto-item', i === at && 'is-at')} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>

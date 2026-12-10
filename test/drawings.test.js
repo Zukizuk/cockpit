@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { pointInPolygon, isLoop, shapeOf, cardsInside, textBounds, boundsOf, touches, movedBy, betweenEdges, closeGap } = await import('../web/src/drawGeo.ts')
+const { pointInPolygon, isLoop, shapeOf, cardsInside, textBounds, boundsOf, touches, movedBy, betweenEdges, closeGap, ringAround } = await import('../web/src/drawGeo.ts')
 
 const card = (id, x, y, w = 100, h = 80) => ({ id, x, y, w, h })
 // a loop round (0,0)-(400,300): corners, with the end a little short of the start
@@ -78,4 +78,26 @@ test('drawings: a line between two cards runs from the edge of one to the edge o
   const [c, d] = betweenEdges({ x: 0, y: 0, w: 100, h: 80 }, { x: 0, y: 300, w: 100, h: 80 })
   assert.deepEqual(c, [50, 80])
   assert.deepEqual(d, [50, 300])
+})
+
+test('drawings: a small ring on part of a card points into it, it does not hold the card', () => {
+  const table = card('t', 0, 0, 300, 200)
+  // round one row near the middle of the table: the table's middle is inside, but the ring is far smaller than it
+  const row = [[20, 80], [150, 70], [280, 80], [290, 100], [280, 120], [150, 130], [20, 120], [10, 100], [22, 82]]
+  assert.deepEqual(cardsInside({ kind: 'pen', points: row }, [table]), [], 'a ring round a row')
+  assert.deepEqual(cardsInside({ kind: 'box', rect: { x: 20, y: 80, w: 260, h: 40 } }, [table]), [], 'a box round a row')
+  // a loop round the whole card still holds it, a little tight or not
+  const round = [[-10, -10], [150, -14], [310, -10], [312, 100], [310, 210], [150, 214], [-10, 210], [-12, 100], [-8, 0]]
+  assert.deepEqual(cardsInside({ kind: 'pen', points: round }, [table]), ['t'])
+})
+
+test("drawings: Claude's ring round some cells or a bar is a closed loop round them, the same every time", () => {
+  for (const r of [{ x: 0, y: 0, w: 160, h: 24 }, { x: 50, y: 10, w: 30, h: 200 }, { x: 0, y: 0, w: 400, h: 300 }]) {
+    const pts = ringAround(r)
+    assert.ok(isLoop(pts), `a loop round ${JSON.stringify(r)}`)
+    const b = boundsOf({ kind: 'pen', points: pts })
+    assert.ok(b.x < r.x && b.y < r.y && b.x + b.w > r.x + r.w && b.y + b.h > r.y + r.h, 'all round it')
+    assert.ok(b.w >= b.h * 0.45, 'never a thin sliver')
+    assert.deepEqual(ringAround(r), pts, 'no randomness')
+  }
 })

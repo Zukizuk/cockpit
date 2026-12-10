@@ -1,6 +1,6 @@
 {
   "name": "cockpit",
-  "version": "0.2.53",
+  "version": "0.2.66",
   "private": true,
   "description": "A calm, free-form board on your PC for links to read later, files, sticky notes, a daily journal, snippets and what your AI agents make.",
   "type": "module",
@@ -17,7 +17,8 @@
     "package:linux": "npm run build && node scripts/package-linux.mjs",
     "setup": "npm run build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-dev.ps1",
     "setup:mac": "npm run build && bash scripts/mac/setup-dev.sh",
-    "test:e2e": "node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\""
+    "test:e2e": "node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\"",
+    "test:e2e:fast": "node scripts/e2e-parallel.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -28,8 +29,9 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@mozilla/readability": "^0.6.0",
     "@openai/codex-sdk": "^0.172.0",
-    "@ui-sdk/core": "^0.1.0-beta.13",
-    "@ui-sdk/react": "^0.1.0-beta.13",
+    "@ui-sdk/core": "^0.1.0-beta.23",
+    "@ui-sdk/react": "^0.1.0-beta.23",
+    "html-to-image": "^1.11.13",
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
     "mammoth": "^1.13.0",

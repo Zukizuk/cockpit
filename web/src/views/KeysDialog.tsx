@@ -35,7 +35,6 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['C'], what: 'Snippets' },
       { keys: ['T'], what: "Today's tasks" },
       { keys: ['Q'], what: 'Quick access (1 to 9 opens one)' },
-      { keys: ['O'], what: 'Outputs' },
     ],
   },
   {
@@ -51,7 +50,7 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
     ],
   },
   {
-    title: 'Board and spaces',
+    title: 'Boards',
     keys: [
       { keys: ['Scroll'], what: 'Move around (or hold Space and drag)' },
       { keys: ['Drag'], what: 'On empty board: select several' },
@@ -59,9 +58,9 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['Ctrl', '+'], what: `Zoom in (${shortcut('Ctrl −')} out, ${shortcut('Ctrl 0')} 100%)` },
       { keys: ['0'], what: 'Show everything' },
       { keys: ['Ctrl', 'Alt', 'T'], what: 'Tidy: line cards up from the top-left' },
-      { keys: ['Ctrl', 'Alt', 'G'], what: 'A section around the selected cards' },
-      { keys: ['[', ']'], what: 'The space before or after (S lists them)' },
-      { keys: ['Alt', '1'], what: 'Go to space 1 (to 9)' },
+      { keys: ['Ctrl', 'Alt', 'G'], what: 'A group around the selected cards' },
+      { keys: ['[', ']'], what: 'The board before or after (S lists them)' },
+      { keys: ['Alt', '1'], what: 'Go to board 1 (to 9)' },
       { keys: ['Ctrl', 'Z'], what: `Undo (${shortcut('Ctrl Y')} redoes)` },
     ],
   },
@@ -74,10 +73,10 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['←', '→'], what: 'The nearest card that way (↑ ↓ too)' },
       { keys: ['Ctrl', '→'], what: 'Nudge the selected cards (Shift: further)' },
       { keys: ['Alt', '←'], what: `Back to where you were looking (${shortcut('Alt →')}: forward)` },
-      { keys: ['G'], what: 'Go to a card or section by name' },
-      { keys: ['PgDn', 'PgUp'], what: 'Section to section (Home: everything)' },
+      { keys: ['G'], what: 'Go to a card or group by name' },
+      { keys: ['PgDn', 'PgUp'], what: 'Group to group (Home: everything)' },
       { keys: ['Alt', 'Drag'], what: 'Move a card by anywhere on it' },
-      { keys: ['M'], what: 'A map of this space' },
+      { keys: ['M'], what: 'A map of this board' },
     ],
   },
   {
@@ -129,9 +128,10 @@ const matches = (k: Key, q: string) => !q || `${k.what} ${k.keys.join(' ')} ${ke
 export function KeysDialog() {
   const board = useBoard()
   const [find, setFind] = useState('')
-  // the extras turned on (Settings > Extras) bring their keys
+  // the extras turned on (Settings > Add-ons) bring their keys
   const extra: Key[] = [
     ...(board.prefs.extras.journal ? [{ keys: ['J'], what: "Today's journal" }] : []),
+    ...(board.prefs.extras.outputs ? [{ keys: ['O'], what: 'Outputs' }] : []),
     ...(board.prefs.extras.dictionary
       ? [
           { keys: ['D'], what: 'The Dictionary' },
@@ -140,7 +140,7 @@ export function KeysDialog() {
       : []),
   ]
   const q = find.trim().toLowerCase()
-  const groups = (extra.length ? [...KEY_GROUPS, { title: 'Extras', keys: extra }] : KEY_GROUPS)
+  const groups = (extra.length ? [...KEY_GROUPS, { title: 'Add-ons', keys: extra }] : KEY_GROUPS)
     .map(g => ({ ...g, keys: g.keys.filter(k => matches(k, q)) }))
     .filter(g => g.keys.length)
   return (
