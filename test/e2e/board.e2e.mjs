@@ -174,11 +174,12 @@ test('a sticky note written in markdown, as agents write them, reads as it means
   const was = fs.readFileSync(plain, 'utf8')
   fs.writeFileSync(plain, 'Plain list\n\n- **eggs** and *milk*\n')
   const n = note('Plain list')
-  await n.locator('.lite-strong', { hasText: 'eggs' }).waitFor({ timeout: 8000 })
+  // (a list makes it a formatted sticky, shown as Read shows a note: a bullet list with the word in bold)
+  await n.locator('.note-rich li strong', { hasText: 'eggs' }).waitFor({ timeout: 8000 })
   const text = await n.innerText()
-  assert.ok(!text.includes('**') && text.includes('• eggs and milk'), text)
+  assert.ok(!text.includes('**') && /eggs and milk/.test(text), text)
   fs.writeFileSync(plain, was)
-  await n.locator('.lite-strong').waitFor({ state: 'detached', timeout: 8000 })
+  await n.locator('.note-rich').waitFor({ state: 'detached', timeout: 8000 })
 })
 
 test('agents see only what is shared or selected; read gives one card; a private card never shows', async () => {
