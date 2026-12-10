@@ -4373,3 +4373,64 @@ test("a diagram in layers stays whole: a table or note made after it doesn't lan
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test("Claude's own work: a diagram redrawn in place and its own group taken off with no Allow; names as saved and as just written work in the same call; a new group lands clear", async () => {
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Redraws'] }] })
+  assert.equal(made.output.ok, true)
+  await page.waitForTimeout(400)
+  const lanes = middle => ({ kind: 'lanes', title: 'Shop systems', groups: [{ title: 'Front', items: [{ id: 'till', text: '**Till**' }] }, { title: 'Back', items: [{ id: 'mid', text: middle }] }], arrows: [{ from: 'till', to: 'mid' }] })
+  const first = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [lanes('**Stock list**')] }] })
+  assert.equal(first.output.ok, true, JSON.stringify(first.output))
+  const was = first.output.steps[0].result.at
+  // drawn again with replaces: the old one comes off, the new one goes where it was, and nobody is asked
+  const again = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [{ ...lanes('**Stock sheet**'), replaces: 'Shop systems' }] }] })
+  assert.equal(again.output.ok, true, JSON.stringify(again.output))
+  const now = again.output.steps[0].result
+  assert.ok(now.replaced >= 5, `the old one's cards came off: ${JSON.stringify(now)}`)
+  assert.ok(Math.abs(now.at.x - was.x) < 60 && Math.abs(now.at.y - was.y) < 60, `where it was: ${JSON.stringify(now.at)} vs ${JSON.stringify(was)}`)
+  assert.equal(await allow.count(), 0, 'no Allow')
+  assert.ok(await until(async () => {
+    const texts = (await api('/api/board')).cards.filter(c => c.space === 'redraws' && c.type === 'shape').map(c => c.shape?.text ?? '')
+    return texts.some(t => /Stock sheet/.test(t)) && !texts.some(t => /Stock list/.test(t)) && texts.filter(t => /Shop systems/.test(t)).length === 1
+  }), 'one diagram, the new one')
+  // a group of its own (made by it, only its cards in it) it takes off with no Allow
+  const gone = await agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Back', true] }] })
+  assert.equal(gone.output.ok, true, JSON.stringify(gone.output))
+  assert.equal(await allow.count(), 0, 'no Allow for its own group')
+  assert.ok(await until(async () => !(await api('/api/board')).cards.some(c => c.space === 'redraws' && /Stock sheet/.test(c.shape?.text ?? ''))), 'the group went with what was in it')
+
+  // a title with ":" is saved without it; named as written, a later step still finds it. A sticky note is named by its
+  // first line in the very call that wrote it
+  const named = await agent('act', { steps: [
+    { ref: 'Board', action: 'addTable', args: ['Office names: examples for Julie', [['Office', 'City'], ['North', 'Leeds']]] },
+    { ref: 'Office names: examples for Julie', action: 'read' },
+    { ref: 'Board', action: 'addSticky', args: ['Opening hours\n- 9 to 5'] },
+    { ref: 'Opening hours', action: 'setColor', args: ['green'] },
+  ] })
+  assert.equal(named.output.ok, true, JSON.stringify(named.output).slice(0, 600))
+  assert.ok(named.output.steps[1].ref, 'the table named with its ":" was found')
+
+  // a group round two cards with another between them: once laid out it sits on that one, so it moves clear
+  const three = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Left card\n- a'] },
+    { ref: 'Board', action: 'addSticky', args: ['Middle card\n- b'] },
+    { ref: 'Board', action: 'addSticky', args: ['Right card\n- c'] },
+    { ref: 'Middle card', action: 'placeNextTo', args: ['Left card'] },
+    { ref: 'Right card', action: 'placeNextTo', args: ['Middle card'] },
+  ] })
+  assert.equal(three.output.ok, true, JSON.stringify(three.output).slice(0, 600))
+  const grouped = await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Ends', ['Left card', 'Right card']] }] })
+  assert.equal(grouped.output.ok, true, JSON.stringify(grouped.output).slice(0, 600))
+  let seen
+  assert.ok(await until(async () => {
+    const cards = (await api('/api/board')).cards.filter(c => c.space === 'redraws')
+    const sec = cards.find(c => c.type === 'section' && c.title === 'Ends')
+    const path = (await api('/api/notes')).notes.find(n => n.title === 'Middle card')?.path
+    const mid = cards.find(c => c.type === 'note' && c.ref === path)
+    seen = { sec, mid }
+    return sec && mid && !(mid.x < sec.x + sec.w && mid.x + mid.w > sec.x && mid.y < sec.y + sec.h && mid.y + mid.h > sec.y)
+  }), `the group is clear of the middle card: ${JSON.stringify(seen)}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

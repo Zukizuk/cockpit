@@ -105,6 +105,15 @@ test('layout: columns and lanes are sections holding their items, all inside, no
   assert.deepEqual(arrows(lanes).map(a => a.label), ['fetch'])
 })
 
+test('layout: lanes are ordered down and back up, so arrows between neighbouring lanes do not cross', () => {
+  // (the first lane's order was the list's, whatever it joined below: two arrows crossed)
+  const ids = l => [0, 1, 2].map(i => ({ id: `n${l}${i}`, text: `n${l}${i}` }))
+  const { elements } = layoutDiagram({ kind: 'lanes', groups: [{ title: 'Top', items: ids(0) }, { title: 'Below', items: ids(1) }], arrows: [['n00', 'n12'], ['n02', 'n12'], ['n01', 'n11']] })
+  const at = new Map(blocks(elements).map(b => [b.id, b.x + b.w / 2]))
+  const as = arrows(elements).map(a => [at.get(a.from), at.get(a.to)])
+  for (const [a, b] of as) for (const [c, d] of as) assert.ok((a - c) * (b - d) >= 0, 'no two arrows cross')
+})
+
 test('layout: what it turns back, with how to fix it', () => {
   assert.throws(() => layoutDiagram({ kind: 'mindmap', steps: ['a'] }), /flow .* cycle .* tree .* columns .* lanes/)
   assert.throws(() => layoutDiagram({ kind: 'flow' }), /steps/)

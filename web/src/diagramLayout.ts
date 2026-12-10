@@ -260,13 +260,19 @@ function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
   const step = lanes ? w + between : h + GAP * 2
   const groupOf = new Map(gs.flatMap((g, gi) => g.items.map(it => [it.id, gi] as const)))
   const along = new Map<string, number>()
-  gs.forEach((g, gi) => {
+  // a group's items placed over the ones they join in the groups on one side (before it, or after it); an item joined to
+  // none there keeps its place (or, the first time, goes after the item before it in the list)
+  const placeGroup = (gi: number, side: (other: number) => boolean) => {
+    const g = gs[gi]
+    const first = !g.items.some(it => along.has(it.id))
     const wanted = g.items.map((it, i) => {
-      const near = extra.flatMap(a => (a.from === it.id ? [a.to] : a.to === it.id ? [a.from] : [])).filter(id => (groupOf.get(id) ?? gi) < gi && along.has(id))
-      return { it, i, at: near.length ? near.reduce((n, id) => n + along.get(id)!, 0) / near.length : null as number | null }
+      const near = extra.flatMap(a => (a.from === it.id ? [a.to] : a.to === it.id ? [a.from] : [])).filter(id => {
+        const o = groupOf.get(id) ?? gi
+        return o !== gi && side(o) && along.has(id)
+      })
+      return { it, i, at: near.length ? near.reduce((n, id) => n + along.get(id)!, 0) / near.length : first ? null : along.get(it.id)! as number | null }
     })
     if (wanted.every(x => x.at === null)) return g.items.forEach((it, i) => along.set(it.id, i * step))
-    // (an item joined to nothing earlier goes after the item before it in the list)
     wanted.forEach((x, k) => {
       if (x.at === null) x.at = k ? wanted[k - 1].at! + step / 2 : Math.min(...wanted.filter(y => y.at !== null).map(y => y.at!)) - step / 2
     })
@@ -277,7 +283,14 @@ function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
     const shift = (order.reduce((n, x) => n + x.at!, 0) - placed.reduce((n, v) => n + v, 0)) / order.length
     order.forEach((x, k) => along.set(x.it.id, placed[k] + shift))
     g.items.sort((a, b) => along.get(a.id)! - along.get(b.id)!)
-  })
+  }
+  // down the groups, then back up (the first groups ordered by what they join below, which the list order ignores),
+  // then down again: fewer arrows cross
+  gs.forEach((_, gi) => placeGroup(gi, o => o < gi))
+  if (extra.length && gs.length > 1) {
+    for (let gi = gs.length - 2; gi >= 0; gi--) placeGroup(gi, o => o > gi)
+    for (let gi = 1; gi < gs.length; gi++) placeGroup(gi, o => o < gi)
+  }
   const low = Math.min(...along.values())
   for (const [id, v] of along) along.set(id, Math.round(v - low))
   const span = Math.max(...along.values()) + (lanes ? w : h)

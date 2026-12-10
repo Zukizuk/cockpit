@@ -26,9 +26,16 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Quick access, Later, Snippets and Outputs on the dock each say what they're for when you point at them.
 - A tip says once that a right-click shows what you can do with a card or the board.
 - An error you can't act on says "Something went wrong" in plain words. What the server said is behind Details, and Copy for Claude is still there.
+- Claude draws how something is built or flows as a diagram on the board, not as a page or a mermaid chart.
+- Claude redraws a diagram it made in place, without asking you to Allow, and takes off a group it made (with only its own cards in it) without asking either.
+- Arrows between the layers of a diagram cross less.
+- A new group Claude makes no longer lands on your other cards.
 
 **Fixed**
 - After one of Claude's changes to a card failed, its next step on that card (even a read) was reported as the same failure.
+- Claude saw only part of what it can do on the board: its tools' instructions were too long for Claude Code, which cut them off. They are shorter now, with the details Claude asks for when it needs them.
+- Claude couldn't find a card it had just named with a ":" in its title, or a sticky note it had just written, until its next message.
+- Claude's board search failed when it asked with the wrong word for the search text.
 
 ## 9 December 2026 (version 0.2.64)
 

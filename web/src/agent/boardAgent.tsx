@@ -25,7 +25,7 @@ import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, lookDone, onShareAsk } from './bridge'
+import { currentCaller, hasLabel, lookDone, onOwnSection, onShareAsk, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -43,12 +43,14 @@ const PEEK = 2000
 
 /** Something named by its id, or by words only it has (titles first). */
 function pick<T>(list: T[], which: unknown, id: (t: T) => string, name: (t: T) => string, what: string): T {
-  const q = words(which).toLowerCase()
+  // (a name as given, or as saved: a file name can't hold : / ? and the like, so those are spaces in a saved title)
+  const key = (s: string) => safeName(s).toLowerCase()
+  const q = key(words(which))
   const all = () => list.map(t => `"${name(t)}"`).slice(0, 30).join(', ') || 'none'
   if (!q) throw new Error(`Name the ${what}. The ${what}s: ${all()}.`)
-  const exact = list.find(t => id(t) === which || name(t).toLowerCase() === q)
+  const exact = list.find(t => id(t) === which || name(t).toLowerCase() === words(which).toLowerCase()) ?? list.find(t => key(name(t)) === q)
   if (exact) return exact
-  const some = list.filter(t => name(t).toLowerCase().includes(q))
+  const some = list.filter(t => key(name(t)).includes(q))
   if (some.length === 1) return some[0]
   if (some.length > 1) throw new Error(`"${words(which)}" matches ${some.length} ${what}s: ${some.map(t => `"${name(t)}"`).join(', ')}. Use more of the words.`)
   throw new Error(`No ${what} "${words(which)}". The ${what}s: ${all()}.`)
@@ -74,7 +76,7 @@ export function wordsOverflow(text: string, w: number, h: number, kind: string):
 export const mentionsAgent = (text: string) => /(^|[^\w@])@(claude|codex|agent)\b/i.test(text)
 
 /** What drawDiagram says back: what it drew and where, and anything to fix. */
-type DiagramResult = { drawn: { sections: number; shapes: number; arrows: number }; at: { x: number; y: number; w: number; h: number }; cutOff?: string[]; fixCutOff?: string; overlaps?: string[]; crosses?: string[]; fixCrosses?: string; skipped?: string[]; easier?: string }
+type DiagramResult = { drawn: { sections: number; shapes: number; arrows: number }; at: { x: number; y: number; w: number; h: number }; replaced?: number; cutOff?: string[]; fixCutOff?: string; overlaps?: string[]; crosses?: string[]; fixCrosses?: string; skipped?: string[]; easier?: string }
 
 /** A drawing on the board, as an agent reads it. */
 type DrawingValue = {
@@ -155,14 +157,14 @@ type BoardOptions = {
   onFocusOn?: (cards: string[]) => void
   onBringBack?: () => void
   onCompare?: (cards: string[]) => void
-  onAddSection?: (title: string, cards: string[]) => void
+  onAddSection?: (title: string, cards: string[]) => void | Promise<void>
   onFitSection?: (section: string) => void
   onRemoveSection?: (section: string, withCards: boolean) => void
   onFoldSection?: (section: string, fold: boolean) => void
   onTuckSection?: (section: string, tuck: boolean) => void
   onDraw?: (spec: Record<string, unknown>) => string
   /** a whole diagram in the Claude whiteboard's format: sections, shapes, words and the arrows between them */
-  onDiagram?: (elements: unknown, at?: unknown) => DiagramResult
+  onDiagram?: (elements: unknown, at?: unknown, replaces?: unknown) => DiagramResult
   onEraseDrawing?: (ref: string) => void
   onDrawingToSection?: (ref: string, title: string) => void
   /** the sections in the space shown (for fitSection) */
@@ -298,7 +300,9 @@ const boardPrimitive = definePrimitive({
       addSection: (title: string, ...cards: unknown[]) => {
         const list = cards.flat().map(words).filter(Boolean)
         if (!list.length) throw new Error('Name the cards to put in the section (an array of titles).')
-        call('onAddSection')(words(title) || 'Section', list)
+        const made = call('onAddSection')(words(title) || 'Section', list)
+        // (its cards gathered first, into open ground: the section is made once they're there)
+        if (made instanceof Promise) return track(made)
       },
       // a section made just big enough for what's in it
       fitSection: (section: string) => call('onFitSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section')),
@@ -317,13 +321,15 @@ const boardPrimitive = definePrimitive({
       // ground (or beside a card named in at), in one Undo; it says what overlaps, what's cut off and what an arrow crosses
       drawDiagram: (elements: unknown, at?: unknown) => {
         if (!elements || typeof elements !== 'object') throw new Error('Give the elements: an array of { type: "shape" | "container" | "text" | "arrow", … } as on the Claude whiteboard.')
-        return call('onDiagram')(elements, at)
+        const replaces = !Array.isArray(elements) ? (elements as { replaces?: unknown }).replaces : undefined
+        return call('onDiagram')(elements, at, replaces)
       },
       // a diagram Cockpit lays out from its structure (a flow, a cycle, a tree, columns or lanes): every block sized to
       // its words and placed, then drawn as drawDiagram draws
       drawLayout: (spec: unknown, at?: unknown) => {
         const { kind, elements } = layoutDiagram(spec)
-        const { easier: _, ...drawn } = call('onDiagram')(elements, at) as DiagramResult
+        const replaces = spec && typeof spec === 'object' ? (spec as { replaces?: unknown }).replaces : undefined
+        const { easier: _, ...drawn } = call('onDiagram')(elements, at, replaces) as DiagramResult
         return { layout: kind, ...drawn }
       },
       // a drawing taken off (it waits for the user's Allow)
@@ -830,6 +836,8 @@ export function BoardAgent() {
     { refreshOn: ['drafts'] },
   )
   const notes = board.notes
+  const notesRef = useRef(notes)
+  notesRef.current = notes
   const sep = notes?.root.includes('\\') ? '\\' : '/'
   const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
   const spaceId = (name: string) => board.spaces.find(s => s.name === name)?.id ?? 'main'
@@ -1046,6 +1054,8 @@ export function BoardAgent() {
   }
   const sees = (c: Built) => mayEverSee(c) && (!shownOnly || c.spaceId === board.space)
   const visible = useMemo(() => cards.filter(sees), [cards, access, shownOnly, board.space, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
   // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
@@ -1353,6 +1363,17 @@ export function BoardAgent() {
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
+  // a section Claude made with only its own cards in it is Claude's to take off without an Allow (a diagram redrawn)
+  useEffect(() =>
+    onOwnSection(name => {
+      try {
+        const s = rf.getNode(pick(sectionListRef.current, name, x => x.id, x => x.name, 'section').id) as CardNode | undefined
+        return !!s && s.data.madeBy === 'Claude' && board.sectionCards(s.id).every(n => n.data.madeBy === 'Claude')
+      } catch {
+        return false
+      }
+    }),
+  )
 
   // Board's look(): a picture of the space shown as the user sees it, or of the cards and groups named, drawn from the
   // page itself. Only what this agent may see is in it: a card not shared, and its arrows, are left out (plain board
@@ -1829,6 +1850,86 @@ export function BoardAgent() {
     board.persist()
   }
 
+  // a note just made has its title once the notes list has it (until then it's "Untitled sticky note"): the step waits
+  // for that, so a later step of the same call can name it by its first line
+  const noteListed = async (id?: string) => {
+    const node = id ? rf.getNode(id) : undefined
+    const path = node?.data.ref
+    if (!id || !path) return
+    const wait = () => new Promise(r => setTimeout(r, 50))
+    for (let t = 0; t < 60 && !notesRef.current?.notes.some(x => x.path === path); t++) await wait()
+    // (the card's own title, as an agent is given it, comes a moment after the notes list: only for one on the board shown)
+    const now = rf.getNode(id) as CardNode | undefined
+    if (!now || spaceOf(now) !== board.space) return
+    // (and as the agent library has it: it registers the card's new name a moment after the board shows it; a card
+    // Claude makes is shared with it, so it comes; 6 s at most on a busy PC)
+    for (let t = 0; t < 120; t++) {
+      const c = visibleRef.current.find(x => x.id === id)
+      if (c && !/^Untitled (sticky )?note$/.test(c.title) && hasLabel(c.title)) break
+      await wait()
+    }
+    for (let f = 0; f < 2; f++) await frame()
+  }
+
+  // the cards a new section goes round, when the box round them would hold others too (a group is what lies in its box):
+  // put side by side in open ground near where the first is, so the section holds them and nothing else
+  const gatherClear = (ids: string[]) => {
+    const all = rf.getNodes() as CardNode[]
+    const mine = ids.map(id => all.find(n => n.id === id)).filter((n): n is CardNode => !!n && !n.hidden)
+    if (mine.length < 2) return false
+    const PAD = 40
+    const u = unionOf(mine.map(n => boxOf(n)))
+    const box = { x: u.x - PAD, y: u.y - PAD, w: u.w + PAD * 2, h: u.h + PAD * 2 }
+    const set = new Set(ids)
+    const here = all.filter(n => !set.has(n.id) && !n.hidden && !n.data.tucked && spaceOf(n) === spaceOf(mine[0]))
+    const inBox = (n: CardNode) => {
+      const b = boxOf(n)
+      const cx = b.x + b.w / 2
+      const cy = b.y + b.h / 2
+      return !isSection(n) && cx > box.x && cx < box.x + box.w && cy > box.y && cy < box.y + box.h
+    }
+    if (!here.some(inBox)) return false
+    const GAP = 28
+    const cols = Math.max(1, Math.ceil(Math.sqrt(mine.length)))
+    const sizes = mine.map(n => boxOf(n))
+    const colW = Math.max(...sizes.map(b => b.w))
+    const rows = Math.ceil(mine.length / cols)
+    const rowH = Array.from({ length: rows }, (_, r) => Math.max(...sizes.slice(r * cols, r * cols + cols).map(b => b.h)))
+    const W = cols * colW + (cols - 1) * GAP
+    const H = rowH.reduce((t, h) => t + h + GAP, -GAP)
+    // (room kept round it for the section's padding and its title)
+    const spot = freeSpot({ x: u.x - PAD, y: u.y - PAD - 40 }, { w: W + PAD * 2, h: H + PAD * 2 + 40 }, here.filter(n => !isSection(n) || !!n.data.diagram || !inBox(n)))
+    const at = new Map<string, { x: number; y: number }>()
+    mine.forEach((n, i) => {
+      const r = Math.floor(i / cols)
+      at.set(n.id, { x: Math.round(spot.x + PAD + (i % cols) * (colW + GAP)), y: Math.round(spot.y + PAD + 40 + rowH.slice(0, r).reduce((t, h) => t + h + GAP, 0)) })
+    })
+    rf.setNodes(ns => ns.map(n => (at.has(n.id) ? { ...n, position: at.get(n.id)! } : n)))
+    return true
+  }
+
+  // a section Claude just made round some cards, once laid out: if it lies on other cards, it moves (with what is in
+  // it) to the nearest free spot, so nothing ends up under it (it had landed on a card, and the chat tidied the board)
+  const clearSection = async (id: string) => {
+    for (let f = 0; f < 6; f++) await frame()
+    const s = rf.getNode(id) as CardNode | undefined
+    if (!s || s.hidden) return
+    const all = rf.getNodes() as CardNode[]
+    const inside = new Set(board.sectionCards(id).map(n => n.id))
+    const size = { w: s.measured?.width ?? s.width ?? 400, h: s.measured?.height ?? s.height ?? 300 }
+    const me = boxOf(s)
+    // (a section it sits in is no obstacle: the cards in that one are)
+    const holds = (o: CardNode) => isSection(o) && boxOf(o).x <= me.x && boxOf(o).y <= me.y && boxOf(o).x + boxOf(o).w >= me.x + me.w && boxOf(o).y + boxOf(o).h >= me.y + me.h
+    const others = all.filter(n => n.id !== id && !inside.has(n.id) && !n.hidden && spaceOf(n) === spaceOf(s) && !n.data.tucked && !holds(n))
+    // (its title stands above it: room kept for that too)
+    const pos = freeSpot({ x: s.position.x, y: s.position.y - 40 }, { w: size.w, h: size.h + 40 }, others)
+    const dx = Math.round(pos.x - s.position.x)
+    const dy = Math.round(pos.y + 40 - s.position.y)
+    if (!dx && !dy) return
+    rf.setNodes(ns => ns.map(n => (n.id === id || inside.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+    board.persist()
+  }
+
   // a question (or a plan) is seen where the person is: a Questions card open in this space shows it; otherwise the
   // Questions panel slides in at the side of the screen (no card is moved or brought onto the board)
   const showQuestion = () => {
@@ -1973,7 +2074,7 @@ export function BoardAgent() {
    * the card named in at). One Undo. Then the view goes to it, and it says what overlaps, what's cut off and what an
    * arrow runs through, for the agent to fix.
    */
-  const diagram = (input: unknown, at?: unknown): DiagramResult => {
+  const diagram = (input: unknown, at?: unknown, replaces?: unknown): DiagramResult => {
     type El = Record<string, unknown> & { id: string }
     // (as the whiteboard's own call takes them: { title?, elements: [ … ] }, the title words above it)
     const wrapped = input && typeof input === 'object' && !Array.isArray(input) && Array.isArray((input as { elements?: unknown }).elements)
@@ -2021,12 +2122,17 @@ export function BoardAgent() {
     const y0 = Math.min(...all.map(b => b.y))
     const W = Math.max(...all.map(b => b.x + b.w)) - x0
     const H = Math.max(...all.map(b => b.y + b.h)) - y0
+    // a diagram of Claude's own drawn again (replaces names one of its cards, or true for the last): the old one's
+    // cards, and only those, come off in the same go, no Allow (they're Claude's), and the new one goes where it was
+    const old = replaces === undefined || replaces === null || replaces === false || replaces === '' ? null : oldDiagram(replaces)
+    if (old) board.removeCards(old.ids)
     // where it goes: beside a card named in at, else the middle of the view; then the nearest open ground
-    const nodes = rf.getNodes().filter(n => !n.hidden) as CardNode[]
+    const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden && !old?.ids.includes(n.id))
     let want: { x: number; y: number }
     const near = words(at) && visible.find(c => c.title.toLowerCase() === words(at).toLowerCase() || c.id === words(at))
     const nearNode = near ? rf.getNode(near.id) : undefined
-    if (nearNode) {
+    if (old) want = { x: old.box.x, y: old.box.y }
+    else if (nearNode) {
       const b = boxOf(nearNode as CardNode)
       want = { x: b.x + b.w + 144, y: b.y }
     } else if (lastDiagram.current && Date.now() - lastDiagram.current.at < 5 * 60_000 && (Date.now() - lastDiagram.current.at < 10_000 || nodes.some(n => n.id === lastDiagram.current?.card))) {
@@ -2146,6 +2252,7 @@ export function BoardAgent() {
     }
     return {
       drawn: { sections: cards.filter(c => c.type === 'section').length, shapes: solid.length, arrows: links.length },
+      ...(old ? { replaced: old.ids.length } : {}),
       at: { x: spot.x, y: spot.y + 40, w: Math.round(W), h: Math.round(H) },
       ...(cutOff.length ? { cutOff: cutOff.map(name), fixCutOff: 'Make those shapes bigger (or say less): their words run past the edge.' } : {}),
       ...(overlaps.length ? { overlaps } : {}),
@@ -2153,6 +2260,22 @@ export function BoardAgent() {
       ...(skipped.length ? { skipped } : {}),
       ...(cutOff.length || overlaps.length || crosses.length ? { easier: 'If it is a flow, a cycle, a tree, columns or lanes, remove its cards (in one board_act) and give drawLayout the structure instead: it sizes and places every block, nothing overlapping.' } : {}),
     }
+  }
+  /** The cards of a diagram Claude drew, named by one of its cards or sections (true: the last it drew), and where it lay. */
+  const oldDiagram = (which: unknown) => {
+    const all = rf.getNodes() as CardNode[]
+    const tagOf = (n?: CardNode) => (n && n.data.madeBy === 'Claude' && typeof n.data.diagram === 'string' ? n.data.diagram : '')
+    let tag = ''
+    if (which === true || words(which).toLowerCase() === 'true') tag = tagOf(all.find(n => n.id === lastDiagram.current?.card))
+    else {
+      const named = [...visible.map(c => ({ id: c.id, title: c.title })), ...sectionListRef.current.map(x => ({ id: x.id, title: x.name }))].filter(c => tagOf(all.find(n => n.id === c.id)))
+      if (!named.length) throw new Error('There is no diagram of yours here to replace: leave replaces out to draw a new one.')
+      tag = tagOf(all.find(n => n.id === pick(named, which, c => c.id, c => c.title, 'card of a diagram you drew').id))
+    }
+    if (!tag) throw new Error('No diagram of yours to replace: name one of its cards in replaces (its title, or a section of it).')
+    const mine = all.filter(n => tagOf(n) === tag)
+    const box = unionOf(mine.map(n => boxOf(n)))
+    return { ids: mine.map(n => n.id), box }
   }
   const drawingId = (ref: string) => {
     const id = [...drawingRefs.current].find(([, r]) => r === ref)?.[0]
@@ -2316,7 +2439,7 @@ export function BoardAgent() {
           board.deleteSpace(id)
         }}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
-        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(id => (place(id, s), readyClear(id)))}
+        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(async id => (place(id, s), await noteListed(id), readyClear(id)))}
         onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
         // (a beat first: cards just shown by a switchSpace in the same call aren't measured yet, and packed at a guessed
         // size they overlapped once drawn: a table lay on a diagram)
@@ -2381,13 +2504,20 @@ export function BoardAgent() {
           const named = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
           const away = named.filter(c => c.spaceId !== board.space)
           if (away.length) throw new Error(`${away.map(c => `"${c.title}"`).join(', ')} ${away.length === 1 ? 'is' : 'are'} in another space: switchSpace there first, or moveToSpace them here.`)
-          const id = board.addSection({ around: named.map(c => c.id), title })
-          touchCard(id, 'made')
-          if (id) setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
-          // the cards it was put round may lie anywhere, on top of each other too: laid out in rows inside it (once
-          // React Flow has it, a moment later)
-          if (id) setTimeout(() => board.tidySection(id), 60)
-          said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the group "${title}"`)
+          const make = () => {
+            const id = board.addSection({ around: named.map(c => c.id), title })
+            touchCard(id, 'made')
+            if (id) setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
+            // the cards it was put round may lie anywhere, on top of each other too: laid out in rows inside it (once
+            // React Flow has it, a moment later)
+            if (id) setTimeout(() => (board.tidySection(id), void clearSection(id)), 60)
+            said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the group "${title}"`)
+          }
+          if (!gatherClear(named.map(c => c.id))) return make()
+          return (async () => {
+            for (let f = 0; f < 3; f++) await frame()
+            make()
+          })()
         }}
         sectionNames={sectionNames}
         onDraw={draw}

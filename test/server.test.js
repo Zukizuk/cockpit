@@ -507,7 +507,9 @@ test('mcp: initialize, list and show over stdio', async () => {
     assert.equal(init.result.serverInfo.name, 'cockpit')
     assert.equal(init.result.protocolVersion, '2025-06-18')
     const list = await send(2, 'tools/list', {})
-    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_act', 'board_query', 'board_snapshot'])
+    assert.deepEqual(list.result.tools.map(t => t.name), ['show', 'snippet', 'board_guide', 'board_act', 'board_query', 'board_snapshot'])
+    const guide = await send(7, 'tools/call', { name: 'board_guide', arguments: { topic: 'diagrams' } })
+    assert.match(guide.result.content[0].text, /drawLayout/)
     const snip = await send(6, 'tools/call', { name: 'snippet', arguments: { text: 'npm run build', title: 'Build', secret: false } })
     assert.match(snip.result.content[0].text, /Left in Cockpit's Snippets as "Build", kept until deleted/)
     const ok = await send(3, 'tools/call', { name: 'show', arguments: { content: '# Hi', title: 'Hi' } })
@@ -520,6 +522,26 @@ test('mcp: initialize, list and show over stdio', async () => {
     child.stdin.end()
     child.kill()
   }
+})
+
+test('mcp: the board tools fit what a client shows; the how-to of each part is a guide, sent back when a step of it fails', async () => {
+  const m = await import('../server/mcp.js')
+  // (Claude Code cut a 30,670-character board_act at about 17,800: drawLayout's spec was never seen)
+  for (const t of m.TOOLS) assert.ok(t.description.length <= (t.name === 'board_act' ? m.BOARD_MAX : 4000), `${t.name}: ${t.description.length} characters`)
+  const act = m.TOOLS.find(t => t.name === 'board_act').description
+  assert.match(act, /drawLayout\(spec, at\?\)/, 'drawLayout stays in the core')
+  assert.match(act, /replaces/, 'and how to redraw a diagram in place')
+  for (const [topic, text] of Object.entries(m.BOARD_GUIDES)) {
+    assert.ok(text.length > 100, `guide ${topic}`)
+    assert.match(act, new RegExp(`board_guide topic ${topic}|board_guide topic diagrams`), `the core points at ${topic}`)
+  }
+  assert.ok(m.INSTRUCTIONS.length < 2000)
+  const failed = m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout', args: [{}] }] }, { ok: false, error: { step: 0, message: 'Give the layout' } })
+  assert.match(failed, /^How diagrams work/)
+  assert.match(failed, /drawDiagram\(elements, at\?\) takes/, 'the whole diagram guide comes back')
+  assert.equal(m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout' }] }, { ok: true }), '')
+  assert.deepEqual(m.queryArgs({ query: 'Post ideas' }), { text: 'Post ideas' })
+  assert.deepEqual(m.queryArgs({ text: 'a', query: 'b' }), { text: 'a', query: 'b' })
 })
 
 test('mcp: show waits for a Word file\'s text; a read still being read is asked again, a change never', async () => {

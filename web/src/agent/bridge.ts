@@ -30,6 +30,12 @@ const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from 
 // answers "pending" to UI SDK, so its result is put on its step here, once the act is done
 let looks: unknown[] = []
 export const lookDone = (r: unknown) => void looks.push(r)
+/** The characters a file name can't hold, which Cockpit turns into spaces when it saves a table, study card or draft. */
+const UNSAFE = /[<>:"/\\|?*]/
+export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Whether a section is all Claude's (it made the section and every card in it): it takes that back without an Allow. */
+let ownSection: (name: string) => boolean = () => false
+export const onOwnSection = (f: (name: string) => boolean) => void (ownSection = f)
 
 /**
  * What an act answers: whether it worked and each step's result (a read() gives its contents there). UI SDK also adds
@@ -114,6 +120,14 @@ function stayUnfrozen() {
 }
 
 let snapshot: (() => unknown) | null = null
+/** Whether the agent can name a card by this label now (what UI SDK has registered, a moment after the board shows it). */
+export const hasLabel = (label: string) => {
+  try {
+    return !!snapshot && (snapshot() as { label?: string }[]).some(c => c.label === label)
+  } catch {
+    return false
+  }
+}
 /** The cards the user has selected, by the titles agents know them by (the board's value says which). */
 /** The chat whose call is running now (a page it makes is its own: the page's Send goes back to that chat). */
 export const currentCaller = (): { chat: string; label: string } | null => {
@@ -181,6 +195,7 @@ export function startAgentBridge(asker: Ask) {
       }
       const what = needsAllow(component, action, args, label, spaceElsewhere(component, label))
       if (!what) return true
+      if (component === 'board' && action === 'removeSection' && ownSection(String(args?.[0] ?? ''))) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
       emit('agent-asking', { component, action, label: String(label ?? ''), arg: String(args?.[0] ?? '') })
       // allowed with the rest of its call
@@ -219,6 +234,16 @@ export function startAgentBridge(asker: Ask) {
             ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.includes(k) ? swap(x) : x]))
             : v
     return { ...(input as object), steps: steps.map(s => (Array.isArray(s?.args) ? { ...s, args: s.args.map(swap) } : s)) }
+  }
+  /**
+   * A card named with a character a file name can't hold (a table "Office names: examples" is saved, and shown, as
+   * "Office names examples"): named as it shows, unless a card on the page has the name as given.
+   */
+  const withSafeRefs = (input: unknown) => {
+    const steps = (input as { steps?: { ref?: unknown }[] } | null)?.steps
+    if (!Array.isArray(steps) || !steps.some(s => typeof s?.ref === 'string' && UNSAFE.test(s.ref))) return input
+    const labels = new Set((agent.snapshot() as { label?: string }[]).map(c => c.label))
+    return { ...(input as object), steps: steps.map(s => (typeof s?.ref === 'string' && UNSAFE.test(s.ref) && !labels.has(s.ref) ? { ...s, ref: safeName(s.ref) } : s)) }
   }
   /** A step the app refused because nobody pressed Allow: says so, and why, instead of only "refused". */
   const explainRefusal = (out: unknown) => {
@@ -266,7 +291,8 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const what = c && !(c.component === 'card' && madeByClaude(c.label)) && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label))
+      const own = c && ((c.component === 'card' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))))
+      const what = c && !own && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label))
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
     if (asks.length < 2) return true
@@ -376,7 +402,7 @@ export function startAgentBridge(asker: Ask) {
           stops.set(c.id, stop)
           try {
             looks = []
-            output = await withLayout(explainRefusal(trimAct(await agent.act(withTitles(c.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
+            output = await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
           } finally {
             stops.delete(c.id)
           }
