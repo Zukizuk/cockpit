@@ -6,6 +6,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Claude still couldn't always name a sticky note it had just written in the same message, when Cockpit was slow to list the new note (0.2.66's fix didn't take).
+- The chip at the edge that counts cards out of view could sit on a card and take its clicks. It now moves along the edge to a free spot, and if the whole edge is covered it fades and lets clicks through.
 
 ## 10 December 2026 (version 0.2.67)
 

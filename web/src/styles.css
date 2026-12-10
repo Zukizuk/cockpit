@@ -5983,6 +5983,7 @@ body.col-resizing .reader-divider::after {
 .offview-bottom { bottom: 92px; left: 50%; transform: translateX(-50%); }
 .offview-left { left: 12px; top: 50%; transform: translateY(-50%); }
 .offview-right { right: 12px; top: 50%; transform: translateY(-50%); }
+.offview-chip.offview-under { pointer-events: none; opacity: 0.45; }
 .offview-empty {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: auto;
   display: grid; justify-items: center; gap: 10px; padding: 14px 18px; border-radius: 12px; text-align: center;

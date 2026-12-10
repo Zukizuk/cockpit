@@ -1601,6 +1601,12 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   await page.reload()
   const cardAgain = page.locator('.react-flow__node-item', { hasText: 'Trip splitter' })
   const again = cardAgain.frameLocator('iframe')
+  // (a page loads once it's near the view, and the view after the reload is the one from before Focus, which earlier
+  // tests leave anywhere: CI had it far from the card, so nothing loaded. Brought into view first)
+  assert.ok(
+    await until(async () => (await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Trip splitter']] }] })).output?.ok === true, 10000),
+    'the page brought into view after the reload',
+  )
   assert.ok(
     await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
     `the cost is back (cards: ${await cardAgain.count()}, kept: ${JSON.stringify((await entry())?.pageState?.fields)}, card says: ${(await cardAgain.first().innerText().catch(() => '?')).slice(0, 120)}; saved: ${await savedCard()}; on the page: ${await shownCards()}; saves: ${saves.slice(-25).join(' | ')})`,
@@ -1617,6 +1623,7 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   const typed = read.output?.steps?.[0]?.result?.typed
   assert.equal(typed?.fields?.['#people'], '4', `Claude reads what's typed: ${JSON.stringify(read).slice(0, 300)}`)
   assert.deepEqual(typed?.data?.items, ['Item 1', 'Item 2'])
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
 })
 
 // (Playwright's WebKit doesn't hold a request at page.route here: the save goes through, so a hung one can't be made up)
@@ -3172,7 +3179,7 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   assert.ok(await until(async () => /1 of 1\s*When you get paid/.test(await bar.innerText().catch(() => ''))), `the walk-through bar: ${await bar.innerText().catch(() => '')}`)
   assert.equal(await page.evaluate(() => CSS.highlights?.get('cockpit-mark-now')?.size || 0), 1, 'the passage shown now, lit up more')
   await bar.getByRole('button', { name: 'Done' }).click()
-  assert.ok(await until(async () => /1 passage marked · Walk through/.test(await bar.innerText())), 'Done ends it; the person can start it again')
+  assert.ok(await until(async () => /1 passage marked · Walk through/.test(await bar.innerText())), `Done ends it; the person can start it again: ${await bar.innerText().catch(e => e.message)}`)
   await agent('act', { steps: [{ ref: 'Contract.docx', action: 'clearMarks' }] })
   assert.ok(await until(async () => (await markedOf()) === 0 && (await bar.count()) === 0), 'clearMarks takes them off')
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
