@@ -10,12 +10,41 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 // (one empty list, so a card with no comments gives the same answer every time)
 const NONE: never[] = []
 
+/** Whether a comment calls an agent (as boardAgent's mentionsAgent): @Claude, @Codex or @agent anywhere in it. */
+const callsAgent = (text: string) => /(^|[^\w@])@(claude|codex|agent)\b/i.test(text)
+/** The @word being typed just before the caret ("@cl"), when it could still become @Claude. */
+const mentionAt = (text: string, caret: number) => {
+  const m = /(^|\s)@(\w*)$/.exec(text.slice(0, caret))
+  return m && 'claude'.startsWith(m[2].toLowerCase()) && m[2].toLowerCase() !== 'claude' ? { start: caret - m[2].length - 1, end: caret } : null
+}
+
 export function CardComments({ nodeId }: { nodeId: string }) {
   const board = useBoardActions()
   const list = useBoardData(d => d.comments[nodeId]) || NONE
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  // "@" typed: @Claude offered under the caret's word, picked with Enter, Tab or a click; Esc puts it away
+  const [mention, setMention] = useState<{ start: number; end: number } | null>(null)
+  const look = (el: HTMLTextAreaElement) => setMention(mentionAt(el.value, el.selectionStart ?? el.value.length))
+  /** Puts "@Claude " in: over the @word being typed, else at the start of the comment. */
+  const addClaude = () => {
+    const el = input.current
+    const at = mention ?? (callsAgent(text) ? null : { start: 0, end: 0 })
+    if (at) {
+      const before = text.slice(0, at.start)
+      const after = text.slice(at.end).replace(/^ /, '')
+      const next = `${before}@Claude ${after}`
+      setText(next)
+      const caret = before.length + 8
+      requestAnimationFrame(() => {
+        el?.focus()
+        el?.setSelectionRange(caret, caret)
+      })
+    } else el?.focus()
+    setMention(null)
+  }
 
   // opened from a card's menu: the menu hands focus back as it closes, which mustn't close this at once
   const openedAt = useRef(0)
@@ -37,6 +66,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
     const t = text.trim()
     if (!t) return
     setText('')
+    setMention(null)
     await board.addComment(nodeId, t).catch(() => setText(t))
   }
   const lastByClaude = list.at(-1)?.by === 'Claude'
@@ -78,20 +108,60 @@ export function CardComments({ nodeId }: { nodeId: string }) {
             send()
           }}
         >
+          {mention && (
+            <div className="comment-mention" role="listbox" aria-label="Mention">
+              <button type="button" role="option" aria-selected="true" className="comment-mention-item" onMouseDown={e => e.preventDefault()} onClick={addClaude}>
+                <Sparkles className="size-[13px]" strokeWidth={1.75} />
+                <b>@Claude</b>
+                <span>asks Claude about this card</span>
+                <kbd>Enter</kbd>
+              </button>
+            </div>
+          )}
           <textarea
+            ref={input}
             value={text}
-            onChange={e => setText(e.target.value)}
+            onChange={e => {
+              setText(e.target.value)
+              look(e.target)
+            }}
+            onSelect={e => look(e.currentTarget)}
+            onBlur={() => setMention(null)}
             onKeyDown={e => {
+              if (mention && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                e.preventDefault()
+                addClaude()
+                return
+              }
+              if (mention && e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                setMention(null)
+                return
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 send()
               }
             }}
             rows={2}
-            placeholder="Comment (@Claude to ask Claude). Enter sends"
+            placeholder="Comment, or type @ to ask Claude. Enter sends"
             aria-label="New comment"
             className="comment-input"
           />
+          <div className="comment-foot">
+            {callsAgent(text) ? (
+              <span className="comment-to-claude">
+                <Sparkles className="size-[12px]" strokeWidth={1.75} />
+                Claude gets this
+              </span>
+            ) : (
+              <button type="button" className="comment-ask" onMouseDown={e => e.preventDefault()} onClick={addClaude} title="Puts @Claude in the comment, so Claude gets it">
+                <Sparkles className="size-[12px]" strokeWidth={1.75} />
+                Ask Claude
+              </button>
+            )}
+          </div>
         </form>
       </PopoverContent>
     </Popover>

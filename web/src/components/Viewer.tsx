@@ -13,6 +13,7 @@ import { CodeView, CsvView, DiffView, JsonView } from './Views'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Marked } from './Marked'
+import { PdfView } from './PdfView'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -669,12 +670,21 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
           <img src={fileUrl} alt={e.title} loading="lazy" decoding="async" onLoad={ev => onImageLoad?.(ev.currentTarget)} />
         </div>
       )
-    case 'pdf':
+    case 'pdf': {
+      // marked by Claude: drawn by pdf.js, its words found and lit up; else the browser's own viewer
+      const marks = liveMarks ?? e.marks
+      if (marks?.length)
+        return (
+          <Marked id={e.id} marks={marks} compact={compact}>
+            <PdfView url={fileUrl} />
+          </Marked>
+        )
       return (
         <Near className="frame">
           <iframe className="frame" src={fileUrl} title={e.title} />
         </Near>
       )
+    }
     case 'html':
       // sandboxed by the server's CSP header: scripts run, Cockpit stays out of reach; what's typed is kept
       return (

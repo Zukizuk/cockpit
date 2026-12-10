@@ -3504,6 +3504,19 @@ table.data tbody tr:hover td {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 45%, transparent);
 }
 
+/* @ typed in a comment: @Claude offered just above the box; under it, Ask Claude (or that Claude gets it) */
+.comment-form { position: relative; }
+.comment-mention { position: absolute; left: 8px; right: 8px; bottom: calc(100% - 4px); z-index: 2; padding: 4px; border-radius: 10px; background: var(--popover); border: 1px solid oklch(var(--contrast) / 0.1); box-shadow: 0 6px 20px oklch(0 0 0 / 0.16); }
+.comment-mention-item { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 8px; border-radius: 7px; font-size: 13px; text-align: left; background: oklch(var(--contrast) / 0.06); }
+.comment-mention-item:hover { background: oklch(var(--contrast) / 0.1); }
+.comment-mention-item span { color: var(--muted-foreground); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.comment-mention-item kbd { font: inherit; font-size: 11px; color: var(--muted-foreground); padding: 0 5px; border-radius: 4px; border: 1px solid oklch(var(--contrast) / 0.12); }
+.comment-foot { display: flex; justify-content: flex-end; margin-top: 6px; min-height: 22px; }
+.comment-ask, .comment-to-claude { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+.comment-ask { color: var(--muted-foreground); border: 1px solid oklch(var(--contrast) / 0.12); }
+.comment-ask:hover { color: var(--foreground); background: oklch(var(--contrast) / 0.06); }
+.comment-to-claude { color: oklch(0.62 0.14 45); }
+
 /* after a drag-select, the picked cards show it themselves (as FigJam): no box left around them */
 .react-flow__nodesselection-rect {
   display: none;
@@ -5496,6 +5509,22 @@ body.col-resizing .reader-divider::after {
 ::highlight(cockpit-mark-now) { background-color: oklch(0.86 0.16 85); color: oklch(0.2 0 0); }
 /* a document's walk-through (components/Marked.tsx): full screen, the note beside the passage it's about */
 .marked { position: relative; }
+
+/* A PDF drawn by pdf.js (one Claude marked): pages one under the other, each a picture with its words over it as
+   transparent text (the text layer, as pdf.js's own viewer lays it out); its highlights see-through, so the words
+   under them show (mix-blend-mode: multiply on the layer lost the highlight of the line under the current one) */
+.pdf-view { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0 12px; min-height: 120px; }
+.pdf-note { font-size: 13px; color: var(--muted-foreground); padding: 12px; }
+.pdf-page { position: relative; flex: none; background: white; box-shadow: 0 1px 3px oklch(0 0 0 / 0.18); --scale-round-x: 1px; --scale-round-y: 1px; --user-unit: 1; }
+.pdf-page > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pdf-page .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdf-page .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.pdf-page .textLayer > :not(.markedContent), .pdf-page .textLayer .markedContent span:not(.markedContent) { --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-page .textLayer .markedContent { display: contents; }
+.pdf-page .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; user-select: none; }
+.pdf-page .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.pdf-page .textLayer span::highlight(cockpit-mark) { color: transparent; background-color: oklch(0.9 0.15 95 / 0.45); }
+.pdf-page .textLayer span::highlight(cockpit-mark-now) { color: transparent; background-color: oklch(0.84 0.17 82 / 0.42); }
 /* walked through full screen: the page moves left so the notes have the margin beside it */
 .reader:has(.marked.is-walking) .reader-page { --walk-w: min(820px, max(480px, calc(100% - 340px))); width: var(--walk-w); margin-left: max(16px, calc((100% - var(--walk-w) - 300px) / 2)); }
 .reader:has(.marked.is-walking) .reader-page.wide { --walk-w: min(1320px, max(480px, calc(100% - 340px))); }

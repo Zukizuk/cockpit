@@ -145,6 +145,31 @@ const wrapped = () =>
 
 /** A spot of empty board: right of the cards, above the dock and the zoom buttons. */
 const EMPTY = { x: 1200, y: 450 }
+/** A small PDF of lines of text (Helvetica), 40 lines a page. */
+function makePdf(lines) {
+  const pages = []
+  for (let i = 0; i < lines.length; i += 40) pages.push(lines.slice(i, i + 40))
+  const esc = l => l.replace(/[\\()]/g, m => '\\' + m)
+  const objs = []
+  objs[1] = '<< /Type /Catalog /Pages 2 0 R >>'
+  objs[2] = `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`
+  objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  pages.forEach((ls, i) => {
+    const stream = `BT /F1 12 Tf 16 TL 72 740 Td ${ls.map(l => `(${esc(l)}) Tj T*`).join(' ')} ET`
+    objs[4 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`
+    objs[5 + i * 2] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+  })
+  let out = '%PDF-1.4\n'
+  const offs = []
+  for (let n = 1; n < objs.length; n++) {
+    offs[n] = out.length
+    out += `${n} 0 obj\n${objs[n]}\nendobj\n`
+  }
+  const x = out.length
+  out += `xref\n0 ${objs.length}\n0000000000 65535 f \n${offs.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`
+  out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
 /** A click there: nothing selected. */
 const clearSelection = async () => {
   await page.keyboard.press('Escape')
@@ -921,6 +946,33 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   assert.ok(await until(async () => JSON.stringify(await thread()) === JSON.stringify(['Mine'])), "Claude's comment deleted")
   await del.first().click()
   assert.ok(await until(async () => (await thread()).length === 0), 'and mine')
+  await page.keyboard.press('Escape')
+})
+
+test('a comment offers @Claude: typing @ suggests it, Enter puts it in; Ask Claude adds it; the box says Claude gets it', async () => {
+  await clearSelection()
+  // (with no comments its + shows while the card is hovered)
+  await page.locator('.react-flow__node[data-id="plain"]').hover()
+  await page.locator('.react-flow__node[data-id="plain"] .comment-bubble').click()
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  await box.click()
+  await box.pressSequentially('Check the dates @cl')
+  const offer = page.getByRole('option', { name: /@Claude/ })
+  await offer.waitFor()
+  await page.keyboard.press('Enter')
+  assert.equal(await box.inputValue(), 'Check the dates @Claude ', 'Enter takes the suggestion, and sends nothing')
+  assert.equal(await offer.count(), 0, 'and it goes')
+  await page.locator('.comment-to-claude', { hasText: 'Claude gets this' }).waitFor()
+  // the button: @Claude at the start, the cursor after it
+  await box.press('Control+a')
+  await box.press('Backspace')
+  await page.locator('.comment-ask').click()
+  assert.equal(await box.inputValue(), '@Claude ')
+  await page.keyboard.type('what changed?')
+  assert.equal(await box.inputValue(), '@Claude what changed?', 'typed on after it')
+  // (not sent: an @Claude comment with no chat listening waits for the next one, the next test's)
+  await box.press('Control+a')
+  await box.press('Backspace')
   await page.keyboard.press('Escape')
 })
 
@@ -3198,6 +3250,36 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   assert.ok(await until(async () => (await markedOf()) === 0 && (await start.count()) === 0), 'clearMarks takes them off')
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
+  await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
+
+  // a PDF: pdf.js draws it once it's marked, its words found and lit (the browser's own viewer can't be marked);
+  // read() gives its words page by page, and a walk-through goes to a passage on page 2
+  const pdfLines = ['Supplier agreement', 'Payment is due within 45 days of the invoice date.', 'Late payments carry interest of 2% a month.']
+  for (let i = 0; i < 45; i++) pdfLines.push(`Clause ${i + 10}: standard terms apply.`)
+  pdfLines.push('The buyer must give feedback within 10 working days.')
+  const pdfFile = path.join(T, 'Agreement.pdf')
+  fs.writeFileSync(pdfFile, makePdf(pdfLines))
+  const pdfShown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [pdfFile] }] })
+  assert.notEqual(pdfShown.output?.ok, false, JSON.stringify(pdfShown).slice(0, 300))
+  let pdfSaid = ''
+  assert.ok(await until(async () => {
+    pdfSaid = JSON.stringify((await agent('act', { steps: [{ ref: 'Agreement.pdf', action: 'read' }] })).output)
+    return /## Page 2.*feedback within 10 working days/.test(pdfSaid)
+  }, 15000), `its words, page by page: ${pdfSaid.slice(0, 400)}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Agreement.pdf']] }] })
+  const pdfWalk = await agent('act', { steps: [{ ref: 'Agreement.pdf', action: 'markText', args: [[{ text: 'Late payments carry interest of 2% a month.', note: 'About 27% a year' }, { text: 'The buyer must give feedback within 10 working days.', note: 'On page 2' }, { text: 'Not in this agreement at all' }], true] }] })
+  assert.match(JSON.stringify(pdfWalk.output), /Marked 2 of 3.*Not in this agreement/, `two found, one said missing: ${JSON.stringify(pdfWalk.output).slice(0, 400)}`)
+  assert.ok(await until(async () => /1 of 3[\s\S]*About 27% a year/.test(await guide.innerText().catch(() => ''))), 'full screen, at the first')
+  assert.ok(await page.evaluate(() => [...(CSS.highlights?.get('cockpit-mark-now') || [])].some(r => r.startContainer.parentElement?.closest('.reader .textLayer'))), 'lit up in the PDF itself')
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => /2 of 3[\s\S]*On page 2/.test(await guide.innerText().catch(() => ''))), 'the next, on page 2')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.reader').count()) === 0), 'Esc closes it')
+  await agent('act', { steps: [{ ref: 'Agreement.pdf', action: 'clearMarks' }] })
+  const pdfCard = page.locator('.react-flow__node', { hasText: 'Agreement.pdf' }).first()
+  assert.ok(await until(async () => (await pdfCard.locator('iframe').count()) === 1), 'unmarked, the browser viewer again')
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  await pdfCard.click({ button: 'right', position: { x: 60, y: 14 } })
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 
   // a space with nothing shared in it isn't listed to Claude, but it can still show it when the user names it

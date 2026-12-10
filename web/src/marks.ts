@@ -1,4 +1,4 @@
-// Passages Claude marks in a document (a Word file, an article, markdown): found in the words as they are drawn and
+// Passages Claude marks in a document (a Word file, an article, markdown, a PDF, code, a note): found in the words as they are drawn and
 // lit up with the browser's own highlights (CSS.highlights: nothing in the page is rewritten, so nothing it does breaks),
 // and a walk-through that goes from one to the next with its note. The same document open twice (its card and full
 // screen) is marked in both, and both follow one walk-through.
@@ -99,8 +99,22 @@ export function findPassages(root: HTMLElement, passages: string[]): (Range | nu
     const e = text.indexOf(tail, s + head.length)
     return e >= 0 && e + tail.length - s < want.length * 1.5 ? rangeOf(s, e + tail.length) : null
   }
+  // the words with no spaces at all: a PDF's line comes in pieces, with or without a space where they meet
+  let dense = ''
+  const denseAt: number[] = []
+  for (let i = 0; i < text.length; i++)
+    if (text[i] !== ' ') {
+      dense += text[i]
+      denseAt.push(i)
+    }
+  const findDense = (want: string) => {
+    const w = want.replace(/ /g, '')
+    if (w.length < 3) return null
+    const s = dense.indexOf(w)
+    return s >= 0 ? rangeOf(denseAt[s], denseAt[s + w.length - 1] + 1) : null
+  }
   // as given; else as Markdown's words drawn (a passage copied from a note's read(), its list marks and links)
-  return passages.map(p => find(plainText(p)) ?? find(plainText(unMarkdown(p))))
+  return passages.map(p => find(plainText(p)) ?? find(plainText(unMarkdown(p))) ?? findDense(plainText(p)))
 }
 
 // ---- what's lit up, from every document open (each view keeps its own ranges) ------------------------------------

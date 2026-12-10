@@ -12,6 +12,7 @@ import { useReactFlow } from '@xyflow/react'
 import { useThrottledStore } from '../flowMemo'
 import { foundIn } from '../marks'
 import { endWalk, startWalk } from '../components/Marked'
+import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
@@ -1144,7 +1145,13 @@ export function BoardAgent() {
   const fetchItemText = (id: string) => {
     if (asking.current.has(id)) return
     asking.current.add(id)
-    get<ItemText>(`/api/shown/${encodeURIComponent(id)}/text`)
+    // a PDF's words are read here, by pdf.js, as its card draws them (so a passage copied from them is found there)
+    const item = board.items.find(x => x.id === id)
+    const pdf = item?.format === 'pdf' && item.path ? `/api/shown/${encodeURIComponent(id)}/files/${encodeURIComponent(item.path.split(/[\\/]/).pop() || '')}?v=${encodeURIComponent(item.shownAt || '')}` : ''
+    ;(pdf
+      ? pdfText(pdf).then(r => (r.text ? r : { text: '', note: 'A PDF with no words in it (a scan, perhaps): nothing in it can be read or marked.' }))
+      : get<ItemText>(`/api/shown/${encodeURIComponent(id)}/text`)
+    )
       .then(
         r => itemTexts.current.set(id, r),
         () => itemTexts.current.set(id, { text: '' }),
@@ -2316,8 +2323,8 @@ export function BoardAgent() {
     dispatchEvent(new CustomEvent('cockpit:page-fill', { detail: { id: c.ref, fields } }))
     said(`Claude filled in ${c.title}`)
   }
-  /** A card whose words can be marked: a Word file, a saved article, markdown, code or text, a diff; a note (sticky or not). */
-  const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
+  /** A card whose words can be marked: a Word file, a PDF, a saved article, markdown, code or text, a diff; a note (sticky or not). */
+  const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
   /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
   const saveMarks = (c: Built, marks: unknown) =>
     c.type === 'note' ? post('/api/notes/marks', { path: c.ref, marks }) : post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks })
@@ -2337,7 +2344,9 @@ export function BoardAgent() {
     if (walk) startWalk(board, { type: c.type === 'note' ? 'note' : 'item', ref: c.ref }, 0)
     said(`Claude marked ${list.length} passage${list.length === 1 ? '' : 's'} in ${c.title}`)
     // what the open card found (it says which passages aren't in its words, to be copied again from read())
-    for (let i = 0; i < 40; i++) {
+    // (a PDF is opened and its words laid out first: longer)
+    const pdf = c.type === 'item' && board.items.find(x => x.id === c.ref)?.format === 'pdf'
+    for (let i = 0; i < (pdf ? 200 : 40); i++) {
       const f = foundIn(c.ref, since, list.map(m => m.text))
       // (said as the step failing: what an action answers doesn't reach Claude, a failure does; the rest stay marked)
       if (f?.missing.length)

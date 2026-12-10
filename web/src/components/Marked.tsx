@@ -70,6 +70,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     const look = () => {
       const rs = wanted.length ? findPassages(el, wanted.map(m => m.text)) : []
       setRanges(rs)
+      // (words still coming in, a PDF's pages: what's missing now may be on a page not laid out yet)
+      if (el.querySelector('[data-loading]')) return
       if (wanted.length) reportFound(id, rs.filter(Boolean).length, wanted.filter((_, i) => !rs[i]).map(m => m.text), wanted.map(m => m.text))
     }
     look()
@@ -77,7 +79,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       clearTimeout(timer)
       timer = window.setTimeout(look, 120)
     })
-    seen.observe(el, { childList: true, subtree: true, characterData: true })
+    seen.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-loading'] })
     return () => {
       seen.disconnect()
       clearTimeout(timer)
