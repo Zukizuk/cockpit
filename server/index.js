@@ -401,6 +401,30 @@ function handBack(target, ping, { queue = true } = {}) {
   const to = sendPing({ ping }, t, { queue })
   return { how: to.length ? 'listening' : 'waiting', to }
 }
+// the chat that last worked on the board (its id and name, from its board calls): a comment naming Claude on a card no
+// chat is known to have made goes to it when no one is listening, if it's one Cockpit runs and it worked here lately
+let lastBoardChat = { chat: '', label: '', at: 0 }
+const LATELY_MS = 12 * 60 * 60 * 1000
+/**
+ * A comment that names Claude (@Claude): to the chat that made the card (a chat Cockpit runs is started on it, even
+ * with its turn over); with no maker known, to whoever is listening, else to the Cockpit chat that worked on the board
+ * lately; else it waits for the next listener. Answers who was told.
+ */
+function tellComment(card, ping) {
+  let maker
+  try {
+    maker = card && shown.validId(card) ? shown.getShown(card).madeFor : drafts.listDrafts(loadConfig()).find(d => d.path === card)?.madeFor
+  } catch {}
+  if (maker?.label || maker?.chat) return handBack(maker, ping).to
+  const told = sendPing({ ping }, '', { queue: false })
+  if (told.length) return told
+  const last = lastBoardChat
+  if (last.chat && Date.now() - last.at < LATELY_MS && isCockpitChat(last.chat)) {
+    wakeChat(last.chat, `(From the Cockpit board) ${ping.text}`)
+    return [last.label || 'the chat']
+  }
+  return sendPing({ ping })
+}
 /** What a page's Send tells its chat: the page, and the answers in it as the user left them (the start, when long). */
 export function pageSentText(entry, limit = 3000) {
   const answers = Array.isArray(entry.pageState?.answers) ? entry.pageState.answers : []
@@ -942,6 +966,7 @@ async function api(req, res, url) {
   // board tools (experimental): the MCP server's call, a window's answer, and which window was used last
   if (area === 'agent' && method === 'POST') {
     const body = await readBody(req)
+    if (a === 'call' && body.chat) lastBoardChat = { chat: String(body.chat).slice(0, 60), label: String(body.label || ''), at: Date.now() }
     if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), chat: String(body.chat || '').slice(0, 60), res }) })
     if (a === 'result') {
       const c = agentCalls.get(String(body.id || ''))
@@ -990,7 +1015,8 @@ async function api(req, res, url) {
     if (a === 'ping') {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
-      const sent = sendPing({ ping })
+      // (a comment on a card: to the chat that made it first)
+      const sent = body.card ? tellComment(String(body.card).slice(0, 500), ping) : sendPing({ ping })
       logAgentCall({ agent: 'You', tool: 'ping', kind: 'told', subject: ping.text, to: sent, what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
       return json(res, 200, { told: sent })
     }
@@ -1342,6 +1368,13 @@ async function api(req, res, url) {
       const body = await readBody(req)
       const r = notes.setTitle(cfg, body.path, body.title)
       if (r.title) counted('note.title')
+      broadcast('notes', { path: body.path })
+      return json(res, 200, r)
+    }
+    // passages Claude marked in a note (its walk-through), or none to take them away
+    if (a === 'marks' && method === 'POST') {
+      const body = await readBody(req)
+      const r = notes.setNoteMarks(cfg, body.path, body.marks)
       broadcast('notes', { path: body.path })
       return json(res, 200, r)
     }

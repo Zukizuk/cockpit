@@ -17,7 +17,7 @@ export function CodeView({ text, language }: { text: string; language?: string }
   }, [text, language])
   return (
     <div className="code-view">
-      <pre className="gutter" aria-hidden="true">
+      <pre className="gutter" aria-hidden="true" data-no-marks>
         {Array.from({ length: Math.min(lines, 50_000) }, (_, i) => i + 1).join('\n')}
       </pre>
       <pre className="code">
@@ -162,10 +162,10 @@ export function DiffView({ text }: { text: string }) {
             </div>
           ) : (
             <div key={i} className={`gh-row ${r.kind}`}>
-              <span className="gh-n">{r.a ?? ''}</span>
-              <span className="gh-n">{r.b ?? ''}</span>
+              <span className="gh-n" data-no-marks>{r.a ?? ''}</span>
+              <span className="gh-n" data-no-marks>{r.b ?? ''}</span>
               <span className="gh-t">
-                <span className="gh-sign">{r.kind === 'add' ? '+' : r.kind === 'del' ? '−' : ' '}</span>
+                <span className="gh-sign" data-no-marks>{r.kind === 'add' ? '+' : r.kind === 'del' ? '−' : ' '}</span>
                 {r.text || ' '}
               </span>
             </div>

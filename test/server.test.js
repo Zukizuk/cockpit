@@ -388,6 +388,19 @@ test('notes: sticky notes are called by their first line; only an empty one is e
   assert.throws(() => notes.discardEmpty(cfg, journal), /Only sticky notes/)
 })
 
+test('notes: passages Claude marks in a note are kept beside it, listed with it, and taken off', () => {
+  const cfg = loadConfig()
+  const note = notes.newNote(cfg, 'sticky', '', new Date(2026, 11, 10, 15, 0), 'Launch checklist\n- Mac build signed and notarised')
+  const before = notes.readNote(cfg, note).text
+  const set = notes.setNoteMarks(cfg, note, [{ text: '  Mac build   signed ', note: 'Without this, Macs refuse to open it.' }, { text: 'no' }, 'and notarised'])
+  assert.deepEqual(set.marks, [{ text: 'Mac build signed', note: 'Without this, Macs refuse to open it.' }, { text: 'and notarised' }], 'cleaned as a shown card\'s are; too short dropped')
+  assert.deepEqual(notes.listNotes(cfg).find(n => n.path === note)?.marks, set.marks, 'listed with the note')
+  assert.equal(notes.readNote(cfg, note).text, before, 'the note itself is untouched')
+  notes.setNoteMarks(cfg, note, null)
+  assert.equal(notes.listNotes(cfg).find(n => n.path === note)?.marks, undefined, 'clearMarks takes them off')
+  assert.throws(() => notes.setNoteMarks(cfg, '../x.md', [{ text: 'outside' }]), /Not a note path/)
+})
+
 test('board: the first launch gets welcome sticky notes, once', async () => {
   const board = await import('../server/lib/board.js')
   const { DATA_DIR } = await import('../server/lib/config.js')

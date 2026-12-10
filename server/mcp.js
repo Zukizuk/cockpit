@@ -12,7 +12,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { HOST, PORT, VERSION } from './lib/config.js'
-import { FORMATS, addCompare, addLink, addShown } from './lib/shown.js'
+import { FORMATS, addCompare, addLink, addShown, updateShown } from './lib/shown.js'
 import { addSnippetSync } from './lib/snippets.js'
 import * as telemetry from './lib/telemetry.js'
 import { harnessLabel } from './lib/harnesses.js'
@@ -104,10 +104,12 @@ const BOARD_FULL =
   '(tables), how many comments it has, couldNotRead for a link whose page could not be read (say so, or remove the card), and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
   'its text, a Word, Excel, PowerPoint or web article included, up to 20,000 characters (a PDF: read the file by its ' +
   'path); a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
-  'markText(passages, walk?) on a Word file, article or markdown card to light up what matters in it, for a long document ' +
-  'the user asks you to go through (terms, a contract, a report): passages [{ text, note }] in reading order, each text a ' +
-  'sentence or a few copied exactly from read(), each note why it matters in a line; walk: true steps the user through ' +
-  'them with Next; a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
+  'markText(passages, walk?) on a document card (a Word file, an article, markdown, a code or text file, a diff, or a ' +
+  'note, sticky notes too) to light up what matters in it: when the user asks you to take them through, walk them through ' +
+  'or go over a document (terms, a contract, a report, code), do it on that card itself, never as a new page, diagram or ' +
+  'note about it; passages [{ text, note }] in reading order, each text a ' +
+  'sentence or a few copied exactly from read(), each note why it matters in a line; walk: true opens it full screen and ' +
+  'steps the user through them, each note beside its passage, with Next; a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
   'placeNextTo(otherCard, side?) to put it beside another card (side: right, left, below or above; right if not ' +
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
@@ -738,6 +740,10 @@ export async function callTool(name, args = {}, signal) {
       : args.compare_with
         ? addCompare({ left: args.path, right: args.compare_with, title: args.title, note: args.note, from })
         : addShown({ ...args, from })
+    // the chat that showed it: a comment naming Claude on the card goes back to that chat (as a page's Send does)
+    try {
+      updateShown(entry.id, { madeFor: { label: from, chat: chatId() } })
+    } catch {}
     const running = await ensureServer()
     if (running && OFFICE.has(entry.format)) await getJson(`/api/shown/${encodeURIComponent(entry.id)}/text`, OFFICE_WAIT)
     const link = `http://${HOST}:${PORT}/#/shown/${entry.id}`

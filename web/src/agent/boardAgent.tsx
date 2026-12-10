@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useThrottledStore } from '../flowMemo'
-import { foundIn, walkTo } from '../marks'
+import { foundIn } from '../marks'
+import { endWalk, startWalk } from '../components/Marked'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
@@ -1095,7 +1096,7 @@ export function BoardAgent() {
         const since = thread.slice(lastAgent + 1).filter(m => m.by === 'you').map(m => m.text)
         const said = since.length > 1 && since[since.length - 1] === d.text ? since : [...since.filter(t => t !== d.text), d.text]
         const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}": ${d.text}`
-        void post('/api/agent/ping', { text, about: c.title }).catch(() => {})
+        void post('/api/agent/ping', { text, about: c.title, card: c.ref }).catch(() => {})
       }),
     [],
   )
@@ -2315,23 +2316,29 @@ export function BoardAgent() {
     dispatchEvent(new CustomEvent('cockpit:page-fill', { detail: { id: c.ref, fields } }))
     said(`Claude filled in ${c.title}`)
   }
-  /** A card whose words can be marked: a Word file, a saved article, markdown. */
-  const isDocument = (c: Built) => c.type === 'item' && ['docx', 'article', 'markdown'].includes(board.items.find(x => x.id === c.ref)?.format || '')
+  /** A card whose words can be marked: a Word file, a saved article, markdown, code or text, a diff; a note (sticky or not). */
+  const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
+  /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
+  const saveMarks = (c: Built, marks: unknown) =>
+    c.type === 'note' ? post('/api/notes/marks', { path: c.ref, marks }) : post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks })
   // passages in a document lit up where they are, with notes; then, if asked, walked through one by one
   const markText = async (c: Built, raw: unknown, walk?: boolean) => {
     const list = (Array.isArray(raw) ? raw : [raw])
       .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? (m as { text?: unknown; note?: unknown }) : null))
       .filter((m): m is { text?: unknown; note?: unknown } => !!m && typeof m.text === 'string' && m.text.trim().length >= 3)
-      .map(m => ({ text: String(m.text).trim(), ...(typeof m.note === 'string' && m.note.trim() ? { note: m.note.trim() } : {}) }))
+      // (cleaned as the server keeps them, so what the card reports finding matches what was asked for)
+      .map(m => ({ text: String(m.text).replace(/\s+/g, ' ').trim().slice(0, 1500), ...(typeof m.note === 'string' && m.note.trim() ? { note: m.note.trim() } : {}) }))
+      .slice(0, 60)
     if (!list.length)
       throw new Error('Give the passages as [{ text: "words exactly as read() gives them", note: "why it matters" }, ...], in reading order: a sentence or a few each.')
     const since = Date.now()
-    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks: list })
-    if (walk) walkTo(c.ref, 0)
+    await saveMarks(c, list)
+    // walked through: full screen, at the first passage
+    if (walk) startWalk(board, { type: c.type === 'note' ? 'note' : 'item', ref: c.ref }, 0)
     said(`Claude marked ${list.length} passage${list.length === 1 ? '' : 's'} in ${c.title}`)
     // what the open card found (it says which passages aren't in its words, to be copied again from read())
     for (let i = 0; i < 40; i++) {
-      const f = foundIn(c.ref, since)
+      const f = foundIn(c.ref, since, list.map(m => m.text))
       // (said as the step failing: what an action answers doesn't reach Claude, a failure does; the rest stay marked)
       if (f?.missing.length)
         throw new Error(`Marked ${f.count} of ${list.length}. Not found in the document's words (copy them again exactly from read(), or shorter): ${f.missing.map(m => JSON.stringify(m.slice(0, 80))).join('; ')}`)
@@ -2699,8 +2706,8 @@ export function BoardAgent() {
             onClearMarks={
               isDocument(c)
                 ? async () => {
-                    walkTo(c.ref, null)
-                    await post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks: null })
+                    endWalk(board, c.ref)
+                    await saveMarks(c, null)
                     said(`Claude took its marks off ${c.title}`)
                   }
                 : undefined

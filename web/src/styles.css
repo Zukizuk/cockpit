@@ -2276,6 +2276,8 @@ body:has(.select-bar) .focus-bar:not(.select-bar) {
 }
 
 .sticky-body .note-pane,
+.sticky-body .note-pane > .marked,
+.sticky-body .note-pane > .marked > div:first-child,
 .sticky-body .note-body,
 .sticky-body .note-edit {
   display: flex;
@@ -5492,15 +5494,35 @@ body.col-resizing .reader-divider::after {
 /* Passages Claude marked in a document (marks.ts, Marked.tsx): lit up where they are; the one being walked through stronger */
 ::highlight(cockpit-mark) { background-color: oklch(0.93 0.11 95 / 0.6); color: inherit; }
 ::highlight(cockpit-mark-now) { background-color: oklch(0.86 0.16 85); color: oklch(0.2 0 0); }
-.doc-marks { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 6px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1), 0 4px 14px oklch(0 0 0 / 0.12); font-size: 12.5px; color: var(--foreground); }
-.doc-marks button { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 7px; color: var(--muted-foreground); }
-.doc-marks button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
-.doc-marks button:disabled { opacity: 0.35; }
-.doc-marks button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
-.doc-marks .doc-marks-start { flex: 1; justify-items: start; color: var(--foreground); font-weight: 500; }
-.doc-marks .doc-marks-done { color: var(--foreground); font-weight: 600; }
-.doc-marks-at { flex: none; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.doc-marks-note { flex: 1; min-width: 0; line-height: 1.35; }
+/* a document's walk-through (components/Marked.tsx): full screen, the note beside the passage it's about */
+.marked { position: relative; }
+/* walked through full screen: the page moves left so the notes have the margin beside it */
+.reader:has(.marked.is-walking) .reader-page { --walk-w: min(820px, max(480px, calc(100% - 340px))); width: var(--walk-w); margin-left: max(16px, calc((100% - var(--walk-w) - 300px) / 2)); }
+.reader:has(.marked.is-walking) .reader-page.wide { --walk-w: min(1320px, max(480px, calc(100% - 340px))); }
+.doc-marks-start { position: sticky; bottom: 22px; z-index: 2; display: flex; justify-content: flex-end; margin-top: 14px; pointer-events: none; }
+.doc-marks-start.is-card { bottom: 6px; margin-top: 10px; }
+.doc-marks-start button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; background: var(--card); box-shadow: var(--ring-1), var(--lift); font-size: 12.5px; font-weight: 500; color: var(--foreground); pointer-events: auto; transition: scale 150ms ease-out; }
+.doc-marks-start button svg { color: oklch(0.76 0.15 80); }
+.doc-marks-start button:hover { box-shadow: 0 0 0 1px oklch(0.76 0.15 80 / 0.7), var(--lift); }
+.doc-marks-start button:active { scale: 0.97; }
+.doc-marks-start button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.doc-guide { position: absolute; z-index: 3; padding: 10px 12px 9px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1.5px oklch(0.76 0.15 80 / 0.85), var(--lift); font-size: 14px; color: var(--foreground); transition: top 220ms var(--ease-out), left 220ms var(--ease-out); }
+.doc-guide.is-side::before { content: ''; position: absolute; right: 100%; top: 17px; width: 20px; border-top: 1.5px dashed oklch(0.76 0.15 80 / 0.85); }
+.doc-guide-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.doc-guide-top button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; }
+.doc-guide-top button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.doc-guide-note { margin: 4px 0 10px; line-height: 1.5; text-wrap: pretty; }
+.doc-guide-dots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.doc-guide-dots button { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: oklch(var(--contrast) / 0.2); }
+.doc-guide-dots button.is-on { background: oklch(0.76 0.15 80); }
+.doc-guide-nav { display: flex; gap: 6px; }
+.doc-guide-nav button { flex: 1; height: 32px; border-radius: 9px; background: oklch(var(--contrast) / 0.06); font-size: 13px; font-weight: 500; transition: background-color 150ms ease-out, scale 150ms ease-out; }
+.doc-guide-nav button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.12); }
+.doc-guide-nav button:active:not(:disabled) { scale: 0.97; }
+.doc-guide-nav button:disabled { opacity: 0.4; }
+.doc-guide-nav button.is-main { background: var(--foreground); color: var(--background); }
+.doc-guide-nav button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.doc-guide-keys { margin: 7px 0 0; font-size: 11.5px; color: var(--muted-foreground); }
 
 /* ---- study card: flashcards and quiz questions (cards/StudyCard.tsx) --------------------------------------- */
 
@@ -5834,17 +5856,23 @@ body.col-resizing .reader-divider::after {
   gap: 6px;
   min-height: 0;
 }
+/* the labels' column is as wide as the longest label shown ("Subject", or just "To"), each label set right beside its words */
+.draft-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 10px;
+}
 .draft-field {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
   padding: 2px 0;
   border-bottom: 1px solid oklch(var(--contrast) / 0.1);
 }
 .draft-field > span {
-  flex: none;
-  width: 56px;
   font-size: 12px;
+  text-align: right;
   color: var(--muted-foreground);
 }
 .draft-input {
@@ -5856,7 +5884,8 @@ body.col-resizing .reader-divider::after {
   outline: none;
 }
 .draft-was {
-  margin: -2px 0 2px 66px;
+  grid-column: 2;
+  margin: -2px 0 2px;
   font-size: 12px;
   color: var(--muted-foreground);
   text-decoration: line-through;

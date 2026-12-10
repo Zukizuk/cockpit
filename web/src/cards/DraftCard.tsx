@@ -207,6 +207,8 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
               </button>
             </div>
           )}
+          {/* To and Subject: the labels in a column as wide as the longest, each set beside its words */}
+          <div className="draft-head">
           <label className="draft-field">
             <span>To</span>
             <input className="draft-input nodrag" aria-label="To" value={f.to} readOnly={locked} placeholder={kind === 'email' ? 'name@example.com' : 'Who or which channel'} onChange={e => change({ to: e.target.value })} onBlur={() => void save()} />
@@ -221,6 +223,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
               {was && was.subject !== f.subject && <div className="draft-was">was: {was.subject || '(empty)'}</div>}
             </>
           )}
+          </div>
           {marked && pieces && !editing ? (
             // what Claude changed: added words lit, taken-out words struck through; a click goes back to typing
             <div className="draft-text draft-marks nodrag nowheel" role="textbox" aria-label="Body" aria-readonly tabIndex={0} title="Click to edit" onClick={() => setEditing(true)} onKeyDown={e => e.key === 'Enter' && setEditing(true)}>

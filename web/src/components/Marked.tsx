@@ -1,8 +1,13 @@
-// A document with passages Claude marked: lit up where they are, and a bar to go through them one by one with their
-// notes (Claude can start it; the person can too). See marks.ts.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
-import { findPassages, lightUp, reportFound, useWalk, walkTo, type Mark } from '../marks'
+// A document with passages Claude marked: lit up where they are, and a walk-through that goes from one to the next.
+// The walk-through is full screen: it opens the document there (closed again at Done if it opened it), with the note
+// of the passage being shown beside it (in the margin, or under it when there's no room), Back and Next, the arrow
+// keys and Space to go on, Esc to close. A click on a marked passage goes to its note. On the board the card only has
+// its marks and a small "Walk through" to start. Claude can start it; the person can too. See marks.ts.
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Highlighter, X } from 'lucide-react'
+import { findPassages, lightUp, openedForWalk, reportFound, useWalk, walkOf, walkTo, type Mark } from '../marks'
+import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
+import { cn } from '@/lib/utils'
 
 /** The nearest box round `el` that scrolls its contents (a card's body, full screen's page). */
 const scrollerOf = (el: HTMLElement | null) => {
@@ -14,13 +19,47 @@ const scrollerOf = (el: HTMLElement | null) => {
   return null
 }
 
-export function Marked({ id, marks, children }: { id: string; marks?: Mark[]; children: ReactNode }) {
+type Opener = { expand: (e: Expanded) => void; expanded: Expanded }
+/** Starts the walk-through of a document at a passage: full screen (opened for it, unless it's open already). */
+export function startWalk(board: Opener, t: Shown, at = 0) {
+  if (!(board.expanded && board.expanded.type === t.type && board.expanded.ref === t.ref && !board.expanded.beside)) {
+    board.expand({ type: t.type, ref: t.ref })
+    openedForWalk.add(t.ref)
+  }
+  // (nothing in it keeps the cursor: the arrow keys and Space go to the walk, not into a note)
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
+  walkTo(t.ref, at)
+}
+/** Ends it, closing full screen if the walk-through opened it. */
+export function endWalk(board: Opener, ref: string) {
+  walkTo(ref, null)
+  if (openedForWalk.delete(ref) && board.expanded?.ref === ref) board.expand(null)
+}
+
+const editable = (el: EventTarget | null) => !!(el as HTMLElement | null)?.closest?.('input, textarea, select, button, [contenteditable="true"], .cm-editor, [role="menu"], [role="dialog"]:not(.reader)')
+/** Which marked passage, if any, is under a point on screen. */
+const hitAt = (ranges: (Range | null)[], x: number, y: number) =>
+  ranges.findIndex(r => !!r && [...r.getClientRects()].some(b => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2))
+
+type Spot = { top: number; left: number; width: number; side: boolean }
+const NOTE_W = 256
+
+export function Marked({ id, kind = 'item', marks, compact, children }: { id: string; kind?: Shown['type']; marks?: Mark[]; compact?: boolean; children: ReactNode }) {
+  const board = useBoardActions()
+  const expanded = useBoardData(d => d.expanded)
+  const opener = { expand: board.expand, expanded }
+  const frame = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const view = useId()
   const at = useWalk(id)
   const [ranges, setRanges] = useState<(Range | null)[]>([])
+  const [spot, setSpot] = useState<Spot | null>(null)
   const list = marks ?? []
   const key = JSON.stringify(list)
+  const n = list.length
+  // the walk-through is shown full screen only: a card keeps its marks lit and the current one stronger
+  const step = at === undefined || !n ? undefined : Math.min(at, n - 1)
+  const guiding = !compact && step !== undefined
 
   // found in the words as drawn, and again when they change (a Word file comes in after a moment)
   useEffect(() => {
@@ -31,7 +70,7 @@ export function Marked({ id, marks, children }: { id: string; marks?: Mark[]; ch
     const look = () => {
       const rs = wanted.length ? findPassages(el, wanted.map(m => m.text)) : []
       setRanges(rs)
-      if (wanted.length) reportFound(id, rs.filter(Boolean).length, wanted.filter((_, i) => !rs[i]).map(m => m.text))
+      if (wanted.length) reportFound(id, rs.filter(Boolean).length, wanted.filter((_, i) => !rs[i]).map(m => m.text), wanted.map(m => m.text))
     }
     look()
     const seen = new MutationObserver(() => {
@@ -46,57 +85,138 @@ export function Marked({ id, marks, children }: { id: string; marks?: Mark[]; ch
     }
   }, [id, key, view])
 
-  // lit up, the one being shown more strongly and brought into view
-  const step = at === undefined ? undefined : Math.min(at, Math.max(0, list.length - 1))
+  // lit up, the one being shown more strongly; full screen, brought into view
   useEffect(() => {
     const current = step === undefined ? null : ranges[step] ?? null
     lightUp(view, ranges.filter((r): r is Range => !!r), current)
-    if (!current) return
+    if (!current || compact) return
     const scroller = scrollerOf(box.current)
     if (!scroller) return
     const r = current.getBoundingClientRect()
     const s = scroller.getBoundingClientRect()
-    // (the board may be zoomed: what's measured on screen is scaled, the scroll isn't)
-    const scale = s.height ? scroller.clientHeight / s.height : 1
-    scroller.scrollBy({ top: (r.top - s.top - s.height / 3) * scale, behavior: 'smooth' })
-  }, [ranges, step, view])
+    scroller.scrollBy({ top: r.top - s.top - s.height / 3, behavior: 'smooth' })
+  }, [ranges, step, view, compact])
 
-  const n = list.length
+  // the note beside its passage: in the margin on the right when there's room, else just under the passage
+  useLayoutEffect(() => {
+    const place = () => {
+      const current = step === undefined ? null : ranges[step] ?? null
+      const f = frame.current
+      if (!guiding || !f) return setSpot(null)
+      const fr = f.getBoundingClientRect()
+      const rects = current ? [...current.getClientRects()].filter(b => b.width > 0) : []
+      if (!rects.length) return setSpot({ top: 0, left: Math.max(0, fr.width - NOTE_W), width: Math.min(NOTE_W, fr.width), side: false })
+      const first = rects[0]
+      const last = rects[rects.length - 1]
+      const room = window.innerWidth - fr.right
+      if (room >= NOTE_W + 32) return setSpot({ top: first.top - fr.top - 6, left: fr.width + 22, width: NOTE_W, side: true })
+      const width = Math.min(360, fr.width)
+      setSpot({ top: last.bottom - fr.top + 10, left: Math.max(0, Math.min(last.left - fr.left, fr.width - width)), width, side: false })
+    }
+    place()
+    addEventListener('resize', place)
+    return () => removeEventListener('resize', place)
+  }, [ranges, step, guiding])
+
+  // the keys, full screen while it's being walked through: → and Space on, ← back (Esc closes full screen)
+  useEffect(() => {
+    if (!guiding) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (e.ctrlKey || e.metaKey || e.altKey || t?.closest?.('input, textarea, select, [contenteditable="true"], .cm-editor, [role="menu"]')) return
+      // (Space on a button presses that button)
+      if (e.key === ' ' && t?.closest?.('button')) return
+      const now = walkOf(id)
+      if (now === undefined) return
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault()
+        if (now + 1 < n) walkTo(id, now + 1)
+        else endWalk(opener, id)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        if (now > 0) walkTo(id, now - 1)
+      }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guiding, id, n, expanded])
+
+  // full screen closed (Esc, its X) in the middle of a walk-through: that ends it
+  useEffect(() => {
+    if (compact) return
+    return () => {
+      if (walkOf(id) !== undefined) walkTo(id, null)
+      openedForWalk.delete(id)
+    }
+  }, [compact, id])
+
+  // a click on a marked passage goes to its note (on the board: full screen at it); typing in a note isn't taken over
+  const onClick = (e: React.MouseEvent) => {
+    if (!n || e.defaultPrevented || (editable(e.target) && step === undefined)) return
+    const i = hitAt(ranges, e.clientX, e.clientY)
+    if (i < 0) return
+    if (compact) startWalk(opener, { type: kind, ref: id }, i)
+    else walkTo(id, i)
+  }
+
   const mark = step === undefined ? undefined : list[step]
   return (
-    <>
-      <div ref={box}>{children}</div>
-      {n > 0 && (
-        <div className="doc-marks nokey nodrag" data-no-marks>
-          {step === undefined ? (
-            <button type="button" className="doc-marks-start" onClick={() => walkTo(id, 0)}>
-              {n} passage{n === 1 ? '' : 's'} marked · Walk through
-            </button>
-          ) : (
-            <>
-              <span className="doc-marks-at">
-                {step + 1} of {n}
-              </span>
-              <span className="doc-marks-note">{mark?.note || (ranges[step] ? '' : 'Not found in this copy of the text')}</span>
-              <button type="button" aria-label="Back" title="Back" disabled={step === 0} onClick={() => walkTo(id, step - 1)}>
-                <ChevronLeft size={15} />
-              </button>
-              {step < n - 1 ? (
-                <button type="button" aria-label="Next" title="Next" onClick={() => walkTo(id, step + 1)}>
-                  <ChevronRight size={15} />
-                </button>
-              ) : (
-                <button type="button" className="doc-marks-done" onClick={() => walkTo(id, null)}>
-                  Done
-                </button>
-              )}
-              <button type="button" aria-label="End the walk-through" title="End the walk-through" onClick={() => walkTo(id, null)}>
-                <X size={14} />
-              </button>
-            </>
-          )}
+    <div ref={frame} className={cn('marked', guiding && 'is-walking')}>
+      <div ref={box} onClick={onClick}>
+        {children}
+      </div>
+      {n > 0 && step === undefined && (
+        <div className={cn('doc-marks-start nokey nodrag', compact && 'is-card')} data-no-marks>
+          <button type="button" onClick={() => (compact ? startWalk(opener, { type: kind, ref: id }) : walkTo(id, 0))} title="Go through what's marked, one passage at a time">
+            <Highlighter size={14} strokeWidth={2} />
+            <span>
+              {n} marked · Walk through
+            </span>
+          </button>
         </div>
       )}
-    </>
+      {guiding && spot && step !== undefined && (
+        <div
+          className={cn('doc-guide nokey nodrag', spot.side ? 'is-side' : 'is-under')}
+          style={{ top: spot.top, left: spot.left, width: spot.width }}
+          role="group"
+          aria-label="Walk-through"
+          data-no-marks
+        >
+          <div className="doc-guide-top">
+            <span>
+              {step + 1} of {n}
+            </span>
+            <button type="button" aria-label="End the walk-through" title="End the walk-through (Esc closes full screen)" onClick={() => endWalk(opener, id)}>
+              <X size={14} />
+            </button>
+          </div>
+          <p className="doc-guide-note">{mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}</p>
+          {n > 1 && n <= 14 && (
+            <div className="doc-guide-dots" aria-hidden="true">
+              {list.map((_, i) => (
+                <button key={i} type="button" tabIndex={-1} className={cn(i === step && 'is-on')} onClick={() => walkTo(id, i)} />
+              ))}
+            </div>
+          )}
+          <div className="doc-guide-nav">
+            <button type="button" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
+              Back
+            </button>
+            {step < n - 1 ? (
+              <button type="button" className="is-main" onClick={() => walkTo(id, step + 1)} aria-keyshortcuts="ArrowRight Space" autoFocus>
+                Next
+              </button>
+            ) : (
+              <button type="button" className="is-main" onClick={() => endWalk(opener, id)}>
+                Done
+              </button>
+            )}
+          </div>
+          <p className="doc-guide-keys">← → or Space · Esc closes</p>
+        </div>
+      )}
+    </div>
   )
 }

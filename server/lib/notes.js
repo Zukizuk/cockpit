@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DATA_DIR, UserError, within, writeFileAtomic } from './config.js'
+import { cleanMarks } from './shown.js'
 
 const NOTE_EXT = new Set(['.md', '.markdown', '.txt'])
 const MAX_DEPTH = 5
@@ -110,6 +111,29 @@ export function setTitle(cfg, rel, title) {
   return { path: rel, title: t }
 }
 
+/** Passages Claude marked in notes (lit up with a note each, walked through one by one), kept beside them as titles
+ * are: { path: [{ text, note? }] }. */
+const marksFile = () => path.join(DATA_DIR, 'note-marks.json')
+export function readNoteMarks() {
+  try {
+    const all = JSON.parse(fs.readFileSync(marksFile(), 'utf8'))
+    return all && typeof all === 'object' ? all : {}
+  } catch {
+    return {}
+  }
+}
+/** Marks passages in a note, or (none) takes its marks away. */
+export function setNoteMarks(cfg, rel, marks) {
+  resolveNote(cfg, rel)
+  const list = Array.isArray(marks) ? cleanMarks(marks) : []
+  const all = readNoteMarks()
+  if (list.length) all[rel] = list
+  else delete all[rel]
+  writeFileAtomic(marksFile(), JSON.stringify(all, null, 2) + '\n')
+  notesChanged()
+  return { path: rel, marks: list }
+}
+
 // The list of notes is kept: building it read every note twice (its title, its first words), the server doing nothing
 // else meanwhile (most of a second with a few hundred notes). It's built again when a note changes (the notes watcher
 // says so, and so does every write here), and at most every five minutes in any case; a note whose size and time are
@@ -125,6 +149,7 @@ export function listNotes(cfg) {
   const root = notesRoot(cfg)
   if (listed && listed.root === root && Date.now() - listed.at < 5 * 60_000) return listed.list
   const given = readTitles()
+  const marked = readNoteMarks()
   const out = []
   const walk = (dir, depth) => {
     let entries = []
@@ -152,7 +177,7 @@ export function listNotes(cfg) {
           k = { mtime: st.mtimeMs, size: st.size, title: titleOf(abs), excerpt: excerptOfNote(abs) }
           known.set(abs, k)
         }
-        out.push({ path: rel, name: e.name, folder: top, title: given[rel] || k.title, given: given[rel] || '', mtime: st.mtimeMs, size: st.size, excerpt: k.excerpt })
+        out.push({ path: rel, name: e.name, folder: top, title: given[rel] || k.title, given: given[rel] || '', mtime: st.mtimeMs, size: st.size, excerpt: k.excerpt, ...(marked[rel] ? { marks: marked[rel] } : {}) })
       }
     }
   }

@@ -16,6 +16,7 @@ import { dayOf, todayPage, useJournalSync } from '../journal'
 import { Viewer, iconFor, kindLabel, placeOf } from '../components/Viewer'
 import { CompareView } from '../components/Compare'
 import { FindInPage } from '../components/FindInPage'
+import { useWalk } from '../marks'
 import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
@@ -606,6 +607,7 @@ function NotePage({ path }: { path: string }) {
   const journal = useJournalSync(path.startsWith('journal/'))
   // an earlier journal day opens to read; Write is one click away
   const [mode, setMode] = useState<NoteMode>(() => (dayOf(path) && dayOf(path) < dayOf(todayPage()) ? 'read' : 'write'))
+  const walking = useWalk(path) !== undefined
   const title = board.notes?.notes.find(n => n.path === path)?.given || noteTitle(note.text, path)
   const cardId = useCardId({ type: 'note', ref: path })
   const archive = async () => {
@@ -646,7 +648,8 @@ function NotePage({ path }: { path: string }) {
         <IconButton icon={Archive} label="Archive note" onClick={archive} />
       </Bar>
       <div className="reader-body">
-        <NotePane path={path} mode={mode} note={note} autoFocus={!board.expanded?.beside} />
+        {/* walked through: read as it's drawn (the marks are in the words drawn, and the keys go to the walk) */}
+        <NotePane path={path} mode={walking ? 'read' : mode} note={note} autoFocus={!board.expanded?.beside && !walking} />
       </div>
     </div>
   )

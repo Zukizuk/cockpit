@@ -310,3 +310,38 @@ test("pages: Send on a page a Cockpit chat made starts that chat's next turn (af
     { COCKPIT_FAKE_AGENTS: '1' },
   )
 })
+
+test('comments: one naming Claude starts the turn of the chat that made the card; with no maker known, of the chat that last worked on the board', async () => {
+  await withServer(
+    async ({ post, get, base }) => {
+      const own = (p, body) => fetch(`${base}${p}`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) }).then(r => r.json())
+      const chatNow = id => get(`/api/chats/${id}`).then(r => r.json())
+      const until = async (id, ok, ms = 8000) => {
+        for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) {
+          const c = await chatNow(id)
+          if (ok(c)) return c
+        }
+        return chatNow(id)
+      }
+      const chat = await own('/api/chats', { agent: 'claude', text: 'hello' })
+      await until(chat.id, c => c.state !== 'working')
+      // a card the chat made, its turn over: the comment starts its next turn
+      const made = await post('/api/pages', { title: 'Review', html: '<p>Thoughts</p>', by: { label: 'Claude · Cockpit', chat: chat.id } }).then(r => r.json())
+      const entry = (await get('/api/shown').then(r => r.json())).find(e => e.path === made.path)
+      const told = await post('/api/agent/ping', { text: 'On the board, the user commented on the card "Review": @Claude this makes no sense', about: 'Review', card: entry.id }).then(r => r.json())
+      assert.deepEqual(told.told, ['Claude · Cockpit'])
+      const woke = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /From the Cockpit board[\s\S]*this makes no sense/.test(i.text)) && c.state !== 'working')
+      assert.ok(woke.items.some(i => i.kind === 'you' && /commented on the card "Review"/.test(i.text)), 'the chat was given the comment')
+
+      // a card no chat is known to have made, no one listening: to the chat that last worked on the board
+      const plain = await post('/api/pages', { title: 'Loose', html: '<p>x</p>' }).then(r => r.json())
+      const loose = (await get('/api/shown').then(r => r.json())).find(e => e.path === plain.path)
+      await post('/api/agent/call', { tool: 'snapshot', input: {}, chat: chat.id, label: 'Claude · Cockpit' }, AbortSignal.timeout(500)).catch(() => {})
+      const told2 = await post('/api/agent/ping', { text: 'On the board, the user commented on the card "Loose": @Claude tidy this', about: 'Loose', card: loose.id }).then(r => r.json())
+      assert.deepEqual(told2.told, ['Claude · Cockpit'])
+      const woke2 = await until(chat.id, c => c.items.some(i => i.kind === 'you' && /tidy this/.test(i.text)))
+      assert.ok(woke2.items.some(i => i.kind === 'you' && /tidy this/.test(i.text)), 'the chat that last worked on the board was given it')
+    },
+    { COCKPIT_FAKE_AGENTS: '1' },
+  )
+})

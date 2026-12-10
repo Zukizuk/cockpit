@@ -12,6 +12,7 @@ import { hasMarkdownBlocks } from '../lib/markdownBlocks'
 import { useBoardActions, useBoardData } from '../board'
 import { refsIn } from '../noteRefs'
 import { Markdown } from './Markdown'
+import { Marked } from './Marked'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -300,6 +301,8 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   const journal = path.startsWith('journal/')
   // a journal page can refer to other notes: [[ lists them (sticky notes first), a click on one opens it
   const allNotes = useBoardData(d => (journal ? d.notes?.notes : undefined))
+  // passages Claude marked in it (lit up, walked through full screen)
+  const marks = useBoardData(d => d.notes?.notes.find(n => n.path === path)?.marks)
   const choices = useCallback(
     (): NoteChoice[] =>
       (allNotes || [])
@@ -372,6 +375,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
         </div>
       )}
       {note.status === 'error' && <p className="text-[13px] text-destructive">{note.error}</p>}
+      <Marked id={path} kind="note" marks={marks} compact={compact}>
       <div className={cn('note-body', `mode-${mode}`)}>
         {mode !== 'read' && (
           <div ref={editRef} className="note-edit nokey">
@@ -410,6 +414,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
           </div>
         )}
       </div>
+      </Marked>
       {refs.length > 0 && (
         <div className="note-refs" aria-label="Notes this page refers to">
           {refs.map(r => (

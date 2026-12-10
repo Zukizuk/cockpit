@@ -595,7 +595,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
   switch (e.format) {
     case 'article':
       return (
-        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
           <SafeHtml html={text} className={cn('article', md)} />
         </Marked>
       )
@@ -623,7 +623,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
       )
     case 'docx':
       return (
-        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
           <SafeHtml html={read.html || ''} className={cn('docx', md)} />
         </Marked>
       )
@@ -635,22 +635,34 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
       return <CompareView before={text} after={read.text2 ?? ''} leftName={basename(e.path)} rightName={basename(e.path2 || '')} />
     case 'markdown':
       return (
-        <Marked id={e.id} marks={liveMarks ?? e.marks}>
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
           <Markdown text={text} className={md} resolveAsset={e.kind === 'file' ? resolveAsset : undefined} onLocalLink={onLocalLink} />
         </Marked>
       )
     case 'mermaid':
       return <Markdown text={'```mermaid\n' + text + '\n```'} className={md} />
     case 'code':
-      return <CodeView text={text} language={e.language} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
+          <CodeView text={text} language={e.language} />
+        </Marked>
+      )
     case 'text':
-      return <CodeView text={text} language="plaintext" />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
+          <CodeView text={text} language="plaintext" />
+        </Marked>
+      )
     case 'json':
       return <JsonView text={text} />
     case 'csv':
       return <CsvView text={text} path={e.path} />
     case 'diff':
-      return <DiffView text={text} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
+          <DiffView text={text} />
+        </Marked>
+      )
     case 'image':
       return (
         <div className={cn('image-view', fit && 'fit')} onClick={() => setFit(!fit)} title={fit ? 'Actual size' : 'Fit'}>

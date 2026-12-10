@@ -224,6 +224,8 @@ export interface NoteInfo {
   mtime: number
   size: number
   excerpt?: string
+  /** Passages Claude marked in it, with their notes (its walk-through). */
+  marks?: { text: string; note?: string }[]
 }
 
 export interface NotesList {

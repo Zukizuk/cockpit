@@ -4,7 +4,14 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Improved**
+- Walk-through: when Claude takes you through a file, it opens full screen, with Claude's note beside each passage. Go on with Next, the arrow keys or Space, or click any highlight to jump to it; Done or Esc takes you back to the board. A card with marks has a Walk through button that starts it again.
+- Claude can mark and walk you through more kinds of cards: code and text files, diffs, and notes (sticky notes too), not only Word files, articles and Markdown.
+- Asked to take you through a document, Claude now marks it on that card instead of making a new page or diagram about it.
+- On a draft email or message, the To and Subject labels sit in one neat column, without the wide gap after To.
+
 **Fixed**
+- A comment naming Claude on a card that a chat on the board made didn't reach that chat once its turn had ended. It now starts that chat again.
 - Claude still couldn't always name a sticky note it had just written in the same message, when Cockpit was slow to list the new note (0.2.66's fix didn't take).
 - The chip at the edge that counts cards out of view could sit on a card and take its clicks. It now moves along the edge to a free spot, and if the whole edge is covered it fades and lets clicks through.
 
