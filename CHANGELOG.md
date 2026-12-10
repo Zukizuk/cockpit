@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 10 December 2026 (version 0.2.67)
 
 **New**
 - Cards out of view are easy to find: a small chip at the edge of the board says how many are past it, and a click glides there. When nothing is in view but the board has cards, a box in the middle says where they are, with Go there.
