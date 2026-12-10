@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- Cards out of view are easy to find: a small chip at the edge of the board says how many are past it, and a click glides there. When nothing is in view but the board has cards, a box in the middle says where they are, with Go there.
+
 **Improved**
 - Sticky notes show their Markdown: a table, headings, lists and code show formatted on the board, as Read shows other notes. Click to write, and it's formatted again once you click away. Sticky notes of plain lines look as before.
 - A table copied from the terminal (drawn with ┌─┬─┐ lines, as Claude Code and psql draw them) becomes a real table when you paste it into a note or onto the board.

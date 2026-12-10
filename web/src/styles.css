@@ -5968,3 +5968,27 @@ body.col-resizing .reader-divider::after {
 .todoist-steps li::marker {
   color: var(--muted-foreground);
 }
+
+/* Cards out of view (views/OffView.tsx): a chip at the edge they're past, and a box when nothing is in view */
+.offview { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.offview-chip {
+  position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); cursor: pointer;
+  transition: color 120ms, box-shadow 120ms;
+}
+.offview-chip:hover, .offview-chip:focus-visible { color: var(--foreground); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.3); outline: none; }
+.offview-chip svg { width: 13px; height: 13px; }
+.offview-top { top: 64px; left: 50%; transform: translateX(-50%); }
+.offview-bottom { bottom: 92px; left: 50%; transform: translateX(-50%); }
+.offview-left { left: 12px; top: 50%; transform: translateY(-50%); }
+.offview-right { right: 12px; top: 50%; transform: translateY(-50%); }
+.offview-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: auto;
+  display: grid; justify-items: center; gap: 10px; padding: 14px 18px; border-radius: 12px; text-align: center;
+  box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1);
+}
+.offview-empty p { margin: 0; font-size: 13.5px; color: var(--foreground); }
+.offview-empty button {
+  font-size: 12.5px; padding: 4px 12px; border-radius: 8px; background: var(--foreground); color: var(--background); cursor: pointer;
+}

@@ -12,6 +12,7 @@ import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf,
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
+import { OffView } from './views/OffView'
 import { Tips } from './views/Tips'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
@@ -1109,6 +1110,7 @@ function Canvas({ initial }: { initial: Board }) {
         <AgentFrames />
         <Drawings />
         <Navigator />
+        <OffView />
       </ReactFlow>
       {emptySpace && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
