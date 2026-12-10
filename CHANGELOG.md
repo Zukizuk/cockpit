@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 10 December 2026 (version 0.2.68)
 
 **Improved**
 - Walk-through: when Claude takes you through a file, it opens full screen, with Claude's note beside each passage. Go on with Next, the arrow keys or Space, or click any highlight to jump to it; Done or Esc takes you back to the board. A card with marks has a Walk through button that starts it again.
