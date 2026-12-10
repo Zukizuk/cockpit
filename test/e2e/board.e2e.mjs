@@ -174,11 +174,12 @@ test('a sticky note written in markdown, as agents write them, reads as it means
   const was = fs.readFileSync(plain, 'utf8')
   fs.writeFileSync(plain, 'Plain list\n\n- **eggs** and *milk*\n')
   const n = note('Plain list')
-  await n.locator('.lite-strong', { hasText: 'eggs' }).waitFor({ timeout: 8000 })
+  // (a list makes it a formatted sticky, shown as Read shows a note: a bullet list with the word in bold)
+  await n.locator('.note-rich li strong', { hasText: 'eggs' }).waitFor({ timeout: 8000 })
   const text = await n.innerText()
-  assert.ok(!text.includes('**') && text.includes('• eggs and milk'), text)
+  assert.ok(!text.includes('**') && /eggs and milk/.test(text), text)
   fs.writeFileSync(plain, was)
-  await n.locator('.lite-strong').waitFor({ state: 'detached', timeout: 8000 })
+  await n.locator('.note-rich').waitFor({ state: 'detached', timeout: 8000 })
 })
 
 test('agents see only what is shared or selected; read gives one card; a private card never shows', async () => {
@@ -1071,6 +1072,73 @@ test('pasting: a link becomes a card, Ctrl+Shift+V keeps one on Later, a short p
   await paste('nkC6Hsyvm8UnRe')
   const secret = await until(async () => (await api('/api/snippets')).find(s => s.secret))
   assert.ok(secret, 'kept in Snippets as a secret')
+})
+
+test('pasting a terminal table: into a sticky it is written as a Markdown table, onto the board a new sticky gets one', async () => {
+  const BOX = '┌──────┬─────┐\n│ Name │ Age │\n├──────┼─────┤\n│ Ada  │ 36  │\n└──────┴─────┘'
+  const MD = '| Name | Age |\n| --- | --- |\n| Ada | 36 |'
+  const pasteOn = (selector, t) =>
+    page.evaluate(
+      ([sel, t]) => {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', t)
+        const el = sel ? document.activeElement : document.body
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      },
+      [selector, t],
+    )
+  const stickyWith = () =>
+    until(async () => {
+      const dir = path.join(notesDir, 'stickies')
+      return fs.readdirSync(dir).find(f => fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
+    }, 5000)
+
+  // into a note
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Paste here\n\n'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const c = await until(async () => {
+    for (const x of (await api('/api/board')).cards.filter(x => x.type === 'note' && x.ref.startsWith('stickies/'))) {
+      try {
+        if (fs.readFileSync(path.join(notesDir, x.ref), 'utf8').startsWith('Paste here')) return x
+      } catch {}
+    }
+  })
+  assert.ok(c, 'the sticky')
+  const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+  await card.scrollIntoViewIfNeeded()
+  await card.locator('.cm-content').click()
+  // (the cursor is in the note before the paste: a note just made may still be taking it)
+  assert.ok(await until(() => card.locator('.cm-content').evaluate(el => el === document.activeElement)), 'the cursor in the note')
+  await page.waitForTimeout(150)
+  await page.keyboard.press('ControlOrMeta+End')
+  await pasteOn('active', BOX)
+  const inNote = await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`Paste here\n\n${MD}`), 5000)
+  assert.ok(inNote, `written as Markdown, on its own line: ${fs.readFileSync(path.join(notesDir, c.ref), 'utf8')}`)
+  // between words on a line: the table goes on lines of its own, the words either side of it kept apart
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type('\n\nabcdef')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+  await pasteOn('active', BOX)
+  assert.ok(await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`abc\n\n${MD}\n\ndef`), 5000), 'kept apart')
+  // in a code block it stays as it was copied
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type('\n\n```\n')
+  await pasteOn('active', BOX)
+  assert.ok(await until(() => fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(`\`\`\`\n${BOX}`), 5000), 'kept as copied in code')
+  await page.keyboard.press('Escape')
+
+  // onto the board: the + box opens with it, and a new sticky note takes it
+  for (const f of fs.readdirSync(path.join(notesDir, 'stickies'))) if (f !== path.basename(c.ref) && fs.readFileSync(path.join(notesDir, 'stickies', f), 'utf8').includes(MD)) assert.fail('none yet')
+  await clearSelection()
+  await pasteOn(null, BOX)
+  await page.locator('.palette').waitFor()
+  await page.keyboard.press('Enter')
+  const others = await until(async () => {
+    const dir = path.join(notesDir, 'stickies')
+    return fs.readdirSync(dir).find(f => f !== path.basename(c.ref) && fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
+  }, 5000)
+  assert.ok(others, 'a new sticky note with the Markdown table')
 })
 
 test('Ctrl+K shows a few recent things, Show more opens up the rest, and typing searches all of them', async () => {
@@ -3842,6 +3910,121 @@ test('a note changed elsewhere while you type: closing it keeps both (what you t
   })
   assert.ok(kept, 'what was typed is kept')
   assert.match(kept, /changed elsewhere/, 'and the other version')
+})
+
+/** A sticky note made the way Claude makes one; its card once it's on the board. */
+async function stickyMade(text) {
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [text] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const first = text.split('\n')[0]
+  const c = await until(async () => {
+    for (const x of (await api('/api/board')).cards.filter(x => x.type === 'note' && x.ref.startsWith('stickies/'))) {
+      try {
+        if (fs.readFileSync(path.join(notesDir, x.ref), 'utf8').startsWith(first)) return x
+      } catch {}
+    }
+  })
+  assert.ok(c, `the sticky "${first}"`)
+  const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+  await card.scrollIntoViewIfNeeded()
+  return { c, card }
+}
+
+test('a sticky with a Markdown table shows the table; a click edits it, Esc shows the table again; a plain sticky stays plain', async () => {
+  await clearSelection()
+  const { card } = await stickyMade(`Folders\n\n| Folder | Job |\n|---|---|\n| src/lib | rules |\n\nSee [health](${base}/api/health)\nnext line`)
+  // just made, it may have the cursor: elsewhere on the board, it shows formatted
+  await clearSelection()
+  const rich = card.locator('.editor.is-rich')
+  const editing = card.locator('.cm-content[contenteditable="true"]')
+  assert.ok(await until(async () => (await rich.count()) === 1), 'shown formatted')
+  assert.equal(await card.locator('table th').first().innerText(), 'Folder')
+  assert.ok((await card.locator('.md p', { hasText: 'next line' }).locator('br').count()) > 0, 'a line break in the note is kept')
+
+  // selecting words with the mouse leaves it formatted
+  const th = await card.locator('table th').first().boundingBox()
+  await page.mouse.move(th.x + 2, th.y + th.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(th.x + th.width - 2, th.y + th.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  assert.equal(await rich.count(), 1, 'a selection is not a click to write')
+
+  // a link opens, and isn't a click to write either
+  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }), card.locator('a', { hasText: 'health' }).click()])
+  await popup.close()
+  await page.bringToFront()
+  assert.equal(await rich.count(), 1, 'the link opened; still formatted')
+
+  // a click writes, with the cursor in the table it was on
+  await card.locator('td', { hasText: 'rules' }).click()
+  assert.ok(await until(async () => (await editing.count()) === 1, 3000), 'the editor came')
+  // (it takes the cursor back from the board a moment after it comes: no one types sooner than that)
+  await page.waitForTimeout(150)
+  assert.equal(await rich.count(), 0)
+  const line = await page.evaluate(() => getSelection()?.anchorNode?.parentElement?.closest('.cm-line')?.textContent || '')
+  assert.match(line, /^\| Folder/, 'the cursor is at the table')
+
+  // its own search keeps the editor; Esc closes the search, Esc again leaves the note, formatted
+  await page.keyboard.press('ControlOrMeta+f')
+  assert.ok(await until(async () => (await card.locator('.cm-search').count()) === 1, 2000), 'search opened')
+  assert.equal(await editing.count(), 1, 'still writing while searching')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await rich.count()) === 1, 3000), 'formatted again')
+  assert.equal(await card.locator('table').count(), 1)
+
+  // a sticky of plain lines is shown as before: its lines (or its editor), never formatted
+  const plain = (await stickyMade('Groceries\n\neggs\nmilk')).card
+  await clearSelection()
+  assert.equal(await plain.locator('.cm-content').count(), 1)
+  assert.equal(await plain.locator('.editor.is-rich').count(), 0)
+})
+
+test('a plain sticky turns formatted: when an agent writes a table into it, and when a heading is typed in it and the cursor leaves', async () => {
+  await clearSelection()
+  const { c, card } = await stickyMade('Groceries list\n\neggs')
+  await clearSelection()
+  const rich = card.locator('.editor.is-rich')
+  assert.equal(await rich.count(), 0, 'plain lines stay plain')
+  fs.writeFileSync(path.join(notesDir, c.ref), 'Groceries list\n\n| Item | Qty |\n|---|---|\n| eggs | 6 |\n')
+  // (once the note has it: a click elsewhere lets it rest, formatted)
+  assert.ok(await until(async () => (await card.innerText()).includes('Item'), 5000), 'the change came in')
+  await clearSelection()
+  assert.ok(await until(async () => (await card.locator('.editor.is-rich table').count()) === 1, 5000), 'the table an agent wrote shows formatted')
+
+  const todo = (await stickyMade('Todo for Friday\n\nfirst')).card
+  // (a new card can land on the usual empty spot: a click well to the right of every card instead)
+  const elsewhere = () => page.mouse.click(1340, 250)
+  await page.keyboard.press('Escape')
+  await elsewhere()
+  await todo.locator('.cm-content').click()
+  await page.waitForTimeout(150)
+  await page.keyboard.press('ControlOrMeta+End')
+  // (Enter in a list carries it on, as a person typing it sees)
+  await page.keyboard.type('\n\n# Title\n\n- a\nb')
+  await elsewhere()
+  assert.ok(await until(async () => (await todo.locator('.editor.is-rich h1').count()) === 1, 3000), 'formatted once the cursor left')
+  assert.equal(await todo.locator('.editor.is-rich h1').innerText(), 'Title')
+  assert.equal(await todo.locator('.editor.is-rich li').count(), 2)
+})
+
+test("on the board, a sticky's picture from the web is a link, and a link to a file beside it doesn't leave the board", async () => {
+  await clearSelection()
+  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)\n\n<img src="https://example.invalid/pixel.gif" alt="pixel"> <video poster="https://example.invalid/p.jpg"></video>\n\n- [x] Done thing\n- [ ] Open thing\n\n<input type="text" value="typed">')
+  await clearSelection()
+  await card.locator('.editor.is-rich').waitFor()
+  assert.equal(await card.locator('img[src], video').count(), 0, 'nothing loaded from the web by itself, raw HTML neither')
+  assert.equal(await card.locator('a', { hasText: 'Picture: a chart' }).getAttribute('href'), 'https://example.invalid/chart.png')
+  // a checklist keeps its ticks (which can't be changed there), and no other form part shows
+  const ticks = card.locator('input')
+  assert.equal(await ticks.count(), 2, 'only the two ticks')
+  assert.deepEqual(await ticks.evaluateAll(els => els.map(e => [e.type, e.checked, e.disabled])), [['checkbox', true, true], ['checkbox', false, true]])
+  const url = page.url()
+  await card.locator('a', { hasText: 'the plan' }).click()
+  await page.waitForTimeout(300)
+  assert.equal(page.url(), url, 'still on the board')
+  assert.equal(await card.locator('.editor.is-rich').count(), 1)
 })
 
 test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {

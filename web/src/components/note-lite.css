@@ -60,6 +60,93 @@
   pointer-events: none;
 }
 
+/* A sticky note with Markdown in it, shown formatted until it's written in (NoteRich): the same box and spacing as the
+   editor, so it doesn't jump when the editor takes its place, in the note's own ink. */
+.editor.is-rich {
+  height: 100%;
+  font-size: var(--ed-size, 16.5px);
+  color: var(--ed-text);
+}
+.editor.is-rich .note-rich {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 4px 0 26px;
+  cursor: text;
+  border-radius: 4px;
+  outline: none;
+}
+.editor.is-rich .note-rich:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+.card.is-sticky .editor.is-rich .note-rich:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.editor.is-rich .md {
+  color: inherit;
+}
+/* on a sticky note everything is in its ink, whatever the paper's colour: code and its highlighting, links, quotes and
+   the table's lines too (the board's colours are for the board's own background, not the paper's) */
+.card.is-sticky .editor.is-rich .md {
+  color: var(--ink);
+}
+.card.is-sticky .editor.is-rich .md :is(h1, h2, h3, h4, h5, h6, p, li, strong, em, del, a, blockquote, th, td, code, [class^='hljs-']) {
+  color: inherit;
+}
+.card.is-sticky .editor.is-rich .md li::marker {
+  color: color-mix(in oklab, var(--ink) 60%, transparent);
+}
+.card.is-sticky .editor.is-rich .md :is(th, td) {
+  border-color: color-mix(in oklab, var(--ink) 35%, transparent);
+}
+.card.is-sticky .editor.is-rich .md th {
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+}
+.card.is-sticky .editor.is-rich .md code {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+}
+.card.is-sticky .editor.is-rich .md pre {
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
+}
+.card.is-sticky .editor.is-rich .md pre code {
+  background: none;
+}
+.card.is-sticky .editor.is-rich .md a {
+  text-decoration-color: color-mix(in oklab, var(--ink) 60%, transparent);
+}
+.card.is-sticky .editor.is-rich .md a:hover {
+  text-decoration-color: var(--ink);
+}
+.card.is-sticky .editor.is-rich .md a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.card.is-sticky .editor.is-rich .md input[type='checkbox'] {
+  accent-color: var(--ink);
+}
+.card.is-sticky .editor.is-rich .md blockquote {
+  border-left-color: color-mix(in oklab, var(--ink) 30%, transparent);
+}
+.editor.is-rich .note-rich-block + .note-rich-block {
+  margin-top: 0.7em;
+}
+.editor.is-rich .note-rich-block .md > :last-child {
+  margin-bottom: 0;
+}
+/* a wide table scrolls sideways inside the note (as .md tables do) rather than squeezing a column to a letter a line */
+.editor.is-rich .md :is(th, td) {
+  overflow-wrap: normal;
+  word-break: normal;
+  max-width: 28ch;
+}
+.editor.is-rich .md th {
+  white-space: nowrap;
+}
+.editor.is-rich .md td {
+  min-width: 10ch;
+}
 /* markdown as it reads: the marks hidden, what they mean shown */
 .editor.is-lite .lite-mark {
   display: none;

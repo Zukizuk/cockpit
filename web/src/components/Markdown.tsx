@@ -38,6 +38,17 @@ export { hljs }
 const isRelative = (href: string) => !!href && !/^([a-z][a-z0-9+.-]*:|#|\/\/|\/)/i.test(href)
 
 DOMPurify.addHook('afterSanitizeAttributes', node => {
+  // on the board, nothing is fetched from the web by itself (raw HTML's pictures, video posters and the like too)
+  // (and of form parts only a checklist's ticks stay, which can't be changed there)
+  if (!webPictures && node.tagName === 'INPUT') {
+    if (node.getAttribute('type') !== 'checkbox') return void node.parentNode?.removeChild(node)
+    node.setAttribute('disabled', '')
+  }
+  if (!webPictures)
+    for (const attr of ['src', 'srcset', 'poster', 'background']) {
+      const v = node.getAttribute(attr)
+      if (v && (attr === 'srcset' ? /(^|[\s,])(https?:)?\/\//i.test(v) : isWeb(v))) node.removeAttribute(attr)
+    }
   if (node.tagName === 'A') {
     const href = node.getAttribute('href') || ''
     if (!href || href.startsWith('#')) return
@@ -57,8 +68,16 @@ function frontMatter(text: string) {
   return `\`\`\`yaml\n${m[1]}\n\`\`\`\n\n${text.slice(m[0].length)}`
 }
 
-export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null) {
-  const marked = new Marked({ gfm: true, breaks: false })
+// One parser for each kind, made once (a board can show many notes, each several blocks). What a call needs of its
+// own (where a note's pictures are, whether pictures from the web may load) is set just for that call: parsing is
+// synchronous, so no other call can come between.
+let assetFor: ((href: string) => string | null) | undefined
+let webPictures = true
+
+const isWeb = (src: string) => /^(https?:)?\/\//i.test(src)
+
+function makeMarked(breaks: boolean) {
+  const marked = new Marked({ gfm: true, breaks })
   marked.use({
     renderer: {
       // a link to another note (a journal page referring to a sticky note): opens the note in Cockpit
@@ -68,13 +87,40 @@ export function renderMarkdown(text: string, resolveAsset?: (href: string) => st
         return `<a href="#" class="note-ref" data-note="${escapeAttr(note)}">${this.parser.parseInline(tokens)}</a>`
       },
       image({ href, title, text: alt }) {
-        const src = (href && isRelative(href) && resolveAsset?.(href)) || href || ''
+        const src = (href && isRelative(href) && assetFor?.(href)) || href || ''
+        // (on the board, a picture from the web would load by itself, saying to that site the note was seen: a link)
+        if (!webPictures && isWeb(src)) return `<a href="${escapeAttr(src)}">Picture: ${escapeAttr(alt || src)}</a>`
         return `<img src="${escapeAttr(src)}" alt="${escapeAttr(alt || '')}"${title ? ` title="${escapeAttr(title)}"` : ''} loading="lazy">`
       },
     },
   })
-  const raw = marked.parse(frontMatter(text), { async: false }) as string
-  return DOMPurify.sanitize(raw, { ADD_ATTR: ['target', 'data-local', 'data-note'] })
+  return marked
+}
+const parsers = { lines: makeMarked(false), breaks: makeMarked(true) }
+
+export interface RenderOptions {
+  /** Each line break in the text is one on the page too (a sticky note is written line by line). */
+  breaks?: boolean
+  /** Shown on the board without being opened (a sticky note): pictures from the web are links, and no styles or
+   *  form parts in raw HTML, which could cover the board. */
+  onBoard?: boolean
+}
+
+export function renderMarkdown(text: string, resolveAsset?: (href: string) => string | null, { breaks = false, onBoard = false }: RenderOptions = {}) {
+  assetFor = resolveAsset
+  webPictures = !onBoard
+  try {
+    const raw = parsers[breaks ? 'breaks' : 'lines'].parse(frontMatter(text), { async: false }) as string
+    return DOMPurify.sanitize(raw, {
+      ADD_ATTR: ['target', 'data-local', 'data-note'],
+      ...(onBoard
+        ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe', 'video', 'audio', 'source', 'picture', 'object', 'embed'] }
+        : {}),
+    })
+  } finally {
+    assetFor = undefined
+    webPictures = true
+  }
 }
 
 let mermaidLoad: Promise<any> | null = null
@@ -137,10 +183,14 @@ interface Props {
   /** A link to another note was clicked. */
   onNoteLink?: (path: string) => void
   className?: string
+  /** Each line break in the text is one on the page too. */
+  breaks?: boolean
+  /** Shown on the board without being opened (see RenderOptions). */
+  onBoard?: boolean
 }
 
-export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className }: Props) {
-  const html = useMemo(() => renderMarkdown(text, resolveAsset), [text, resolveAsset])
+export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, className, breaks, onBoard }: Props) {
+  const html = useMemo(() => renderMarkdown(text, resolveAsset, { breaks, onBoard }), [text, resolveAsset, breaks, onBoard])
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -163,9 +213,10 @@ export function Markdown({ text, resolveAsset, onLocalLink, onNoteLink, classNam
           return
         }
         const a = (e.target as HTMLElement).closest('a[data-local]') as HTMLAnchorElement | null
-        if (!a || !onLocalLink) return
+        if (!a) return
+        // (a link to a file beside the note: never followed by the page itself, which would leave the board)
         e.preventDefault()
-        onLocalLink(a.getAttribute('data-local') || '')
+        onLocalLink?.(a.getAttribute('data-local') || '')
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
