@@ -1671,6 +1671,12 @@ test('board tools: act takes steps; one step written flat is that step; none at 
   assert.deepEqual(actSteps({ steps: [{ ref: 'c1', action: 'addSection', args: ['P', '["A"]'] }] }).steps[0].args, ['P', ['A']])
   assert.deepEqual(actSteps({ steps: [{ ref: 'c9', action: 'setText', args: ['["kept as text"]'] }] }).steps[0].args, ['["kept as text"]'])
   assert.deepEqual(actSteps({ ref: 'c9', action: 'append', line: '[ ] a task' }).steps[0].args, ['[ ] a task'])
+  // the whole argument list sent as text, or args with the rest beside it (as Claude did for addTable on 10 Dec)
+  const rows = [['Done', 'To do'], ['', 'Sync']]
+  assert.deepEqual(actSteps({ ref: 'c1', action: 'addTable', args: JSON.stringify(['Plan', rows]) }).steps[0].args, ['Plan', rows])
+  assert.deepEqual(actSteps({ ref: 'c1', action: 'addTable', args: 'Plan', rows: JSON.stringify(rows) }).steps[0].args, ['Plan', rows])
+  assert.deepEqual(actSteps({ ref: 'c1', action: 'addSection', args: '["A","B"]' }).steps[0].args, [['A', 'B']])
+  assert.deepEqual(actSteps({ ref: 'c1', action: 'removeSection', args: 'Team call' }).steps[0].args, ['Team call'])
   assert.throws(() => actSteps({}), /Nothing was done/)
   assert.throws(() => actSteps({ steps: [] }), /Nothing was done/)
 })

@@ -4617,3 +4617,24 @@ test("Claude's own work: a diagram redrawn in place and its own group taken off 
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test("Claude's Tidy moves only the cards it can see: a private one stays where the user put it", async () => {
+  await clearSelection()
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(500)
+  const at = async ref => {
+    const c = (await api('/api/board')).cards.find(x => x.ref === ref)
+    return c && { x: Math.round(c.x), y: Math.round(c.y) }
+  }
+  const priv = await at('stickies/private.md')
+  const shared = await at('stickies/shared.md')
+  assert.ok(priv && shared, 'both cards on Main')
+  // (the view moved first: Tidy packs from its top left, so a card it moves can't stay where it was)
+  await page.mouse.move(640, 400)
+  await page.mouse.wheel(0, 900)
+  await page.waitForTimeout(400)
+  const t = await agent('act', { steps: [{ ref: 'Board', action: 'tidy' }] })
+  assert.notEqual(t.output?.ok, false, JSON.stringify(t.output).slice(0, 300))
+  assert.ok(await until(async () => JSON.stringify(await at('stickies/shared.md')) !== JSON.stringify(shared)), 'the card Claude sees was tidied')
+  assert.deepEqual(await at('stickies/private.md'), priv, 'the private card stayed put')
+})

@@ -2476,7 +2476,7 @@ export function BoardAgent() {
         onCheckUp={checkUp}
         onLook={look}
         onTidy={name => {
-          if (!name) return board.tidy()
+          if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
           const s = sectionList.find(x => x.name === name)
           if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
           if (!board.tidySection(s.id)) throw new Error(`The section "${name}" has nothing in it to tidy.`)

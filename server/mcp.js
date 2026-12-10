@@ -606,7 +606,18 @@ export function actSteps(input = {}) {
     const { ref, action, args, text, ...rest } = input
     // a list (addSection's cards) some clients send as text: '["A","B"]' is that list
     const listed = v => (LIST_ACTIONS.has(String(action)) ? asList(v) : v)
-    const given = Array.isArray(args) ? args : args !== undefined ? [listed(args)] : text !== undefined ? [text] : Object.values(rest).map(listed)
+    // the whole list of arguments sent as text ('["Plan", [["Step"], ["Draft"]]]' for addTable) is that list: it has
+    // something besides text in it, where a list of names ('["A","B"]') is one argument
+    const whole = typeof args === 'string' ? asList(args) : undefined
+    const given = Array.isArray(args)
+      ? args
+      : Array.isArray(whole) && whole.some(v => typeof v !== 'string')
+        ? whole
+        : args !== undefined
+          ? [listed(args), ...Object.values(rest).map(listed)]
+          : text !== undefined
+            ? [text]
+            : Object.values(rest).map(listed)
     return { steps: [{ ref, action, args: given }] }
   }
   throw new Error('board_act takes { steps: [{ ref, action, args: [...] }] }, for example { steps: [{ ref: "c14", action: "append", args: ["a new line"] }] }. Nothing was done.')

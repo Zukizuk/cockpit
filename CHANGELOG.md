@@ -8,6 +8,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Sticky notes show their Markdown: a table, headings, lists and code show formatted on the board, as Read shows other notes. Click to write, and it's formatted again once you click away. Sticky notes of plain lines look as before.
 - A table copied from the terminal (drawn with ┌─┬─┐ lines, as Claude Code and psql draw them) becomes a real table when you paste it into a note or onto the board.
 
+**Fixed**
+- Claude's Tidy moved your private cards too, ones it can't see: after it then took its own cards away, a sticky note of yours could be left far out of view. It now moves only the cards it can see.
+- When Claude made a new board while Cockpit was minimised, what it then put there could land far out of view, so the board looked empty until Bring together.
+- Claude's table failed when it sent the table's rows in a form Cockpit didn't take; it now does.
+
 ## 10 December 2026 (version 0.2.66)
 
 **Fixed**

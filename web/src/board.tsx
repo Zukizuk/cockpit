@@ -359,7 +359,8 @@ interface Ctx {
   /** Two cards full screen side by side, the one further left on the left. Only files, pages and notes open full screen. */
   compareCards: (ids: string[], inOrder?: boolean) => void
   /** Packs every card (but locked ones) from the top-left of the screen, sizes and order kept. */
-  tidy: () => void
+  /** only: the cards that may move (an agent's: the ones it can see); the rest stay where they are. */
+  tidy: (opts?: { only?: Set<string> }) => void
   /** Everything in the space (sections as one piece with their cards) packed close together, then shown whole. */
   bringTogether: () => void
   /** The cards named (or the selected ones) side by side in a row, tops lined up, from where the first is; it stays. */
@@ -2109,13 +2110,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // Tidy, the way design tools do it (Figma's Tidy up): nothing is resized and nothing zooms. Cards are packed from
   // the top-left of the screen as it is now, in the order they're read on the board, each at the highest spot it
   // fits; locked cards stay put and the rest flow around them. Undo puts everything back.
-  const tidy = useCallback(() => {
+  const tidy = useCallback((opts: { only?: Set<string> } = {}) => {
     track('board.tidy')
     if (focusSaved.current) return toast('Bring everything back first, then tidy')
     const nodes = rf.getNodes().filter(n => !n.hidden)
     // sections, and the cards in them, stay as they are (someone arranged them); the rest flow around them
     const sections = nodes.filter(isSection)
-    const kept = (n: CardNode) => !!n.data.locked || isSection(n) || sections.some(s => inSection(s, n))
+    // (an agent tidying moves only the cards it can see: one the user keeps private stays where they put it, as an
+    // obstacle the rest flow around. Moving it unseen left it alone far off once the agent took away its own cards)
+    const kept = (n: CardNode) => !!n.data.locked || isSection(n) || sections.some(s => inSection(s, n)) || (!!opts.only && !opts.only.has(n.id))
     const free = nodes.filter(n => !kept(n))
     if (!free.length) return toast(nodes.length ? 'Every card is locked in place' : 'Nothing on the board yet')
     remember()
@@ -2271,11 +2274,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       rf.setNodes(ns => ns.map(n => ({ ...n, hidden: offBoard({ space: spaceOf(n), tucked: n.data.tucked, inside: n.data.inside }, id), selected: false })))
       // (two switches in a row: only the last one's view is put back)
       cancelAnimationFrame(viewFrame.current)
-      viewFrame.current = requestAnimationFrame(() => {
-        if (target.viewport) rf.setViewport(target.viewport)
-        else if (rf.getNodes().some(n => spaceOf(n) === id)) rf.fitView({ padding: CLEAR_OF_CONTROLS, maxZoom: 1 })
-        else rf.setViewport({ x: 0, y: 0, zoom: 1 })
-      })
+      // the view is set now, not at the next frame: in a window in the background Edge draws no frames, so a card an
+      // agent made just after (placed in the middle of the view) went by the old board's view, then the frame came
+      // when the user looked and put the new board's view far from it. Only fitting the cards in waits for them to show.
+      if (target.viewport) rf.setViewport(target.viewport)
+      else if (!rf.getNodes().some(n => spaceOf(n) === id)) rf.setViewport({ x: 0, y: 0, zoom: 1 })
+      else viewFrame.current = requestAnimationFrame(() => rf.fitView({ padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
       persist()
       toast(target.name)
       return true
