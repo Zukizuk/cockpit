@@ -1107,6 +1107,8 @@ test('pasting a terminal table: into a sticky it is written as a Markdown table,
   const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
   await card.scrollIntoViewIfNeeded()
   await card.locator('.cm-content').click()
+  // (the cursor is in the note before the paste: a note just made may still be taking it)
+  assert.ok(await until(() => card.locator('.cm-content').evaluate(el => el === document.activeElement)), 'the cursor in the note')
   await page.waitForTimeout(150)
   await page.keyboard.press('ControlOrMeta+End')
   await pasteOn('active', BOX)
@@ -4008,11 +4010,15 @@ test('a plain sticky turns formatted: when an agent writes a table into it, and 
 
 test("on the board, a sticky's picture from the web is a link, and a link to a file beside it doesn't leave the board", async () => {
   await clearSelection()
-  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)\n\n<img src="https://example.invalid/pixel.gif" alt="pixel"> <video poster="https://example.invalid/p.jpg"></video>')
+  const { card } = await stickyMade('Pictures and files\n\n- see ![a chart](https://example.invalid/chart.png)\n- and [the plan](plan.md)\n\n<img src="https://example.invalid/pixel.gif" alt="pixel"> <video poster="https://example.invalid/p.jpg"></video>\n\n- [x] Done thing\n- [ ] Open thing\n\n<input type="text" value="typed">')
   await clearSelection()
   await card.locator('.editor.is-rich').waitFor()
   assert.equal(await card.locator('img[src], video').count(), 0, 'nothing loaded from the web by itself, raw HTML neither')
   assert.equal(await card.locator('a', { hasText: 'Picture: a chart' }).getAttribute('href'), 'https://example.invalid/chart.png')
+  // a checklist keeps its ticks (which can't be changed there), and no other form part shows
+  const ticks = card.locator('input')
+  assert.equal(await ticks.count(), 2, 'only the two ticks')
+  assert.deepEqual(await ticks.evaluateAll(els => els.map(e => [e.type, e.checked, e.disabled])), [['checkbox', true, true], ['checkbox', false, true]])
   const url = page.url()
   await card.locator('a', { hasText: 'the plan' }).click()
   await page.waitForTimeout(300)

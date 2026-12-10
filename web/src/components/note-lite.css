@@ -123,6 +123,9 @@
   outline-offset: 2px;
   border-radius: 2px;
 }
+.card.is-sticky .editor.is-rich .md input[type='checkbox'] {
+  accent-color: var(--ink);
+}
 .card.is-sticky .editor.is-rich .md blockquote {
   border-left-color: color-mix(in oklab, var(--ink) 30%, transparent);
 }

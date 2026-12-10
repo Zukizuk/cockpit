@@ -39,6 +39,11 @@ const isRelative = (href: string) => !!href && !/^([a-z][a-z0-9+.-]*:|#|\/\/|\/)
 
 DOMPurify.addHook('afterSanitizeAttributes', node => {
   // on the board, nothing is fetched from the web by itself (raw HTML's pictures, video posters and the like too)
+  // (and of form parts only a checklist's ticks stay, which can't be changed there)
+  if (!webPictures && node.tagName === 'INPUT') {
+    if (node.getAttribute('type') !== 'checkbox') return void node.parentNode?.removeChild(node)
+    node.setAttribute('disabled', '')
+  }
   if (!webPictures)
     for (const attr of ['src', 'srcset', 'poster', 'background']) {
       const v = node.getAttribute(attr)
@@ -109,7 +114,7 @@ export function renderMarkdown(text: string, resolveAsset?: (href: string) => st
     return DOMPurify.sanitize(raw, {
       ADD_ATTR: ['target', 'data-local', 'data-note'],
       ...(onBoard
-        ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'video', 'audio', 'source', 'picture', 'object', 'embed'] }
+        ? { FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe', 'video', 'audio', 'source', 'picture', 'object', 'embed'] }
         : {}),
     })
   } finally {
