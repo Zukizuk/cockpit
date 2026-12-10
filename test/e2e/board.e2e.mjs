@@ -3165,6 +3165,10 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   }
   assert.ok(await until(read, 12000), `its text comes back: ${said.slice(0, 400)}`)
   const card = page.locator('.react-flow__node', { hasText: 'Contract.docx' }).first()
+  // (earlier tests can leave the board zoomed far out, where the bar's buttons are a few pixels wide and a click on Done
+  // landed on Back beside it (macOS CI): the card brought into view first)
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Contract.docx']] }] })
+  await page.waitForTimeout(400)
 
   // Claude marks what matters in it: lit up where it is; a passage that isn't there is said
   const markedOf = async () => page.evaluate(() => (typeof CSS !== 'undefined' && CSS.highlights?.get('cockpit-mark')?.size) || 0)
@@ -3182,6 +3186,7 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   assert.ok(await until(async () => /1 passage marked · Walk through/.test(await bar.innerText())), `Done ends it; the person can start it again: ${await bar.innerText().catch(e => e.message)}`)
   await agent('act', { steps: [{ ref: 'Contract.docx', action: 'clearMarks' }] })
   assert.ok(await until(async () => (await markedOf()) === 0 && (await bar.count()) === 0), 'clearMarks takes them off')
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
   await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
 
