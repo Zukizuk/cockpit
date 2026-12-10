@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 10 December 2026 (version 0.2.66)
+
+**Fixed**
+- Claude couldn't name a sticky note it had just written until its next message (meant to be fixed in 0.2.65).
+
 ## 10 December 2026 (version 0.2.65)
 
 **New**
