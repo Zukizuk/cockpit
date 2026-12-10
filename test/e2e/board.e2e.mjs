@@ -4584,13 +4584,17 @@ test("Claude's own work: a diagram redrawn in place and its own group taken off 
   assert.ok(await until(async () => !(await api('/api/board')).cards.some(c => c.space === 'redraws' && /Stock sheet/.test(c.shape?.text ?? ''))), 'the group went with what was in it')
 
   // a title with ":" is saved without it; named as written, a later step still finds it. A sticky note is named by its
-  // first line in the very call that wrote it
+  // first line in the very call that wrote it, even when the notes list comes late (as on CI: held back here)
+  const notesList = url => new URL(url).pathname === '/api/notes'
+  const late = route => new Promise(r => setTimeout(r, 4000)).then(() => route.continue()).catch(() => {})
+  await page.route(notesList, late)
   const named = await agent('act', { steps: [
     { ref: 'Board', action: 'addTable', args: ['Office names: examples for Julie', [['Office', 'City'], ['North', 'Leeds']]] },
     { ref: 'Office names: examples for Julie', action: 'read' },
     { ref: 'Board', action: 'addSticky', args: ['Opening hours\n- 9 to 5'] },
     { ref: 'Opening hours', action: 'setColor', args: ['green'] },
   ] })
+  await page.unroute(notesList, late)
   assert.equal(named.output.ok, true, JSON.stringify(named.output).slice(0, 600))
   assert.ok(named.output.steps[1].ref, 'the table named with its ":" was found')
 

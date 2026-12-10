@@ -1854,11 +1854,21 @@ export function BoardAgent() {
     board.persist()
   }
 
+  // a card just added, once React Flow has it: its setNodes is applied at the next draw, so straight after adding it
+  // getNode doesn't know it yet (the 0.2.66 fix read no path there and did nothing; CI's 'Claude's own work' kept failing)
+  const nodeSoon = async (id?: string) => {
+    if (!id) return undefined
+    for (let t = 0; t < 60; t++) {
+      const n = rf.getNode(id)
+      if (n) return n
+      await new Promise(r => setTimeout(r, 50))
+    }
+  }
+
   // a note just made has its title once the notes list has it (until then it's "Untitled sticky note"): the step waits
   // for that, so a later step of the same call can name it by its first line
   const noteListed = async (id?: string) => {
-    const node = id ? rf.getNode(id) : undefined
-    const path = node?.data.ref
+    const path = (await nodeSoon(id))?.data.ref
     if (!id || !path) return
     const wait = () => new Promise(r => setTimeout(r, 50))
     for (let t = 0; t < 60 && !notesRef.current?.notes.some(x => x.path === path); t++) await wait()
@@ -2445,7 +2455,7 @@ export function BoardAgent() {
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
         onAddSticky={(t, s) =>
           board.newSticky(t, { quiet: true }).then(async id => {
-            const path = id ? rf.getNode(id)?.data.ref : undefined
+            const path = (await nodeSoon(id))?.data.ref
             const first = t.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim()).find(Boolean)
             if (path && first) {
               madeTitles.current.set(path, first)

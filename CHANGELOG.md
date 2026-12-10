@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Claude still couldn't always name a sticky note it had just written in the same message, when Cockpit was slow to list the new note (0.2.66's fix didn't take).
+
 ## 10 December 2026 (version 0.2.67)
 
 **New**
