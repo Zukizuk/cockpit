@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 10 December 2026 (version 0.2.65)
 
 **New**
 - Drafts you write with Claude: an email or a Slack or Teams message Claude writes for you goes on the board as a draft card (To, Subject, Body), not in the chat. You both edit the same draft: Claude reads your edits before it changes anything, changes it in place (no second version), and marks what it changed until you press Keep or Undo, or type over it. Check it asks the chat that wrote it to look again, with a word on what to look at if you like. Copy, or Open in mail to send it from your mail app. New email draft is in Ctrl+K, and a draft caught in Outputs can be opened as a draft card.
