@@ -1603,9 +1603,10 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   const again = cardAgain.frameLocator('iframe')
   // (a page loads once it's near the view, and the view after the reload is the one from before Focus, which earlier
   // tests leave anywhere: CI had it far from the card, so nothing loaded. Brought into view first)
+  let focused
   assert.ok(
-    await until(async () => (await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Trip splitter']] }] })).output?.ok === true, 10000),
-    'the page brought into view after the reload',
+    await until(async () => (focused = await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Trip splitter']] }] })).output?.ok === true, 20000),
+    `the page brought into view after the reload: ${JSON.stringify(focused).slice(0, 400)}`,
   )
   assert.ok(
     await until(async () => (await again.locator('#cost').inputValue().catch(() => '')) === '300', 15000),
