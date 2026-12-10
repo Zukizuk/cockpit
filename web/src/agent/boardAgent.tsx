@@ -7,7 +7,7 @@
 // - "Later" and "Snippets": the lists themselves.
 // Notes are files: a card gives the path, so an agent reads and edits the note where it is, and the board follows.
 // Removing anything waits for the person (the bridge's allow). Experimental (spike/ui-sdk-today).
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useThrottledStore } from '../flowMemo'
 import { foundIn, walkTo } from '../marks'
@@ -836,6 +836,9 @@ export function BoardAgent() {
     { refreshOn: ['drafts'] },
   )
   const notes = board.notes
+  // the first lines of the notes Claude has just written, by path, until the notes list has them
+  const madeTitles = useRef(new Map<string, string>())
+  const [madeTick, setMadeTick] = useState(0)
   const notesRef = useRef(notes)
   notesRef.current = notes
   const sep = notes?.root.includes('\\') ? '\\' : '/'
@@ -907,7 +910,8 @@ export function BoardAgent() {
         const n = notes?.notes.find(x => x.path === ref)
         // a note with nothing in it and no title is named by its file (a time stamp): it's "Untitled" to an agent
         const stem = (ref.split('/').pop() || '').replace(/\.(md|markdown|txt)$/i, '')
-        const own = n?.title && n.title !== stem ? n.title : n?.excerpt?.split('\n').find(l => l.trim())?.trim()
+        // (a note Claude has just written is called by its first line at once: the notes list has it a moment later)
+        const own = (n?.title && n.title !== stem ? n.title : n?.excerpt?.split('\n').find(l => l.trim())?.trim()) || madeTitles.current.get(ref)
         title = /^journal\//.test(ref) ? `Journal ${ref.slice(8, 18)}` : own || (isSticky(type, ref) ? 'Untitled sticky note' : 'Untitled note')
         if (notes) file = notes.root + sep + ref.split('/').join(sep)
         peek = n?.excerpt
@@ -1039,7 +1043,7 @@ export function BoardAgent() {
       seen.set(c.title, k)
       return { ...c, title: `${c.title} (${k})`, content: { ...c.content, title: `${c.title} (${k})` } }
     })
-  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, decks.data, draftList.data, live])
+  }, [cardsKey, inView, board.spaces, board.space, board.items, board.outputs, board.comments, notes, sep, tables.data, decks.data, draftList.data, live, madeTick])
 
   // What the agent calling may see (Settings > Agents): with "what I share", the cards selected or shared, the cards in
   // a shared space, and those an agent made; with "everything", every card. A private card, or any card in a private
@@ -2439,7 +2443,19 @@ export function BoardAgent() {
           board.deleteSpace(id)
         }}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
-        onAddSticky={(t, s) => board.newSticky(t, { quiet: true }).then(async id => (place(id, s), await noteListed(id), readyClear(id)))}
+        onAddSticky={(t, s) =>
+          board.newSticky(t, { quiet: true }).then(async id => {
+            const path = id ? rf.getNode(id)?.data.ref : undefined
+            const first = t.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim()).find(Boolean)
+            if (path && first) {
+              madeTitles.current.set(path, first)
+              setMadeTick(x => x + 1)
+            }
+            place(id, s)
+            await noteListed(id)
+            return readyClear(id)
+          })
+        }
         onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
         // (a beat first: cards just shown by a switchSpace in the same call aren't measured yet, and packed at a guessed
         // size they overlapped once drawn: a table lay on a diagram)
