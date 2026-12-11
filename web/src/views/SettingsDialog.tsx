@@ -3,7 +3,7 @@
 // between openings), so nothing jumps in after it opens.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ago, bytes, onEvent, useData } from '../lib'
-import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookPen, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
+import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookPen, Quote, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
@@ -308,6 +308,13 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     how: 'Press O, or the Outputs button on the dock. Drag one onto the board to keep it there.',
   },
   {
+    id: 'inView',
+    name: 'Always in view',
+    icon: Quote,
+    about: 'One quiet line at the top of every board that goes round the thoughts you want to keep seeing and your open tasks, one at a time. It holds still while you point at it, type or drag, and stays out of the way in Focus and full screen.',
+    how: 'Write your thoughts with the pencil on the line, or right-click a sticky note: Keep in view. Done on a task ticks it off; the eye hides the line for an hour.',
+  },
+  {
     id: 'trackers',
     name: 'Trackers',
     icon: ListChecks,
@@ -317,7 +324,7 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
 ]
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false }
+  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false }
   // the cloud space needs a server of your own: out of sight unless it's on, or asked for at the bottom
   const [server, setServer] = useState(false)
   return (

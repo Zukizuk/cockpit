@@ -10,7 +10,7 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
+import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
@@ -330,8 +330,8 @@ function savedTheme(): Theme {
   }
 }
 
-export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false } }
+export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras; inView: InView }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false }, inView: { lines: [], tasks: true } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
@@ -660,7 +660,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs, inView: !!config.data.extras?.inView }, inView: { lines: config.data.inView?.lines ?? [], tasks: config.data.inView?.tasks !== false } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)

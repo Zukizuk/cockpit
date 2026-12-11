@@ -4981,6 +4981,38 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   await page.waitForTimeout(600)
 })
 
+test('Always in view (an add-on): a line at the top goes round thoughts and open tasks; Done ticks a task; the pencil changes the thoughts; Hide for an hour', async () => {
+  const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) })
+  await post('/api/config', { extras: { inView: true }, inView: { lines: ['Ship small, ship often.'], tasks: true } })
+  const task = await post('/api/tasks', { content: 'In view task e2e' })
+  await page.reload()
+  const line = page.getByRole('region', { name: 'Always in view' })
+  await line.waitFor()
+  // it goes round: the thought and the task both come up (8 s apart)
+  assert.ok(await until(async () => (await line.innerText()).includes('Ship small, ship often.'), 20000), 'the thought shows')
+  assert.ok(await until(async () => (await line.innerText()).includes('In view task e2e'), 20000), 'the task shows')
+  await line.getByRole('button', { name: 'Done: In view task e2e' }).click()
+  assert.ok(await until(async () => (await api('/api/tasks')).find(t => t.content === 'In view task e2e')?.doneOn), 'ticked off')
+  // the pencil: thoughts one a line, tasks off
+  await line.hover()
+  await line.getByRole('button', { name: "Change what's in view" }).click()
+  await page.getByLabel('Thoughts to keep in view, one a line').fill('Talk less, build more')
+  await page.getByLabel('Go round my open tasks too').uncheck()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.[0] === 'Talk less, build more'), 'saved')
+  assert.ok(await until(async () => (await line.innerText()).includes('Talk less, build more')), 'shown')
+  // Hide for an hour: gone, and Show it brings it back
+  await line.hover()
+  await line.getByRole('button', { name: 'Hide for an hour' }).click()
+  assert.ok(await until(async () => (await line.count()) === 0), 'hidden')
+  await page.getByRole('button', { name: 'Show it' }).click()
+  await line.waitFor()
+  await post('/api/config', { extras: { inView: false }, inView: { lines: [], tasks: true } })
+  if (task?.id) await post(`/api/tasks/${task.id}/remove`, {})
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+})
+
 test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {
   await spaceForTest('Captions e2e')
   await page.waitForTimeout(400)

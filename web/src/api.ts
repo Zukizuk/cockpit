@@ -366,6 +366,7 @@ export interface Config {
   /** Single-letter shortcuts on the board. */
   singleKeys: boolean
   tips?: boolean
+  inView?: InView
   /** Space Tidy leaves between cards. */
   tidyGap: number
   /** Where CHANGELOG.md is (What's new). */
@@ -469,7 +470,9 @@ export interface OutputGroup {
   items: OutputItem[]
 }
 
-export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean; trackers: boolean; outputs: boolean }
+export type Extras = { dictionary: boolean; tables: boolean; journal: boolean; cloud: boolean; trackers: boolean; outputs: boolean; inView: boolean }
+/** The Always in view add-on: thoughts it goes round, and whether the open tasks go round with them. */
+export type InView = { lines: string[]; tasks: boolean }
 
 /** A table (the Table extra): a .csv in the notes folder's tables/; the first row is the header. */
 export interface TableData {

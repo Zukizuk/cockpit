@@ -31,8 +31,17 @@ export const TIDY_GAPS = [12, 24, 40]
 export const EDITORS = ['notepad', 'vscode', 'default']
 /** Light, dark, or whatever Windows is set to. */
 export const THEMES = ['system', 'dark', 'light']
+/** The Always in view thoughts as kept: up to 20, each one line of up to 200 characters, none twice; tasks on unless false. */
+export const inViewOf = v => {
+  const lines = []
+  for (const x of Array.isArray(v?.lines) ? v.lines : []) {
+    const t = String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (t && !lines.includes(t) && lines.length < 20) lines.push(t)
+  }
+  return { lines, tasks: v?.tasks !== false }
+}
 /** The extras there are (Settings > Add-ons). */
-export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud', 'trackers', 'outputs']
+export const EXTRAS = ['dictionary', 'tables', 'journal', 'cloud', 'trackers', 'outputs', 'inView']
 /**
  * What an agent may see on the board through Cockpit's board tools: nothing, only what's shared with agents (cards
  * selected or shared, shared spaces, cards an agent made), or every card that isn't private.
@@ -74,7 +83,9 @@ export function defaults() {
     /** Look through Projects, Desktop and synced folders for tracker.json files (off: only the ones listed). */
     scanTrackers: false,
     /** Extras: special things the person turns on themselves (Settings > Add-ons); each is off until then. */
-    extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false },
+    extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false },
+    /** The Always in view add-on: the thoughts it goes round, and whether the open tasks go round with them. */
+    inView: { lines: [], tasks: true },
     /** What each agent may see on the board (Settings > Agents). */
     agentAccess: { 'claude-code': 'shared', other: 'shared' },
     /** Connect also asks Claude Code not to read Cockpit's files or call its API directly (deny rules). */
@@ -140,6 +151,7 @@ export function loadConfig() {
   for (const k of EXTRAS) if (typeof raw.extras?.[k] === 'boolean') cfg.extras[k] = raw.extras[k]
   for (const k of AGENTS) if (AGENT_ACCESS.includes(raw.agentAccess?.[k])) cfg.agentAccess[k] = raw.agentAccess[k]
   if (typeof raw.agentFence === 'boolean') cfg.agentFence = raw.agentFence
+  if (raw.inView && typeof raw.inView === 'object') cfg.inView = inViewOf(raw.inView)
   if (raw.chat && typeof raw.chat === 'object') {
     if (CHAT_AGENTS.includes(raw.chat.agent)) cfg.chat.agent = raw.chat.agent
     for (const a of CHAT_AGENTS) if (typeof raw.chat.models?.[a] === 'string' && MODEL_ID.test(raw.chat.models[a])) cfg.chat.models[a] = raw.chat.models[a]
@@ -219,6 +231,11 @@ export function saveConfig(patch) {
       if (!EXTRAS.includes(k) || typeof v !== 'boolean') throw new UserError(`extras are ${EXTRAS.join(', ')}, each true or false`)
       raw.extras[k] = v
     }
+  }
+  if (patch.inView !== undefined) {
+    if (!patch.inView || typeof patch.inView !== 'object') throw new UserError('inView is { lines, tasks }')
+    if (patch.inView.lines !== undefined && !Array.isArray(patch.inView.lines)) throw new UserError('inView.lines is a list of thoughts')
+    raw.inView = inViewOf({ ...inViewOf(raw.inView || {}), ...patch.inView })
   }
   if (patch.agentAccess !== undefined) {
     if (!patch.agentAccess || typeof patch.agentAccess !== 'object') throw new UserError('agentAccess is an object')

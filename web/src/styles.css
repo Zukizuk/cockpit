@@ -6025,6 +6025,116 @@ body.col-resizing .reader-divider::after {
   min-height: 32px;
   outline: none;
 }
+/* Always in view: one line under the tucked tabs, at the top of every board */
+.inview {
+  position: fixed;
+  top: 38px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 24;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100vw - 420px));
+}
+.inview-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  border-radius: 999px;
+}
+.inview-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+.inview-text {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+  transition: opacity 300ms var(--ease-out);
+}
+.inview-text.is-going {
+  opacity: 0;
+}
+.inview-dots {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+.inview-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: oklch(var(--contrast) / 0.18);
+}
+.inview-dots i.is-on {
+  background: oklch(var(--contrast) / 0.55);
+}
+.inview-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 150ms, background-color 150ms;
+}
+.inview-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.inview-btn.is-text {
+  display: flex;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 12px;
+  opacity: 1;
+}
+.inview:hover .inview-btn,
+.inview-btn:focus-visible {
+  opacity: 1;
+}
+.inview-btn:hover {
+  background: oklch(var(--contrast) / 0.08);
+  color: var(--foreground);
+}
+.inview-empty {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.inview-edit {
+  display: grid;
+  gap: 8px;
+  width: 360px;
+  padding: 12px;
+  border-radius: 12px;
+}
+.inview-edit-label {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.inview-edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* the edge chip for cards out of view goes below the line; a tour has the screen to itself */
+body:has(.inview) .offview-top {
+  top: 84px;
+}
+body:has(.tour-panel) .inview {
+  display: none;
+}
 /* a board's star in the board list: shown when starred, or on the row the pointer is on */
 .space-star {
   display: grid;

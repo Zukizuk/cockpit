@@ -5,9 +5,10 @@
 // note, so the note itself stays plain writing.
 import { useEffect, useRef, useState } from 'react'
 import { useNodeId, type NodeProps } from '@xyflow/react'
-import { Archive, BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Code2, Copy, ExternalLink, Heading, Lock, LockOpen, Maximize2, NotebookPen, Pencil, Pin, RefreshCw, StickyNote, X } from 'lucide-react'
+import { Archive, BookOpen, Quote, CalendarCheck, ChevronLeft, ChevronRight, Code2, Copy, ExternalLink, Heading, Lock, LockOpen, Maximize2, NotebookPen, Pencil, Pin, RefreshCw, StickyNote, X } from 'lucide-react'
 import { editorLabel, openOutside, track } from '../api'
 import { isSticky, useBoardActions, useBoardData, type CardNode } from '../board'
+import { keepInView } from '../views/InView'
 import { NotePane, noteKind, noteTitle, useNote } from '../components/NotePane'
 import { post } from '../api'
 import { onEvent } from '../lib'
@@ -27,6 +28,8 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const listed = useBoardData(d => d.notes?.notes.find(n => n.path === data.ref)?.given) ?? ''
   const editor = useBoardData(d => d.prefs.editor)
   const stickyColor = useBoardData(d => d.prefs.stickyColor)
+  const inViewLines = useBoardData(d => d.prefs.inView.lines)
+  const inViewOn = useBoardData(d => d.prefs.extras.inView)
   // the title just typed, until the notes list catches up
   const [typed, setTyped] = useState<string | null>(null)
   useEffect(() => setTyped(null), [listed])
@@ -111,6 +114,17 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
     ...(journal.enabled ? [{ label: 'Sync with Kokoro now', icon: RefreshCw, run: () => note.save().then(journal.syncNow).then(board.toast) }] : []),
     { label: 'Copy the text', icon: Copy, run: () => board.copy(note.text.trim(), 'Copied'), hidden: !note.text.trim() },
     { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ note: data.ref, title }) },
+    // a sticky's words on the Always in view line at the top of every board (with that add-on on)
+    {
+      label: 'Keep in view',
+      icon: Quote,
+      hidden: !sticky || !note.text.trim() || !inViewOn,
+      run: () =>
+        keepInView(note.text, inViewLines).then(
+          () => (board.reloadPrefs(), board.toast('On the line at the top of every board')),
+          (e: Error) => board.toast(e.message),
+        ),
+    },
     {
       label: editorLabel(editor),
       icon: editor === 'vscode' ? Code2 : ExternalLink,

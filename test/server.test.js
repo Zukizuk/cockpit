@@ -46,11 +46,16 @@ test('config: board settings are checked, kept, and have defaults', async () => 
 
 test('extras: off until turned on, one at a time, nothing else accepted', async () => {
   const { saveConfig, loadConfig: load } = await import('../server/lib/config.js')
-  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
-  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false, outputs: false })
-  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false, outputs: false }, 'turning one on leaves the other')
+  assert.deepEqual(load().extras, { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false })
+  assert.deepEqual(saveConfig({ extras: { dictionary: true } }).extras, { dictionary: true, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false })
+  assert.deepEqual(saveConfig({ extras: { tables: true } }).extras, { dictionary: true, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false }, 'turning one on leaves the other')
   assert.throws(() => saveConfig({ extras: { calculator: true } }), /extras/)
   assert.throws(() => saveConfig({ extras: { tables: 'yes' } }), /extras/)
+  // Always in view: its thoughts kept tidy (one line each, none twice, 20 at most), its tasks on unless turned off
+  assert.deepEqual(saveConfig({ inView: { lines: ['  Ship  small ', '', 'Ship small', 'x'.repeat(250)] } }).inView, { lines: ['Ship small', 'x'.repeat(200)], tasks: true })
+  assert.deepEqual(saveConfig({ inView: { tasks: false } }).inView, { lines: ['Ship small', 'x'.repeat(200)], tasks: false }, 'tasks alone leave the thoughts')
+  assert.throws(() => saveConfig({ inView: { lines: 'one' } }), /inView/)
+  saveConfig({ inView: { lines: [], tasks: true } })
   saveConfig({ extras: { dictionary: false, tables: false } })
 })
 
