@@ -69,7 +69,7 @@ const BOARD_FULL =
   'Your change is marked on the card until they keep or undo it. When they press Check it, you hear it (with what to look at, if ' +
   'they said); read the draft, change it in place, and say in a comment on the card what you changed. They send it ' +
   'themselves. For a single question to settle a plan, not study, the Questions ' +
-  "list's ask is still right. When you are done, the board shows what you made (it moves the view there by itself); fix anything the " +
+  "list's ask is still right. When you are done, the board shows what you made; fix anything the " +
   'answer says overlaps. ' +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
@@ -153,7 +153,7 @@ const BOARD_FULL =
   "Notes (sticky notes, journal): read() gives a note's whole text; change it with the card's append(text), or " +
   "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you, above all one that names you (@Claude): answer with the card's comment(). " +
   "Every removal waits for the user to allow it in Cockpit. If 'Today's tasks' is missing, the Today card is not on " +
-  'the board (the user can press T). ' +
+  'the board. ' +
   "Tables (an extra the user turns on in Settings > Add-ons): Board's addTable(title, rows, space?) puts a new table on the " +
   'board, rows being an array of arrays of text with the header first; use it when the user wants something compared ' +
   "or listed in a table they can edit. A table card's read() gives its rows (header first); its actions are " +
