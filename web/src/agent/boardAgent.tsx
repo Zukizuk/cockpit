@@ -29,7 +29,7 @@ import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, hasLabel, lookDone, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
+import { currentCaller, hasLabel, lookDone, onCardFacts, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -1445,6 +1445,16 @@ export function BoardAgent() {
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
+  // what the Allow checks need of a card (who made it, whose caption is on it, its space), from every card the agent
+  // may see: the snapshot they used lists only the first 100, so on a full board the newest weren't in it
+  useEffect(() =>
+    onCardFacts(name => {
+      const same = visibleRef.current.filter(c => c.title === name)
+      if (same.length !== 1) return undefined
+      const v = same[0].value
+      return { madeBy: v.madeBy, caption: v.caption, captionBy: v.captionBy, space: v.space }
+    }),
+  )
   // a section Claude made with only its own cards in it is Claude's to take off without an Allow (a diagram redrawn)
   useEffect(() =>
     onOwnSection(name => {

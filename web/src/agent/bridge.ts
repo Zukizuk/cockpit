@@ -38,6 +38,11 @@ export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '
 /** Whether a section is all Claude's (it made the section and every card in it): it takes that back without an Allow. */
 let ownSection: (name: string) => boolean = () => false
 export const onOwnSection = (f: (name: string) => boolean) => void (ownSection = f)
+/** What the Allow checks need of a card, by its name, from the board itself: the snapshot lists only the first 100
+ *  components, so on a full board the newest cards aren't in it (undefined: no one card by that name). */
+export type CardFacts = { madeBy?: string; caption?: string; captionBy?: string; space?: string }
+let cardFacts: (name: string) => CardFacts | undefined = () => undefined
+export const onCardFacts = (f: (name: string) => CardFacts | undefined) => void (cardFacts = f)
 
 /**
  * What an act answers: whether it worked and each step's result (a read() gives its contents there). UI SDK also adds
@@ -169,6 +174,8 @@ export function startAgentBridge(asker: Ask) {
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'
   /** Whether the one card of that title on the page is one Claude made (its madeBy). */
   const madeByClaude = (label: unknown) => {
+    const f = cardFacts(String(label ?? ''))
+    if (f) return f.madeBy === 'Claude'
     try {
       const same = (agent.snapshot() as { component?: string; label?: string; value?: { madeBy?: string } }[]).filter(c => c.component === 'card' && c.label === String(label ?? ''))
       return same.length === 1 && same[0].value?.madeBy === 'Claude'
@@ -178,6 +185,8 @@ export function startAgentBridge(asker: Ask) {
   }
   /** Whether the card of that title has a caption the user wrote (an agent's own says captionBy). */
   const captionTheirs = (label: unknown) => {
+    const f = cardFacts(String(label ?? ''))
+    if (f) return !!f.caption && !f.captionBy
     try {
       const same = (agent.snapshot() as { component?: string; label?: string; value?: { caption?: string; captionBy?: string } }[]).filter(c => c.component === 'card' && c.label === String(label ?? ''))
       return same.length === 1 && !!same[0].value?.caption && !same[0].value?.captionBy
@@ -192,7 +201,7 @@ export function startAgentBridge(asker: Ask) {
       const page = agent.snapshot() as { component?: string; label?: string; value?: { space?: string } }[]
       const shown = page.find(c => c.component === 'board')?.value?.space
       const same = page.filter(c => c.component === 'card' && c.label === String(label ?? ''))
-      const there = same.length === 1 ? same[0].value?.space : ''
+      const there = cardFacts(String(label ?? ''))?.space ?? (same.length === 1 ? same[0].value?.space : '')
       return there && shown && there !== shown ? there : ''
     } catch {
       return ''
