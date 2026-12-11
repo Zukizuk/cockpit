@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 11 December 2026 (version 0.2.72)
 
 **Fixed**
 - On a board with many cards, Claude could change a caption you wrote on one of the newest cards without asking you first, and asked you about changing cards it had made itself. It now always knows who wrote what.
