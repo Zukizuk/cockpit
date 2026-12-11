@@ -3,7 +3,7 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen } from 'lucide-react'
+import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen, Plus } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
 import { canCaption, foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
@@ -19,7 +19,7 @@ import { mac, shortcut } from '../platform'
 
 const SIDE_POS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const
 
-export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean; /** it opens a text box: the menu, closing, leaves the cursor there (not on its button) */ typing?: boolean }
+export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean; /** it opens a text box: the menu, closing, leaves the cursor there (not on its button) */ typing?: boolean; /** in a side menu of this name, with the others of that name (where the first of them is) */ sub?: string }
 
 /** The text box (or editor) that something is in, if it is in one. */
 const inField = (el: EventTarget) => (el as HTMLElement).closest?.('input, textarea, [contenteditable="true"]')
@@ -33,6 +33,14 @@ export function inGroups(groups: CardAction[][]): CardAction[] {
     .flatMap((g, i) => g.map((a, j) => ({ ...a, gap: j === 0 ? i > 0 : !!a.gap })))
 }
 
+/** The boards a card's menu offers first: the starred ones, or with none starred the 2 gone to last; and the rest. */
+export function boardsFirst<S extends { id: string; starred?: boolean; seen?: number }>(spaces: S[], here: string): { top: S[]; rest: S[] } {
+  const others = spaces.filter(x => x.id !== here)
+  const starred = others.filter(x => x.starred)
+  const top = starred.length ? starred : [...others].sort((a, b) => (b.seen ?? 0) - (a.seen ?? 0)).slice(0, 2)
+  return { top, rest: others.filter(x => !top.includes(x)) }
+}
+
 /** Sharing with agents, and moving to another space: the same in a card's menu and full screen. `ids` are the cards
  * it acts on (several, when several are picked). */
 export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' | 'toast' | 'moveToSpace' | 'newSpace' | 'switchSpace'> & Pick<BoardData, 'spaces' | 'space'>, ids: () => string[], nodeId: string | null | undefined, mark: CardNode['data']['agents']): CardAction[][] {
@@ -40,6 +48,7 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
     board.setCardAgents(ids(), m)
     board.toast(said)
   }
+  const { top, rest } = boardsFirst(board.spaces, board.space)
   return [
     [
       // one switch (it was two, Share with agents and Private from agents): on, agents can read it; off, only while
@@ -48,15 +57,16 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
         ? { label: 'Stop letting agents see this', icon: ShieldOff, run: () => setMark(null, "Agents don't see it now, unless you select it") }
         : { label: 'Let agents see this', icon: Bot, run: () => setMark('shared', 'Agents can see it now') },
     ],
-    // other spaces: out of view here, there when you go to that space
+    // other spaces: out of view here, there when you go to that space. The starred ones in the menu itself (with none
+    // starred, the 2 gone to last); the rest, and a new board, in a side menu, however many boards there are
     [
-      ...board.spaces
-        .filter(x => x.id !== board.space)
-        .slice(0, 8)
-        .map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
+      ...top.map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
+      ...rest.map((x, i): CardAction => ({ label: x.name, icon: Layers, sub: 'Move to another board', gap: i === 0, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
       {
-        label: 'Move to a new board',
-        icon: Layers,
+        label: rest.length ? 'A new board' : 'Move to a new board',
+        sub: rest.length ? 'Move to another board' : undefined,
+        gap: rest.length > 0,
+        icon: Plus,
         run: () => {
           if (!nodeId) return
           const was = board.space
@@ -282,14 +292,15 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true },
     ],
     [
-      // only what the card's own strip already has (fold, hide, a sticky note's tuck, full screen, open, draw) is
+      // only what the card's own strip already has (fold, hide, full screen, open, draw) is
       // under More, and fitting, which is rarely wanted; everything else stays in the menu itself. The way back out
       // of a state is never under More: a folded card's Unfold, a hidden one's Show its contents. A table (bare) has
-      // no fold button on its strip, so its Fold stays in the menu.
+      // no fold button on its strip, so its Fold stays in the menu. Tuck away stays in the menu on a sticky note too,
+      // though its strip has it: it's what people go to the menu for (his ask, 11 Dec).
       { label: folded ? (sticky ? 'Unroll' : 'Unfold') : sticky ? 'Roll up into its strip' : 'Fold to its title', icon: folded ? ChevronsUpDown : ChevronsDownUp, run: toggleFold, keys: 'F', more: !folded && !bare },
       // (while Focus is on, its bar at the bottom brings everything back; the rest would only break it)
       { label: 'Focus on this card', icon: Focus, run: () => board.toggleFocus(nodeId ? [nodeId] : undefined), hidden: focusing },
-      { label: 'Tuck away', icon: ArrowUpToLine, run: () => nodeId && board.tuck([nodeId]), more: !!sticky, hidden: focusing },
+      { label: 'Tuck away', icon: ArrowUpToLine, run: () => nodeId && board.tuck([nodeId]), hidden: focusing },
       { label: 'Put on the shelf…', icon: Package, run: () => nodeId && askPutAway([nodeId]), hidden: focusing },
       {
         label: 'Fit to contents',
@@ -393,7 +404,20 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       {main.map((a, i) => (
         <Fragment key={a.label}>
           {i === at && more}
-          {row(a, i)}
+          {!a.sub
+            ? row(a, i)
+            : main.findIndex(b => b.sub === a.sub) === i && (
+                <>
+                  {a.gap && i > 0 && <Sep />}
+                  <Sub>
+                    <SubTrigger>
+                      <a.icon strokeWidth={1.75} />
+                      {a.sub}
+                    </SubTrigger>
+                    <SubContent className="min-w-52 max-h-[60vh] overflow-y-auto">{main.filter(b => b.sub === a.sub).map((b, j) => row({ ...b, gap: !!b.gap && j > 0 }, j, true))}</SubContent>
+                  </Sub>
+                </>
+              )}
         </Fragment>
       ))}
       {at < 0 && more}

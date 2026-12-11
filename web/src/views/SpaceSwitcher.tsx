@@ -2,7 +2,8 @@
 // The space can be shared with agents (all its cards) or private (none of them, whatever else says).
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, Cloud, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Bot, Check, ChevronDown, Cloud, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
 import { get } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -84,6 +85,21 @@ export function SpaceSwitcher() {
             {s.cloud && <Cloud className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'shared' && <Bot className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'private' && <ShieldOff className="opacity-50" strokeWidth={1.75} />}
+            {/* starred: a card's menu offers it first when moving the card (a click here stars it, without going there) */}
+            <button
+              type="button"
+              className={cn('space-star', s.starred && 'is-on')}
+              aria-label={s.starred ? `Unstar ${s.name}` : `Star ${s.name}`}
+              aria-pressed={!!s.starred}
+              title={s.starred ? 'Starred: offered first when you move a card. Click to unstar' : 'Star it: offered first when you move a card'}
+              onClick={e => {
+                e.preventDefault()
+                e.stopPropagation()
+                board.starSpace(s.id, !s.starred)
+              }}
+            >
+              <Star strokeWidth={1.75} />
+            </button>
             {i < 9 && <DropdownMenuShortcut>Alt {i + 1}</DropdownMenuShortcut>}
           </DropdownMenuItem>
         ))}

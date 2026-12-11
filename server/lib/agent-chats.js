@@ -43,7 +43,11 @@ function onPath(cmd) {
   return new Promise(resolve =>
     execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 5000 }, (err, out) =>
       resolve(
-        err
+        // (a look that didn't answer in time, or couldn't start, says nothing: null, and the last answer stands; on a
+        // busy PC where.exe took longer than the wait and the orb went grey as if Claude weren't installed)
+        err && (err.killed || !!err.signal || typeof err.code === 'string')
+          ? null
+          : err
           ? []
           : String(out || '')
               .split(/\r?\n/)
@@ -178,7 +182,7 @@ async function findAgents() {
   const before = id => agentsCache.list?.find(a => a.id === id)?.signedIn
   // (both at once: each takes a second or two)
   const lookClaude = async () => {
-    const found = await onPath('claude')
+    const found = (await onPath('claude')) ?? agentsCache.found?.claude ?? []
     let signedIn = false
     if (found[0]) {
       const r = await status(found[0], ['auth', 'status'])
@@ -192,7 +196,7 @@ async function findAgents() {
     return { found, signedIn }
   }
   const lookCodex = async () => {
-    const found = await onPath('codex')
+    const found = (await onPath('codex')) ?? agentsCache.found?.codex ?? []
     const exe = codexBinary(found)
     if (!exe) return { found, signedIn: false }
     const r = await status(exe, ['login', 'status'])
@@ -216,7 +220,7 @@ async function findAgents() {
     problem: !found.length ? `${id} isn't installed on this computer` : !exe ? `Cockpit can't start ${id} from ${found[0]}` : !signedIn ? `Not signed in: run ${login} in a terminal` : '',
   })
   const list = [await one('claude', claude, claudeFound, claudeIn, 'claude auth login'), await one('codex', codex, codexFound, codexIn, 'codex login')]
-  agentsCache = { at: Date.now(), list, paths: { claude, codex } }
+  agentsCache = { at: Date.now(), list, paths: { claude, codex }, found: { claude: claudeFound, codex: codexFound } }
   return list
 }
 /** What a turn showed about an agent's sign-in: one that answered is signed in; one refused for it is not. */
@@ -462,9 +466,11 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
         telemetry.count(/\b401\b|oauth|authenticat|not logged in|log ?in|sign ?in/i.test(chat.error) ? 'err.chat.signin' : 'err.chat')
       } catch {}
     }
-    // (an answer proves the agent is signed in; a refusal for it, that it isn't: the orb's colour follows)
+    // (an answer proves the agent is signed in, and the orb's colour follows. An error that sounds like a sign-in isn't
+    // proof it signed out: a connector asking for its own sign-in says "OAuth" or "401" too, and the orb went grey with
+    // the user signed in. The agent's own status check is asked again instead, and it says.)
     if (state === 'ready') sawSignIn(agent, true)
-    else if (state === 'failed' && /\b401\b|oauth|authenticat|not (logged|signed) in|\/login|invalid api key|token (is )?(invalid|expired|revoked)/i.test(chat.error)) sawSignIn(agent, false)
+    else if (state === 'failed' && /\b401\b|oauth|authenticat|not (logged|signed) in|\/login|invalid api key|token (is )?(invalid|expired|revoked)/i.test(chat.error)) void lookForAgents().catch(() => {})
     if (state === 'stopped') chat.items.push({ kind: 'note', text: 'Stopped', agent, at: Date.now() })
     // streamed text that came to nothing isn't kept
     chat.items = chat.items.filter(i => i.kind !== 'text' || i.text.trim())

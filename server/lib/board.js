@@ -109,15 +109,18 @@ function spacesOf(list) {
       if (s?.viewport) found.viewport = viewportOf(s.viewport)
       if (AGENT_MARKS.has(s?.agents)) found.agents = s.agents
       if (s?.cloud === true && id !== 'main') found.cloud = true
+      Object.assign(found, marksOf(s))
       continue
     }
     if (out.length >= MAX_SPACES || !name) continue
     // the cloud space (one at most): its cards are kept on the VPS too (cloud.js)
     const cloud = s?.cloud === true && !out.some(x => x.cloud)
-    out.push({ id, name, ...(s?.viewport ? { viewport: viewportOf(s.viewport) } : {}), ...(AGENT_MARKS.has(s?.agents) ? { agents: s.agents } : {}), ...(cloud ? { cloud: true } : {}) })
+    out.push({ id, name, ...(s?.viewport ? { viewport: viewportOf(s.viewport) } : {}), ...(AGENT_MARKS.has(s?.agents) ? { agents: s.agents } : {}), ...(cloud ? { cloud: true } : {}), ...marksOf(s) })
   }
   return out
 }
+// starred, and when it was last gone to: which boards a card's menu offers first
+const marksOf = s => ({ ...(s?.starred === true ? { starred: true } : {}), ...(Number.isFinite(s?.seen) && s.seen > 0 ? { seen: Math.round(s.seen) } : {}) })
 
 // Arrows from one card to another. One whose card is gone goes too.
 const MAX_LINKS = 800

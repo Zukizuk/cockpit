@@ -6025,6 +6025,36 @@ body.col-resizing .reader-divider::after {
   min-height: 32px;
   outline: none;
 }
+/* a board's star in the board list: shown when starred, or on the row the pointer is on */
+.space-star {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 120ms, background-color 120ms;
+}
+[data-highlighted] > .space-star,
+.space-star:focus-visible {
+  opacity: 0.7;
+}
+.space-star:hover {
+  opacity: 1;
+  background: oklch(var(--contrast) / 0.08);
+}
+.space-star.is-on {
+  opacity: 1;
+  color: #d97757;
+}
+.space-star.is-on svg {
+  fill: currentColor;
+}
+.space-star + [data-slot='dropdown-menu-shortcut'] {
+  margin-left: 6px;
+}
 .study-write {
   display: flex;
   gap: 8px;

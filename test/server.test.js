@@ -1742,11 +1742,12 @@ test('spaces: kept with the board, each card in one; a card whose space is gone 
   saveBoard({
     cards: [{ id: 'a', type: 'note', ref: 'n.md' }, { id: 'b', type: 'note', ref: 'm.md', space: 'launch' }, { id: 'c', type: 'note', ref: 'o.md', space: 'gone' }],
     viewport: null,
-    spaces: [{ id: 'main', name: 'Home' }, { id: 'launch', name: 'Launch', viewport: { x: 5, y: 6, zoom: 2 } }, { id: 'BAD ID', name: 'x' }],
+    spaces: [{ id: 'main', name: 'Home', starred: 'yes', seen: -4 }, { id: 'launch', name: 'Launch', viewport: { x: 5, y: 6, zoom: 2 }, starred: true, seen: 1765400000000.4 }, { id: 'BAD ID', name: 'x' }],
     space: 'launch',
   })
   const b = readBoard()
   assert.deepEqual(b.spaces.map(s => s.name), ['Home', 'Launch'])
+  assert.deepEqual([b.spaces[0].starred, b.spaces[0].seen, b.spaces[1].starred, b.spaces[1].seen], [undefined, undefined, true, 1765400000000], 'a star and when it was gone to are kept, nothing else')
   assert.deepEqual(b.spaces[1].viewport, { x: 5, y: 6, zoom: 2 })
   assert.equal(b.space, 'launch')
   assert.equal(b.cards.find(c => c.id === 'a').space, undefined)

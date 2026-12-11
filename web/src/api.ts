@@ -685,6 +685,10 @@ export interface Space {
   agents?: AgentMark
   /** The cloud space: its cards are kept on the VPS too (the Cloud space extra). */
   cloud?: boolean
+  /** Starred: offered first when moving a card to another board. */
+  starred?: boolean
+  /** When it was last gone to (ms): with none starred, the most recent are offered first. */
+  seen?: number
 }
 
 /** A comment on a card: the user's or Claude's. */

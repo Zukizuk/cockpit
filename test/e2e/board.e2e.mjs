@@ -335,9 +335,9 @@ test("a card's menu: everything it does, with only what its strip has too under 
   const labels = (await menu.locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
   assert.deepEqual(await wrapped(), [], 'no item wraps onto a second line')
   const at = l => labels.findIndex(x => x.startsWith(l))
-  // what the strip has too (full screen, roll up, hide, tuck) are under More; the rest, sharing and spaces
+  // what the strip has too (full screen, roll up, hide) are under More, but Tuck away, which people come here for; the rest, sharing and spaces
   // included (even once shared), is in the menu itself
-  const order = ['Focus on this card', 'Put on the shelf…', 'Lock in place', 'Stop letting agents see this', 'More', 'Remove from board']
+  const order = ['Focus on this card', 'Tuck away', 'Put on the shelf…', 'Lock in place', 'Stop letting agents see this', 'More', 'Remove from board']
   // Comment is the bubble on the card's corner; Compare is for several cards; Fit and the editor are under More
   for (const l of ['Comment', 'Compare side by side', 'Bring everything back', 'Open in Notepad', 'Open in VS Code', 'Open in its own program']) assert.ok(at(l) < 0, `${l} is not in the menu itself`)
   for (const l of ['Open full screen', 'Roll up into its strip', 'Hide its contents']) assert.ok(at(l) < 0, `${l} is under More`)
@@ -4920,6 +4920,57 @@ test('at the 20 spaces there can be, an agent is told none was made, and the spa
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await dropEmptySpaces(s => s.name.startsWith('Filler '), 20)
   assert.equal((await api('/api/board')).spaces.some(s => s.name.startsWith('Filler')), false, 'the fillers gone again')
+})
+
+test("moving a card to another board: the starred boards in the menu itself (with none starred, the 2 gone to last), the rest in a side menu", async () => {
+  let b = await api('/api/board')
+  if (b.spaces.length > 16) await dropEmptySpaces(() => true, b.spaces.length - 16)
+  b = await api('/api/board')
+  const names = ['Stars A', 'Stars B', 'Stars C', 'Stars D']
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, ...names.map(n => ({ id: n.toLowerCase().replace(' ', '-'), name: n }))], space: 'main' }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(600)
+  // gone to C, then D, then back: those two are the last gone to
+  for (const s of ['Stars C', 'Stars D', 'Main']) await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [s] }] })
+  await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Star test note\n- moves'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = page.locator('.react-flow__node', { hasText: 'Star test note' })
+  await card.waitFor()
+  const menuOf = async () => {
+    await card.click({ button: 'right', position: { x: 60, y: 12 } })
+    const menu = page.locator('[role=menu]').first()
+    await menu.waitFor()
+    return (await menu.locator(':scope > [role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0])
+  }
+  let l = await menuOf()
+  assert.ok(l.includes('Move to Stars D') && l.includes('Move to Stars C'), `the 2 gone to last: ${l}`)
+  assert.ok(!l.includes('Move to Stars A') && !l.includes('Move to Stars B'), `the rest are not in the menu itself: ${l}`)
+  await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
+  await page.getByRole('menuitem', { name: 'Stars A', exact: true }).waitFor()
+  await page.getByRole('menuitem', { name: 'A new board' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  // star A in the board list: the list stays open, the star is on
+  await page.getByRole('button', { name: /^Board: Main/ }).click()
+  await page.getByRole('button', { name: 'Star Stars A' }).click()
+  await page.getByRole('button', { name: 'Unstar Stars A' }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await api('/api/board')).spaces.find(s => s.name === 'Stars A')?.starred === true), 'the star is kept')
+  l = await menuOf()
+  assert.ok(l.includes('Move to Stars A'), `the starred board in the menu itself: ${l}`)
+  assert.ok(!l.includes('Move to Stars D'), `with one starred, only that: ${l}`)
+  // a board from the side menu
+  await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
+  await page.getByRole('menuitem', { name: 'Stars B', exact: true }).click()
+  assert.ok(await until(async () => (await api('/api/board')).cards.find(c => c.space === 'stars-b')), 'moved to Stars B')
+  // tidy up: the note and the four boards go
+  b = await api('/api/board')
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.space !== 'stars-b'), spaces: b.spaces.filter(s => !names.includes(s.name)), space: 'main' }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(600)
 })
 
 test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {

@@ -10,7 +10,7 @@ import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
 import { memoNodes } from '../flowMemo'
 import { useItemActions } from '../cards/ItemCard'
 import { agentAndSpaceActions, IconButton, inGroups, type CardAction } from '../cards/CardShell'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { NotePane, noteKind, noteTitle, useNote, type NoteMode } from '../components/NotePane'
 import { dayOf, todayPage, useJournalSync } from '../journal'
 import { Viewer, iconFor, kindLabel, placeOf } from '../components/Viewer'
@@ -417,16 +417,33 @@ function MoreMenu({ actions, open, onOpenChange }: { actions: CardAction[]; open
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-60">
-        {actions.map(a => (
-          <Fragment key={a.label}>
-            {a.gap && <DropdownMenuSeparator />}
-            <DropdownMenuItem variant={a.danger ? 'destructive' : 'default'} onSelect={() => a.run()}>
-              <a.icon strokeWidth={1.75} />
-              {a.label}
-              {a.keys && <DropdownMenuShortcut>{a.keys}</DropdownMenuShortcut>}
-            </DropdownMenuItem>
-          </Fragment>
-        ))}
+        {actions.map((a, i) => {
+          const item = (b: CardAction, sep: boolean) => (
+            <Fragment key={b.label}>
+              {sep && <DropdownMenuSeparator />}
+              <DropdownMenuItem variant={b.danger ? 'destructive' : 'default'} onSelect={() => b.run()}>
+                <b.icon strokeWidth={1.75} />
+                {b.label}
+                {b.keys && <DropdownMenuShortcut>{b.keys}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+            </Fragment>
+          )
+          if (!a.sub) return item(a, !!a.gap)
+          // a side menu (other boards): where the first of its items is
+          if (actions.findIndex(b => b.sub === a.sub) !== i) return null
+          return (
+            <Fragment key={`sub:${a.sub}`}>
+              {a.gap && <DropdownMenuSeparator />}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <a.icon strokeWidth={1.75} />
+                  {a.sub}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-52 max-h-[60vh] overflow-y-auto">{actions.filter(b => b.sub === a.sub).map((b, j) => item(b, !!b.gap && j > 0))}</DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </Fragment>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -499,6 +499,8 @@ interface Ctx {
   setCardAgents: (ids: string[], mark: AgentMark | null) => void
   /** The same for a whole space. */
   setSpaceAgents: (id: string, mark: AgentMark | null) => void
+  /** Star a board (offered first when moving a card), or take its star off. */
+  starSpace: (id: string, on: boolean) => void
   /** Draws an arrow from one card to another (not a second one between the same two); returns its id. */
   addLink: (from: string, to: string, data?: LinkData) => string | undefined
   /** Changes a shape's words, outline or fill (one Undo). */
@@ -1287,6 +1289,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           if (x.id !== id) return x
           const { agents: _a, ...rest } = x
           return mark ? { ...rest, agents: mark } : rest
+        }),
+      )
+      persist()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  const starSpace = useCallback(
+    (id: string, on: boolean) => {
+      setSpaces(
+        spacesRef.current.map(x => {
+          if (x.id !== id) return x
+          const { starred: _s, ...rest } = x
+          return on ? { ...rest, starred: true } : rest
         }),
       )
       persist()
@@ -2315,7 +2331,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (!target) return false
       if (blockedByFocus()) return false
       const viewport = rf.getViewport()
-      setSpaces(spacesRef.current.map(x => (x.id === spaceRef.current ? { ...x, viewport } : x)))
+      const seen = Date.now()
+      setSpaces(spacesRef.current.map(x => (x.id === spaceRef.current ? { ...x, viewport, seen } : x.id === id ? { ...x, seen } : x)))
       setSpace(id)
       rf.setNodes(ns => ns.map(n => ({ ...n, hidden: offBoard({ space: spaceOf(n), tucked: n.data.tucked, inside: n.data.inside }, id), selected: false })))
       // (two switches in a row: only the last one's view is put back)
@@ -2764,7 +2781,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addShape,
+    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

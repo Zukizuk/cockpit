@@ -10,6 +10,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **Improved**
 - When you ask Claude to change a draft from the board, it changes it straight away (you keep or undo the change on the card) instead of asking first. From the board, Claude no longer comments on a card before it acts or asks: its plan goes in the Do it / Don't question.
 - Asked to tidy away many cards, Claude puts them in a group and tucks the group, instead of tucking each card on its own.
+- Tuck away is back in a sticky note's menu itself, not under More.
+- Moving a card to another board no longer lists every board. Star the boards you use (the star beside each in the board list): those are offered in the card's menu. With none starred, the 2 boards you were on last are. The rest, and a new board, are under Move to another board.
+
+**Fixed**
+- The orb could turn grey for a while though you were signed in: when your PC was busy, or when a chat failed with an error that only sounded like a sign-in problem (a connector asking for its own sign-in). It now stays in colour unless Claude's own check says you're signed out.
 
 ## 11 December 2026 (version 0.2.72)
 
