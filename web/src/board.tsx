@@ -10,7 +10,7 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
+import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
@@ -40,6 +40,7 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   questions: { w: 440, h: 460 },
   chart: { w: 470, h: 360 },
   shape: { w: 240, h: 120 },
+  tour: { w: 400, h: 440 },
 }
 
 /** A sticky note: any note that isn't a journal page or a draft (new ones live in notes/stickies). */
@@ -70,7 +71,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -88,7 +89,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -115,10 +116,11 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.back ? { back: n.data.back } : {}),
   ...(n.data.agents ? { agents: n.data.agents } : {}),
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
-  ...(n.type === 'section' && n.data.title ? { title: n.data.title } : {}),
+  ...((n.type === 'section' || n.type === 'tour') && n.data.title ? { title: n.data.title } : {}),
   ...(n.data.inside ? { inside: n.data.inside } : {}),
   ...(n.data.diagram ? { diagram: n.data.diagram } : {}),
   ...(n.data.shape ? { shape: n.data.shape } : {}),
+  ...(n.type === 'tour' && n.data.tour ? { tour: n.data.tour } : {}),
 })
 
 // ---- arrows ---------------------------------------------------------------------------------------------------
@@ -2349,6 +2351,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           const newId = `${n.type}-${stamp}-${i}${Math.random().toString(36).slice(2, 5)}`
           const ref = n.data.ref
           if (ref === n.id) refs.set(ref, newId) // sections and shapes: the card is all there is
+          else if (n.type === 'tour') refs.set(ref, `tour:${newId}`) // a tour too (its stops follow the copies below)
           else if (n.type === 'note' && ref.startsWith('stickies/')) {
             const { text } = await get<{ text: string }>(`/api/notes/file?p=${encodeURIComponent(ref)}`)
             const made = await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })
@@ -2393,7 +2396,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         .map(n => {
           const inside = n.data.inside && ids.has(n.data.inside) ? ids.get(n.data.inside) : undefined
           const { pulse: _p, born: _b, inside: _i, ...data } = n.data
-          return { ...n, id: ids.get(n.id)!, selected: false, hidden: true, data: { ...data, ref: refs.get(n.data.ref) ?? n.data.ref, space: to, ...(inside ? { inside } : {}) } }
+          // a tour's stops show the copies of its cards (a stop whose cards all stayed behind goes)
+          const tour = data.tour && { ...data.tour, stops: data.tour.stops.map(s => ({ ...s, cards: s.cards.filter(c => ids.has(c)).map(c => ids.get(c)!) })).filter(s => s.cards.length) }
+          return { ...n, id: ids.get(n.id)!, selected: false, hidden: true, data: { ...data, ref: refs.get(n.data.ref) ?? n.data.ref, space: to, ...(inside ? { inside } : {}), ...(tour ? { tour } : {}) } }
         })
       rf.setNodes(ns => [...ns, ...copies])
       rf.setEdges(es => [

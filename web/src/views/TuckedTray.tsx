@@ -18,6 +18,7 @@ const SIDES = 340
 /** What a tucked card or section is called on its tab (and in the shelf's list). */
 export function tuckedTitle(board: ReturnType<typeof useBoard>, type: string, ref: string) {
   if (type === 'section') return ref
+  if (type === 'tour') return 'Tour'
   if (type === 'item') return board.items.find(x => x.id === ref)?.title || 'File'
   if (type === 'note') {
     if (/^journal\//.test(ref)) return `Journal ${ref.slice(8, 18)}`

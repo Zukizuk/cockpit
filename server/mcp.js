@@ -244,6 +244,19 @@ const BOARD_FULL =
   'for a short label, not for content to keep: that is a sticky note. eraseDrawing(ref) takes a drawing off (it waits ' +
   'for the user\'s Allow). drawingToSection(ref, title?) turns a loop or box with cards in it into a section round ' +
   'those cards, and the drawing is gone. ' +
+  'Tours: to take the user through the board or several cards, as a teacher would at a whiteboard, Board\'s ' +
+  'tour(title, stops, space?). A stop is { card (or cards: a few shown together; a section\'s title shows the section), ' +
+  'say: what you would say there, one to three short spoken sentences, point?: where to look in its first card }. point is ' +
+  'the words of a passage in a note, sticky, shape or document (exactly as read() gives them), cells in a table ("B3:C3"), ' +
+  'a label on a chart ("Training", or { at, series }), or { area: [x, y, w, h] } on a picture (fractions of its width and ' +
+  'height); a plain string is read by the card. Cockpit puts a tour card on the board and plays it at once: the board ' +
+  'moves to each stop, dims the rest, rings what you point at and shows your words, spoken if the user has a voice on; ' +
+  'they go on with Next or the arrow keys, and Ask Claude on a stop leaves you a comment on its card. Write it to be ' +
+  'heard: 5 to 12 stops, the overview first, then the parts in a sensible order (a flow in the order of its arrows), ' +
+  'then the takeaway; one idea a stop, plain sentences, no lists or markdown. The same title in that space replaces ' +
+  'the tour; a tour card\'s play(from?) plays it again (from a stop). One document passage by passage is ' +
+  'markText(passages, true), not a tour. A card put away (tucked, on the shelf, in a folded group) can\'t be a stop: ' +
+  'bring it back first. ' +
   'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, draw it on ' +
   'the board, never as a page, a mermaid chart or a table. Most go with Board\'s drawLayout(spec, at?): you give the structure and ' +
   'Cockpit sizes every block to its words and places it, nothing overlapping. spec is { kind, title?, takeaway?, arrows?, replaces? } ' +
@@ -302,8 +315,10 @@ const GUIDE_CUTS = [
     "Pages: Board's addPage(title, html, space?) puts a small page you write on the board that keeps what the user types or ticks (a checklist, a calculator, a form; Cockpit adds its own plain look and a Send button): read board_guide topic pages before your first page in a chat. Change a page with setText(html) or append(html) on its card, never a second version. A page is for something to fill in or prose to read: how something is built or flows is a diagram (drawLayout), not a page. "],
   ['pictures', 'Pictures: an image card says image', 'Drawings: the user draws',
     'Pictures: read() on an image card brings the picture itself back; its markUp(marks) draws arrows, boxes, circles, blur and text on it (board_guide topic pictures). '],
-  ['drawings', 'Drawings: the user draws', 'Diagrams: for an architecture',
-    "Drawings: the board lists what the user drew on the space shown (drawings: pen loops and lines, boxes, text; a loop over a table or chart says on, with the cells or bars it holds: what they point at); Board's draw(spec) circles cells or bars, boxes cards, joins or labels them, eraseDrawing(ref), drawingToSection(ref, title?) (board_guide topic drawings). "],
+  ['drawings', 'Drawings: the user draws', 'Tours: to take the user',
+    "Drawings: the board lists what the user drew on the space shown (drawings; a loop over a table or chart says on, with the cells or bars it holds: what they point at); Board's draw(spec) circles cells or bars, boxes, joins or labels cards, eraseDrawing(ref), drawingToSection(ref, title?) (board_guide topic drawings). "],
+  ['tours', 'Tours: to take the user', 'Diagrams: for an architecture',
+    "Board's tour(title, stops): a spoken tour of cards (board_guide topic tours). "],
   ['lists', "'Today's tasks' (task-list:", "'Questions list' (question-list:",
     "'Today's tasks', 'Later list' and 'Snippets list' take add, read and remove (board_guide topic lists); "],
   ['questions', "'Questions list' (question-list:", "A list that isn't shared with you",
@@ -352,7 +367,7 @@ const GUIDE_OF = {
   ask: 'questions', propose: 'questions', foldSection: 'sections', tuckSection: 'sections', putSectionOnShelf: 'sections', putOnShelf: 'shelf',
   addStudy: 'study', addCards: 'study', addDraft: 'drafts', setDraft: 'drafts', markText: 'documents', addTable: 'tables',
   setCell: 'tables', setColumnType: 'tables', highlight: 'tables', walkThrough: 'tables', makeChart: 'tables', addPage: 'pages',
-  fill: 'pages', markUp: 'pictures', draw: 'drawings', drawLayout: 'diagrams', drawDiagram: 'diagrams', focusOn: 'focus', compare: 'focus',
+  fill: 'pages', markUp: 'pictures', draw: 'drawings', tour: 'tours', play: 'tours', drawLayout: 'diagrams', drawDiagram: 'diagrams', focusOn: 'focus', compare: 'focus',
 }
 /** A failed step's guide, to send with its error (once per answer). */
 export function guideFor(args, output) {

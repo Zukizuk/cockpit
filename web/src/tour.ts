@@ -1,0 +1,201 @@
+// A tour of the board: Claude takes the user through it card by card, like a teacher, each stop's words shown beside
+// the board and spoken, while the view moves to the stop's cards and points at what it is about. This is what is
+// playing (one tour at a time), and the voice: the browser's own (speechSynthesis), a voice on this computer unless
+// the user picks one that speaks online.
+import { useSyncExternalStore } from 'react'
+
+/** The tour playing: its card, the stop shown, and whether it goes on by itself (after the words are said). `beat`
+ *  changes each time a stop starts or starts again, so the player moves the view and speaks again. */
+export type TourRun = { id: string; at: number; playing: boolean; beat: number; /** the stop's words, done */ ended?: boolean }
+
+let run: TourRun | null = null
+let beat = 0
+const listeners = new Set<() => void>()
+const changed = () => {
+  for (const l of listeners) l()
+}
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+
+export const tourNow = () => run
+export function useTourRun(): TourRun | null {
+  return useSyncExternalStore(subscribe, tourNow)
+}
+/** Plays a tour from a stop (the first if none). */
+export function startTour(id: string, at = 0) {
+  run = { id, at: Math.max(0, at), playing: true, beat: ++beat }
+  changed()
+}
+/** Goes to a stop of the tour playing (and plays on from there). */
+export function tourTo(at: number) {
+  if (!run) return
+  run = { ...run, at: Math.max(0, at), playing: true, beat: ++beat, ended: false }
+  changed()
+}
+/** Pauses, or plays on (the stop shown again, its words said from the sentence it was on). */
+export function tourPlay(playing: boolean) {
+  if (!run || run.playing === playing) return
+  run = { ...run, playing, ...(playing ? { beat: ++beat, ended: false } : {}) }
+  changed()
+}
+/** The stop's words are done (said, or read). */
+export function tourStopEnded() {
+  if (!run || run.ended) return
+  run = { ...run, ended: true }
+  changed()
+}
+export function endTour() {
+  if (!run) return
+  run = null
+  drawn = ''
+  changed()
+}
+
+/** The PDF (its item) a stop points into: drawn by pdf.js while the stop shows, so its words can be found and lit. */
+let drawn = ''
+export function drawPdf(item: string) {
+  if (drawn === item) return
+  drawn = item
+  changed()
+}
+export function useDrawsPdf(item: string): boolean {
+  return useSyncExternalStore(subscribe, () => drawn === item)
+}
+
+// ---- the voice ----------------------------------------------------------------------------------------------------
+export type VoicePrefs = { on: boolean; voice?: string; rate: number }
+const KEY = 'cockpit.tour.voice'
+export function voicePrefs(): VoicePrefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY) || '{}')
+    return { on: p.on !== false, ...(typeof p.voice === 'string' ? { voice: p.voice } : {}), rate: Number.isFinite(p.rate) ? Math.min(1.6, Math.max(0.6, p.rate)) : 1 }
+  } catch {
+    return { on: true, rate: 1 }
+  }
+}
+export function setVoicePrefs(change: Partial<VoicePrefs>) {
+  const next = { ...voicePrefs(), ...change }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next))
+  } catch {}
+  prefsVersion++
+  changed()
+  return next
+}
+let prefsVersion = 0
+export function useVoicePrefs(): VoicePrefs {
+  useSyncExternalStore(subscribe, () => prefsVersion)
+  return voicePrefs()
+}
+
+export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
+/** The voices there are (they come a moment after the page opens). */
+let voices: SpeechSynthesisVoice[] = []
+let voicesVersion = 0
+if (canSpeak()) {
+  const load = () => {
+    voices = window.speechSynthesis.getVoices()
+    voicesVersion++
+    changed()
+  }
+  load()
+  window.speechSynthesis.addEventListener?.('voiceschanged', load)
+}
+export function useVoices(): SpeechSynthesisVoice[] {
+  useSyncExternalStore(subscribe, () => voicesVersion)
+  return voices
+}
+const english = (v: SpeechSynthesisVoice) => /^en([-_]|$)/i.test(v.lang)
+/** Who gets the words of a voice that speaks online. */
+export const voiceMaker = (v: SpeechSynthesisVoice) => (/microsoft/i.test(v.name) ? 'Microsoft' : /google/i.test(v.name) ? 'Google' : /apple|siri/i.test(v.name) ? 'Apple' : 'its maker')
+/** The voice to speak with: the one picked; else the best on this computer (the words stay on it), in the user's own
+ *  English first; none when only online voices are there and none was picked. */
+export function voiceFor(prefs: VoicePrefs, list = voices): SpeechSynthesisVoice | null {
+  if (prefs.voice) {
+    const v = list.find(x => x.voiceURI === prefs.voice)
+    if (v) return v
+  }
+  const lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US'
+  const score = (v: SpeechSynthesisVoice) => (v.lang === lang ? 4 : english(v) ? 2 : 0) + (/natural|neural|premium|enhanced/i.test(v.name) ? 3 : 0) + (/zira|aria|jenny|samantha|serena|daniel/i.test(v.name) ? 1 : 0) + (v.default ? 1 : 0)
+  const here = list.filter(v => v.localService && english(v))
+  return here.sort((a, b) => score(b) - score(a))[0] ?? null
+}
+/** The voices to offer: English ones, those on this computer first. */
+export function voiceChoices(list = voices) {
+  const en = list.filter(english)
+  return { here: en.filter(v => v.localService), online: en.filter(v => !v.localService) }
+}
+
+/** Splits words to say into sentences (a line is one too), each kept as written. */
+export function sentencesOf(text: string): string[] {
+  const out: string[] = []
+  for (const line of text.split(/\n+/)) {
+    const parts = line.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) ?? []
+    let carry = ''
+    for (const p of parts) {
+      const s = carry + p
+      // (an abbreviation or a number doesn't end a sentence: "e.g. this", "3.5 days")
+      if (/\b(e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|No|approx)\.\s*$/i.test(s) || /\d\.$/.test(s.trim())) {
+        carry = s
+        continue
+      }
+      carry = ''
+      if (s.trim()) out.push(s.trim())
+    }
+    if (carry.trim()) out.push(carry.trim())
+  }
+  return out.length ? out : [text.trim()]
+}
+
+/** What the voice says for some words: Markdown marks and arrows aren't read out. */
+const spoken = (s: string) =>
+  s
+    .replace(/[*_`#>]/g, '')
+    .replace(/→/g, ' to ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+let speaking = 0
+/** the utterance being said, held (read by nothing: Chromium can drop one nothing holds, and its end never comes) */
+export let held: SpeechSynthesisUtterance | null = null
+/** Says the sentences one after another from `from`: onSentence as each starts, onDone after the last. Returns how to
+ *  stop. Nothing is said (onDone at once is not called) when there's no voice: the caller reads instead. */
+export function say(sentences: string[], from: number, voice: SpeechSynthesisVoice, rate: number, on: { sentence: (i: number) => void; done: () => void; failed: () => void }) {
+  const synth = window.speechSynthesis
+  const me = ++speaking
+  synth.cancel()
+  let i = from
+  const next = () => {
+    if (me !== speaking) return
+    if (i >= sentences.length) return on.done()
+    const at = i++
+    const u = new SpeechSynthesisUtterance(spoken(sentences[at]))
+    // (held: Chromium can drop an utterance nothing holds on to, and its end never comes)
+    held = u
+    u.voice = voice
+    u.lang = voice.lang
+    u.rate = rate
+    u.onstart = () => me === speaking && on.sentence(at)
+    u.onend = () => next()
+    u.onerror = e => {
+      if (me !== speaking || e.error === 'interrupted' || e.error === 'canceled') return
+      on.failed()
+    }
+    synth.speak(u)
+  }
+  // (Chromium drops what's spoken right after a cancel now and then: a breath between)
+  const t = setTimeout(next, 80)
+  return () => {
+    clearTimeout(t)
+    if (me === speaking) {
+      speaking++
+      synth.cancel()
+    }
+  }
+}
+/** Stops any voice at once. */
+export function hush() {
+  speaking++
+  if (canSpeak()) window.speechSynthesis.cancel()
+}
+/** About how long a stop takes: its words at the voice's pace (about 2.6 words a second), plus the move between. */
+export const stopSeconds = (text: string, rate = 1) => 1.5 + text.split(/\s+/).filter(Boolean).length / (2.6 * rate)

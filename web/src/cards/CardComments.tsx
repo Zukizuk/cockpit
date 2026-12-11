@@ -1,6 +1,6 @@
 // A card's comments: a count in its header (shown once there is one, or while the card is hovered) that opens the
 // thread. The user and Claude both write here; Claude reads them through Cockpit's board tools.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, Sparkles, X } from 'lucide-react'
 import { useBoardActions, useBoardData } from '../board'
 import { ago, onEvent } from '../lib'
@@ -37,23 +37,38 @@ export function CardComments({ nodeId }: { nodeId: string }) {
       const after = text.slice(at.end).replace(/^ /, '')
       const next = `${before}@Claude ${after}`
       setText(next)
-      const caret = before.length + 8
-      requestAnimationFrame(() => {
-        el?.focus()
-        el?.setSelectionRange(caret, caret)
-      })
+      caretTo.current = before.length + 8
     } else el?.focus()
     setMention(null)
   }
+  // the caret goes after @Claude as soon as the box shows the new text, before the next key is typed
+  const caretTo = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = input.current
+    if (caretTo.current === null || !el) return
+    el.focus()
+    el.setSelectionRange(caretTo.current, caretTo.current)
+    caretTo.current = null
+  }, [text])
 
   // opened from a card's menu: the menu hands focus back as it closes, which mustn't close this at once
   const openedAt = useRef(0)
   useEffect(
     () =>
-      onEvent('comments-open', (d: { id?: string }) => {
+      onEvent('comments-open', (d: { id?: string; text?: string }) => {
         if (d.id !== nodeId) return
         openedAt.current = Date.now()
         setOpen(true)
+        // opened to ask something (a tour's Ask Claude): the words to start with, the caret after them
+        if (d.text) {
+          const t = d.text
+          setText(was => (was.trim() ? was : t))
+          setTimeout(() => {
+            const el = input.current
+            el?.focus()
+            el?.setSelectionRange(el.value.length, el.value.length)
+          }, 80)
+        }
       }),
     [nodeId],
   )

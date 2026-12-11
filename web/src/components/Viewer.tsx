@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Marked } from './Marked'
 import { PdfView } from './PdfView'
+import { useDrawsPdf } from '../tour'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -467,6 +468,8 @@ export interface ViewerProps {
   onReadAgain?: () => void
   /** An image finished loading: a card uses it to take the image's shape. */
   onImageLoad?: (img: HTMLImageElement) => void
+  /** a video's size known (or an audio player drawn): the card fits it */
+  onMediaLoad?: (el: HTMLVideoElement | HTMLAudioElement) => void
 }
 
 /** How a page's Send went (server: sendPage): to a chat Cockpit runs, to a chat listening, waiting for one, or no telling whose. */
@@ -569,10 +572,12 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }
 
-export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad }: ViewerProps) {
+export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
   const [fit, setFit] = useState(true)
+  // a tour pointing into this PDF: drawn by pdf.js for the stop, as a marked one is
+  const toured = useDrawsPdf(e.id)
   const fileUrl = e.path ? `/api/shown/${e.id}/files/${encodeURIComponent(basename(e.path))}?v=${Math.round(read.mtime)}` : ''
   const resolveAsset = useCallback((href: string) => `/api/shown/${e.id}/files/${href.split('/').map(encodeURIComponent).join('/')}`, [e.id])
   const onLocalLink = useCallback(
@@ -679,6 +684,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
             <PdfView url={fileUrl} />
           </Marked>
         )
+      if (toured) return <PdfView url={fileUrl} />
       return (
         <Near className="frame">
           <iframe className="frame" src={fileUrl} title={e.title} />
@@ -693,9 +699,17 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
         </Near>
       )
     case 'video':
-      return <video className="media" src={fileUrl} controls preload="metadata" />
+      return (
+        <div className="media-view">
+          <video className="media" src={fileUrl} controls preload="metadata" onLoadedMetadata={ev => onMediaLoad?.(ev.currentTarget)} />
+        </div>
+      )
     case 'audio':
-      return <audio className="media" src={fileUrl} controls preload="metadata" />
+      return (
+        <div className="media-view is-audio">
+          <audio className="media" src={fileUrl} controls preload="metadata" onLoadedMetadata={ev => onMediaLoad?.(ev.currentTarget)} />
+        </div>
+      )
     default:
       return <OpenNatively what="kind of file" onOpen={onOpenNative} />
   }

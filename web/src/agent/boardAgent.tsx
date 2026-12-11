@@ -17,7 +17,8 @@ import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, boxOf, contentsOf, foldNode, freeSpot, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
-import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize } from '../api'
+import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop } from '../api'
+import { startTour, stopSeconds } from '../tour'
 import { SHAPE_COLORS, SHAPE_KINDS } from '../api'
 import { get, post, put, recentFailures, type ApiError, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck, type DraftData } from '../api'
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
@@ -27,7 +28,7 @@ import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, hasLabel, lookDone, onOwnSection, onShareAsk, safeName } from './bridge'
+import { currentCaller, hasLabel, lookDone, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -169,6 +170,8 @@ type BoardOptions = {
   onDiagram?: (elements: unknown, at?: unknown, replaces?: unknown) => DiagramResult
   onEraseDrawing?: (ref: string) => void
   onDrawingToSection?: (ref: string, title: string) => void
+  /** a tour of the board: the stops checked (their cards found, what they point at there), made into a tour card and played */
+  onTour?: (title: string, stops: StopGiven[], space?: string) => Promise<string>
   /** the sections in the space shown (for fitSection) */
   sectionNames?: string[]
 }
@@ -184,6 +187,33 @@ function rowsOf(rows: unknown): string[][] {
 function cardsOf(cards: unknown): unknown[] {
   if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint? }, where choices (2 to 6, including a) makes it a quiz question.')
   return cards
+}
+
+/** A tour stop as given: its card (a title or ref; cards: several shown together; a section by its title), what is said
+ *  there, and what it points at inside the card. */
+type StopGiven = { cards: string[]; say: string; point?: unknown }
+function stopsOf(stops: unknown): StopGiven[] {
+  let list = stops
+  // (some clients send an array as JSON text)
+  if (typeof list === 'string' && /^\s*\[/.test(list)) {
+    try {
+      list = JSON.parse(list)
+    } catch {}
+  }
+  if (!Array.isArray(list) || !list.length) throw new Error('Give the stops: an array of { card, say, point? } in the order to take the user through them (card: a title or ref; cards: several shown together).')
+  if (list.length > 40) throw new Error(`${list.length} stops is too many for a tour: 5 to 12 is best (40 at most).`)
+  return list.map((s, i) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error(`Stop ${i + 1}: give { card, say, point? }.`)
+    const o = s as Record<string, unknown>
+    const named = o.cards ?? o.card ?? o.section ?? o.ref
+    const cards = (Array.isArray(named) ? named : [named]).map(words).filter(Boolean)
+    if (!cards.length) throw new Error(`Stop ${i + 1}: name its card (card: its title or ref; cards: an array to show several together; a section by its title).`)
+    const say = words(o.say ?? o.text ?? o.note)
+    if (!say) throw new Error(`Stop ${i + 1}: give say, the one to three sentences said at this stop.`)
+    if (say.length > 1200) throw new Error(`Stop ${i + 1}: say is ${say.length} characters: keep a stop to about three sentences (under 1,200), and make another stop for the rest.`)
+    const point = o.point ?? o.at ?? o.cells ?? o.passage
+    return { cards, say, ...(point !== undefined && point !== null && point !== '' ? { point } : {}) }
+  })
 }
 
 /** A draft as given: { to?, subject?, body, kind? } (kind 'email' or 'message'), or its body as text. */
@@ -209,7 +239,7 @@ function draftOf(given: unknown, need: 'body' | 'any'): DraftGiven {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', onTour: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -226,7 +256,7 @@ const boardPrimitive = definePrimitive({
     const space = (which: string) => pick(v().spaces, which, s => s.name, s => s.name, 'space').name
     // another space to put it in (the user stays where they are); none: the one shown
     const into = (which: unknown) => (words(which) ? space(words(which)) : undefined)
-    const track = (p: Promise<void>) => {
+    const track = <T,>(p: Promise<T>) => {
       context.store.set({ pending: true, error: null })
       p.then(
         () => context.store.set({ pending: false }),
@@ -352,6 +382,9 @@ const boardPrimitive = definePrimitive({
       },
       // flashcards and quiz questions on a study card: [{ q, a, choices?, hint? }] (choices: 2 to 6, the answer among them)
       addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
+      // a tour of the board: the user taken through it card by card, the view moving to each stop and its words said
+      // aloud; stops [{ card, say, point? }] (point: words, cells, a chart's label, or { area } of a picture)
+      tour: (title: unknown, stops: unknown, s?: unknown) => track(call('onTour')(words(title) || 'Tour of the board', stopsOf(stops), into(s)).then(r => (resultLater('tour', r), r))),
       // an email or a message for someone, as a draft card the user and Claude both edit: { to, subject, body, kind? }
       addDraft: (draft: unknown, s?: string) => {
         const d = draftOf(draft, 'body')
@@ -362,7 +395,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -482,6 +515,8 @@ type CardOptions = {
   /** a document (Word, article, markdown): passages lit up, with notes, and maybe walked through */
   onMarkText?: (passages: unknown, walk?: boolean) => Promise<string>
   onClearMarks?: () => Promise<void>
+  /** a tour card: played (from a stop, counted from 1) */
+  onPlay?: (from: number) => string
   /** the sections it can go into (for moveToSection) */
   sections?: string[]
   onDisconnect?: (other: string) => void
@@ -506,7 +541,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', onPlay: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -602,6 +637,8 @@ const cardPrimitive = definePrimitive({
       // optional note, in reading order; walk: true goes through them one by one with the person
       markText: (passages: unknown, walk?: boolean) => track(call('onMarkText')(passages, walk)),
       clearMarks: () => track(call('onClearMarks')()),
+      // a tour card: takes the user through it again, from the start or from a stop (1 is the first)
+      play: (from?: unknown) => call('onPlay')(Math.max(1, Math.round(Number(from)) || 1)),
     }
     // only what this kind of card does: an agent sees a note's, a table's or a sticky note's own actions, not all of
     // them on every card (UI SDK lists each function the api has)
@@ -616,6 +653,7 @@ const cardPrimitive = definePrimitive({
       [!!o.onMarkUp, ['markUp']],
       [!!o.onFillPage, ['fill']],
       [!!o.onMarkText, ['markText', 'clearMarks']],
+      [!!o.onPlay, ['play']],
     ]
     for (const [has, names] of only) if (!has) for (const n of names) delete (api as Partial<typeof api>)[n]
     // a change that failed leaves its error on the card for act to report; the next action starts clean (a read after a
@@ -630,7 +668,7 @@ const cardPrimitive = definePrimitive({
     return api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'play', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -747,7 +785,10 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 /** What Claude last read of each draft (by its file): a change is made on that, never on something it hasn't seen. */
 const draftReads = new Map<string, DraftFields>()
-const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart' }
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart', tour: 'tour' }
+/** What a tour stop points at, as read() says it: " (cells B2:C4)", " (at Aug)", ' (the words "…")'. */
+const pointText = (p: TourPoint | undefined) =>
+  !p ? '' : 'cells' in p ? ` (cells ${p.cells})` : 'at' in p ? ` (at ${p.at}${p.series ? `, ${p.series}` : ''})` : 'area' in p ? ` (area ${p.area.join(', ')})` : ` (the words "${p.text.length > 80 ? `${p.text.slice(0, 80)}…` : p.text}")`
 /** The title of the section a card is in ("Section" for one with no title), or '' for none. */
 const sectionTitle = (n: CardNode, all: CardNode[]) => {
   // held by a folded or tucked section: that one
@@ -774,7 +815,7 @@ const shelfOf = (n: CardNode, all: CardNode[]): number => {
 /** When a shelved card comes back, in words. */
 const backWhen = (until: number) =>
   until > 0 ? `until ${new Date(until).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : 'until the user brings it back'
-type Row = [id: string, type: string, ref: string, space: string, folded: boolean, selected: boolean, inView: boolean, color: string, tucked: boolean, veiled: boolean, mark: string, section: string, held: '' | 'folded' | 'tucked', shelf: number, madeBy: string, shape: string]
+type Row = [id: string, type: string, ref: string, space: string, folded: boolean, selected: boolean, inView: boolean, color: string, tucked: boolean, veiled: boolean, mark: string, section: string, held: '' | 'folded' | 'tucked', shelf: number, madeBy: string, shape: string, tour: string]
 type Built = { id: string; type: string; ref: string; title: string; value: CardValue; content: Omit<CardContent, 'text'> & { peek?: string }; mark: string; spaceId: string }
 
 export function BoardAgent() {
@@ -788,7 +829,7 @@ export function BoardAgent() {
       // a section isn't a card: each card says which section it's in
       all.filter(n => !isSection(n)).map(n => {
         const d = n.data as CardNode['data']
-        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, false, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : ''] as Row
+        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, false, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : '', d.tour ? JSON.stringify({ title: d.title || '', stops: d.tour.stops }) : ''] as Row
       }),
     )
   })
@@ -891,8 +932,9 @@ export function BoardAgent() {
 
   const cards: Built[] = useMemo(() => {
     const spaceOfId = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
-    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, , color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson]) => {
+    const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, , color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson, tourJson]) => {
       const shape = shapeJson ? (JSON.parse(shapeJson) as ShapeData) : null
+      const tour = tourJson ? (JSON.parse(tourJson) as { title: string; stops: TourStop[] }) : null
       let title = KIND[type] ?? type
       let file: string | undefined
       let url: string | undefined
@@ -947,6 +989,9 @@ export function BoardAgent() {
         peek = p.group
           ? `A ${p.kind} chart of the table "${chartOf}": its rows grouped by ${byName}, ${how} of each number column; it follows the table as it changes.`
           : `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
+      } else if (type === 'tour') {
+        title = tour?.title || 'Tour'
+        peek = tour ? tour.stops.map((s, i) => `${i + 1}. ${s.label || s.cards.join(', ')}${pointText(s.point)}: ${s.say}`).join('\n') : ''
       } else if (type === 'tracker') title = `Tracker: ${ref}`
       // the lists themselves are "Today's tasks", "Later" and "Snippets": their cards are named apart
       else if (type === 'tasks') title = 'Today card'
@@ -1195,6 +1240,8 @@ export function BoardAgent() {
     if (!visibleIds.has(c.id)) throw new Error("That card isn't shared with you.")
     const { peek, ...rest } = c.content
     if (c.type === 'shape') return { ...rest, text: c.content.peek ?? '' }
+    // a tour: its stops in order (each: the cards it shows, what it points at, what is said)
+    if (c.type === 'tour') return { ...rest, text: c.content.peek ?? '' }
     if (c.type === 'draft') {
       // as the user sees it now, typing included; what was read is what a change is made on (setDraft)
       const now = draftNow(c.ref)
@@ -2324,6 +2371,123 @@ export function BoardAgent() {
     said(`Claude filled in ${c.title}`)
   }
   /** A card whose words can be marked: a Word file, a PDF, a saved article, markdown, code or text, a diff; a note (sticky or not). */
+  // ---- a tour: the user taken through the board card by card (the view moving to each stop, its words said) ----
+  /** Where a stop points inside its card, checked against what the card holds; what to fix, said by the stop. */
+  const tourPoint = (given: unknown, c: Built | null, n: number): TourPoint | undefined => {
+    if (given === undefined) return undefined
+    const at = `Stop ${n}`
+    if (!c) throw new Error(`${at}: a section is shown whole, so it takes no point (point at something in one of its cards with a stop on that card).`)
+    const item = c.type === 'item' ? board.items.find(x => x.id === c.ref) : undefined
+    const picture = item?.format === 'image'
+    // a string is read as the card's kind wants: cells of a table, a label of a chart, words anywhere else
+    let p: Record<string, unknown> =
+      typeof given === 'string'
+        ? c.type === 'table' && parseRange(given) ? { cells: given } : c.type === 'chart' ? { at: given } : { text: given }
+        : Array.isArray(given) && given.length === 4 ? { area: given } : given && typeof given === 'object' ? (given as Record<string, unknown>) : {}
+    if (p.words !== undefined || p.passage !== undefined) p = { text: p.words ?? p.passage }
+    if (p.area !== undefined) {
+      const a = Array.isArray(p.area) ? p.area.map(Number) : []
+      if (!picture) throw new Error(`${at}: area points at part of a picture, and "${c.title}" isn't one.`)
+      if (a.length !== 4 || !a.every(x => Number.isFinite(x) && x >= 0 && x <= 1) || a[2] <= 0 || a[3] <= 0)
+        throw new Error(`${at}: give area as [x, y, w, h], fractions from 0 to 1 of the picture's width and height (0, 0 its top-left), as markUp takes.`)
+      return { area: a as [number, number, number, number] }
+    }
+    if (p.cells !== undefined) {
+      if (c.type !== 'table') throw new Error(`${at}: cells point into a table, and "${c.title}" is a ${c.value.kind}.`)
+      const g = parseRange(words(p.cells))
+      if (!g) throw new Error(`${at}: name the cells as "B2" or "B2:D7" (row 1 is the header).`)
+      const rows = tables.data?.find(t => t?.path === c.ref)?.rows
+      const cols = rows ? Math.max(0, ...rows.map(r => r.length)) : 0
+      if (rows && (g.r1 >= rows.length || g.c1 >= cols)) throw new Error(`${at}: "${c.title}" has cells A1 to ${colLetters(Math.max(0, cols - 1))}${rows.length}, so ${words(p.cells)} isn't in it.`)
+      return { cells: words(p.cells).toUpperCase().replace(/\s+/g, '') }
+    }
+    if (p.at !== undefined) {
+      if (c.type !== 'chart') throw new Error(`${at}: at names a bar, point or slice of a chart, and "${c.title}" is a ${c.value.kind}.`)
+      // (the chart as drawn says what its labels are: a wrong one comes back with them)
+      findSpots(c.id, { at: words(p.at), series: words(p.series) || undefined })
+      return { at: words(p.at), ...(words(p.series) ? { series: words(p.series) } : {}) }
+    }
+    const text = words(p.text).replace(/\s+/g, ' ').slice(0, 1500)
+    if (!text) throw new Error(`${at}: give the point as words copied from the card ({ text }), cells of a table ({ cells: "B2:C4" }), a label of a chart ({ at: "Aug" }) or part of a picture ({ area: [x, y, w, h] }).`)
+    if (picture) throw new Error(`${at}: a picture has no words to point at: give { area: [x, y, w, h] } instead.`)
+    // the words must be in the card: what read() gives (a document not read yet can't be checked: it's looked for as it plays)
+    const flat = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[*`_#>|]/g, '').replace(/\s+/g, ' ').trim()
+    const held =
+      c.type === 'note' ? textOf(c.ref)
+      : c.type === 'item' ? itemTextOf(c.ref)
+      : c.type === 'shape' ? c.content.peek
+      : c.type === 'table' ? tables.data?.find(t => t?.path === c.ref)?.rows.map(r => r.join(' ')).join('\n')
+      : undefined
+    if (held) {
+      const want = flat(text)
+      const has = flat(held)
+      if (!has.includes(want) && !has.replace(/ /g, '').includes(want.replace(/ /g, '')))
+        throw new Error(`${at}: the words "${text.length > 70 ? `${text.slice(0, 70)}…` : text}" aren't in "${c.title}". Copy a sentence or a few words exactly as read() gives them.`)
+    }
+    return { text }
+  }
+
+  /** Makes the tour card (or, with the same title in that space, gives it the new stops) and plays it. */
+  const makeTour = async (title: string, given: StopGiven[], space?: string) => {
+    const to = space ? spaceId(space) : board.space
+    const pool = visible.filter(c => c.spaceId === to)
+    const sections = rf.getNodes().filter(n => isSection(n) && spaceOf(n) === to && !n.hidden && n.data.title)
+    const stops: TourStop[] = given.map((st, i) => {
+      const ids: string[] = []
+      const names: string[] = []
+      let first: Built | null = null
+      for (const t of st.cards) {
+        const sec = sections.find(n => n.id === t || n.data.title!.toLowerCase() === t.toLowerCase())
+        if (sec) {
+          ids.push(sec.id)
+          names.push(sec.data.title!)
+          continue
+        }
+        let c: Built
+        try {
+          c = pick(pool, t, x => x.id, x => x.title, 'card')
+        } catch (e) {
+          throw new Error(`Stop ${i + 1}: ${(e as Error).message}${sections.length ? ` Its groups (sections): ${sections.map(n => `"${n.data.title}"`).join(', ')}.` : ''}`)
+        }
+        if (c.value.tucked || c.value.onShelf || c.value.inFoldedSection) throw new Error(`Stop ${i + 1}: "${c.title}" is put away (${c.value.onShelf ? 'on the shelf' : c.value.tucked ? 'tucked away' : 'in a folded group'}): bring it back first (bringBack(), or the group's foldSection(name, false)).`)
+        if (!ids.includes(c.id)) {
+          ids.push(c.id)
+          names.push(c.title)
+          first ??= c
+        }
+      }
+      // (a point is looked for in the stop's first card)
+      const point = tourPoint(st.point, ids.length && first && ids[0] === first.id ? first : null, i + 1)
+      return { cards: ids, say: st.say, label: names.join(' and '), ...(point ? { point } : {}) }
+    })
+    const data: TourData = { stops, by: 'Claude' }
+    const same = rf.getNodes().find(n => n.type === 'tour' && spaceOf(n) === to && (n.data.title || '').toLowerCase() === title.toLowerCase())
+    let id: string | undefined
+    if (same) {
+      board.remember()
+      rf.setNodes(ns => ns.map(n => (n.id === same.id ? { ...n, data: { ...n.data, title, tour: data, pulse: Date.now() } } : n)))
+      id = same.id
+      board.persist()
+    } else {
+      id = board.addCard('tour', `tour:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true })
+      rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, title, tour: data } } : n)))
+      place(id, space)
+      board.persist()
+      await readyClear(id)
+    }
+    const minutes = Math.max(1, Math.round(stops.reduce((n, s) => n + stopSeconds(s.say), 0) / 60))
+    const what = `the tour "${title}" (${stops.length} stop${stops.length === 1 ? '' : 's'}, about ${minutes} min)`
+    if (to !== board.space) {
+      said(`Claude made ${what} in ${spaceOfId(to)}`)
+      return `Made ${what} in the space "${spaceOfId(to)}". It plays when the user presses Take the tour on its card there (or call the card's play() once they are in that space).`
+    }
+    await nodeSoon(id)
+    startTour(id!, 0)
+    said(same ? `Claude updated ${what}` : `Claude made ${what}`)
+    return `${same ? 'Updated' : 'Made'} ${what} and started it: the user is being taken through it now (the board moves to each stop and the words are shown, and spoken if their voice is on). They move on with Next or the arrow keys, and can ask about a stop with Ask Claude, which comments on that card.`
+  }
+  const spaceOfId = (id: string) => board.spaces.find(x => x.id === id)?.name ?? 'Main'
+
   const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
   /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
   const saveMarks = (c: Built, marks: unknown) =>
@@ -2618,6 +2782,7 @@ export function BoardAgent() {
             return readyClear(id)
           })
         }
+        onTour={(title, stops, s) => makeTour(title, stops, s)}
         onAddDraft={(draft, s, by) =>
           newDraft(board, { ...draft, by: 'claude', ...(by ? { madeFor: by } : {}) }).then(({ id, draft: made }) => {
             draftReads.set(made.path, { to: made.to, subject: made.subject, body: made.body })
@@ -2712,6 +2877,17 @@ export function BoardAgent() {
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
             onMarkText={isDocument(c) ? (p, walk) => (touchCard(c.id, 'reading'), markText(c, p, walk)) : undefined}
+            onPlay={
+              c.type === 'tour'
+                ? from => {
+                    if (c.spaceId !== board.space) throw new Error(`The tour is in the space "${c.value.space}": switchSpace there first (the user sees it play).`)
+                    const n = rf.getNode(c.id)?.data.tour?.stops.length ?? 0
+                    if (from > n) throw new Error(`The tour has ${n} stops.`)
+                    startTour(c.id, from - 1)
+                    return `Playing "${c.title}" from stop ${from} of ${n}.`
+                  }
+                : undefined
+            }
             onClearMarks={
               isDocument(c)
                 ? async () => {

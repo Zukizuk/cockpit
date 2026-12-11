@@ -7,7 +7,46 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape', 'tour'])
+
+// A tour: an agent takes the user through the board card by card, each stop's words shown (and spoken) while the view
+// moves to the stop's cards and points at what it is about: some words, cells of a table, a bar of a chart, or a part
+// of a picture (x, y, w, h as fractions of it). Kept in its card on the board, as a shape's words are.
+const MAX_STOPS = 40
+const MAX_SAY = 1200
+const CELLS = /^[A-Z]{1,3}\d{1,6}(:[A-Z]{1,3}\d{1,6})?$/
+const fraction = n => Math.min(1, Math.max(0, Math.round(Number(n) * 1000) / 1000))
+/** Where a stop points inside its card, as kept (null: nowhere, the card as a whole). */
+export function tourPointOf(p) {
+  if (!p || typeof p !== 'object') return null
+  if (typeof p.text === 'string' && p.text.trim()) return { text: p.text.replace(/\s+/g, ' ').trim().slice(0, 1500) }
+  if (typeof p.cells === 'string' && CELLS.test(p.cells.trim().toUpperCase())) return { cells: p.cells.trim().toUpperCase() }
+  if (typeof p.at === 'string' && p.at.trim())
+    return { at: p.at.trim().slice(0, 200), ...(typeof p.series === 'string' && p.series.trim() ? { series: p.series.trim().slice(0, 120) } : {}) }
+  if (Array.isArray(p.area) && p.area.length === 4 && p.area.every(n => Number.isFinite(Number(n)))) {
+    const [x, y, w, h] = p.area.map(fraction)
+    if (w > 0 && h > 0) return { area: [x, y, Math.min(w, 1 - x), Math.min(h, 1 - y)] }
+  }
+  return null
+}
+/** A tour as kept: its stops (each one card or a few, by id, and what is said there), and who made it. */
+export function tourOf(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.stops)) return null
+  const stops = []
+  for (const s of t.stops) {
+    if (stops.length >= MAX_STOPS) break
+    if (!s || typeof s !== 'object') continue
+    const cards = [...new Set((Array.isArray(s.cards) ? s.cards : []).filter(c => typeof c === 'string' && c).map(c => c.slice(0, 80)))].slice(0, 12)
+    const say = typeof s.say === 'string' ? s.say.replace(/\r\n?/g, '\n').trim().slice(0, MAX_SAY) : ''
+    if (!cards.length || !say) continue
+    const point = tourPointOf(s.point)
+    // (what the stop shows, named as it was when the tour was made: its cards' titles)
+    const label = typeof s.label === 'string' ? s.label.replace(/\s+/g, ' ').trim().slice(0, 160) : ''
+    stops.push({ cards, say, ...(label ? { label } : {}), ...(point ? { point } : {}) })
+  }
+  if (!stops.length) return null
+  return { stops, ...(typeof t.by === 'string' && t.by.trim() ? { by: t.by.trim().slice(0, 40) } : {}) }
+}
 const SHAPE_KINDS = new Set(['rect', 'rounded', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text'])
 const SHAPE_COLORS = new Set(['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'])
 const INKS = new Set(['ink', 'orange', 'blue', 'green', 'purple', 'red'])
@@ -207,7 +246,7 @@ export function saveBoard(body) {
   const before = revNow()
   if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
   const cards = body.cards
-    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)))
+    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)) && (c.type !== 'tour' || tourOf(c.tour)))
     .slice(0, MAX_CARDS)
     .map(c => ({
       id: c.id.slice(0, 80),
@@ -226,6 +265,7 @@ export function saveBoard(body) {
       // tucked away at the top edge (off the board until brought back); its contents hidden (blurred) on the board
       ...(c.tucked === true ? { tucked: true } : {}),
       ...(c.type === 'shape' && shapeOf(c.shape) ? { shape: shapeOf(c.shape) } : {}),
+      ...(c.type === 'tour' ? { tour: tourOf(c.tour) } : {}),
       // put away on the shelf (tucked, and listed there rather than at the top): when, and the day it comes back
       ...(c.tucked === true && c.shelf && Number.isFinite(c.shelf.at)
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }
@@ -239,8 +279,8 @@ export function saveBoard(body) {
       ...(typeof c.madeBy === 'string' && c.madeBy.trim() ? { madeBy: c.madeBy.trim().slice(0, 40) } : {}),
       // one of the cards of a diagram drawn at once: tidied as one piece
       ...(typeof c.diagram === 'string' && c.diagram.trim() ? { diagram: c.diagram.trim().slice(0, 40) } : {}),
-      // a section's title
-      ...(c.type === 'section' && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
+      // a section's or a tour's title
+      ...((c.type === 'section' || c.type === 'tour') && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
       // held by a section that's folded or tucked away (hidden where it was, until the section opens or comes back)
       ...(typeof c.inside === 'string' && c.inside && c.inside !== c.id ? { inside: c.inside.slice(0, 80) } : {}),
     }))

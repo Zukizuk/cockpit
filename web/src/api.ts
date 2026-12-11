@@ -533,7 +533,15 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape' | 'tour'
+
+/** Where a tour stop points inside its card: some of its words (a document, a note, a shape), cells of a table, a bar,
+ *  point or slice of a chart (its label), or a part of a picture (x, y, w, h as fractions of its width and height). */
+export type TourPoint = { text: string } | { cells: string } | { at: string; series?: string } | { area: [x: number, y: number, w: number, h: number] }
+/** A stop on a tour: the card or cards it shows (by id), what is said there, and what it points at. */
+export type TourStop = { cards: string[]; say: string; point?: TourPoint; /** its cards' titles when the tour was made */ label?: string }
+/** A tour of the board, kept in its card: the stops in order, and who made it ("Claude"). */
+export type TourData = { stops: TourStop[]; by?: string }
 
 /** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
 export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'
@@ -625,10 +633,12 @@ export interface BoardCard {
   agents?: AgentMark
   /** Made by an agent: its name ("Claude"), so a later chat knows which cards are its own. */
   madeBy?: string
-  /** A section's title (a section is an area on the board; the cards whose middle is in it are in it). */
+  /** A section's or a tour's title (a section is an area on the board; the cards whose middle is in it are in it). */
   title?: string
   /** A diagram shape: its outline, fill and words. */
   shape?: ShapeData
+  /** A tour: its stops. */
+  tour?: TourData
 }
 
 /** A card or space shared with agents, or kept from them. */

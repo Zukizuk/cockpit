@@ -26,10 +26,12 @@ export const onShareAsk = (fn: (why: string) => string | null) => {
 // what an agent may reach, and how a removal there is put to the person
 const WHERE: Record<string, string> = { 'task-list': 'from Today', board: 'from the board', card: 'from the board', 'later-list': 'from Later', 'snippet-list': 'from Snippets', 'question-list': 'from Questions' }
 
-// What Board's look() made (the picture's file and what is in it), in step order: an action that takes a moment
-// answers "pending" to UI SDK, so its result is put on its step here, once the act is done
-let looks: unknown[] = []
-export const lookDone = (r: unknown) => void looks.push(r)
+// What an action that takes a moment made, by action and in step order (Board's look(): the picture's file and what is
+// in it; tour(): what the tour holds): it answers "pending" to UI SDK, so its result is put on its step here, once
+// the act is done
+let later: Record<string, unknown[]> = {}
+export const resultLater = (action: string, r: unknown) => void (later[action] ??= []).push(r)
+export const lookDone = (r: unknown) => resultLater('look', r)
 /** The characters a file name can't hold, which Cockpit turns into spaces when it saves a table, study card or draft. */
 const UNSAFE = /[<>:"/\\|?*]/
 export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -55,7 +57,8 @@ function trimAct(out: unknown, asked?: { action?: unknown }[]) {
       const { changes: _c, ...step } = st as { step?: number; result?: unknown; changes?: unknown; gone?: unknown }
       // going to another space takes the cards shown out of view: they aren't gone, so they aren't listed as gone
       if (step.gone && /^(switchSpace|newSpace|removeSpace)$/.test(String(asked?.[step.step ?? -1]?.action ?? ''))) delete step.gone
-      if (String(asked?.[step.step ?? -1]?.action ?? '') === 'look' && looks.length) return { ...step, result: looks.shift() }
+      const made = later[String(asked?.[step.step ?? -1]?.action ?? '')]
+      if (made?.length) return { ...step, result: made.shift() }
       return step.result === 'pending' ? { ...step, result: 'done' } : step
     })
   return { ...rest, ...(fresh.length ? { appeared: fresh } : {}) }
@@ -220,8 +223,8 @@ export function startAgentBridge(asker: Ask) {
     const steps = (input as { steps?: { args?: unknown[] }[] } | null)?.steps
     if (!Array.isArray(steps)) return input
     const isRef = (v: unknown) => typeof v === 'string' && /^c\d+$/.test(v)
-    // (a drawing's spec is an object: the cards it names are in around, from, to and at)
-    const NAMING = ['around', 'from', 'to', 'at']
+    // (a drawing's spec is an object: the cards it names are in around, from, to and at; a tour's stops in card and cards)
+    const NAMING = ['around', 'from', 'to', 'at', 'card', 'cards']
     const naming = (v: unknown): boolean => (Array.isArray(v) ? v.some(naming) : isRef(v) || (!!v && typeof v === 'object' && NAMING.some(k => naming((v as Record<string, unknown>)[k]))))
     if (!steps.some(s => Array.isArray(s?.args) && s.args.some(naming))) return input
     const label = new Map((agent.snapshot() as { ref?: string; label?: string }[]).filter(c => c.ref && c.label).map(c => [c.ref!, c.label!]))
@@ -401,7 +404,7 @@ export function startAgentBridge(asker: Ask) {
           const stop = new AbortController()
           stops.set(c.id, stop)
           try {
-            looks = []
+            later = {}
             output = await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
           } finally {
             stops.delete(c.id)

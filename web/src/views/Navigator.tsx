@@ -150,6 +150,8 @@ export function Navigator() {
       const el = e.target as HTMLElement | null
       if (el?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .orb-panel, .card-body, .goto')) return
       if (board.expanded || board.palette || board.drawing || document.querySelector('[role="menu"], [role="dialog"]')) return
+      // (a tour takes the keys while it plays: the arrows go stop to stop)
+      if (document.body.classList.contains('tour-on')) return
       if (e.getModifierState('AltGraph')) return
       // the chat line is open: Tab is its (the next agent), even when focus has slipped off its box onto the page
       if (e.key === 'Tab' && document.querySelector('.orb-panel')) return

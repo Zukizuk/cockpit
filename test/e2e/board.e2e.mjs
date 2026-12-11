@@ -4774,3 +4774,74 @@ test('cards out of view: a chip at the edge they are past, and with none in view
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
+
+test("a tour: Claude takes the user through the board stop by stop, pointing at a cell and a line, Next and Esc; the card plays it again from a stop", async () => {
+  // (words shown, not spoken: the test browser has no voice to wait on; quick, so a stop ends by itself soon)
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Tour e2e'] }] })
+  await page.waitForTimeout(400)
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Why we are here\n- Check the budget\n- Plan the next step'] },
+    { ref: 'Board', action: 'addTable', args: ['Tour budget', [['Item', 'Planned', 'Spent'], ['Rent', '1200', '1200'], ['Training', '400', '650']]] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.waitForTimeout(600)
+  const stops = [
+    { card: 'Why we are here', say: 'This board checks the budget.' },
+    { card: 'Tour budget', say: 'Training ran over.', point: 'C3' },
+    { card: 'Why we are here', say: 'Next, plan the next step.', point: 'Plan the next step' },
+  ]
+  // a stop that names no card here, or points where its card can't, is turned back with why
+  const wrong = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['Bad', [{ card: 'No such card', say: 'Hi.' }]] }] })
+  assert.match(JSON.stringify(wrong), /Stop 1/)
+  const offChart = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['Bad', [{ card: 'Tour budget', say: 'Hi.', point: { at: 'Training' } }]] }] })
+  assert.equal(offChart.output?.ok, false, JSON.stringify(offChart.output).slice(0, 300))
+  assert.equal(await page.locator('.react-flow__node-tour').count(), 0, 'no tour card for a tour turned back')
+
+  const toured = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['The budget', stops] }] })
+  assert.match(String(toured.output?.steps?.[0]?.result), /Made the tour "The budget" \(3 stops, about 1 min\) and started it/, JSON.stringify(toured.output).slice(0, 400))
+  const panel = page.locator('.tour-panel')
+  await panel.waitFor()
+  assert.equal(await panel.locator('.tour-title').innerText(), 'The budget')
+  assert.match(await panel.locator('.tour-count').innerText(), /1 of 3/)
+  assert.match(await panel.locator('.tour-say').innerText(), /This board checks the budget\./)
+  assert.ok(await page.evaluate(() => document.body.classList.contains('tour-on')), 'the rest of the board steps back')
+  // paused, it stays; Next goes on and rings the cell
+  await page.keyboard.press('p')
+  await panel.getByRole('button', { name: 'Play (P)' }).waitFor()
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => /2 of 3/.test(await panel.locator('.tour-count').innerText())), 'Next, with a card selected: the arrow is the tour\'s')
+  assert.match(await panel.locator('.tour-where').innerText(), /Tour budget · cells C3/i)
+  await page.locator('.tour-ring').waitFor({ timeout: 6000 })
+  // the last stop lights its line in the sticky, with Done
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => page.evaluate(() => (CSS.highlights?.get('cockpit-tour')?.size ?? 0) > 0), 6000), 'the line is lit')
+  await panel.getByRole('button', { name: /Done/ }).waitFor()
+  // Esc ends it
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains('tour-on'))))
+
+  // its card lists the stops; a click on one plays from there, and it goes on by itself
+  const card = page.locator('.react-flow__node-tour', { hasText: 'The budget' })
+  await card.waitFor()
+  assert.match(await card.innerText(), /3 stops/)
+  await card.locator('.tour-item').nth(1).click()
+  assert.ok(await until(async () => /2 of 3/.test(await panel.locator('.tour-count').innerText())), 'from the stop clicked')
+  assert.ok(await until(async () => /3 of 3/.test(await panel.locator('.tour-count').innerText()), 12000), 'a stop ends and the next comes')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  // Claude plays it again from a stop; the same title replaces it rather than making another
+  const replay = await agent('act', { steps: [{ ref: 'The budget', action: 'play', args: [3] }] })
+  assert.notEqual(replay.output?.ok, false, JSON.stringify(replay.output).slice(0, 300))
+  assert.ok(await until(async () => (await panel.count()) > 0 && /3 of 3/.test(await panel.locator('.tour-count').innerText())), 'played from stop 3')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  const again = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['The budget', stops.slice(0, 2)] }] })
+  assert.match(String(again.output?.steps?.[0]?.result), /Updated the tour "The budget" \(2 stops/)
+  assert.equal(await page.locator('.react-flow__node-tour').count(), 1)
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})

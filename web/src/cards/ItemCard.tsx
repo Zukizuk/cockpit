@@ -157,21 +157,21 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
     lastVersion.current = version
   }, [version, load])
 
-  // An image card takes the image's shape, so a wide screenshot isn't a strip in a tall empty card. Only while the
-  // card still has the size it was put on the board with: once it has been resized by hand, that size stays.
-  const fitImage = useCallback(
-    (img: HTMLImageElement) => {
+  // An image or video card takes the picture's shape, so a wide screenshot isn't a strip in a tall empty card; an audio
+  // card is as tall as its player. Only while the card still has the size it was put on the board with: once it has
+  // been resized by hand, that size stays.
+  const fitTo = useCallback(
+    (box: HTMLElement | null, natW: number, natH: number, { min = true } = {}) => {
       const node = rf.getNode(id)
-      const box = img.closest('.image-view') as HTMLElement | null
-      if (!node || !box || !img.naturalWidth || !img.naturalHeight) return
+      if (!node || !box || !natW || !natH) return
       const w = node.width ?? node.measured?.width ?? 0
       const h = node.height ?? node.measured?.height ?? 0
       if (w !== SIZES.item.w || h !== SIZES.item.h) return
       const chromeW = w - box.clientWidth
       const chromeH = h - box.clientHeight
-      const scale = Math.min(1, 880 / img.naturalWidth, 640 / img.naturalHeight)
-      const width = Math.round(Math.max(320, img.naturalWidth * scale) + chromeW)
-      const height = Math.round(Math.max(160, img.naturalHeight * scale) + chromeH)
+      const scale = Math.min(1, 880 / natW, 640 / natH)
+      const width = Math.round(Math.max(320, natW * scale) + chromeW)
+      const height = Math.round((min ? Math.max(160, natH * scale) : natH * scale) + chromeH)
       if (width === w && height === h) return
       // keep the card's centre where it was
       rf.updateNode(id, { width, height, position: { x: node.position.x + (w - width) / 2, y: node.position.y + (h - height) / 2 } })
@@ -179,13 +179,23 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
     },
     [rf, id, board],
   )
+  const fitImage = useCallback((img: HTMLImageElement) => fitTo(img.closest('.image-view'), img.naturalWidth, img.naturalHeight), [fitTo])
+  const fitMedia = useCallback(
+    (el: HTMLVideoElement | HTMLAudioElement) => {
+      const box = el.closest('.media-view') as HTMLElement | null
+      if (el instanceof HTMLVideoElement) fitTo(box, el.videoWidth, el.videoHeight)
+      // (audio: its player's own height, and a width a player reads well at)
+      else fitTo(box, 420, el.getBoundingClientRect().height || 54, { min: false })
+    },
+    [fitTo],
+  )
 
   const { native, readAgain, actions, canCopyText, copyPicture } = useItemActions(read, load, id)
   const e = read?.entry
   // The viewer is drawn again only when the item changes. Every card follows the board's shared state (a toast, a
   // note saved elsewhere, a list refreshed), and a long document or a wide sheet is slow to draw for nothing.
-  const latest = useRef({ native, readAgain, fitImage, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) })
-  latest.current = { native, readAgain, fitImage, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) }
+  const latest = useRef({ native, readAgain, fitImage, fitMedia, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) })
+  latest.current = { native, readAgain, fitImage, fitMedia, near: (n: ShownEntry) => board.addCard('item', n.id, { near: id }) }
   // (as text: a card hears only when its own marks change)
   const marksKey = useBoardData(d => JSON.stringify(d.items.find(x => x.id === data.ref)?.marks ?? null))
   const marks = useMemo(() => (JSON.parse(marksKey) as ShownEntry['marks'] | null) ?? undefined, [marksKey])
@@ -200,6 +210,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
           onOpenPath={n => latest.current.near(n)}
           onReadAgain={() => latest.current.readAgain()}
           onImageLoad={img => latest.current.fitImage(img)}
+          onMediaLoad={el => latest.current.fitMedia(el)}
         />
       ),
     [read, marksKey], // eslint-disable-line react-hooks/exhaustive-deps
