@@ -4857,15 +4857,17 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
 })
 
 test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Captions e2e'] }] })
+  const space = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Captions e2e'] }] })
+  assert.notEqual(space.output?.ok, false, JSON.stringify(space.output).slice(0, 400))
   await page.waitForTimeout(400)
   const made = await agent('act', { steps: [
     { ref: 'Board', action: 'addTable', args: ['Caption budget', [['Item', 'Planned'], ['Rent', '1200'], ['Training', '400']]] },
     { ref: 'Board', action: 'addSticky', args: ['Caption note\n- a line'] },
   ] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
-  await page.waitForTimeout(600)
-  const card = async title => (await agent('snapshot')).output.find(c => c.label === title)
+  // (by name: on a board as full as this file leaves it, the snapshot's list stops before the newest cards)
+  const card = async title => [(await agent('query', { text: title })).output].flat(2).find(c => c?.label === title)
+  assert.ok(await until(async () => !!(await card('Caption note')) && !!(await card('Caption budget')), 15000), `both found: ${JSON.stringify((await agent('query', { text: 'Caption' })).output).slice(0, 600)}`)
   assert.equal((await card('Caption note')).actions.includes('setCaption'), false, 'a sticky note is a note itself: no caption')
   assert.ok((await card('Caption budget')).actions.includes('setCaption'))
 
@@ -4939,16 +4941,16 @@ test("a caption: Claude writes what a card is on it, its first line on a tab and
 })
 
 test("a pinned caption takes room: Claude's overlap check counts it, placing a card beside it and tidying clear it, and its section holds it", async () => {
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Caption room e2e'] }] })
+  const space = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Caption room e2e'] }] })
+  assert.notEqual(space.output?.ok, false, JSON.stringify(space.output).slice(0, 400))
   await page.waitForTimeout(400)
   await agent('act', { steps: [
     { ref: 'Board', action: 'addTable', args: ['Room top', [['Item', 'Cost'], ['Rent', '1200']]] },
     { ref: 'Board', action: 'addTable', args: ['Room low', [['Item', 'Cost'], ['Bus', '50']]] },
     { ref: 'Room low', action: 'placeNextTo', args: ['Room top', 'below'] },
   ] })
-  await page.waitForTimeout(600)
   const board = async () => (await agent('snapshot')).output.find(c => c.label === 'Board').value
-  assert.equal((await board()).overlapping, undefined, 'apart, before the caption')
+  assert.ok(await until(async () => (await board()).overlapping === undefined, 15000), 'apart, before the caption')
   // pinned on the lower card, it lies over the one above: Claude is told
   await agent('act', { steps: [{ ref: 'Room low', action: 'setCaption', args: ['**Monthly extras**\nFrom the March bank export.\n- Bus is a monthly pass.\n- More lines to make it tall.', true] }] })
   assert.ok(await until(async () => JSON.stringify((await board()).overlapping ?? []).includes('Room low')), 'the pinned caption counts as part of its card')
@@ -4957,19 +4959,20 @@ test("a pinned caption takes room: Claude's overlap check counts it, placing a c
   assert.ok(await until(async () => (await board()).overlapping === undefined), 'placed clear')
   const gap = await page.evaluate(() => {
     const top = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.includes('Room top')).getBoundingClientRect()
-    const cap = document.querySelector('.caption-panel').getBoundingClientRect()
+    const cap = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.includes('Room low')).querySelector('.caption-panel').getBoundingClientRect()
     return cap.top - top.bottom
   })
   assert.ok(gap > 0, `the caption sits below the card above (gap ${gap})`)
   // in a section, tidied: inside it, nothing on anything
   await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Room group', ['Room top', 'Room low']] }, { ref: 'Board', action: 'tidy', args: ['Room group'] }] })
-  await page.waitForTimeout(800)
-  const after = await board()
-  assert.equal(after.overlapping, undefined)
-  assert.equal(after.stickingOut, undefined, 'the section holds the caption')
+  let after = {}
+  assert.ok(await until(async () => {
+    after = await board()
+    return after.overlapping === undefined && after.stickingOut === undefined
+  }, 15000), `the section holds the caption, nothing on anything: ${JSON.stringify(after)}`)
   const inside = await page.evaluate(() => {
     const sec = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.startsWith('Room group')).getBoundingClientRect()
-    const cap = document.querySelector('.caption-panel').getBoundingClientRect()
+    const cap = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.includes('Room low')).querySelector('.caption-panel').getBoundingClientRect()
     return cap.top >= sec.top && cap.left >= sec.left
   })
   assert.ok(inside, 'the caption is inside the section')
