@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 11 December 2026 (version 0.2.73)
 
 **New**
 - Study cards can ask you to type the answer. An answer that matches is marked right; otherwise you see yours beside the right one and say whether you had it. Claude uses these for open questions in a quiz, and sees what you wrote. In Edit cards, tick Type the answer on a card without choices.
