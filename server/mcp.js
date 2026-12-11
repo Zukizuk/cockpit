@@ -39,7 +39,6 @@ const BOARD_FULL =
   'lists their titles. Every board_act takes { steps: [{ ref, action, args: [...] }] }. Several changes at once (removing ' +
   'six cards, say) go as steps of ONE board_act: the user allows them all with one Allow all, where separate calls ' +
   'each wait for their own Allow. A list (the cards of addSection) is an array, not text. ' +
-  "A step whose change doesn't take fails with why, and the steps after it don't run. " +
   'Words: on the user\'s screen a space is called a board and a section a group ("the Work board", "the group ' +
   'Ideas"); say board and group to them, though the tools keep the names space and section. ' +
   'Which space: what you make goes in the space the user is looking at (the space shown), unless they name another ' +
@@ -51,8 +50,16 @@ const BOARD_FULL =
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
   "section's title), steps, parts, stages or a roadmap are a diagram drawn with drawLayout (a roadmap is columns, what waits on what an arrow; a table only to track statuses), a list of like " +
   'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
-  'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. For ' +
-  'numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
+  'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. ' +
+  'Captions: what a card is and how to read it, for whoever looks at the board (where its numbers come from, what to ' +
+  "look at first, what it leaves out), goes in the card's caption, not a sticky note or a comment beside it. The card's " +
+  'setCaption(text, pin?) writes it: a few lines, at most 2,000 characters (**bold**, *italic* and "- " bullets show). ' +
+  'Its first line peeks out on a tab above the card, so make that line say the most; a click on the tab opens the rest. ' +
+  'pin: true keeps it open for all to read (a walk-through, a shared screen), false lets it fold back to its tab; left ' +
+  'out, it stays as it was. setCaption(text) again rewrites it and setCaption("") takes it off. A card\'s value says ' +
+  'caption (its first line), captionPinned, and captionBy: "Claude" for one you wrote; read() gives all of it. A caption ' +
+  'the user wrote waits for their Allow before you change or take it off. Sticky notes, sections, shapes and the lists ' +
+  'have no caption. For numbers, lead with what they mean (one sticky, or the headline of a page: the 2 or 3 things to take away), then the ' +
   'table (number and currency columns set with setColumnType, totals as formulas, what is off highlighted), and a chart ' +
   'only when it shows a trend or a comparison at a glance; to present numbers to someone else, a page you write ' +
   '(addPage) can look better than a table. For studying, keep the material in sections in learning order. Flashcards ' +
@@ -69,8 +76,7 @@ const BOARD_FULL =
   'Your change is marked on the card until they keep or undo it. When they press Check it, you hear it (with what to look at, if ' +
   'they said); read the draft, change it in place, and say in a comment on the card what you changed. They send it ' +
   'themselves. For a single question to settle a plan, not study, the Questions ' +
-  "list's ask is still right. When you are done, the board shows what you made; fix anything the " +
-  'answer says overlaps. ' +
+  "list's ask is still right. When you are done, the board shows what you made. " +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
@@ -297,6 +303,8 @@ export const BOARD_MAX = 15_500
 const GUIDE_CUTS = [
   ['numbers', 'For numbers, lead with what they mean', 'For studying, keep the material',
     'For numbers, lead with the takeaway, then a table (setColumnType, formulas) and a chart only for a trend or a comparison (board_guide topic numbers). '],
+  ['captions', 'Captions: what a card is', 'For numbers, lead with',
+    "What a card is and how to read it goes in its caption, setCaption(text, pin?), not a sticky beside it (board_guide topic captions). "],
   ['focus', 'focusOn(cards) puts one card or several', 'addSection(title, cards)',
     'focusOn(cards) and bringBack(), and compare(cardA, cardB) side by side full screen (board_guide topic focus); '],
   ['messages', "A board message isn't the user typing", 'Notes (sticky notes, journal)',

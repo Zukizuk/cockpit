@@ -63,7 +63,7 @@ export function outlineOf(kind: ShapeKind, w: number, h: number): string {
 }
 
 /** One line's marks: ***both***, **bold**, *italic*, `code`, [label](link) (shown as its label). */
-function inline(text: string): ReactNode[] {
+export function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
   const re = /(\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\))/g
   let at = 0

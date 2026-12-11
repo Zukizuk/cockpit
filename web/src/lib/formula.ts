@@ -27,7 +27,7 @@ type Token = { t: 'num' | 'ref' | 'range' | 'fn' | 'op' | '(' | ')' | ','; v: st
 
 function tokens(src: string): Token[] {
   const out: Token[] = []
-  const re = /\s*(?:(\d*\.?\d+(?:e[-+]?\d+)?)|([A-Za-z]+\d+:[A-Za-z]+\d+)|([A-Za-z]+\d+)|([A-Za-z]+)\s*(?=\()|([-+*/^&<>=]{1,2})|([(),]))/giy
+  const re = /\s*(?:(\d*\.?\d+(?:e[-+]?\d+)?)|(\$?[A-Za-z]+\$?\d+:\$?[A-Za-z]+\$?\d+)|(\$?[A-Za-z]+\$?\d+)|([A-Za-z]+)\s*(?=\()|([-+*/^&<>=]{1,2})|([(),]))/giy
   let m: RegExpExecArray | null
   let at = 0
   while (at < src.length) {
@@ -39,8 +39,8 @@ function tokens(src: string): Token[] {
     }
     at = re.lastIndex
     if (m[1] !== undefined) out.push({ t: 'num', v: m[1] })
-    else if (m[2]) out.push({ t: 'range', v: m[2].toUpperCase() })
-    else if (m[3]) out.push({ t: 'ref', v: m[3].toUpperCase() })
+    else if (m[2]) out.push({ t: 'range', v: m[2].replace(/\$/g, '').toUpperCase() })
+    else if (m[3]) out.push({ t: 'ref', v: m[3].replace(/\$/g, '').toUpperCase() })
     else if (m[4]) out.push({ t: 'fn', v: m[4].toUpperCase() })
     else if (m[5]) out.push({ t: 'op', v: m[5] })
     else out.push({ t: m[6] as '(' | ')' | ',', v: m[6] })
@@ -229,4 +229,4 @@ export const shiftRows = (formula: string, rows: number) =>
   !rows || !formula.startsWith('=') ? formula : formula.replace(/(?<![A-Za-z])([A-Za-z]{1,3})(\d+)(?![\d(])(?!\s*\()/g, (_, col: string, row: string) => `${col}${Math.max(1, Number(row) + rows)}`)
 
 /** A total row: one with a formula over a range (=SUM(D2:D7)). Sorting keeps it under the rest. */
-export const isTotalRow = (row: string[]) => row.some(c => c.startsWith('=') && /[A-Za-z]+\d+:[A-Za-z]+\d+/.test(c))
+export const isTotalRow = (row: string[]) => row.some(c => c.startsWith('=') && /[A-Za-z]+\$?\d+:\$?[A-Za-z]+\$?\d+/.test(c))

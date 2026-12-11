@@ -81,6 +81,18 @@ const MAX_SPACES = 20
 const viewportOf = v => (v && typeof v === 'object' ? { x: num(v.x, -1e7, 1e7, 0), y: num(v.y, -1e7, 1e7, 0), zoom: num(v.zoom, 0.1, 4, 1) } : null)
 /** A card or space marked for agents: shared with them, or private (never shown to them). */
 const AGENT_MARKS = new Set(['shared', 'private'])
+/** How long a caption can be (as web/src/api.ts). */
+const CAPTION_MAX = 2000
+/** Cards that have no caption: a section (its title is its words) and a diagram's shape (it is words). */
+const NO_CAPTION = new Set(['section', 'shape'])
+
+/** A card's caption as kept: its words, pinned open or not, and the agent that wrote it (none: the user did). */
+export function captionOf(c) {
+  if (!c || typeof c !== 'object' || typeof c.text !== 'string') return null
+  const text = c.text.replace(/\r\n?/g, '\n').trim().slice(0, CAPTION_MAX).trim()
+  if (!text) return null
+  return { text, ...(c.pin === true ? { pin: true } : {}), ...(typeof c.by === 'string' && c.by.trim() ? { by: c.by.trim().slice(0, 40) } : {}) }
+}
 const spaceId = s => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : 'main')
 
 /** The spaces as saved, Main always first. */
@@ -266,6 +278,8 @@ export function saveBoard(body) {
       ...(c.tucked === true ? { tucked: true } : {}),
       ...(c.type === 'shape' && shapeOf(c.shape) ? { shape: shapeOf(c.shape) } : {}),
       ...(c.type === 'tour' ? { tour: tourOf(c.tour) } : {}),
+      // words about it for people: the first line on a tab above it, the rest a click away
+      ...(!NO_CAPTION.has(c.type) && captionOf(c.caption) ? { caption: captionOf(c.caption) } : {}),
       // put away on the shelf (tucked, and listed there rather than at the top): when, and the day it comes back
       ...(c.tucked === true && c.shelf && Number.isFinite(c.shelf.at)
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }

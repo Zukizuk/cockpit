@@ -3,12 +3,13 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock } from 'lucide-react'
+import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
-import { foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
+import { canCaption, foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { CardComments } from './CardComments'
+import { CardCaption } from './CardCaption'
 import { emit } from '../lib'
 import { askPutAway } from '../views/Shelf'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -18,7 +19,7 @@ import { mac, shortcut } from '../platform'
 
 const SIDE_POS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const
 
-export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean }
+export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean; /** it opens a text box: the menu, closing, leaves the cursor there (not on its button) */ typing?: boolean }
 
 /** The text box (or editor) that something is in, if it is in one. */
 const inField = (el: EventTarget) => (el as HTMLElement).closest?.('input, textarea, [contenteditable="true"]')
@@ -205,6 +206,9 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     board.persist()
   }
   const toggleLock = () => nodeId && board.setLocked([nodeId], !locked)
+  // words about the card for people: every card but a sticky note (a note already) and a list
+  const captionable = !!nodeId && canCaption(node?.type, node?.data.ref || '')
+  const caption = node?.data.caption
   // The menu, in groups: what was right-clicked (a table's row or column), then what this card does (open, copy,
   // rename, pin…) and Comment; then how it shows (fold, focus, compare, tuck, fit), how it's held (lock, hide), agents,
   // other spaces; and last, on its own, taking it off the board (archive or delete, for the cards that have them).
@@ -272,8 +276,11 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
   }
   const groups: CardAction[][] = many ? manyGroups() : [
     here,
-    // (Comment is the bubble on the card's corner)
-    own,
+    // (Comment is the bubble on the card's corner; a caption, its tab on the top edge, once there is one)
+    [
+      ...own,
+      { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true },
+    ],
     [
       // only what the card's own strip already has (fold, hide, a sticky note's tuck, full screen, open, draw) is
       // under More, and fitting, which is rarely wanted; everything else stays in the menu itself. The way back out
@@ -314,6 +321,13 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     return () => clearTimeout(t)
   }, [pulse])
 
+  // an item that opens a text box (Add a caption): the closing menu mustn't take the cursor back to its button
+  const intoBox = useRef(false)
+  const stayInBox = (e: Event) => {
+    if (!intoBox.current) return
+    intoBox.current = false
+    e.preventDefault()
+  }
   const items = (
     Item: typeof ContextMenuItem | typeof DropdownMenuItem,
     Sep: typeof ContextMenuSeparator | typeof DropdownMenuSeparator,
@@ -333,7 +347,13 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     const row = (a: CardAction, i: number, inMore = false) => (
       <Fragment key={a.label}>
         {a.gap && i > 0 && <Sep />}
-        <Item variant={a.danger ? 'destructive' : 'default'} onSelect={() => a.run()}>
+        <Item
+          variant={a.danger ? 'destructive' : 'default'}
+          onSelect={() => {
+            if (a.typing) intoBox.current = true
+            a.run()
+          }}
+        >
           <a.icon strokeWidth={1.75} />
           {a.label}
           {a.keys && !inMore && <Keys>{shortcut(a.keys)}</Keys>}
@@ -392,7 +412,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
           <MoreHorizontal className="size-4" strokeWidth={1.75} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-60">
+      <DropdownMenuContent align="end" className="min-w-60" onCloseAutoFocus={stayInBox}>
         {items(DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut)}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -407,7 +427,8 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
 
   return (
     <>
-      {/* the comments hang off the card's top-right corner, outside it */}
+      {/* the caption's tab sits on the top edge, by the right; the comments hang off the top-right corner, outside it */}
+      {captionable && <CardCaption nodeId={nodeId!} caption={caption} hidden={veiled} room={node?.data.captionRoom} />}
       {nodeId && <CardComments nodeId={nodeId} />}
       {nodeId && <BackTag nodeId={nodeId} back={node?.data.back} selected={selected} />}
       {/* a dot just outside each side, on hover: drag from it to another card for an arrow */}
@@ -530,7 +551,9 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
             )}
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className="min-w-60">{items(ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, true)}</ContextMenuContent>
+        <ContextMenuContent className="min-w-60" onCloseAutoFocus={stayInBox}>
+          {items(ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, true)}
+        </ContextMenuContent>
       </ContextMenu>
     </>
   )

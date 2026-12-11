@@ -8,7 +8,7 @@ import { Shapes, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check
 import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
-import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -222,7 +222,7 @@ function Canvas({ initial }: { initial: Board }) {
         return c.dimensions.width > was.width + 1 || c.dimensions.height > was.height + 1 ? [c.id] : []
       })
       onNodesChange(changes)
-      if (bigger.length) setTimeout(() => board.growAround(bigger), 0)
+      if (bigger.length) setTimeout(() => board.growAround(bigger, undefined, undefined, true), 0)
       // save once a move, resize or removal is finished (not on every frame, not on selection)
       if (changes.some(c => (c.type === 'position' && !c.dragging) || (c.type === 'dimensions' && !c.resizing) || c.type === 'remove')) board.persist()
     },
@@ -1063,8 +1063,10 @@ function Canvas({ initial }: { initial: Board }) {
             if (s && cards.length === 1) {
               const me = rf.getNode(cards[0])
               const others = contentsOf(s, rf.getNodes()).filter(n => n.id !== cards[0] && !isSection(n))
-              const size = me && { w: me.measured?.width ?? me.width ?? 300, h: me.measured?.height ?? me.height ?? 280 }
-              const to = me && size && besideSpot(me.position, size, others)
+              // (its pinned caption counted: the spot is for the card and its caption together)
+              const foot = me && withRoom({ ...me.position, w: me.measured?.width ?? me.width ?? 300, h: me.measured?.height ?? me.height ?? 280 }, me)
+              const spot = foot && besideSpot(foot, foot, others)
+              const to = me && spot ? fromFootprint(spot, me) : undefined
               if (to) {
                 rf.setNodes(ns => ns.map(n => (n.id === cards[0] ? { ...n, position: to } : n)))
                 moved = { [cards[0]]: to }

@@ -54,7 +54,8 @@ export function AgentFrames() {
   const showWorked = () => {
     const ids = [...worked.current]
     worked.current = new Set()
-    if (!ids.length || Date.now() - handled.current < 4000) return
+    // (a tour playing owns the view: its first stop is framed already)
+    if (!ids.length || Date.now() - handled.current < 4000 || document.body.classList.contains('tour-on')) return
     const nodes = ids.map(id => rf.getInternalNode(id)).filter(n => n && !n.hidden)
     if (!nodes.length) return
     const { x: vx, y: vy, zoom } = rf.getViewport()
@@ -76,7 +77,7 @@ export function AgentFrames() {
         // the last one touched in a moment, once it has its place
         follow.current = setTimeout(() => {
           const n = rf.getInternalNode(d.id)
-          if (!n || n.hidden) return
+          if (!n || n.hidden || document.body.classList.contains('tour-on')) return
           const { x, y } = n.internals.positionAbsolute
           const w = n.measured?.width ?? n.width ?? 0
           const h = n.measured?.height ?? n.height ?? 0

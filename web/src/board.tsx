@@ -10,7 +10,7 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark } from './api'
+import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
@@ -45,6 +45,10 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
 
 /** A sticky note: any note that isn't a journal page or a draft (new ones live in notes/stickies). */
 export const isSticky = (type: string | undefined, ref: string) => type === 'note' && !/^(journal|drafts)\//.test(ref)
+/** Cards that can have a caption (words about them for people): all but a sticky note (a note already), the lists,
+ *  a section (its title says it) and a diagram's shape (it is words). */
+export const canCaption = (type: string | undefined, ref: string) =>
+  !!type && !['tasks', 'later', 'snippets', 'questions', 'tracker', 'section', 'shape'].includes(type) && !isSticky(type, ref)
 export const STICKY = { w: 300, h: 280 }
 export const sizeFor = (type: CardType, ref = '') => (isSticky(type, ref) ? STICKY : SIZES[type])
 
@@ -71,7 +75,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData; caption?: Caption; /** the room a pinned caption takes above the card (and left of it, when wider), as drawn: not saved */ captionRoom?: CaptionRoom }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -89,7 +93,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}), ...(c.caption ? { caption: c.caption } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -121,6 +125,7 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.diagram ? { diagram: n.data.diagram } : {}),
   ...(n.data.shape ? { shape: n.data.shape } : {}),
   ...(n.type === 'tour' && n.data.tour ? { tour: n.data.tour } : {}),
+  ...(n.data.caption ? { caption: n.data.caption } : {}),
 })
 
 // ---- arrows ---------------------------------------------------------------------------------------------------
@@ -159,12 +164,27 @@ export const fromEdge = (e: Edge): BoardLink => {
 /** Below every card, selected or not (React Flow lifts a selected node by 1000). */
 export const SECTION_Z = -5000
 export const isSection = (n: { type?: string }) => n.type === 'section'
-export const boxOf = (n: CardNode) => ({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? SIZES[n.type as CardType]?.w ?? 0, h: n.height ?? n.measured?.height ?? SIZES[n.type as CardType]?.h ?? 0 })
+/** The card itself, without its pinned caption. */
+export const cardBoxOf = (n: CardNode) => ({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? SIZES[n.type as CardType]?.w ?? 0, h: n.height ?? n.measured?.height ?? SIZES[n.type as CardType]?.h ?? 0 })
+export type CaptionRoom = { top: number; left: number }
+/** A card's box grown by the room its pinned caption takes (above it, and left of it when the caption is wider). */
+export const withRoom = <B extends { x: number; y: number; w: number; h: number }>(b: B, n: { data: CardData }): B => {
+  const r = n.data.captionRoom
+  return r ? { ...b, x: b.x - r.left, y: b.y - r.top, w: b.w + r.left, h: b.h + r.top } : b
+}
+/** Where a card's position goes for its footprint (caption and all) to start at spot. */
+export const fromFootprint = (spot: { x: number; y: number }, n: { data: CardData }) => {
+  const r = n.data.captionRoom
+  return r ? { x: spot.x + r.left, y: spot.y + r.top } : spot
+}
+/** What a card takes on the board: itself and its pinned caption. Tidy, placing cards, sections and Claude's overlap check go by this. */
+export const boxOf = (n: CardNode) => withRoom(cardBoxOf(n), n)
 /** Whether a card (or a smaller section) is in a section: its middle is inside it. */
 export function inSection(section: CardNode, n: CardNode) {
   if (n.id === section.id || n.hidden) return false
   const s = boxOf(section)
-  const b = boxOf(n)
+  // (by the card's own middle: pinning a caption doesn't take it out of its section)
+  const b = cardBoxOf(n)
   const cx = b.x + b.w / 2
   const cy = b.y + b.h / 2
   // a section isn't in one smaller than itself
@@ -247,7 +267,7 @@ type Box = { x: number; y: number; w: number; h: number }
 /** The nearest spot to pos where a card of this size touches none of these cards, in rings around it. */
 export function freeSpot(pos: { x: number; y: number }, size: { w: number; h: number }, nodes: CardNode[]) {
   const GAP = 28
-  const boxes: Box[] = nodes.map(n => ({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }))
+  const boxes: Box[] = nodes.map(n => withRoom({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }, n))
   const clear = (p: { x: number; y: number }) =>
     boxes.every(b => p.x + size.w + GAP <= b.x || b.x + b.w + GAP <= p.x || p.y + size.h + GAP <= b.y || b.y + b.h + GAP <= p.y)
   if (clear(pos)) return pos
@@ -269,7 +289,7 @@ export function freeSpot(pos: { x: number; y: number }, size: { w: number; h: nu
  */
 export function besideSpot(pos: { x: number; y: number }, size: { w: number; h: number }, nodes: CardNode[]) {
   const GAP = 28
-  const boxes: Box[] = nodes.map(n => ({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }))
+  const boxes: Box[] = nodes.map(n => withRoom({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }, n))
   const clear = (p: { x: number; y: number }, gap: number) =>
     boxes.every(b => p.x + size.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + size.h + gap <= b.y || b.y + b.h + gap <= p.y)
   // on nothing (a touch is fine): it stays where it was let go
@@ -483,6 +503,8 @@ interface Ctx {
   addLink: (from: string, to: string, data?: LinkData) => string | undefined
   /** Changes a shape's words, outline or fill (one Undo). */
   setShape: (id: string, change: Partial<ShapeData>) => void
+  /** A card's caption (words about it for people), or none (null); one Undo. */
+  setCaption: (id: string, caption: Caption | null) => void
   /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown, as one Undo. */
   addDiagram: (cards: BoardCard[], links: BoardLink[]) => void
   /** A shape card made by hand, at a box on the board (or 200×100 round a spot), the same object an
@@ -503,7 +525,7 @@ interface Ctx {
   /** Folds a section to its bar (what's in it hidden, where it was) or opens it again. */
   foldSection: (id: string, fold: boolean) => void
   /** The sections these cards are in grow to hold them, with room round them (never shrink); true if one did. */
-  growAround: (ids: string[], into?: string, at?: Record<string, XYPosition>) => boolean
+  growAround: (ids: string[], into?: string, at?: Record<string, XYPosition>, own?: boolean) => boolean
   /** What's in a section: the cards on the board in it, and the ones it holds while folded. */
   sectionCards: (id: string) => CardNode[]
 }
@@ -1500,7 +1522,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       rf.setNodes(ns =>
         ns.map(n =>
           spots.has(n.id)
-            ? { ...n, position: spots.get(n.id)! }
+            ? { ...n, position: fromFootprint(spots.get(n.id)!, n) }
             : n.id === id
             ? { ...n, position: { x: sx0, y: sy0 }, width: Math.round(sx1 - sx0), height: Math.round(sy1 - sy0) }
             : n,
@@ -1521,11 +1543,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   tidyAgain.current = tidySection
 
   const growAround = useCallback(
-    (ids: string[], into?: string, at?: Record<string, XYPosition>) => {
+    (ids: string[], into?: string, at?: Record<string, XYPosition>, own?: boolean) => {
       const PAD = 40
       const all = rf.getNodes()
-      // (at: where cards were just moved, which the nodes may not show yet: they change on the next render)
-      const boxes = new Map(all.map(n => [n.id, boxOf(at?.[n.id] ? { ...n, position: at[n.id] } : n)]))
+      // (at: where cards were just moved, which the nodes may not show yet: they change on the next render. own: the
+      // cards' own boxes, not their pinned captions, for a card drawn bigger as it loads: drawn small a moment before,
+      // its caption measured wider than it, and a section never shrinks)
+      const box = own ? cardBoxOf : boxOf
+      const boxes = new Map(all.map(n => [n.id, box(at?.[n.id] ? { ...n, position: at[n.id] } : n)]))
       const grown = new Set<string>()
       let todo = all.filter(n => ids.includes(n.id) && !n.hidden)
       for (let round = 0; round < 4 && todo.length; round++) {
@@ -1791,6 +1816,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
 
+  const setCaption = useCallback(
+    (id: string, caption: Caption | null) => {
+      const n = rf.getNode(id)
+      if (!n) return
+      const text = caption?.text.trim() ?? ''
+      // the same words and pin as now: nothing to undo
+      if ((n.data.caption?.text ?? '') === text && !!n.data.caption?.pin === !!caption?.pin && (n.data.caption?.by ?? '') === (caption?.by ?? '')) return
+      remember()
+      rf.setNodes(ns =>
+        ns.map(x => {
+          if (x.id !== id) return x
+          const { caption: _was, ...data } = x.data
+          return { ...x, data: caption && text ? { ...data, caption: { text, ...(caption.pin ? { pin: true } : {}), ...(caption.by ? { by: caption.by } : {}) } } : data }
+        }),
+      )
+      persist()
+    },
+    [rf, remember, persist],
+  )
   const setShape = useCallback(
     (id: string, change: Partial<ShapeData>) => {
       const n = rf.getNode(id)
@@ -2094,7 +2138,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // the box round some cards
   const boundsOf = (ns: CardNode[]) => {
-    const bs = ns.map(n => ({ x: n.position.x, y: n.position.y, ...sizeOf(n) }))
+    const bs = ns.map(boxOf)
     const x = Math.min(...bs.map(b => b.x))
     const y = Math.min(...bs.map(b => b.y))
     return { x, y, w: Math.max(...bs.map(b => b.x + b.w)) - x, h: Math.max(...bs.map(b => b.y + b.h)) - y }
@@ -2124,7 +2168,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const free = nodes.filter(n => !kept(n))
     if (!free.length) return toast(nodes.length ? 'Every card is locked in place' : 'Nothing on the board yet')
     remember()
-    const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+    const box = (n: CardNode) => ({ id: n.id, ...boxOf(n) })
     // a diagram drawn at once moves as one piece, its blocks keeping their places
     const pieces = piecesOf(free)
     const { zoom } = rf.getViewport()
@@ -2172,7 +2216,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // (a section's box is its own, what it holds lies inside it; a diagram's is round all its blocks)
     const box = (p: { id: string; members: CardNode[] }) => {
       const head = p.members[0]
-      return isSection(head) && !head.data.diagram ? { id: p.id, x: head.position.x, y: head.position.y, ...sizeOf(head) } : { ...boundsOf(p.members), id: p.id }
+      return isSection(head) && !head.data.diagram ? { id: p.id, ...boxOf(head) } : { ...boundsOf(p.members), id: p.id }
     }
     const fixed = pieces.filter(p => p.members.some(m => m.data.locked))
     const free = pieces.filter(p => !fixed.includes(p))
@@ -2218,7 +2262,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // read as on a page: rows top to bottom (cards within 120 of each other's top are one row), left to right in each
       chosen.sort((a, b) => (Math.abs(a.position.y - b.position.y) < 120 ? a.position.x - b.position.x : a.position.y - b.position.y))
       const mine = new Set(chosen.map(n => n.id))
-      const box = (n: CardNode) => ({ id: n.id, x: n.position.x, y: n.position.y, ...sizeOf(n) })
+      const box = (n: CardNode) => ({ id: n.id, ...boxOf(n) })
       const boxes = chosen.map(box)
       // in the way: every other card, and a section none of them is in (they may be lined up inside their own)
       const fixed = visible.filter(n => !mine.has(n.id) && (!isSection(n) || !chosen.some(c => inSection(n, c)))).map(box)
@@ -2228,7 +2272,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const spots = pack(boxes, fixed, { x: Math.min(...boxes.map(b => b.x)), y: Math.min(...boxes.map(b => b.y)), w: width }, gap)
       remember()
       glide()
-      rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: spots.get(n.id)! } : n)))
+      rf.setNodes(ns => ns.map(n => (spots.has(n.id) ? { ...n, position: fromFootprint(spots.get(n.id)!, n) } : n)))
       persist()
       setTimeout(() => rf.fitView({ nodes: chosen.map(n => ({ id: n.id })), duration: 360, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }), 420)
       toast(`Lined up ${chosen.length} cards`, { label: 'Undo', run: undoThis() })
@@ -2720,7 +2764,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, addDiagram, addShape,
+    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

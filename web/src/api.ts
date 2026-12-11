@@ -598,6 +598,13 @@ export interface FolderList {
 /** On the shelf since `at`; back in the tray on `until` (ms), if set. */
 export type Shelf = { at: number; until?: number }
 
+/** A card's caption: words about it for people (what it is, where it comes from, how to read it), not a conversation
+ *  (that's its comments). Its first line shows on a tab above the card; a click opens the rest; pinned, it stays open.
+ *  by: the agent that wrote it (left out: the user did). */
+export type Caption = { text: string; pin?: boolean; by?: string }
+/** How long a caption can be: a few lines about the card, not a document (that's a note or a page). */
+export const CAPTION_MAX = 2000
+
 export interface BoardCard {
   id: string
   type: CardType
@@ -639,6 +646,8 @@ export interface BoardCard {
   shape?: ShapeData
   /** A tour: its stops. */
   tour?: TourData
+  /** Words about the card for people: the first line on a tab above it, the rest a click away. */
+  caption?: Caption
 }
 
 /** A card or space shared with agents, or kept from them. */

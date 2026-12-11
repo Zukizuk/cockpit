@@ -3443,6 +3443,211 @@ table.data tbody tr:hover td {
   pointer-events: auto;
 }
 
+/* ---- a card's caption: its first line on a tab on the top edge; a click opens all of it above the card ---------- */
+:root {
+  --caption-paper: oklch(0.85 0.07 98);
+  --caption-edge: oklch(0.7 0.08 95);
+  --caption-ink: oklch(0.27 0.04 85);
+  --caption-muted: oklch(0.43 0.045 85);
+}
+:root[data-theme='light'] {
+  --caption-paper: oklch(0.95 0.075 100);
+  --caption-edge: oklch(0.84 0.09 98);
+  --caption-ink: oklch(0.29 0.045 85);
+  --caption-muted: oklch(0.46 0.05 85);
+}
+
+.caption-tab,
+.caption-panel {
+  /* readable on a board zoomed out a little: the same size on screen down to 60%, then smaller with the board */
+  --caption-scale: calc(1 / clamp(0.6, var(--board-zoom, 1), 1));
+  position: absolute;
+  bottom: 100%;
+  transform: scale(var(--caption-scale));
+  transform-origin: 100% 100%;
+  color: var(--caption-ink);
+  background: var(--caption-paper);
+}
+
+/* a slip of paper behind the card, its top sticking out: the caption's first line */
+.caption-tab {
+  right: 18px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(calc((100% - 36px) / var(--caption-scale)), 340px);
+  height: 21px;
+  padding: 0 9px 0 7px;
+  border-radius: 7px 7px 0 0;
+  box-shadow: 0 0 0 1px var(--caption-edge);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: translate 150ms var(--ease-out);
+}
+.caption-tab span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* it lifts a little under the pointer: there is more of it */
+.caption-tab:hover {
+  translate: 0 -2px;
+}
+.caption-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* open: all of it, above the card (over what is there), until a click elsewhere; pinned, it stays */
+.caption-panel {
+  right: 12px;
+  z-index: 7;
+  width: clamp(250px, calc(100% - 24px), 380px);
+  max-height: 340px;
+  overflow: auto;
+  padding: 8px 8px 10px 11px;
+  border-radius: 10px 10px 3px 10px;
+  box-shadow:
+    0 0 0 1px var(--caption-edge),
+    0 10px 28px oklch(0 0 0 / 0.28);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: auto;
+  animation: caption-open 180ms var(--ease-out) both;
+}
+/* pinned, it's part of the card on the board (tidying and placing cards make room for it), so it keeps its size on
+   the board, zoomed out or in, as the card does */
+.caption-panel.is-pinned {
+  --caption-scale: 1;
+}
+@keyframes caption-open {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.caption-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.caption-icon {
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.caption-first {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.caption-btns {
+  display: flex;
+  gap: 1px;
+  margin: -2px 0 0;
+}
+.caption-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--caption-muted);
+}
+.caption-btn:hover {
+  background: oklch(0 0 0 / 0.08);
+  color: var(--caption-ink);
+}
+.caption-rest {
+  margin-top: 5px;
+  padding-right: 4px;
+  overflow-wrap: anywhere;
+}
+.caption-rest p {
+  margin: 0 0 4px;
+}
+.caption-rest .shape-gap {
+  height: 4px;
+}
+.caption-rest ul,
+.caption-rest ol {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+}
+.caption-rest ul {
+  list-style: disc;
+}
+.caption-rest ol {
+  list-style: decimal;
+}
+.caption-panel code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: oklch(0 0 0 / 0.07);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.caption-input {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  padding: 2px 2px 0 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  line-height: 1.45;
+}
+.caption-input::placeholder {
+  color: var(--caption-muted);
+}
+.caption-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.caption-hint {
+  flex: 1;
+  font-size: 11.5px;
+  color: var(--caption-muted);
+}
+.caption-text-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--caption-ink);
+}
+.caption-text-btn:hover {
+  background: oklch(0 0 0 / 0.08);
+}
+.caption-text-btn.is-main {
+  color: var(--caption-paper);
+  background: var(--caption-ink);
+}
+.caption-text-btn.is-main:hover {
+  opacity: 0.88;
+}
+/* a card whose caption is open sits over its neighbours (it opens above the card, over what is there); a card with a
+   tab over one without, so the tab shows in a tight row */
+.react-flow__node:has(.caption-panel) {
+  z-index: 1001 !important;
+}
+.react-flow__node:not(.selected):has(.caption-tab) {
+  z-index: 1 !important;
+}
+
 .comment-pop {
   width: 340px;
   overflow: hidden;

@@ -67,9 +67,10 @@ function trimAct(out: unknown, asked?: { action?: unknown }[]) {
 /**
  * What a step that waits for the person would do, in words ("remove "Ideas" from the board"), or null when it doesn't
  * wait. Taking something away is the person's call; so is writing over a whole note or table, taking a row out of a
- * table, or an arrow away. A card is named by its own label; a list item by the step's argument.
+ * table, or an arrow away, or a caption the user wrote (`theirs`). A card is named by its own label; a list item by the
+ * step's argument.
  */
-function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown, elsewhere = ''): string | null {
+function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown, elsewhere = '', theirs = false): string | null {
   const where = WHERE[component]
   if (!where) return null
   const arg = String(args?.[0] ?? '')
@@ -84,6 +85,7 @@ function needsAllow(component: string, action: string, args: unknown[] | undefin
   if (action === 'setText') return `rewrite "${String(label)}"${there}`
   if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"${there}`
   if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"${there}`
+  if (action === 'setCaption' && theirs) return `${arg.trim() ? 'rewrite' : 'take off'} your caption on "${String(label)}"${there}`
   return null
 }
 
@@ -174,6 +176,15 @@ export function startAgentBridge(asker: Ask) {
       return false
     }
   }
+  /** Whether the card of that title has a caption the user wrote (an agent's own says captionBy). */
+  const captionTheirs = (label: unknown) => {
+    try {
+      const same = (agent.snapshot() as { component?: string; label?: string; value?: { caption?: string; captionBy?: string } }[]).filter(c => c.component === 'card' && c.label === String(label ?? ''))
+      return same.length === 1 && !!same[0].value?.caption && !same[0].value?.captionBy
+    } catch {
+      return false
+    }
+  }
   /** The space a card of that title is in, when it isn't the space shown ('' when it is, or can't be told). */
   const spaceElsewhere = (component: string, label: unknown) => {
     if (component !== 'card') return ''
@@ -196,7 +207,7 @@ export function startAgentBridge(asker: Ask) {
         const q = shareQuestion?.(String(args?.[0] ?? '').trim())
         return q ? ask(q, 'Share', { strict: true }) : true
       }
-      const what = needsAllow(component, action, args, label, spaceElsewhere(component, label))
+      const what = needsAllow(component, action, args, label, spaceElsewhere(component, label), action === 'setCaption' && captionTheirs(label))
       if (!what) return true
       if (component === 'board' && action === 'removeSection' && ownSection(String(args?.[0] ?? ''))) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
@@ -207,8 +218,9 @@ export function startAgentBridge(asker: Ask) {
         allowed.set(action, left - 1)
         return true
       }
-      // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking
-      if (component === 'card' && madeByClaude(label)) return true
+      // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking (not
+      // a caption the user wrote on it)
+      if (component === 'card' && action !== 'setCaption' && madeByClaude(label)) return true
       return ask(`Claude wants to ${what}`, undefined, { action })
     },
   })
@@ -294,8 +306,8 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const own = c && ((c.component === 'card' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))))
-      const what = c && !own && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label))
+      const own = c && ((c.component === 'card' && s.action !== 'setCaption' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))))
+      const what = c && !own && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label), s.action === 'setCaption' && captionTheirs(c.label))
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
     if (asks.length < 2) return true

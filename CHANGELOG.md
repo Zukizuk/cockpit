@@ -2,10 +2,18 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Cards can have a caption: a few lines for whoever looks at the board, saying what the card is and how to read it (where a chart's numbers come from, what to look at first in a table). Its first line peeks out on a tab above the card, and a click opens the rest; pin it to keep it open, for a walk-through or a shared screen. A pinned caption is part of its card on the board: Tidy, Line up and putting cards side by side leave room for it, and its group grows to hold it. Add one from the card's menu (Add a caption), or ask Claude to write one. Claude asks before it changes a caption you wrote.
+
+**Fixed**
+- Table formulas with fixed cells, as Excel writes them (=B2/SUM($B$2:$B$7)), work instead of showing #SYNTAX.
+
 ## 11 December 2026 (version 0.2.70)
 
 **New**
-- Claude can take you through your board like a teacher. Ask it to show you around, and it makes a tour: the board moves to each card in turn, dims the rest and rings what Claude is pointing at (a line in a note or PDF, cells in a table, a bar in a chart, part of a picture), while Claude's words are shown and read aloud. Go on with Next or the arrow keys, pause with P, and press Ask Claude to ask about the card you're on. The tour stays on the board as a card, so you can play it again or start from any stop. The voice is one on your computer; you can pick another, change the speed, or turn the voice off and just read.
+- Claude can give you a guided tour of your board. Ask it to show you around, and it makes one: the board moves to each card in turn, dims the rest and rings what Claude is pointing at (a line in a note or PDF, cells in a table, a bar in a chart, part of a picture), while Claude's words are shown and read aloud. Go on with Next or the arrow keys, pause with P, and press Ask Claude to ask about the card you're on. The tour stays on the board as a card, so you can play it again or start from any stop. The voice is one on your computer; you can pick another, change the speed, or turn the voice off and just read.
 
 **Fixed**
 - A video's card takes the video's shape, and an audio card is just as tall as its player, instead of a big empty card.

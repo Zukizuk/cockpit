@@ -4806,6 +4806,16 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   assert.match(await panel.locator('.tour-count').innerText(), /1 of 3/)
   assert.match(await panel.locator('.tour-say').innerText(), /This board checks the budget\./)
   assert.ok(await page.evaluate(() => document.body.classList.contains('tour-on')), 'the rest of the board steps back')
+  // the first stop stays framed: the board's "show what Claude made" doesn't pull the view to the new tour card
+  await page.keyboard.press('p')
+  await page.waitForTimeout(1400)
+  const inView = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent?.includes('Why we are here'))
+    const r = el?.getBoundingClientRect()
+    return !!r && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight
+  })
+  assert.ok(inView, 'stop 1 is still on screen after the call is answered')
+  await page.keyboard.press('p')
   // paused, it stays; Next goes on and rings the cell
   await page.keyboard.press('p')
   await panel.getByRole('button', { name: 'Play (P)' }).waitFor()
@@ -4842,6 +4852,127 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   assert.equal(await page.locator('.react-flow__node-tour').count(), 1)
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Captions e2e'] }] })
+  await page.waitForTimeout(400)
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addTable', args: ['Caption budget', [['Item', 'Planned'], ['Rent', '1200'], ['Training', '400']]] },
+    { ref: 'Board', action: 'addSticky', args: ['Caption note\n- a line'] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.waitForTimeout(600)
+  const card = async title => (await agent('snapshot')).output.find(c => c.label === title)
+  assert.equal((await card('Caption note')).actions.includes('setCaption'), false, 'a sticky note is a note itself: no caption')
+  assert.ok((await card('Caption budget')).actions.includes('setCaption'))
+
+  const words = '**Planned spend for Q3**\nFrom the finance export of 2 July.\n- Training is new this quarter.'
+  const set = await agent('act', { steps: [{ ref: 'Caption budget', action: 'setCaption', args: [words] }, { ref: 'Caption budget', action: 'read' }] })
+  assert.equal(set.output?.ok, true, JSON.stringify(set.output).slice(0, 300))
+  assert.match(set.output.steps[0].result, /"Planned spend for Q3" shows on a tab above it/)
+  assert.equal(set.output.steps[1].result.caption, words, 'read() gives all of it')
+  assert.equal((await card('Caption budget')).value.caption, 'Planned spend for Q3', 'its value: the first line')
+  assert.equal((await card('Caption budget')).value.captionBy, 'Claude')
+  const tab = page.locator('.caption-tab').filter({ hasText: 'Planned spend for Q3' })
+  const panel = page.locator('.caption-panel')
+  assert.ok(await until(async () => (await tab.count()) === 1), 'the first line on a tab, without its marks')
+  assert.equal(await tab.innerText(), 'Planned spend for Q3')
+
+  // a click opens all of it; a click elsewhere folds it back
+  await tab.click()
+  assert.ok(await until(async () => (await panel.count()) === 1), 'open')
+  assert.match(await panel.innerText(), /finance export of 2 July[\s\S]*Training is new this quarter/)
+  await page.mouse.click(EMPTY.x, EMPTY.y)
+  assert.ok(await until(async () => (await panel.count()) === 0 && (await tab.count()) === 1), 'folded back to its tab')
+
+  // pinned, it stays open through a click elsewhere; its contents hidden (sharing the screen), it goes too
+  await agent('act', { steps: [{ ref: 'Caption budget', action: 'setCaption', args: [words, true] }] })
+  assert.ok(await until(async () => (await panel.count()) === 1), 'pinned: open')
+  await page.mouse.click(EMPTY.x, EMPTY.y)
+  await page.waitForTimeout(300)
+  assert.equal(await panel.count(), 1, 'still open')
+  assert.equal((await card('Caption budget')).value.captionPinned, true)
+  await agent('act', { steps: [{ ref: 'Caption budget', action: 'hideContents' }] })
+  assert.ok(await until(async () => (await panel.count()) === 0 && (await tab.count()) === 0), 'hidden with the contents')
+  await agent('act', { steps: [{ ref: 'Caption budget', action: 'showContents' }] })
+  assert.ok(await until(async () => (await panel.count()) === 1), 'back')
+  await panel.getByRole('button', { name: 'Unpin: open it with a click' }).click()
+  await page.mouse.click(EMPTY.x, EMPTY.y)
+  assert.ok(await until(async () => (await panel.count()) === 0 && (await tab.count()) === 1), 'unpinned: a tab again')
+
+  // the user rewrites it from the card's menu: the cursor in the box, and the caption is theirs now
+  const node = page.locator('.react-flow__node').filter({ has: tab })
+  await node.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Edit caption' }).click()
+  const box = page.locator('.caption-input')
+  await box.waitFor()
+  assert.ok(await until(async () => await box.evaluate(el => document.activeElement === el)), 'the cursor in the box, not on the menu button')
+  await page.waitForTimeout(400)
+  assert.ok(await box.evaluate(el => document.activeElement === el), 'and it stays there once the menu has gone')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('Rent is fixed until June\nThe rest moves.')
+  await panel.getByRole('button', { name: 'Done' }).click()
+  assert.ok(await until(async () => (await card('Caption budget')).value.caption === 'Rent is fixed until June'))
+  assert.equal((await card('Caption budget')).value.captionBy, undefined, "the user's own now")
+  const saved = async () => (await api('/api/board')).cards.find(c => c.caption?.text?.startsWith('Rent is fixed'))
+  assert.ok(await until(async () => !!(await saved())), 'saved with the board')
+  assert.equal((await saved()).caption.text, 'Rent is fixed until June\nThe rest moves.')
+
+  // Claude rewriting the user's caption waits for their Allow
+  const rewrite = agent('act', { steps: [{ ref: 'Caption budget', action: 'setCaption', args: ['Claude was here'] }] })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
+  assert.match(await page.locator('body').innerText(), /Claude wants to rewrite your caption on "Caption budget"/)
+  await allow.click()
+  assert.equal((await rewrite).output.ok, true)
+  assert.equal((await card('Caption budget')).value.caption, 'Claude was here')
+  // and taking its own off asks nobody
+  const off = await agent('act', { steps: [{ ref: 'Caption budget', action: 'setCaption', args: [''] }] })
+  assert.match(String(off.output?.steps?.[0]?.result), /Took the caption off/)
+  assert.ok(await until(async () => (await tab.count()) === 0 && (await page.locator('.caption-tab').count()) === 0), 'gone')
+  assert.equal((await card('Caption budget')).value.caption, undefined)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test("a pinned caption takes room: Claude's overlap check counts it, placing a card beside it and tidying clear it, and its section holds it", async () => {
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Caption room e2e'] }] })
+  await page.waitForTimeout(400)
+  await agent('act', { steps: [
+    { ref: 'Board', action: 'addTable', args: ['Room top', [['Item', 'Cost'], ['Rent', '1200']]] },
+    { ref: 'Board', action: 'addTable', args: ['Room low', [['Item', 'Cost'], ['Bus', '50']]] },
+    { ref: 'Room low', action: 'placeNextTo', args: ['Room top', 'below'] },
+  ] })
+  await page.waitForTimeout(600)
+  const board = async () => (await agent('snapshot')).output.find(c => c.label === 'Board').value
+  assert.equal((await board()).overlapping, undefined, 'apart, before the caption')
+  // pinned on the lower card, it lies over the one above: Claude is told
+  await agent('act', { steps: [{ ref: 'Room low', action: 'setCaption', args: ['**Monthly extras**\nFrom the March bank export.\n- Bus is a monthly pass.\n- More lines to make it tall.', true] }] })
+  assert.ok(await until(async () => JSON.stringify((await board()).overlapping ?? []).includes('Room low')), 'the pinned caption counts as part of its card')
+  // placed below again, it goes clear of the card above, caption and all
+  await agent('act', { steps: [{ ref: 'Room low', action: 'placeNextTo', args: ['Room top', 'below'] }] })
+  assert.ok(await until(async () => (await board()).overlapping === undefined), 'placed clear')
+  const gap = await page.evaluate(() => {
+    const top = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.includes('Room top')).getBoundingClientRect()
+    const cap = document.querySelector('.caption-panel').getBoundingClientRect()
+    return cap.top - top.bottom
+  })
+  assert.ok(gap > 0, `the caption sits below the card above (gap ${gap})`)
+  // in a section, tidied: inside it, nothing on anything
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Room group', ['Room top', 'Room low']] }, { ref: 'Board', action: 'tidy', args: ['Room group'] }] })
+  await page.waitForTimeout(800)
+  const after = await board()
+  assert.equal(after.overlapping, undefined)
+  assert.equal(after.stickingOut, undefined, 'the section holds the caption')
+  const inside = await page.evaluate(() => {
+    const sec = [...document.querySelectorAll('.react-flow__node')].find(n => n.textContent.startsWith('Room group')).getBoundingClientRect()
+    const cap = document.querySelector('.caption-panel').getBoundingClientRect()
+    return cap.top >= sec.top && cap.left >= sec.left
+  })
+  assert.ok(inside, 'the caption is inside the section')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
