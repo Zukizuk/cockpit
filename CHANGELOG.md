@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 11 December 2026 (version 0.2.70)
 
 **New**
 - Claude can take you through your board like a teacher. Ask it to show you around, and it makes a tour: the board moves to each card in turn, dims the rest and rings what Claude is pointing at (a line in a note or PDF, cells in a table, a bar in a chart, part of a picture), while Claude's words are shown and read aloud. Go on with Next or the arrow keys, pause with P, and press Ask Claude to ask about the card you're on. The tour stays on the board as a card, so you can play it again or start from any stop. The voice is one on your computer; you can pick another, change the speed, or turn the voice off and just read.
