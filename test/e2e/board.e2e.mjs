@@ -4931,9 +4931,17 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   await page.reload()
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
-  // gone to C, then D, then back: those two are the last gone to
-  for (const s of ['Stars C', 'Stars D', 'Main']) await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [s] }] })
-  await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
+  // gone to C, then D, then back (from the board list, as the user does): those two are the last gone to
+  for (const s of ['Stars C', 'Stars D', 'Main']) {
+    await page.getByRole('button', { name: /^Board: / }).first().click()
+    await page.getByRole('menuitem', { name: new RegExp(`^${s}`) }).click()
+    await page.getByRole('button', { name: new RegExp(`^Board: ${s}`) }).waitFor()
+  }
+  assert.ok(await until(async () => {
+    const sp = (await api('/api/board')).spaces
+    const seen = n => sp.find(x => x.name === n)?.seen ?? 0
+    return seen('Stars D') > seen('Stars C') && sp.filter(x => x.name !== 'Main' && x.name !== 'Stars D').every(x => (x.seen ?? 0) <= seen('Stars C'))
+  }), 'C and D are the last gone to')
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Star test note\n- moves'] }] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
   const card = page.locator('.react-flow__node', { hasText: 'Star test note' })
