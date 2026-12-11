@@ -50,7 +50,7 @@ const BOARD_FULL =
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
   "section's title), steps, parts, stages or a roadmap are a diagram drawn with drawLayout (a roadmap is columns, what waits on what an arrow; a table only to track statuses), a list of like " +
   'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
-  'short lines or "- " bullets (**bold** and *italic* show); anything longer is a page (show with content) or a note. ' +
+  'short lines or "- " bullets (**bold** shows); anything longer is a page (show with content) or a note. ' +
   'Captions: what a card is and how to read it, for whoever looks at the board (where its numbers come from, what to ' +
   "look at first, what it leaves out), goes in the card's caption, not a sticky note or a comment beside it. The card's " +
   'setCaption(text, pin?) writes it: a few lines, at most 2,000 characters (**bold**, *italic* and "- " bullets show). ' +
@@ -123,7 +123,7 @@ const BOARD_FULL =
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
   'disconnect(otherCard) to take that arrow away (it waits for Allow), moveToSection(section) to put it in one of ' +
   "the sections 'Board' lists (beside what is in it; the section grows to hold it), rename(title) " +
-  "(notes), setColor(yellow | green | pink | orange | charcoal) (sticky notes), tuck() to tuck it away as a tab at " +
+  "(notes), setColor(yellow | green | pink | orange | charcoal) (sticky notes), tuck() tucks it away as a tab at " +
   'the top (several: tuckSection), bringBack(), hideContents() and showContents() (blurred on the board, for sharing the screen; ' +
   "a card's tucked and hidden say which), remove(). 'Today's tasks' (task-list: " +
   "add(text), complete(task), reopen(task), rename(task, newText), remove(task)); 'Later list' (later-list: " +

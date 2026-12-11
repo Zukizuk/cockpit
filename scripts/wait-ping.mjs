@@ -27,13 +27,15 @@ const again = `"${process.execPath}" "${process.argv[1]}" "${label.replace(/"/g,
 // isn't the user typing in the chat: look and answer freely; a change waits for the user's yes.
 const boardReply = () =>
   repeat
-    ? `From the board: answer there (a question with ask, a reply about a card with its comment()); a change only to the board after the user's Do it on a propose(plan), anything beyond it after their yes in the chat. Then, in the same message, start this again in the background: ${again}`
+    ? `From the board: answer there (a question with ask, a reply about a card with its comment(), never a comment ahead of a change or a question: the plan goes in the propose); a change only to the board after the user's Do it on a propose(plan), but a draft card's setDraft at once (they keep or undo it), anything beyond it after their yes in the chat. Then, in the same message, start this again in the background: ${again}`
     : [
         'This came from the board, not from the chat, and the user is looking at the board: answer it there, not only in ' +
           "the chat. A follow-up question goes to the Questions list's ask (with choices when there are a few likely " +
-          "answers), a reply about a card goes in that card's comment(). Looking, reading and answering need nothing more.",
+          "answers), a reply about a card goes in that card's comment(). Looking, reading and answering need nothing more. " +
+          'Never comment ahead of a change or a question: what you would change goes in the plan itself.',
         "If it asks you to change something: a change only to the board, leave the plan with the Questions list's " +
-          "propose(plan) and make it when the user's Do it comes back; a change beyond the board (files, commands, " +
+          "propose(plan) and make it when the user's Do it comes back (a draft card is changed at once with setDraft: the " +
+          'user keeps or undoes it on the card); a change beyond the board (files, commands, ' +
           "messages, other apps), write your plan in the chat in one line and wait for the user's yes there.",
         `Then start this again in the background, in the same message as your answer on the board, or you won't hear what they say to it: ${again}`,
       ].join('\n')
