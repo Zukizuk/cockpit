@@ -2654,7 +2654,10 @@ export function BoardAgent() {
                 ? `A space by that name is already there (not shared with you): put it in the space shown, or askToShare.`
                 : `The space "${same.name}" is already there: switchSpace("${same.name}") (or give it as space), no new one.`,
             )
+          // (at the most there can be, none is made and the space shown stays: said, and nothing shared by mistake)
+          if (board.spaces.length >= 20) throw new Error(`There are 20 boards, the most there can be: put it in the space shown, or ask the user which board to remove or use.`)
           const id = board.newSpace(name)
+          if (id === board.space || !id) throw new Error('No new space was made: put it in the space shown, or ask the user.')
           // a space an agent makes is one it can see (a new space is private to agents otherwise)
           board.setSpaceAgents(id, 'shared')
           said(`Claude made the board "${name}"`)

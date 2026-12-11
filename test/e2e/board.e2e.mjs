@@ -4856,9 +4856,50 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   await page.waitForTimeout(400)
 })
 
+// A space of its own for a test near the end of the file, when the tests before have made the 20 there can be: an
+// empty one goes first. (The test takes its space off again when it's done.)
+// (empty spaces taken off by writing the board: Claude isn't shown a space with nothing shared in it, so can't name it)
+async function dropEmptySpaces(which = () => true, most = 1) {
+  const b = await api('/api/board')
+  const empty = b.spaces.filter(s => s.id !== 'main' && which(s) && !b.cards.some(c => c.space === s.id))
+  const drop = new Set(empty.slice(0, most).map(s => s.id))
+  if (!drop.size) return
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), space: drop.has(b.space) ? 'main' : b.space }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(600)
+}
+async function spaceForTest(name) {
+  if ((await api('/api/board')).spaces.length >= 20) await dropEmptySpaces()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
+  await page.getByRole('button', { name: new RegExp(`^Board: ${name}`) }).waitFor()
+}
+async function dropTestSpace(name, steps) {
+  await agent('act', { steps: [...steps, { ref: 'Board', action: 'removeSpace', args: [name] }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+}
+
+test('at the 20 spaces there can be, an agent is told none was made, and the space shown is not shared by it', async () => {
+  const start = await api('/api/board')
+  const names = []
+  for (let i = start.spaces.length; i < 20; i++) {
+    names.push(`Filler ${i}`)
+    await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [`Filler ${i}`] }] })
+  }
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  assert.ok(await until(async () => (await api('/api/board')).spaces.length === 20), 'twenty spaces')
+  const over = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['One too many'] }] })
+  assert.equal(over.output.ok, false)
+  assert.match(JSON.stringify(over.output), /20 boards, the most there can be/)
+  assert.equal((await api('/api/board')).spaces.some(s => s.name === 'One too many'), false)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await dropEmptySpaces(s => s.name.startsWith('Filler '), 20)
+  assert.equal((await api('/api/board')).spaces.some(s => s.name.startsWith('Filler')), false, 'the fillers gone again')
+})
+
 test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {
-  const space = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Captions e2e'] }] })
-  assert.notEqual(space.output?.ok, false, JSON.stringify(space.output).slice(0, 400))
+  await spaceForTest('Captions e2e')
   await page.waitForTimeout(400)
   const made = await agent('act', { steps: [
     { ref: 'Board', action: 'addTable', args: ['Caption budget', [['Item', 'Planned'], ['Rent', '1200'], ['Training', '400']]] },
@@ -4936,14 +4977,11 @@ test("a caption: Claude writes what a card is on it, its first line on a tab and
   assert.match(String(off.output?.steps?.[0]?.result), /Took the caption off/)
   assert.ok(await until(async () => (await tab.count()) === 0 && (await page.locator('.caption-tab').count()) === 0), 'gone')
   assert.equal((await card('Caption budget')).value.caption, undefined)
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(400)
+  await dropTestSpace('Captions e2e', [{ ref: 'Caption budget', action: 'remove' }, { ref: 'Caption note', action: 'remove' }])
 })
 
 test("a pinned caption takes room: Claude's overlap check counts it, placing a card beside it and tidying clear it, and its section holds it", async () => {
-  const space = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Caption room e2e'] }] })
-  assert.notEqual(space.output?.ok, false, JSON.stringify(space.output).slice(0, 400))
-  await page.waitForTimeout(400)
+  await spaceForTest('Caption room e2e')
   await agent('act', { steps: [
     { ref: 'Board', action: 'addTable', args: ['Room top', [['Item', 'Cost'], ['Rent', '1200']]] },
     { ref: 'Board', action: 'addTable', args: ['Room low', [['Item', 'Cost'], ['Bus', '50']]] },
@@ -4976,6 +5014,5 @@ test("a pinned caption takes room: Claude's overlap check counts it, placing a c
     return cap.top >= sec.top && cap.left >= sec.left
   })
   assert.ok(inside, 'the caption is inside the section')
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(400)
+  await dropTestSpace('Caption room e2e', [{ ref: 'Board', action: 'removeSection', args: ['Room group', true] }])
 })

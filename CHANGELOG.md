@@ -6,6 +6,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - On a board with many cards, Claude could change a caption you wrote on one of the newest cards without asking you first, and asked you about changing cards it had made itself. It now always knows who wrote what.
+- With 20 boards (the most there can be), Claude asked for a new board was told it had one, put its work on the board you were on, and shared that board with agents. It's now told there's no room, and nothing is shared.
 
 ## 11 December 2026 (version 0.2.71)
 
