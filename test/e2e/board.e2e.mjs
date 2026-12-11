@@ -4923,14 +4923,17 @@ test('at the 20 spaces there can be, an agent is told none was made, and the spa
 })
 
 test("moving a card to another board: the starred boards in the menu itself (with none starred, the 2 gone to last), the rest in a side menu", async () => {
+  // three boards of its own (room made first: on a board as full as this file leaves it, 20 is the most there can be)
   let b = await api('/api/board')
-  if (b.spaces.length > 16) await dropEmptySpaces(() => true, b.spaces.length - 16)
+  if (b.spaces.length > 17) await dropEmptySpaces(() => true, b.spaces.length - 17)
   b = await api('/api/board')
-  const names = ['Stars A', 'Stars B', 'Stars C', 'Stars D']
+  const names = ['Stars A', 'Stars C', 'Stars D']
   await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, ...names.map(n => ({ id: n.toLowerCase().replace(' ', '-'), name: n }))], space: 'main' }) })
   await page.reload()
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
+  const have = (await api('/api/board')).spaces.map(s => s.name)
+  assert.ok(names.every(n => have.includes(n)), `the three boards are there: ${have.join(', ')}`)
   // gone to C, then D, then back (from the board list, as the user does): those two are the last gone to
   for (const s of ['Stars C', 'Stars D', 'Main']) {
     await page.getByRole('button', { name: /^Board: / }).first().click()
@@ -4954,7 +4957,7 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   }
   let l = await menuOf()
   assert.ok(l.includes('Move to Stars D') && l.includes('Move to Stars C'), `the 2 gone to last: ${l}`)
-  assert.ok(!l.includes('Move to Stars A') && !l.includes('Move to Stars B'), `the rest are not in the menu itself: ${l}`)
+  assert.ok(!l.includes('Move to Stars A'), `the rest are not in the menu itself: ${l}`)
   await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
   await page.getByRole('menuitem', { name: 'Stars A', exact: true }).waitFor()
   await page.getByRole('menuitem', { name: 'A new board' }).waitFor()
@@ -4969,13 +4972,13 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   l = await menuOf()
   assert.ok(l.includes('Move to Stars A'), `the starred board in the menu itself: ${l}`)
   assert.ok(!l.includes('Move to Stars D'), `with one starred, only that: ${l}`)
-  // a board from the side menu
+  // a board from the side menu (D, no longer offered first once A is starred)
   await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
-  await page.getByRole('menuitem', { name: 'Stars B', exact: true }).click()
-  assert.ok(await until(async () => (await api('/api/board')).cards.find(c => c.space === 'stars-b')), 'moved to Stars B')
-  // tidy up: the note and the four boards go
+  await page.getByRole('menuitem', { name: 'Stars D', exact: true }).click()
+  assert.ok(await until(async () => (await api('/api/board')).cards.find(c => c.space === 'stars-d')), 'moved to Stars D')
+  // tidy up: the note and the three boards go
   b = await api('/api/board')
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.space !== 'stars-b'), spaces: b.spaces.filter(s => !names.includes(s.name)), space: 'main' }) })
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.space !== 'stars-d'), spaces: b.spaces.filter(s => !names.includes(s.name)), space: 'main' }) })
   await page.reload()
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
