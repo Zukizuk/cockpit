@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 11 December 2026 (version 0.2.71)
 
 **New**
 - Cards can have a caption: a few lines for whoever looks at the board, saying what the card is and how to read it (where a chart's numbers come from, what to look at first in a table). Its first line peeks out on a tab above the card, and a click opens the rest; pin it to keep it open, for a walk-through or a shared screen. A pinned caption is part of its card on the board: Tidy, Line up and putting cards side by side leave room for it, and its group grows to hold it. Add one from the card's menu (Add a caption), or ask Claude to write one. Claude asks before it changes a caption you wrote.
