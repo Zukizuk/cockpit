@@ -61,6 +61,8 @@ export function tidyCard(c, n) {
   }
   const hint = text(c.hint, MAX_TEXT)
   if (hint) out.hint = hint
+  // answered by typing it (a quiz question is answered by picking)
+  if (c.write === true && !out.choices) out.write = true
   return out
 }
 
@@ -136,7 +138,7 @@ export function saveDeck(cfg, rel, { title, cards }) {
 /** Claude adds cards to the end. */
 export function addCards(cfg, rel, cards) {
   const was = readDeck(cfg, rel)
-  if (!Array.isArray(cards) || !cards.length) throw new UserError('Give the cards: [{ q, a, choices?, hint? }]')
+  if (!Array.isArray(cards) || !cards.length) throw new UserError('Give the cards: [{ q, a, choices?, hint?, write? }]')
   // a deck still holding only its blank starter card gives it up
   const base = was.cards.length === 1 && !was.cards[0].q && !was.cards[0].a ? [] : was.cards
   if (base.length + cards.length > MAX_CARDS) throw new UserError(`At most ${MAX_CARDS} cards in a deck`)

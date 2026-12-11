@@ -1,6 +1,7 @@
 // A study card: flashcards and quiz questions, one at a time. Claude makes the deck (addStudy) or the person types one
 // (Edit cards); the deck is a .json in the notes folder's study/, with how the person did kept beside the cards, which
-// Claude reads back to see what was missed. A card with choices is a quiz question: the choices are buttons.
+// Claude reads back to see what was missed. A card with choices is a quiz question: the choices are buttons. A card with
+// write: true takes a typed answer: one that matches is right, otherwise the person sees both and says if they had it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Check, Eraser, GraduationCap, Heading, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
@@ -43,6 +44,8 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
   const [run, setRun] = useState<Run>(fresh)
   const [flipped, setFlipped] = useState(false)
   const [hint, setHint] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [checked, setChecked] = useState(false)
   const [draft, setDraft] = useState<(StudyCardData & { choicesText: string })[] | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const refocus = useRef(false)
@@ -103,6 +106,8 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     setRun(r => ({ ...r, pos: Math.max(0, Math.min(total, pos)) }))
     setFlipped(false)
     setHint(false)
+    setTyped('')
+    setChecked(false)
   }
   const record = (c: StudyCardData, right: boolean, pick?: string) => {
     refocus.current = true
@@ -119,11 +124,20 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     setRun(fresh(ids))
     setFlipped(false)
     setHint(false)
+    setTyped('')
+    setChecked(false)
+  }
+  // a typed answer: the same as the answer (case and spaces aside) is right; anything else is shown beside the answer
+  const check = () => {
+    if (!card || !typed.trim() || answered !== undefined) return
+    if (isRight(card, typed)) record(card, true, typed.trim())
+    else setChecked(true)
   }
 
   const onKey = (e: React.KeyboardEvent) => {
     if (draft || e.altKey || e.ctrlKey || e.metaKey) return
     const t = e.target as HTMLElement
+    if (t.closest('input, textarea')) return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const next = run.pos + (e.key === 'ArrowRight' ? 1 : -1)
       // past the last card only once it is answered (that is the end of the run)
@@ -212,6 +226,11 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
               <textarea className="study-input" aria-label={`Card ${i + 1} front`} placeholder="Front (the question)" value={c.q} onChange={e => change(i, { q: e.target.value })} />
               <textarea className="study-input" aria-label={`Card ${i + 1} back`} placeholder="Back (the answer)" value={c.a} onChange={e => change(i, { a: e.target.value })} />
               <textarea className="study-input" aria-label={`Card ${i + 1} choices`} placeholder="Choices, one per line (optional: makes it a quiz question; include the answer)" value={c.choicesText} onChange={e => change(i, { choicesText: e.target.value })} />
+              {!c.choicesText.trim() && (
+                <label className="study-check">
+                  <input type="checkbox" checked={!!c.write} onChange={e => change(i, { write: e.target.checked })} /> Type the answer
+                </label>
+              )}
             </div>
           ))}
           <div className="study-edit-foot">
@@ -254,6 +273,62 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     if (!card) return null
     const quiz = !!card.choices
     const pick = run.picked[card.id]
+    if (card.write && !quiz)
+      return (
+        <div className="study-quiz">
+          <div className="study-label">Question</div>
+          <p className="study-text">{card.q}</p>
+          {card.hint && !hint && answered === undefined && (
+            <button type="button" className="study-hint-btn" onClick={() => setHint(true)}>
+              Show hint
+            </button>
+          )}
+          {card.hint && hint && answered === undefined && <p className="study-hint">{card.hint}</p>}
+          {answered === undefined && !checked ? (
+            <form
+              className="study-write"
+              onSubmit={e => {
+                e.preventDefault()
+                check()
+              }}
+            >
+              <input className="study-input" aria-label="Your answer" placeholder="Type your answer" value={typed} onChange={e => setTyped(e.target.value)} />
+              <button type="submit" className="study-btn is-primary" disabled={!typed.trim()}>
+                Check
+              </button>
+            </form>
+          ) : (
+            <div className="study-compare">
+              <p>
+                <span className="study-label">You wrote</span> <span>{pick ?? typed.trim()}</span>
+              </p>
+              {answered !== true && (
+                <p>
+                  <span className="study-label">The answer</span> <span>{card.a}</span>
+                </p>
+              )}
+            </div>
+          )}
+          {answered === undefined && checked && (
+            <div className="study-actions">
+              <button type="button" className="study-btn" onClick={() => record(card, false, typed.trim())}>
+                Missed it
+              </button>
+              <button type="button" className="study-btn is-primary" onClick={() => record(card, true, typed.trim())}>
+                I had it
+              </button>
+            </div>
+          )}
+          {answered !== undefined && (
+            <div className="study-verdict">
+              <span className={cn('study-verdict-line', answered ? 'is-right' : 'is-wrong')}>{answered ? 'Right' : 'Missed it'}</span>
+              <button type="button" className="study-btn is-primary" onClick={() => go(run.pos + 1)}>
+                {run.pos + 1 >= total ? 'See results' : 'Next'}
+              </button>
+            </div>
+          )}
+        </div>
+      )
     return (
       <>
         {quiz ? (

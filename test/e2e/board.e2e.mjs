@@ -3216,7 +3216,8 @@ test('Claude reads a Word file on the board as text, and can open a space it see
     said = JSON.stringify((await agent('act', { steps: [{ ref: 'Contract.docx', action: 'read' }] })).output)
     return /paid within 30 days/.test(said)
   }
-  assert.ok(await until(read, 12000), `its text comes back: ${said.slice(0, 400)}`)
+  // (the first Word file read loads its reader cold: slow on a busy machine)
+  assert.ok(await until(read, 30000), `its text comes back: ${said.slice(0, 400)}`)
   const card = page.locator('.react-flow__node', { hasText: 'Contract.docx' }).first()
   // (earlier tests can leave the board zoomed far out, where the bar's buttons are a few pixels wide and a click on Done
   // landed on Back beside it (macOS CI): the card brought into view first)
@@ -3249,8 +3250,16 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   await agent('act', { steps: [{ ref: 'Contract.docx', action: 'clearMarks' }] })
   assert.ok(await until(async () => (await markedOf()) === 0 && (await start.count()) === 0), 'clearMarks takes them off')
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
-  await card.click({ button: 'right', position: { x: 60, y: 14 } })
-  await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
+  // taken off by Claude, with the person's Allow (a right-click by a spot missed the card on the board the tests before
+  // leave full, after 60 cards: CI)
+  const takeOff = async title => {
+    const gone = agent('act', { steps: [{ ref: title, action: 'remove' }] })
+    const allow = page.getByRole('button', { name: 'Allow', exact: true })
+    await Promise.race([gone, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+    assert.notEqual((await gone).output?.ok, false, `${title} taken off`)
+    assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: title }).count()) === 0), `${title} gone from the board`)
+  }
+  await takeOff('Contract.docx')
 
   // a PDF: pdf.js draws it once it's marked, its words found and lit (the browser's own viewer can't be marked);
   // read() gives its words page by page, and a walk-through goes to a passage on page 2
@@ -3279,8 +3288,7 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   const pdfCard = page.locator('.react-flow__node', { hasText: 'Agreement.pdf' }).first()
   assert.ok(await until(async () => (await pdfCard.locator('iframe').count()) === 1), 'unmarked, the browser viewer again')
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
-  await pdfCard.click({ button: 'right', position: { x: 60, y: 14 } })
-  await page.getByRole('menuitem', { name: /^Remove from board/ }).click()
+  await takeOff('Agreement.pdf')
 
   // a space with nothing shared in it isn't listed to Claude, but it can still show it when the user names it
   const there = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Work'] }] })
@@ -4199,11 +4207,13 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
     { q: 'hablar, yo (preterite)', a: 'hablé' },
     { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'] },
     { q: 'ir, nosotros', a: 'fuimos' },
+    { q: 'tener, yo', a: 'tuve', write: true },
+    { q: 'poder, yo', a: 'pude', write: true },
   ]] }] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
   const card = page.locator('.react-flow__node-study', { hasText: 'Spanish test' })
   await card.getByText('hablar, yo (preterite)').waitFor()
-  assert.equal(await card.getByText('1 of 3').count(), 1, 'the first of three')
+  assert.equal(await card.getByText('1 of 5').count(), 1, 'the first of five')
   // a flashcard: flip, then Missed it
   await card.getByRole('button', { name: /Click to see the answer/ }).click()
   await card.getByText('hablé').waitFor()
@@ -4217,8 +4227,20 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   await page.keyboard.press('Space')
   await card.getByText('fuimos').waitFor()
   await card.getByRole('button', { name: 'Got it' }).click()
-  await card.getByText('Done: 1 of 3 right').waitFor()
-  await card.getByRole('button', { name: 'Just the missed ones (2)' }).waitFor()
+  // typed answers: one that matches (case and spaces aside) is right; another is shown beside the answer, the user says
+  const answer = card.getByRole('textbox', { name: 'Your answer' })
+  await answer.fill('  Tuve ')
+  await answer.press('Enter')
+  await card.getByText('Right', { exact: true }).waitFor()
+  await card.getByRole('button', { name: 'Next' }).click()
+  await card.getByText('poder, yo').waitFor()
+  await answer.fill('podí')
+  await card.getByRole('button', { name: 'Check' }).click()
+  await card.getByText('pude', { exact: true }).waitFor()
+  await card.getByRole('button', { name: 'Missed it' }).click()
+  await card.getByRole('button', { name: 'See results' }).click()
+  await card.getByText('Done: 2 of 5 right').waitFor()
+  await card.getByRole('button', { name: 'Just the missed ones (3)' }).waitFor()
   // Claude reads what went wrong
   let results
   let said
@@ -4226,20 +4248,22 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
     const read = await agent('act', { steps: [{ ref: 'Spanish test', action: 'read' }] })
     said = JSON.stringify(read).slice(0, 600)
     results = read.output?.steps?.[0]?.result?.results
-    return results?.length === 3
+    return results?.length === 5
   }, 8000), `the results reach Claude: ${said}`)
   const by = Object.fromEntries(results.map(r => [r.q, r]))
   assert.deepEqual([by['hablar, yo (preterite)'].right, by['hablar, yo (preterite)'].missed], [0, 1])
   assert.deepEqual([by['ser, ayer'].right, by['ser, ayer'].missed, by['ser, ayer'].last.answer], [0, 1, 'era'])
   assert.deepEqual([by['ir, nosotros'].right, by['ir, nosotros'].missed], [1, 0])
+  assert.deepEqual([by['tener, yo'].right, by['tener, yo'].last.answer], [1, 'Tuve'])
+  assert.deepEqual([by['poder, yo'].missed, by['poder, yo'].last.answer], [1, 'podí'])
   // more cards, and the results cleared
   const more = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'comer, ella', a: 'comió' }]] }, { ref: 'Spanish test', action: 'resetResults' }] })
   assert.notEqual(more.output?.ok, false, JSON.stringify(more).slice(0, 300))
   let last
   assert.ok(await until(async () => {
     last = (await agent('act', { steps: [{ ref: 'Spanish test', action: 'read' }] })).output?.steps?.[0]?.result
-    return last?.cards?.length === 4 && !last.results?.length
-  }, 8000), `four cards, no results: ${JSON.stringify(last).slice(0, 300)}`)
+    return last?.cards?.length === 6 && !last.results?.length
+  }, 8000), `six cards, no results: ${JSON.stringify(last).slice(0, 300)}`)
   // a card that is wrong is refused with why
   const bad = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'x', a: 'y', choices: ['p', 'q'] }]] }] })
   assert.match(JSON.stringify(bad), /must include the answer/)

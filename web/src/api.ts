@@ -488,6 +488,8 @@ export interface StudyCardData {
   a: string
   choices?: string[]
   hint?: string
+  /** answered by typing (a card without choices) */
+  write?: boolean
 }
 export interface StudyDeck {
   path: string

@@ -215,6 +215,8 @@ test('study decks: cards checked, results counted per card and read back, cleare
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['p', 'q'] }]), /must include the answer/)
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['y'] }]), /2 to 6 choices/)
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x' }]), /Card 1.*both q/)
+  const typed = study.newDeck(cfg, 'Typed', [{ q: 'x', a: 'y', write: true }, { q: 'p', a: 'q', choices: ['q', 'r'], write: true }]).cards
+  assert.deepEqual([typed[0].write, typed[1].write], [true, undefined], 'write is kept on a card without choices only')
   // added to, then answered
   const more = study.addCards(cfg, d.path, [{ q: 'ir, nosotros', a: 'fuimos' }])
   assert.deepEqual(more.cards.map(c => c.id), ['c1', 'c2', 'c3'])

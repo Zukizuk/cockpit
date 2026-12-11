@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Study cards can ask you to type the answer. An answer that matches is marked right; otherwise you see yours beside the right one and say whether you had it. Claude uses these for open questions in a quiz, and sees what you wrote. In Edit cards, tick Type the answer on a card without choices.
+
+**Improved**
+- When you ask Claude to change a draft from the board, it changes it straight away (you keep or undo the change on the card) instead of asking first, and it no longer leaves a comment before it acts.
+- Asked to tidy away many cards, Claude puts them in a group and tucks the group, instead of tucking each card on its own.
+
 ## 11 December 2026 (version 0.2.72)
 
 **Fixed**

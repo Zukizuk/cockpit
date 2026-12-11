@@ -184,9 +184,9 @@ function rowsOf(rows: unknown): string[][] {
   return out
 }
 
-/** Study cards as given: a list of { q, a, choices?, hint? } (the server checks each card and says what to fix). */
+/** Study cards as given: a list of { q, a, choices?, hint?, write? } (the server checks each card and says what to fix). */
 function cardsOf(cards: unknown): unknown[] {
-  if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint? }, where choices (2 to 6, including a) makes it a quiz question.')
+  if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint?, write? }, where choices (2 to 6, including a) makes it a quiz question.')
   return cards
 }
 
@@ -381,7 +381,7 @@ const boardPrimitive = definePrimitive({
       addTable: (title: string, rows: unknown, s?: string) => {
         return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
       },
-      // flashcards and quiz questions on a study card: [{ q, a, choices?, hint? }] (choices: 2 to 6, the answer among them)
+      // flashcards and quiz questions on a study card: [{ q, a, choices?, hint?, write? }] (choices: 2 to 6, the answer among them)
       addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
       // a tour of the board: the user taken through it card by card, the view moving to each stop and its words said
       // aloud; stops [{ card, say, point? }] (point: words, cells, a chart's label, or { area } of a picture)
