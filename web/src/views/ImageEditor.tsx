@@ -11,6 +11,7 @@ import { useBoard } from '../board'
 import { COLORS, baseSize, drawMark, exportPng, imageUrl, loadImage, norm, render, type ColorName, type Mark, type Pt, type Rect } from '../lib/markup'
 import { cn } from '@/lib/utils'
 import { shortcut } from '../platform'
+import { useSurface } from '../useSurface'
 
 type Tool = 'pen' | 'marker' | 'arrow' | 'box' | 'circle' | 'text' | 'blur' | 'crop'
 const TOOLS: { tool: Tool; label: string; icon: typeof Pencil; key: string }[] = [
@@ -117,6 +118,8 @@ export function ImageEditor() {
     setId(null)
     setImg(null)
   }, [resetEdit])
+  // on the overlay stack: a modal dialog with every key (its own listener takes them first, Esc included)
+  useSurface('image-editor', !!id, { layer: 'dialog', keys: true, modal: true, esc: close, el: () => document.querySelector('.img-editor') })
   const commit = (next: State) => {
     setPast(p => [...p, state])
     setFuture([])
@@ -309,7 +312,7 @@ export function ImageEditor() {
               onChange={e => setTyping(t => t && { ...t, text: e.target.value })}
               onKeyDown={e => {
                 e.stopPropagation()
-                if (e.key === 'Escape') setTyping(null)
+                if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setTyping(null))
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
                   commitText()

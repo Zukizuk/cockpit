@@ -55,6 +55,7 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['Scroll'], what: 'Move around (or hold Space and drag)' },
       { keys: ['Drag'], what: 'On empty board: select several' },
       { keys: ['Shift', 'Click'], what: 'Add a card to the selection' },
+      { keys: ['Ctrl', 'A'], what: 'Select every card on this board' },
       { keys: ['Ctrl', '+'], what: `Zoom in (${shortcut('Ctrl −')} out, ${shortcut('Ctrl 0')} 100%)` },
       { keys: ['0'], what: 'Show everything' },
       { keys: ['Ctrl', 'Alt', 'T'], what: 'Tidy: line cards up from the top-left' },
@@ -101,11 +102,23 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
     ],
   },
   {
+    title: 'In a tour',
+    keys: [
+      { keys: ['→'], what: 'Next stop (also ↓, Space, Page Down: a clicker works)' },
+      { keys: ['←'], what: 'Back (also ↑, Page Up, Backspace)' },
+      { keys: ['Home'], what: `First stop (End: the last)` },
+      { keys: ['2', 'Enter'], what: "A stop's number, then Enter: that stop" },
+      { keys: ['B'], what: 'Black screen (W: white; any key: back)' },
+      { keys: ['P'], what: 'Play or pause (M: voice on or off)' },
+      { keys: ['Esc'], what: 'End the tour' },
+    ],
+  },
+  {
     title: 'Questions and anywhere',
     keys: [
       { keys: ['Hover'], what: "Claude's questions: the tab at the right edge" },
       { keys: ['Enter'], what: `Keep an answer (${shortcut('Shift Enter')}: new line)` },
-      { keys: ['Esc'], what: 'Close, leave a note, or deselect' },
+      { keys: ['Esc'], what: 'Close what is on top, one thing per press; then deselect' },
       { keys: [','], what: 'Settings' },
       { keys: ['?'], what: 'This list' },
       // Windows only so far: the Mac app and Linux have no such key yet

@@ -171,6 +171,8 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
         indentOnInput(),
         highlightSelectionMatches(),
         EditorView.lineWrapping,
+        // a name for screen readers (the box is a contenteditable textbox, which otherwise has none)
+        EditorView.contentAttributes.of({ 'aria-label': 'Note text' }),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(prose),
         theme,

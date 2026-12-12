@@ -949,7 +949,7 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   await page.keyboard.press('Escape')
 })
 
-test('a comment offers @Claude: typing @ suggests it, Enter puts it in; Ask Claude adds it; the box says Claude gets it', async () => {
+test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send to Claude switch sends it without @Claude in it', async () => {
   await clearSelection()
   // (with no comments its + shows while the card is hovered)
   await page.locator('.react-flow__node[data-id="plain"]').hover()
@@ -963,14 +963,18 @@ test('a comment offers @Claude: typing @ suggests it, Enter puts it in; Ask Clau
   assert.equal(await box.inputValue(), 'Check the dates @Claude ', 'Enter takes the suggestion, and sends nothing')
   assert.equal(await offer.count(), 0, 'and it goes')
   await page.locator('.comment-to-claude', { hasText: 'Claude gets this' }).waitFor()
-  // the button: @Claude at the start, the cursor after it
+  // the switch: nothing put in the words, the cursor stays where it is
   await box.press('Control+a')
   await box.press('Backspace')
-  await page.locator('.comment-ask').click()
-  assert.equal(await box.inputValue(), '@Claude ')
   await page.keyboard.type('what changed?')
-  assert.equal(await box.inputValue(), '@Claude what changed?', 'typed on after it')
-  // (not sent: an @Claude comment with no chat listening waits for the next one, the next test's)
+  const sw = page.getByRole('switch', { name: /Send to Claude/ })
+  assert.equal(await sw.getAttribute('aria-checked'), 'false', 'off on a thread Claude has not answered')
+  await sw.click()
+  assert.equal(await sw.getAttribute('aria-checked'), 'true')
+  assert.equal(await box.inputValue(), 'what changed?', 'the words are left as typed')
+  await page.keyboard.type(' since Monday')
+  assert.equal(await box.inputValue(), 'what changed? since Monday', 'and the cursor stayed in the box')
+  // (not sent: a comment to Claude with no chat listening waits for the next one, the next test's)
   await box.press('Control+a')
   await box.press('Backspace')
   await page.keyboard.press('Escape')
@@ -1910,6 +1914,13 @@ test('a question comes out of a tucked section; moving into a tucked section bri
   // the Questions panel slides in at the side with it; the card stays where the user put it
   const panel = page.getByRole('complementary', { name: 'Questions' })
   assert.ok(await until(() => panel.getByRole('textbox', { name: 'Answer: Seen now?' }).isVisible()), 'the question shows in the Questions panel')
+  // one thing per Esc (layers.ts): with the cursor in a note on the board, the first leaves the note, the next slides
+  // the panel away
+  if (await page.evaluate(() => !!document.activeElement?.closest('.react-flow .cm-editor'))) {
+    await page.keyboard.press('Escape')
+    assert.ok(await until(() => page.evaluate(() => !document.activeElement?.closest('.cm-editor'))), 'the first Esc leaves the note')
+    assert.equal(await panel.count(), 1, 'and leaves the panel out')
+  }
   await page.keyboard.press('Escape')
   assert.ok(await until(async () => (await panel.count()) === 0), 'Esc slides the panel away')
   assert.equal(await page.locator('.qpanel-tab .qpanel-count').innerText(), '1', 'the tab says one is waiting')
@@ -3914,6 +3925,15 @@ test('a comment wakes a listening Claude only when it says @Claude, and brings t
   assert.ok(await until(async () => woke !== null, 5000), 'the @Claude comment woke it')
   const said = JSON.stringify(woke)
   assert.ok(said.includes('first thought, for later') && said.includes('have a look at both'), `it carries both notes: ${said.slice(0, 300)}`)
+  // sent with the switch: no @Claude in the words, it wakes Claude all the same
+  const again = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
+  let woke2 = null
+  again.then(r => (woke2 = r))
+  await page.waitForTimeout(300)
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: 'shared', text: 'and the totals?', by: 'you', toClaude: true }) })
+  assert.ok(await until(async () => woke2 !== null, 5000), 'the switch woke it')
+  assert.ok(JSON.stringify(woke2).includes('and the totals?'))
+  assert.equal((await api('/api/comments')).cards.shared.at(-1).to, 'Claude', 'kept as sent to Claude')
 })
 
 test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card goes folded to the side column', async () => {
@@ -4984,6 +5004,44 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   await page.waitForTimeout(600)
 })
 
+test('removing a board: its cards to Main, or taken off with it; Undo brings the board and its cards back', async () => {
+  const cardsOn = async id => (await api('/api/board')).cards.filter(c => c.space === id)
+  const idOf = async name => (await api('/api/board')).spaces.find(s => s.name === name)?.id
+  const remove = async how => {
+    await page.getByRole('button', { name: /^Board: Gone board/ }).click()
+    await page.getByRole('menuitem', { name: 'Remove this board' }).hover()
+    await page.getByRole('menuitem', { name: how }).click()
+    await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
+  }
+  const make = async () => {
+    await spaceForTest('Gone board')
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Gone with its board'] }] })
+    assert.notEqual(r.output?.ok, false, JSON.stringify(r.output).slice(0, 300))
+    const id = await idOf('Gone board')
+    assert.ok(await until(async () => (await cardsOn(id)).length === 1), 'the note is on the board')
+    return { id, ref: (await cardsOn(id))[0].ref }
+  }
+  // with its cards: the board and the note go; Undo brings both back
+  const { id, ref } = await make()
+  await remove('Remove its cards too')
+  assert.ok(await until(async () => !(await idOf('Gone board'))), 'the board is gone')
+  assert.ok(!(await api('/api/board')).cards.some(c => c.ref === ref), 'its card went with it, not to Main')
+  await page.getByRole('button', { name: 'Undo' }).last().click()
+  assert.ok(await until(async () => (await idOf('Gone board')) === id && (await cardsOn(id)).length === 1), 'Undo brings the board and its card back')
+  // the other way: its cards go to Main
+  await page.getByRole('button', { name: /^Board: / }).first().click()
+  await page.getByRole('menuitem', { name: /^Gone board/ }).click()
+  await remove('Move its cards to Main')
+  assert.ok(await until(async () => !(await idOf('Gone board'))), 'the board is gone')
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.ref === ref && !c.space)), 'its card is in Main')
+  // tidy up
+  const b = await api('/api/board')
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.ref !== ref), space: 'main' }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(600)
+})
+
 test('Always in view (an add-on): a line at the top goes round thoughts and open tasks; Done ticks a task; the pencil changes the thoughts; Hide for an hour', async () => {
   const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) })
   await post('/api/config', { extras: { inView: true }, inView: { lines: ['Ship small, ship often.'], tasks: true } })
@@ -5133,4 +5191,86 @@ test("a pinned caption takes room: Claude's overlap check counts it, placing a c
   })
   assert.ok(inside, 'the caption is inside the section')
   await dropTestSpace('Caption room e2e', [{ ref: 'Board', action: 'removeSection', args: ['Room group', true] }])
+})
+
+test('states give way: a CSV row takes a mark; a question closes an open comment thread; a diagram tucks as one group and comes back whole', async () => {
+  await spaceForTest('States e2e')
+  const csv = path.join(T, 'states.csv')
+  fs.writeFileSync(csv, 'order_id,customer,quantity\n1001,Ama,2\n1006,,abc\n')
+  const shown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [csv] }] })
+  assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'states' }).first()
+  await card.waitFor()
+  assert.ok(await until(async () => (await card.innerText()).includes('1006')), 'the rows show')
+  // a row of a CSV is marked as its line reads (commas and all)
+  const marked = await agent('act', { steps: [{ ref: 'states.csv', action: 'markText', args: [[{ text: '1006,,abc', note: 'No customer, and abc is not a number' }]] }] })
+  assert.notEqual(marked.output?.ok, false, JSON.stringify(marked.output).slice(0, 300))
+  assert.ok(await until(async () => /1 marked/.test(await card.innerText())), 'the row is marked')
+
+  // a comment thread open, then Claude asks: the thread closes and the question comes out
+  await clearSelection()
+  await card.hover()
+  await card.locator('.comment-bubble').click()
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  await box.waitFor()
+  await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Drop the bad row?', 'Yes', 'states.csv'] }] })
+  const panel = page.locator('.qpanel', { hasText: 'Drop the bad row?' })
+  await panel.waitFor()
+  assert.ok(await until(async () => (await box.count()) === 0), 'the comment thread gave way to the question')
+  await page.keyboard.press('Escape')
+
+  // a diagram tucked by one of its pieces goes as one group, one tab, and comes back whole
+  const drawn = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [JSON.stringify({ kind: 'flow', steps: ['Extract e2e', 'Transform e2e', 'Load e2e'] })] }] })
+  assert.equal(drawn.output?.ok, true, JSON.stringify(drawn.output).slice(0, 300))
+  const piece = name => page.locator('.react-flow__node-shape', { hasText: name })
+  await piece('Load e2e').waitFor()
+  const tabsBefore = await page.locator('.tuck-tab').count()
+  await agent('act', { steps: [{ ref: 'Transform e2e', action: 'tuck' }] })
+  assert.ok(await until(async () => (await piece('Extract e2e').count()) + (await piece('Load e2e').count()) === 0), 'all its pieces went')
+  assert.equal(await page.locator('.tuck-tab').count(), tabsBefore + 1, 'one tab for the whole diagram')
+  await page.locator('.tuck-tab').last().click()
+  assert.ok(await until(async () => (await piece('Extract e2e').count()) === 1 && (await piece('Transform e2e').count()) === 1 && (await piece('Load e2e').count()) === 1), 'back whole')
+  await dropTestSpace('States e2e', [])
+})
+
+test('your own tour: Make a tour of the selected cards (a diagram is one stop), words or none, kept as made, shown with Next only', async () => {
+  await spaceForTest('Own tour e2e')
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Why we are here\n- the plan'] },
+    { ref: 'Board', action: 'drawLayout', args: [JSON.stringify({ kind: 'flow', steps: ['Ask e2e', 'Build e2e', 'Ship e2e'] })] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.locator('.react-flow__node-shape', { hasText: 'Ship e2e' }).waitFor()
+  await note('Why we are here').waitFor()
+  await clearSelection()
+  // Ctrl+A picks every card on the board (not the page's words); the bar's Tour makes the tour of them
+  await page.keyboard.press('Control+a')
+  assert.equal(await page.evaluate(() => getSelection()?.toString() ?? ''), '', 'no words of the page selected')
+  await page.getByRole('button', { name: 'Tour', exact: true }).click()
+  const card = page.locator('.react-flow__node-tour', { hasText: 'My tour' })
+  await card.locator('.tour-edit').waitFor()
+  const heads = await card.locator('.tour-edit-head').allInnerTexts()
+  assert.equal(heads.length, 2, `the sticky, and the diagram as one stop: ${heads.join(' / ')}`)
+  assert.ok(heads.some(h => h.includes('Why we are here')), `a note's stop is named by its first line: ${heads.join(' / ')}`)
+  // words for one stop, none for the other; Done keeps them
+  await card.locator('.tour-edit-say').nth(1).fill('Then we ship it.')
+  await card.getByRole('button', { name: 'Done' }).click()
+  assert.ok(await until(async () => {
+    const t = (await api('/api/board')).cards.find(c => c.type === 'tour' && c.title === 'My tour')
+    return t?.tour?.by === 'you' && t.tour.stops.length === 2 && t.tour.stops[0].say === '' && t.tour.stops[1].say === 'Then we ship it.'
+  }), 'kept as made, the stop with no words too')
+  // presented: no play button, no timer; it waits for Next
+  await card.getByRole('button', { name: /Present/ }).first().click()
+  const panel = page.locator('.tour-panel')
+  await panel.waitFor()
+  assert.match(await panel.innerText(), /Your tour/)
+  assert.equal(await panel.getByRole('button', { name: /^(Play|Pause)/ }).count(), 0, 'nothing to play: it goes on with Next')
+  await page.waitForTimeout(3500)
+  assert.match(await panel.locator('.tour-count').innerText(), /1 of 2/, 'still on the first stop')
+  await page.keyboard.press('Space')
+  assert.ok(await until(async () => /2 of 2/.test(await panel.locator('.tour-count').innerText())), 'Space goes on')
+  assert.match(await panel.locator('.tour-say').innerText(), /Then we ship it\./)
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  await dropTestSpace('Own tour e2e', [])
 })

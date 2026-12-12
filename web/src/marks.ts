@@ -113,8 +113,10 @@ export function findPassages(root: HTMLElement, passages: string[]): (Range | nu
     const s = dense.indexOf(w)
     return s >= 0 ? rangeOf(denseAt[s], denseAt[s + w.length - 1] + 1) : null
   }
-  // as given; else as Markdown's words drawn (a passage copied from a note's read(), its list marks and links)
-  return passages.map(p => find(plainText(p)) ?? find(plainText(unMarkdown(p))) ?? findDense(plainText(p)))
+  // as given; else as Markdown's words drawn (a passage copied from a note's read(), its list marks and links); else a
+  // line of a CSV file as its cells are drawn (one cell after another, no commas)
+  const asCells = (p: string) => (/[,;\t]/.test(p) ? find(plainText(p.replace(/\s*[,;\t]\s*/g, ' '))) : null)
+  return passages.map(p => find(plainText(p)) ?? find(plainText(unMarkdown(p))) ?? asCells(p) ?? findDense(plainText(p)))
 }
 
 // ---- what's lit up, from every document open (each view keeps its own ranges) ------------------------------------

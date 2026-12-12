@@ -1,14 +1,19 @@
-// A tour card: a tour of the board that Claude made (Board's tour), its stops in order. Take the tour plays it: a panel
-// beside the board says each stop's words (aloud, if the voice is on) while the view moves from card to card; a click
-// on a stop starts there. The stops are kept in the card itself, saved with the board.
-import { useState } from 'react'
+// A tour card: a tour of the board, its stops in order, made by Claude (Board's tour) or by the user (Make a tour, from
+// the selected cards or the whole board). Take the tour plays it: a panel beside the board shows each stop's words
+// (Claude's said aloud if the voice is on, and moving on by itself; the user's wait for Next) while the view moves from
+// card to card; a click on a stop starts there. Edit stops puts them in order, changes their words, adds the selected
+// cards. The stops are kept in the card itself, saved with the board.
+import { useEffect, useState } from 'react'
 import { useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { Heading, Play, Route, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Heading, ListPlus, Pencil, Play, Presentation, Route, Square, X } from 'lucide-react'
 import { useBoardActions, type CardNode } from '../board'
+import type { TourStop } from '../api'
+import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
 import { endTour, sentencesOf, startTour, stopSeconds, tourTo, useTourRun } from '../tour'
 import { stopLabel } from '../views/TourPlayer'
+import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
 
 export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
@@ -16,7 +21,30 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   const rf = useReactFlow<CardNode>()
   const run = useTourRun()
   const [naming, setNaming] = useState(false)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => onEvent('tour-edit', (d: { id?: string }) => d.id === id && setEditing(true)), [id])
   const stops = data.tour?.stops ?? []
+  const mine = data.tour?.by === 'you'
+  const setStops = (next: TourStop[]) => {
+    board.remember()
+    rf.updateNodeData(id, { tour: { ...data.tour, stops: next } })
+    board.persist()
+  }
+  const move = (i: number, by: number) => {
+    const j = i + by
+    if (j < 0 || j >= stops.length) return
+    const next = [...stops]
+    ;[next[i], next[j]] = [next[j], next[i]]
+    setStops(next)
+  }
+  // the cards selected on the board now, not stops already, each a stop at the end
+  const addSelected = () => {
+    const have = new Set(stops.flatMap(s => s.cards))
+    const picked = rf.getNodes().filter(n => n.selected && !n.hidden && n.id !== id && !have.has(n.id) && n.type !== 'tour')
+    if (!picked.length) return board.toast('Select the cards to add on the board first (Shift+click picks several)')
+    const label = (n: CardNode) => n.data.title || (n.type === 'note' ? noteFirstLine(String(n.data.ref)) : undefined) || n.data.shape?.text.split('\n').map(l => l.replace(/[#*_`]/g, '').trim()).find(Boolean) || String(n.data.ref).split(/[\\/]/).pop() || 'A card'
+    setStops([...stops, ...picked.map(n => ({ cards: [n.id], say: n.data.caption?.text.trim() ?? '', label: label(n).slice(0, 80) }))])
+  }
   const title = data.title || 'Tour'
   const playing = run?.id === id
   // which stops still have a card on the board
@@ -32,7 +60,8 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   }
   const play = (at: number) => (playing ? tourTo(at) : startTour(id, at))
   const actions: CardAction[] = [
-    { label: 'Take the tour', icon: Play, run: () => startTour(id, 0) },
+    { label: mine ? 'Present' : 'Take the tour', icon: mine ? Presentation : Play, run: () => startTour(id, 0) },
+    { label: 'Edit stops', icon: Pencil, run: () => setEditing(true) },
     { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2' },
     { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },
   ]
@@ -43,14 +72,57 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
       born={data.born}
       icon={Route}
       title={naming ? <TitleInput value={title} onDone={keepTitle} /> : <TitleButton title={title} empty="Tour" always onName={() => setNaming(true)} />}
-      subtitle={`${stops.length} ${stops.length === 1 ? 'stop' : 'stops'} · about ${minutes} min${data.tour?.by ? ` · by ${data.tour.by}` : ''}`}
+      subtitle={`${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}${mine ? ' · you go on with Next' : ` · about ${minutes} min`}${data.tour?.by && !mine ? ` · by ${data.tour.by}` : ''}`}
       actions={actions}
       bodyClassName="tour-body"
     >
       <div className="tour-card">
-        <button type="button" className={cn('tour-play', playing && 'is-playing')} onClick={() => (playing ? endTour() : startTour(id, 0))}>
-          {playing ? <Square className="size-3.5" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
-          {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : 'Take the tour'}
+        {editing ? (
+          <div className="tour-edit nodrag nowheel" role="group" aria-label="Edit the stops">
+            <p className="tour-edit-hint">In the order to show them. The words show beside each stop while you present.</p>
+            <ol className="tour-edit-list">
+              {stops.map((s, i) => (
+                <li key={`${s.cards.join(',')}-${i}`} className="tour-edit-item">
+                  <div className="tour-edit-head">
+                    <span className="tour-num">{i + 1}</span>
+                    <b className="truncate">{stopLabel(s) || s.label || `Stop ${i + 1}`}</b>
+                    <span className="flex-1" />
+                    <button type="button" className="tour-edit-btn" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+                      <ArrowUp className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button type="button" className="tour-edit-btn" aria-label={`Move stop ${i + 1} down`} disabled={i === stops.length - 1} onClick={() => move(i, 1)}>
+                      <ArrowDown className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button type="button" className="tour-edit-btn" aria-label={`Take stop ${i + 1} out`} onClick={() => setStops(stops.filter((_, k) => k !== i))}>
+                      <X className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                  <textarea
+                    className="tour-edit-say"
+                    aria-label={`Words for stop ${i + 1}`}
+                    placeholder="What to say here (optional)"
+                    defaultValue={s.say}
+                    rows={2}
+                    onBlur={e => e.target.value !== s.say && setStops(stops.map((x, k) => (k === i ? { ...x, say: e.target.value.trim() } : x)))}
+                  />
+                </li>
+              ))}
+            </ol>
+            <div className="tour-edit-foot">
+              <button type="button" className="tour-edit-add" onClick={addSelected}>
+                <ListPlus className="size-3.5" strokeWidth={1.75} /> Add the selected cards
+              </button>
+              <span className="flex-1" />
+              <button type="button" className="tour-edit-done" onClick={() => (((document.activeElement as HTMLElement | null)?.closest('.tour-edit') && (document.activeElement as HTMLElement).blur()), setEditing(false))}>
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+        <button type="button" className={cn('tour-play', playing && 'is-playing')} onClick={() => (playing ? endTour() : startTour(id, 0))} disabled={!stops.length}>
+          {playing ? <Square className="size-3.5" strokeWidth={2} /> : mine ? <Presentation className="size-4" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
+          {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : mine ? 'Present' : 'Take the tour'}
         </button>
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
@@ -70,6 +142,8 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
             </li>
           ))}
         </ol>
+          </>
+        )}
       </div>
     </CardShell>
   )

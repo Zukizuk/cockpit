@@ -112,11 +112,12 @@ const BOARD_FULL =
   '(tables), how many comments it has, couldNotRead for a link whose page could not be read (say so, or remove the card), and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
   'its text, a Word, Excel, PowerPoint, PDF (page by page) or web article included, up to 20,000 characters; ' +
   'a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
-  'markText(passages, walk?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, or a ' +
-  'note, sticky notes too) to light up what matters in it: when the user asks you to take them through, walk them through ' +
+  'markText(passages, walk?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, a CSV ' +
+  'file (a line of it marks that row, a value its cell), or a note, sticky notes too) to light up what matters in it, odd values in data too: when the user asks you to take them through, walk them through ' +
   'or go over a document (terms, a contract, a report, code), do it on that card itself, never as a new page, diagram or ' +
   'note about it; passages [{ text, note }] in reading order, each text a ' +
-  'sentence or a few copied exactly from read(), each note why it matters in a line; walk: true opens it full screen and ' +
+  'sentence or a few copied exactly from read(), each note what it does here and why it is written so (two or three lines, about ' +
+  'this work, not what any reader of it knows already, like what a CSV is); walk: true opens it full screen and ' +
   'steps the user through them, each note beside its passage, with Next; a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
   'placeNextTo(otherCard, side?) to put it beside another card (side: right, left, below or above; right if not ' +
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
@@ -252,7 +253,8 @@ const BOARD_FULL =
   'for a short label, not for content to keep: that is a sticky note. eraseDrawing(ref) takes a drawing off (it waits ' +
   'for the user\'s Allow). drawingToSection(ref, title?) turns a loop or box with cards in it into a section round ' +
   'those cards, and the drawing is gone. ' +
-  'Tours: to take the user through the board or several cards, as a teacher would at a whiteboard, Board\'s ' +
+  'Tours: to take the user through the board or several cards, as a teacher would at a whiteboard ("give me a tour", "take ' +
+  'me through the project", "walk me through all this"), Board\'s ' +
   'tour(title, stops, space?). A stop is { card (or cards: a few shown together; a section\'s title shows the section), ' +
   'say: what you would say there, one to three short spoken sentences, point?: where to look in its first card }. point is ' +
   'the words of a passage in a note, sticky, shape or document (exactly as read() gives them), cells in a table ("B3:C3"), ' +
@@ -261,7 +263,8 @@ const BOARD_FULL =
   'moves to each stop, dims the rest, rings what you point at and shows your words, spoken if the user has a voice on; ' +
   'they go on with Next or the arrow keys, and Ask Claude on a stop leaves you a comment on its card. Write it to be ' +
   'heard: 5 to 12 stops, the overview first, then the parts in a sensible order (a flow in the order of its arrows), ' +
-  'then the takeaway; one idea a stop, plain sentences, no lists or markdown. The same title in that space replaces ' +
+  'then the takeaway; one idea a stop, plain sentences, no lists or markdown; what is particular to this work, never ' +
+  'what the user surely knows (what a CSV or an API is). The same title in that space replaces ' +
   'the tour; a tour card\'s play(from?) plays it again (from a stop). One document passage by passage is ' +
   'markText(passages, true), not a tour. A card put away (tucked, on the shelf, in a folded group) can\'t be a stop: ' +
   'bring it back first. ' +

@@ -27,6 +27,9 @@ export function CardComments({ nodeId }: { nodeId: string }) {
   const input = useRef<HTMLTextAreaElement>(null)
   // "@" typed: @Claude offered under the caret's word, picked with Enter, Tab or a click; Esc puts it away
   const [mention, setMention] = useState<{ start: number; end: number } | null>(null)
+  // the switch under the box: on, what's sent goes to Claude without @Claude in its words. On by itself while Claude
+  // has the last word (a reply to Claude goes back to Claude); the user's choice stands until the thread is closed
+  const [toClaude, setToClaude] = useState<boolean | null>(null)
   const look = (el: HTMLTextAreaElement) => setMention(mentionAt(el.value, el.selectionStart ?? el.value.length))
   /** Puts "@Claude " in: over the @word being typed, else at the start of the comment. */
   const addClaude = () => {
@@ -55,10 +58,15 @@ export function CardComments({ nodeId }: { nodeId: string }) {
   const openedAt = useRef(0)
   useEffect(
     () =>
-      onEvent('comments-open', (d: { id?: string; text?: string }) => {
+      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean }) => {
         if (d.id !== nodeId) return
         openedAt.current = Date.now()
         setOpen(true)
+        // opened to ask Claude (a tour's Ask Claude): the switch on, the box ready to type in
+        if (d.ask) {
+          setToClaude(true)
+          setTimeout(() => input.current?.focus(), 80)
+        }
         // opened to ask something (a tour's Ask Claude): the words to start with, the caret after them
         if (d.text) {
           const t = d.text
@@ -72,22 +80,38 @@ export function CardComments({ nodeId }: { nodeId: string }) {
       }),
     [nodeId],
   )
+  // a question or a plan from Claude takes its place (see boardAgent's showQuestion); what was typed stays
+  useEffect(
+    () =>
+      onEvent('comments-close', () => {
+        setOpen(false)
+        setToClaude(null)
+      }),
+    [],
+  )
   const justOpened = (e: Event) => Date.now() - openedAt.current < 600 && e.preventDefault()
   useEffect(() => {
     if (open) requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }))
   }, [open, list.length])
 
+  const lastByClaude = list.at(-1)?.by === 'Claude'
+  const asking = toClaude ?? lastByClaude
   const send = async () => {
     const t = text.trim()
     if (!t) return
     setText('')
     setMention(null)
-    await board.addComment(nodeId, t).catch(() => setText(t))
+    await board.addComment(nodeId, t, 'you', { toClaude: asking && !callsAgent(t) }).catch(() => setText(t))
   }
-  const lastByClaude = list.at(-1)?.by === 'Claude'
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={o => {
+        setOpen(o)
+        if (!o) setToClaude(null)
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -105,7 +129,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
             <div key={c.id} className={cn('comment', c.by === 'Claude' && 'is-claude')}>
               <div className="comment-by">
                 {c.by === 'Claude' && <Sparkles className="size-[12px]" strokeWidth={1.75} />}
-                {c.by === 'Claude' ? 'Claude' : 'You'}
+                {c.by === 'Claude' ? 'Claude' : c.to === 'Claude' ? 'You, to Claude' : 'You'}
                 <span className="text-muted-foreground"> · {ago(c.at)}</span>
                 <button type="button" className="comment-x" aria-label="Delete comment" onClick={() => board.removeComment(c.id)}>
                   <X className="size-[12px]" strokeWidth={1.75} />
@@ -160,7 +184,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
               }
             }}
             rows={2}
-            placeholder="Comment, or type @ to ask Claude. Enter sends"
+            placeholder={asking ? 'Ask Claude about this card. Enter sends' : 'Comment. Enter sends'}
             aria-label="New comment"
             className="comment-input"
           />
@@ -171,9 +195,18 @@ export function CardComments({ nodeId }: { nodeId: string }) {
                 Claude gets this
               </span>
             ) : (
-              <button type="button" className="comment-ask" onMouseDown={e => e.preventDefault()} onClick={addClaude} title="Puts @Claude in the comment, so Claude gets it">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={asking}
+                className={cn('comment-ask', asking && 'is-on')}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => setToClaude(!asking)}
+                title={asking ? 'What you send goes to Claude, who answers here' : 'Turn on to send this to Claude'}
+              >
+                <span className="comment-switch" aria-hidden />
                 <Sparkles className="size-[12px]" strokeWidth={1.75} />
-                Ask Claude
+                Send to Claude
               </button>
             )}
           </div>

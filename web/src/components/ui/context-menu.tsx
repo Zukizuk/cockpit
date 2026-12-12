@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import { useOpeningReleaseGuard } from "./opening-release"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
+import { OnStack } from "@/useSurface"
 
 function ContextMenu({
   ...props
@@ -92,7 +93,10 @@ function ContextMenuSubContent({
         className
       )}
       {...props}
-    />
+    >
+      {props.children}
+      <OnStack layer="menu" />
+    </ContextMenuPrimitive.SubContent>
     </ContextMenuPrimitive.Portal>
   )
 }
@@ -115,7 +119,10 @@ function ContextMenuContent({
         )}
         {...props}
         {...guard}
-      />
+      >
+        {props.children}
+        <OnStack layer="menu" />
+      </ContextMenuPrimitive.Content>
     </ContextMenuPrimitive.Portal>
   )
 }

@@ -108,7 +108,7 @@ export function OffView() {
   const most = sides.reduce<Side | undefined>((a, s) => (!a || state.sides[s].length > state.sides[a].length ? s : a), undefined)
   const n = (k: number) => `${k} card${k === 1 ? '' : 's'}`
   return (
-    <div className="offview" aria-label="Cards out of view">
+    <div className="offview" role="group" aria-label="Cards out of view">
       {sides.map(s => {
         const Arrow = ARROW[s]
         const k = state.sides[s].length

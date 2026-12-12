@@ -8,6 +8,8 @@ import { Highlighter, X } from 'lucide-react'
 import { findPassages, lightUp, openedForWalk, reportFound, useWalk, walkOf, walkTo, type Mark } from '../marks'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
 import { cn } from '@/lib/utils'
+import { hasKeys } from '../layers'
+import { useSurface } from '../useSurface'
 
 /** The nearest box round `el` that scrolls its contents (a card's body, full screen's page). */
 const scrollerOf = (el: HTMLElement | null) => {
@@ -60,6 +62,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   // the walk-through is shown full screen only: a card keeps its marks lit and the current one stronger
   const step = at === undefined || !n ? undefined : Math.min(at, n - 1)
   const guiding = !compact && step !== undefined
+  // on the overlay stack, over full screen: it has the arrows, and Esc ends it (closing full screen if it opened it)
+  useSurface(`walk:${id}`, guiding, { layer: 'full', keys: true, esc: () => endWalk(opener, id), el: () => frame.current })
 
   // found in the words as drawn, and again when they change (a Word file comes in after a moment)
   useEffect(() => {
@@ -129,7 +133,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       // (Space on a button presses that button)
       if (e.key === ' ' && t?.closest?.('button')) return
       const now = walkOf(id)
-      if (now === undefined) return
+      if (now === undefined || !hasKeys(`walk:${id}`)) return
       if (e.key === 'ArrowRight' || e.key === ' ') {
         e.preventDefault()
         if (now + 1 < n) walkTo(id, now + 1)

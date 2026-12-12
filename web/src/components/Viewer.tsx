@@ -662,7 +662,11 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
     case 'json':
       return <JsonView text={text} />
     case 'csv':
-      return <CsvView text={text} path={e.path} />
+      return (
+        <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>
+          <CsvView text={text} path={e.path} />
+        </Marked>
+      )
     case 'diff':
       return (
         <Marked id={e.id} marks={liveMarks ?? e.marks} compact={compact}>

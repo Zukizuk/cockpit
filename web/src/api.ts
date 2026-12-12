@@ -363,6 +363,8 @@ export interface Config {
   mcpScript: string
   /** A new sticky note's paper. */
   stickyColor: StickyColor
+  /** A caption's paper: auto is white on a dark board, black on a light one. */
+  captionColor?: CaptionColor
   /** Single-letter shortcuts on the board. */
   singleKeys: boolean
   tips?: boolean
@@ -700,8 +702,11 @@ export interface CardComment {
   by: 'you' | 'Claude'
   text: string
   at: string
+  /** sent to Claude with the comment box's switch (no @Claude in its words) */
+  to?: 'Claude'
 }
 
+export type CaptionColor = 'auto' | 'yellow' | 'green' | 'pink' | 'blue'
 export type StickyColor = 'yellow' | 'green' | 'pink' | 'orange' | 'ink'
 
 /** A question an agent left on the board, with its best guess, which stands until the person answers. */

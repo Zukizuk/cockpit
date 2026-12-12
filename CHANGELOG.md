@@ -2,6 +2,32 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K. Its stops are in reading order (a group or a diagram is one stop); put them in order, take some out and add words if you like, then Present. You go on with Next, Space or the arrow keys: nothing plays or moves on by itself.
+- Captions can have a colour: Settings > Board > Captions. Auto is white on a dark board and black on a light one; yellow, green, pink and blue are there too.
+- Settings > Board now has whether Claude's tours speak and how fast.
+- Ctrl+A selects every card on the board.
+- Presenting a tour takes the keys a presentation clicker sends: Down, Space and Page Down go on; Up, Page Up and Backspace go back; End goes to the last stop. Type a stop's number and press Enter to jump to it. B blanks the screen black and W white; any key brings it back.
+- Remove a board with its cards: the board list > Remove this board now asks what happens to its cards. Move its cards to Main keeps them, as before; Remove its cards too takes them off with the board (their files stay in your notes folder). Undo in the message brings the board and its cards back.
+
+**Improved**
+- Everything that opens over the board now follows one set of rules. Esc closes only what is on top, one thing per press. The keys go to what is on top, so a board key never acts behind a dialog, full screen or a tour. Closing something puts the cursor back where it was. Under full screen the board can't be clicked or tabbed into. Claude's questions no longer come out over full screen, a dialog or a menu: the tab shows the count, and the panel comes out when they close.
+- Comments: Ask Claude is now a Send to Claude switch beside the box. On, what you send goes to Claude without @Claude in your words, and it shows as to Claude. Typing @Claude still works.
+- When Claude asks you something while a comment thread is open, the thread closes and the question comes out to be answered.
+- A diagram Claude drew is tucked away as one group with one tab, whichever piece is tucked, and comes back whole.
+- Claude can mark rows and values in a CSV file, as in a document.
+- In a tour, a card's walk-through in full screen pauses the tour and hides its panel until you close it, so the two no longer sit on top of each other. Messages and the Questions panel sit beside the tour panel instead of under it, and the board's single-letter keys wait until the tour ends.
+- If a stop's card is put away while the stop is shown, the tour says so straight away.
+- Tables are on by default.
+- Typing the start of a command in Ctrl+K (make a tour, settings) puts the command first, above New sticky note.
+- The notice about usage counts no longer stops single-letter shortcuts and tips while it shows.
+
+**Fixed**
+- Undo after removing a board brought its cards back but not the board itself.
+- The Questions panel opened by itself when Cockpit started if a question was waiting.
+
 ## 12 December 2026 (version 0.2.74)
 
 **New**

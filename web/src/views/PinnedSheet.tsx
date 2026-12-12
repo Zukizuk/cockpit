@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils'
 import { fileManager } from '../platform'
 import { KeyCaps } from '../components/KeyCaps'
 import { useCommitOnce } from '../lib/useCommitOnce'
+import { boardHasKeys } from '../layers'
 
 function iconOf(p: Pin): LucideIcon {
   if (p.kind === 'link') return Globe
@@ -251,6 +252,7 @@ export function PinnedSheet() {
     <Sheet open={open} onOpenChange={board.setPinnedOpen} modal={false}>
       <SheetContent
         side="left"
+        panel
         className="glass-panel w-[min(400px,calc(100vw-24px))] gap-0 sm:max-w-none"
         // kept open: working on the board leaves it where it is; only the close button (or Q) closes it
         onInteractOutside={e => kept && e.preventDefault()}
@@ -282,7 +284,8 @@ function PinnedBody() {
   useEffect(() => {
     if (!board.pinnedOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest('input, textarea')) return
+      // (what's over the board has the keys, full screen or a tour: a digit there doesn't open something behind them)
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest('input, textarea') || !boardHasKeys()) return
       const i = Number(e.key) - 1
       if (Number.isInteger(i) && i >= 0 && i < 9 && order[i]) {
         e.preventDefault()

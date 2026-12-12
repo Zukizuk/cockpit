@@ -33,12 +33,14 @@ export function tourPointOf(p) {
 export function tourOf(t) {
   if (!t || typeof t !== 'object' || !Array.isArray(t.stops)) return null
   const stops = []
+  // (in a tour the user made to present, the words beside a stop are optional: they talk to it themselves)
+  const mine = t.by === 'you'
   for (const s of t.stops) {
     if (stops.length >= MAX_STOPS) break
     if (!s || typeof s !== 'object') continue
     const cards = [...new Set((Array.isArray(s.cards) ? s.cards : []).filter(c => typeof c === 'string' && c).map(c => c.slice(0, 80)))].slice(0, 12)
     const say = typeof s.say === 'string' ? s.say.replace(/\r\n?/g, '\n').trim().slice(0, MAX_SAY) : ''
-    if (!cards.length || !say) continue
+    if (!cards.length || (!say && !mine)) continue
     const point = tourPointOf(s.point)
     // (what the stop shows, named as it was when the tour was made: its cards' titles)
     const label = typeof s.label === 'string' ? s.label.replace(/\s+/g, ' ').trim().slice(0, 160) : ''

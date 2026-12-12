@@ -259,6 +259,10 @@ class NoteStore {
 
 const stores = new Map<string, NoteStore>()
 
+/** A note's first line, as read already for its card (to name it by): undefined if it hasn't been read */
+export const noteFirstLine = (path: string) =>
+  stores.get(path)?.snap.text?.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*([-•*]|\d+\.)\s+/, '').trim()).find(Boolean)
+
 export function useNote(path: string) {
   const store = useMemo(() => {
     let s = stores.get(path)

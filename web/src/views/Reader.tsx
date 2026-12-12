@@ -20,6 +20,7 @@ import { useWalk } from '../marks'
 import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
+import { useSurface } from '../useSurface'
 
 /** What this page is to the full screen around it: one of two sides, or the only one. */
 type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void }
@@ -30,16 +31,8 @@ export function Reader() {
   const board = useBoard()
   const target = board.expanded
   const [picking, setPicking] = useState(false)
-  useEffect(() => {
-    if (!target) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if ((e.target as HTMLElement | null)?.closest('[role="dialog"], [role="menu"], [role="listbox"]') && !(e.target as HTMLElement).closest('.reader')) return
-      board.expand(null)
-    }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [target, board])
+  // on the overlay stack: full view covers the board (inert under it), has the keys, and Esc closes it
+  useSurface('full', !!target, { layer: 'full', keys: true, modal: true, esc: () => board.expand(null), el: () => document.querySelector('.reader') })
   useEffect(() => {
     if (!target) setPicking(false)
   }, [target])

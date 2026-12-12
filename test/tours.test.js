@@ -31,6 +31,11 @@ test('tours: stops need cards and words; ids kept once; the rest dropped', () =>
   assert.equal(tourOf(null), null)
   assert.equal(tourOf({ stops: [] }), null, 'no stops: no tour')
   assert.equal(tourOf({ stops: [{ cards: ['a'], say: '  ' }, { cards: [], say: 'Hi' }] }), null, 'every stop empty: no tour')
+  // a tour the user made to present keeps stops with no words (they talk to it themselves)
+  assert.deepEqual(tourOf({ by: 'you', stops: [{ cards: ['a'], say: '' }, { cards: ['b'], say: 'Then this' }] }), {
+    stops: [{ cards: ['a'], say: '' }, { cards: ['b'], say: 'Then this' }],
+    by: 'you',
+  })
   const t = tourOf({
     by: ' Claude ',
     stops: [

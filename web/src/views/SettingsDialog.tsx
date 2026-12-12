@@ -7,8 +7,18 @@ import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookP
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
+import { setVoicePrefs, useVoicePrefs } from '../tour'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
+import type { CaptionColor } from '../api'
+
+const CAPTION_COLORS: { value: CaptionColor; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'yellow', label: 'Yellow' },
+  { value: 'green', label: 'Green' },
+  { value: 'pink', label: 'Pink' },
+  { value: 'blue', label: 'Blue' },
+]
 import { placeOf } from '../components/Viewer'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -55,6 +65,33 @@ function OnOff({ on, onChange }: { on: boolean; onChange: (on: boolean) => void 
         Off
       </ToggleGroupItem>
     </ToggleGroup>
+  )
+}
+
+// Claude's tours: whether its words are spoken, and how fast (on this computer; the voice itself is picked in a
+// tour's own panel, where it can be heard). A tour you make to present is never spoken.
+const TOUR_SPEEDS = [
+  { value: 0.9, label: 'Slower' },
+  { value: 1, label: 'Normal' },
+  { value: 1.3, label: 'Faster' },
+]
+function TourVoiceRows() {
+  const prefs = useVoicePrefs()
+  return (
+    <>
+      <Row name="Tours speak" hint="Claude's tours read their words aloud (M in a tour)">
+        <OnOff on={prefs.on} onChange={on => setVoicePrefs({ on })} />
+      </Row>
+      <Row name="Tour speed" hint="How fast the words are read; the voice is picked in a tour">
+        <ToggleGroup type="single" variant="outline" size="sm" value={String(prefs.rate)} onValueChange={v => v && setVoicePrefs({ rate: Number(v) })}>
+          {TOUR_SPEEDS.map(s => (
+            <ToggleGroupItem key={s.value} value={String(s.value)} className="px-3">
+              {s.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Row>
+    </>
   )
 }
 
@@ -241,6 +278,23 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
           ))}
         </div>
       </Row>
+      <Row name="Captions" hint="The words above a card. Auto is white on a dark board, black on a light one">
+        <div className="flex gap-2" role="radiogroup" aria-label="Captions">
+          {CAPTION_COLORS.map(c => (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={(cfg.captionColor ?? 'auto') === c.value}
+              aria-label={c.label}
+              title={c.label}
+              data-caption-swatch={c.value}
+              className={cn('sticky-swatch caption-swatch', (cfg.captionColor ?? 'auto') === c.value && 'is-on')}
+              onClick={() => save({ captionColor: c.value }, `Captions are ${c.label.toLowerCase()}.`)}
+            />
+          ))}
+        </div>
+      </Row>
       <Row name="Space between cards" hint={`When you tidy (${shortcut('Ctrl+Alt+T')})`}>
         <ToggleGroup type="single" variant="outline" size="sm" value={String(cfg.tidyGap ?? 24)} onValueChange={v => v && save({ tidyGap: Number(v) }, 'Saved.')}>
           {GAPS.map(g => (
@@ -265,6 +319,7 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
       <Row name="Tips" hint="Now and then a short one in the top right, each shown once">
         <OnOff on={cfg.tips !== false} onChange={on => save({ tips: on }, on ? 'Tips on.' : 'Tips off.')} />
       </Row>
+      <TourVoiceRows />
     </section>
   )
 }
@@ -324,7 +379,7 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
 ]
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
-  const on = cfg.extras || { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false }
+  const on = cfg.extras || { dictionary: false, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false }
   // the cloud space needs a server of your own: out of sight unless it's on, or asked for at the bottom
   const [server, setServer] = useState(false)
   return (

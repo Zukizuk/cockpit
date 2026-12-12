@@ -15,6 +15,8 @@ import { emit, onEvent } from '../lib'
 import { useThrottledStore } from '../flowMemo'
 import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
+import { boardHasKeys, escFree } from '../layers'
+import { useSurface } from '../useSurface'
 
 const KEY = 'cockpit.nav'
 const read = (): { map?: boolean; hinted?: boolean } => {
@@ -149,9 +151,10 @@ export function Navigator() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
       if (el?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .orb-panel, .card-body, .goto')) return
-      if (board.expanded || board.palette || board.drawing || document.querySelector('[role="menu"], [role="dialog"]')) return
-      // (a tour takes the keys while it plays: the arrows go stop to stop)
-      if (document.body.classList.contains('tour-on')) return
+      // (what's over the board has the keys: full screen, a dialog, a menu, a tour's arrows going stop to stop)
+      if (board.drawing || !boardHasKeys()) return
+      // Esc closes what's open first (a panel, a comment), one thing per press; only then is it the board's
+      if (e.key === 'Escape' && !escFree()) return
       if (e.getModifierState('AltGraph')) return
       // the chat line is open: Tab is its (the next agent), even when focus has slipped off its box onto the page
       if (e.key === 'Tab' && document.querySelector('.orb-panel')) return
@@ -387,6 +390,8 @@ export function Navigator() {
 /** G: a box listing the cards and sections on this space; a few letters narrow it, Enter goes there. */
 function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
   const rf = useReactFlow<CardNode>()
+  // on the overlay stack: a dialog with the keys; Esc closes it
+  useSurface('goto', true, { layer: 'dialog', keys: true, esc: onClose, el: () => document.querySelector('.goto') })
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const all = useMemo(() => {

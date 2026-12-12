@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -24,6 +24,8 @@ import type { CardType } from '../api'
 const FEW = 6
 const SEARCHED = 12
 const MORE = 20
+/** How the palette's commands begin, as someone would type them */
+const COMMAND_STARTS = ['make a tour', 'new email draft', 'new flashcards', 'bring cards together', 'line up selected cards', 'tidy cards', "what's new", 'send feedback', 'keyboard shortcuts', 'settings', 'choose files', 'quick access']
 
 /** Every word typed appears somewhere in what the thing is known by. */
 const matches = (words: string[], hay: string) => {
@@ -67,6 +69,9 @@ function PaletteBody() {
 
   const value = q.trim()
   const kind = !value ? '' : isUrl(value) ? 'link' : isPath(value) ? 'path' : 'text'
+  // words that start one of the commands below ("make a tour") ask for it: what to do with them as words (a sticky
+  // note of them…) goes under the commands then, not above them, so Enter does what was asked
+  const asked = kind === 'text' && value.length >= 4 && COMMAND_STARTS.some(c => c.startsWith(value.toLowerCase()))
   const close = () => board.setPalette(false)
 
   // tables kept in the notes folder (the Tables extra): one taken off the board can be put back
@@ -151,13 +156,8 @@ function PaletteBody() {
     }
   }
 
-  return (
-    <>
-      <CommandInput value={q} onValueChange={setQ} placeholder="Paste a link or a path, jot a thought, or search…" />
-      <CommandList>
-        {/* with a link, a path or words typed there's always something to do with them: no "nothing matches" */}
-        {!kind && <CommandEmpty>Nothing kept matches.</CommandEmpty>}
-        {kind && (
+  // what can be done with what was typed: a link, a path or words
+  const typed = (
           <CommandGroup forceMount>
             {kind === 'link' && (
               <>
@@ -250,7 +250,15 @@ function PaletteBody() {
               </CommandItem>
             )}
           </CommandGroup>
-        )}
+  )
+
+  return (
+    <>
+      <CommandInput value={q} onValueChange={setQ} placeholder="Paste a link or a path, jot a thought, or search…" />
+      <CommandList>
+        {/* with a link, a path or words typed there's always something to do with them: no "nothing matches" */}
+        {!kind && <CommandEmpty>Nothing kept matches.</CommandEmpty>}
+        {kind && !asked && typed}
         {kind !== 'link' && kind !== 'path' && (
           <>
             {recentList.shown.length > 0 && (
@@ -339,6 +347,10 @@ function PaletteBody() {
                 <Shrink strokeWidth={1.5} />
                 Bring cards together
               </CommandItem>
+              <CommandItem value="make a tour present presentation slides walk through show people my own" onSelect={() => (close(), board.makeTour(rf.getNodes().some(n => n.selected) ? rf.getNodes().filter(n => n.selected).map(n => n.id) : undefined))}>
+                <Presentation strokeWidth={1.5} />
+                Make a tour (the selected cards, or the whole board)
+              </CommandItem>
               <CommandItem value="line up selected cards side by side row align" onSelect={() => (close(), board.lineUp())}>
                 <AlignStartHorizontal strokeWidth={1.5} />
                 Line up the selected cards
@@ -366,6 +378,7 @@ function PaletteBody() {
                 Settings
               </CommandItem>
             </CommandGroup>
+            {asked && typed}
             {tableList.shown.length > 0 && (
               <>
                 <CommandSeparator />

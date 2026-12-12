@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { BookOpen, Clock, Copy, ExternalLink, LayoutDashboard, type LucideIcon } from 'lucide-react'
 import { post, type ShownEntry } from '../api'
 import { useBoard } from '../board'
+import { useSurface } from '../useSurface'
 
 type Open = { url: string; title: string; x: number; y: number }
 
@@ -16,6 +17,8 @@ export function LinkMenu() {
   const board = useBoard()
   const [open, setOpen] = useState<Open | null>(null)
   const menu = useRef<HTMLDivElement>(null)
+  // on the overlay stack: a menu with the keys; Esc closes it (its own listener has it first)
+  useSurface('link-menu', !!open, { layer: 'menu', keys: true, esc: () => setOpen(null), el: () => menu.current })
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {

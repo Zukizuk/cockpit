@@ -25,7 +25,8 @@ const cardId = c => (typeof c === 'string' && /^[\w.:-]{1,80}$/.test(c) ? c : ''
 /** Every card's thread: { cards: { [cardId]: [{ id, by, text, at }] } }. */
 export const listComments = () => readAll()
 
-export function addComment({ card, text, by = 'you' }, now = new Date()) {
+/** toClaude: the user sent it to Claude (the comment box's switch), without @Claude in its words. */
+export function addComment({ card, text, by = 'you', toClaude = false }, now = new Date()) {
   const id = cardId(card)
   if (!id) throw new UserError('Which card?')
   const words = String(text ?? '').trim()
@@ -33,6 +34,7 @@ export function addComment({ card, text, by = 'you' }, now = new Date()) {
   const all = readAll()
   const thread = (all.cards[id] ||= [])
   const c = { id: crypto.randomUUID().slice(0, 12), by: BY.has(by) ? by : 'you', text: words.slice(0, MAX_TEXT), at: now.toISOString() }
+  if (toClaude === true && c.by === 'you') c.to = 'Claude'
   thread.push(c)
   if (thread.length > MAX_PER_CARD) thread.splice(0, thread.length - MAX_PER_CARD)
   save(all)

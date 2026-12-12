@@ -16,6 +16,7 @@ import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
 import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
+import { escFree } from '../layers'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
 import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
@@ -398,7 +399,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
         board.copy(toTsv(out), `Copied ${rangeName(g)}: paste it into Excel`)
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
-      } else if (e.key === 'Escape') select(undefined)
+      } else if (e.key === 'Escape' && escFree()) select(undefined)
       else return
       e.preventDefault()
       e.stopImmediatePropagation()

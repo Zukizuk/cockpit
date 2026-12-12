@@ -2,6 +2,7 @@ import * as React from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { OnStack } from "@/useSurface"
 
 function Popover(props: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
@@ -23,7 +24,10 @@ function PopoverContent({ className, align = "center", sideOffset = 6, ...props 
           className
         )}
         {...props}
-      />
+      >
+        {props.children}
+        <OnStack layer="menu" />
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   )
 }

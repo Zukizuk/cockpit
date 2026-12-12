@@ -82,7 +82,7 @@ export function CsvView({ text, path }: { text: string; path?: string }) {
   if (!head) return <p className="muted">Empty file.</p>
   return (
     <div className="csv-view">
-      <div className="csv-bar">
+      <div className="csv-bar" data-no-marks>
         <span className="muted">
           {body.length.toLocaleString()} rows{more ? '+ (first 5,000 shown)' : ''} · {head.length} columns
         </span>
@@ -92,7 +92,9 @@ export function CsvView({ text, path }: { text: string; path?: string }) {
         <table className="data">
           <thead>
             <tr>
-              <th className="rownum">#</th>
+              <th className="rownum" data-no-marks>
+                #
+              </th>
               {head.map((h, i) => (
                 <th key={i}>{h}</th>
               ))}
@@ -101,7 +103,9 @@ export function CsvView({ text, path }: { text: string; path?: string }) {
           <tbody>
             {shown.map((r, i) => (
               <tr key={i}>
-                <td className="rownum">{i + 1}</td>
+                <td className="rownum" data-no-marks>
+                  {i + 1}
+                </td>
                 {head.map((_, c) => (
                   <td key={c} className={numeric[c] ? 'num' : ''}>
                     {r[c] ?? ''}

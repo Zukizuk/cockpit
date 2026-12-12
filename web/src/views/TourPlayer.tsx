@@ -12,6 +12,8 @@ import type { TourData, TourPoint, TourStop } from '../api'
 import { findPassages } from '../marks'
 import { findSpots, unionRect, type Spot } from '../spots'
 import { emit } from '../lib'
+import { hasKeys } from '../layers'
+import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canSpeak, drawPdf, endTour, hush, say, sentencesOf, setVoicePrefs, stopSeconds, tourPlay, tourStopEnded, tourTo, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker, type TourRun } from '../tour'
@@ -136,6 +138,8 @@ function Playing({ run }: { run: TourRun }) {
   const tour: TourData | undefined = node?.type === 'tour' ? node.data.tour : undefined
   const title = node?.data.title || 'Tour'
   const stops = tour?.stops ?? []
+  // a tour the user made to present: nothing said aloud, nothing timed, each stop stays until Next
+  const manual = tour?.by === 'you'
   const at = Math.min(run.at, Math.max(0, stops.length - 1))
   const stop: TourStop | undefined = stops[at]
   const last = at === stops.length - 1
@@ -149,6 +153,21 @@ function Playing({ run }: { run: TourRun }) {
   const [voiceFailed, setVoiceFailed] = useState(false)
   const resumeAt = useRef(0)
   const shownAt = useRef(-1)
+  // full screen opened meanwhile (a card's walk-through, a file opened from a stop): the tour pauses and steps aside,
+  // its keys and panel left to full screen, and is back where it was, paused, when full screen closes
+  const aside = useBoardData(d => !!d.expanded)
+  // on the overlay stack: a panel that has the bare keys (the board keeps Ctrl+Z and the like) and ends on Esc; set
+  // aside by full screen, it has neither until full screen closes
+  useSurface('tour', true, { layer: 'panel', keys: aside ? false : 'bare', esc: aside ? undefined : endTour, el: () => document.querySelector('.tour-panel') })
+  // the screen blanked (B black, W white, as in PowerPoint and Keynote): any key or a click brings it back
+  const [blank, setBlank] = useState<'black' | 'white' | null>(null)
+  // a stop's number typed, then Enter: that stop (as a slide's number in PowerPoint)
+  const typed = useRef({ n: '', at: 0 })
+  useEffect(() => {
+    if (!aside || !run.playing) return
+    hush()
+    tourPlay(false)
+  }, [aside]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // the tour's card taken off, or its space left: the tour ends
   useEffect(() => {
@@ -176,7 +195,23 @@ function Playing({ run }: { run: TourRun }) {
   }, [rf])
 
   // ---- the stop: the cards lit, opened if folded, what it points at found, and the view moved there --------------
-  const cards = useMemo(() => (stop ? stop.cards.map(id => rf.getNode(id)).filter((n): n is CardNode => !!n && spaceOf(n) === space && !n.data.tucked && !n.data.inside) : []), [stop, run.beat, space])
+  // which of the stop's cards are on the board now: one put away (or brought back) while its stop shows counts at once
+  const presence = useStore(s =>
+    stop
+      ? stop.cards
+          .map(id => {
+            const n = s.nodeLookup.get(id)?.internals.userNode as CardNode | undefined
+            return n && spaceOf(n) === space && !n.data.tucked && !n.data.inside ? '1' : '0'
+          })
+          .join('')
+      : '',
+  )
+  const cards = useMemo(() => (stop ? stop.cards.map(id => rf.getNode(id)).filter((n): n is CardNode => !!n && spaceOf(n) === space && !n.data.tucked && !n.data.inside) : []), [stop, run.beat, space, presence])
+  useEffect(() => {
+    if (!stop) return
+    const here = [...presence].filter(c => c === '1').length
+    setGone(!here ? "This stop's card isn't on the board now (taken off, put away, or in another board)." : here < stop.cards.length ? 'One of its cards is no longer here.' : '')
+  }, [presence]) // eslint-disable-line react-hooks/exhaustive-deps
   const lit = useMemo(() => {
     const all = rf.getNodes()
     const ids = new Set(cards.map(n => n.id))
@@ -303,7 +338,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   // ---- the words: said (from the sentence it was on, after a pause), or read; then on to the next stop ------------
   useEffect(() => {
     setSentence(-1)
-    if (!stop || !run.playing) return
+    if (!stop || !run.playing || manual) return
     const from = Math.min(resumeAt.current, sentences.length - 1)
     let stopSaying = () => {}
     let readTimer = 0
@@ -354,24 +389,52 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
 
   // ---- keys, and a hand on the board pausing it ----------------------------------------------------------------
   useEffect(() => {
-    const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || !!t.closest('[role="dialog"], [role="menu"], .comment-pop'))
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
+      // (the keys are the tour's only while nothing over it has them: a menu, a dialog, a comment box, full screen)
+      if (!hasKeys('tour') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       const k = e.key
+      // blanked: any key brings the screen back, and does only that
+      if (blank) {
+        if (k === 'Shift') return
+        setBlank(null)
+        e.preventDefault()
+        return e.stopPropagation()
+      }
       // (on one of the panel's buttons, Enter and Space press that button)
-      if ((k === 'Enter' || k === ' ') && e.target instanceof HTMLButtonElement && e.target.closest('.tour-panel')) return
-      if (k === 'Escape') endTour()
-      else if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'Enter') go(at + 1)
-      else if (k === 'ArrowLeft' || k === 'PageUp') go(at - 1)
+      if ((k === 'Enter' || k === ' ') && e.target instanceof HTMLButtonElement && e.target.closest('.tour-panel') && !typed.current.n) return
+      // a number, then Enter: that stop
+      if (/^[0-9]$/.test(k)) {
+        const t = typed.current
+        t.n = (Date.now() - t.at < 1500 ? t.n : '') + k
+        t.at = Date.now()
+      } else if (k === 'Enter' && typed.current.n) {
+        const n = Number(typed.current.n)
+        typed.current.n = ''
+        if (n >= 1 && n <= stops.length) go(n - 1)
+      }
+      // the keys a presentation clicker sends: → ↓ Space PageDown Enter on, ← ↑ PageUp Backspace back
+      else if (k === 'ArrowRight' || k === 'ArrowDown' || k === ' ' || k === 'PageDown' || k === 'Enter') go(at + 1)
+      else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') go(at - 1)
       else if (k === 'Home') go(0)
-      else if (k === 'p' || k === 'P' || k === 'k' || k === 'K') toggle()
-      else if (k === 'm' || k === 'M') setVoicePrefs({ on: !prefs.on })
+      else if (k === 'End') go(stops.length - 1)
+      else if (k === 'b' || k === 'B' || k === '.' || k === 'w' || k === 'W' || k === ',') {
+        if (run.playing) {
+          hush()
+          tourPlay(false)
+        }
+        setBlank(k === 'w' || k === 'W' || k === ',' ? 'white' : 'black')
+      }
+      else if (!manual && (k === 'p' || k === 'P' || k === 'k' || k === 'K')) toggle()
+      else if (!manual && (k === 'm' || k === 'M')) setVoicePrefs({ on: !prefs.on })
       else return
       e.preventDefault()
       e.stopPropagation()
     }
     const hand = (e: Event) => {
+      if (aside) return
       const t = e.target as HTMLElement | null
+      if (blank && e.type === 'pointerdown') return setBlank(null)
       if (!t?.closest || t.closest('.tour-panel, [data-radix-popper-content-wrapper]')) return
       if (!t.closest('.react-flow')) return
       if (run.playing) {
@@ -387,7 +450,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       removeEventListener('pointerdown', hand, true)
       removeEventListener('wheel', hand, true)
     }
-  }, [go, toggle, at, run.playing, prefs.on])
+  }, [go, toggle, at, run.playing, prefs.on, aside, manual, blank, stops.length])
 
   const ask = () => {
     if (!cards.length) return
@@ -397,7 +460,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(cards[0].id)}"]`)?.getBoundingClientRect()
     const area = freeArea()
     const over = el ? el.right + 12 + 340 - (area.x + area.w) : 0
-    const open = () => emit('comments-open', { id: cards[0].id, text: '@Claude ' })
+    const open = () => emit('comments-open', { id: cards[0].id, ask: true })
     if (el && over > 0) {
       // the card at the free area's left, smaller if the card and the box don't fit side by side
       const v = rf.getViewport()
@@ -429,12 +492,17 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
           />
         </ViewportPortal>
       )}
+      {blank &&
+        createPortal(
+          <div className={cn('tour-blank', `is-${blank}`)} role="button" tabIndex={-1} aria-label="The screen is blank: press any key to bring it back" onClick={() => setBlank(null)} />,
+          document.body,
+        )}
       {createPortal(
-        <aside className="tour-panel" role="region" aria-label={`Tour: ${title}`} aria-roledescription="tour">
+        <aside className={cn('tour-panel', aside && 'is-aside')} aria-hidden={aside || undefined} role="region" aria-label={`Tour: ${title}`} aria-roledescription="tour">
           <header className="tour-top">
             <span className="tour-eyebrow">
               <Route className="size-3.5" strokeWidth={1.75} />
-              Tour{tour.by ? ` · ${tour.by}` : ''}
+              {manual ? 'Your tour' : `Tour${tour.by ? ` · ${tour.by}` : ''}`}
             </span>
             <button type="button" className="tour-x" aria-label="End the tour (Esc)" title="End the tour (Esc)" onClick={endTour}>
               <X className="size-4" strokeWidth={1.75} />
@@ -461,7 +529,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 </span>
               ))}
             </p>
-            {reading && run.playing && !run.ended && !last && <div key={run.beat} className="tour-timer" style={{ animationDuration: `${stopSeconds(stop.say, prefs.rate)}s`, animationDelay: '0.7s' } as CSSProperties} />}
+            {!manual && reading && run.playing && !run.ended && !last && <div key={run.beat} className="tour-timer" style={{ animationDuration: `${stopSeconds(stop.say, prefs.rate)}s`, animationDelay: '0.7s' } as CSSProperties} />}
             {last && run.ended && (
               <div className="tour-end">
                 <p>That's the tour.</p>
@@ -480,13 +548,16 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             <button type="button" className="tour-btn" aria-label="Back (←)" title="Back (←)" disabled={at === 0} onClick={() => go(at - 1)}>
               <ChevronLeft className="size-5" strokeWidth={1.75} />
             </button>
-            <button type="button" className="tour-btn is-play" aria-label={pausable ? 'Pause (P)' : 'Play (P)'} title={pausable ? 'Pause (P)' : 'Play (P)'} onClick={toggle}>
-              {pausable ? <Pause className="size-5" strokeWidth={1.75} /> : <Play className="size-5" strokeWidth={1.75} />}
-            </button>
+            {!manual && (
+              <button type="button" className="tour-btn is-play" aria-label={pausable ? 'Pause (P)' : 'Play (P)'} title={pausable ? 'Pause (P)' : 'Play (P)'} onClick={toggle}>
+                {pausable ? <Pause className="size-5" strokeWidth={1.75} /> : <Play className="size-5" strokeWidth={1.75} />}
+              </button>
+            )}
             <button type="button" className={cn('tour-btn', last && 'is-done')} aria-label={last ? 'Done (Esc)' : 'Next (→ or Space)'} title={last ? 'Done (Esc)' : 'Next (→ or Space)'} onClick={() => go(at + 1)}>
               {last ? <span className="px-1 text-[13px] font-medium">Done</span> : <ChevronRight className="size-5" strokeWidth={1.75} />}
             </button>
             <span className="flex-1" />
+            {!manual && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice" title={prefs.on ? (voice ? `Voice: ${voice.name}` : 'No voice picked') : 'Voice off (M)'}>
@@ -530,10 +601,9 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 {!choices.here.length && !choices.online.length && <DropdownMenuLabel className="tour-online-label">No voices here: the words show instead.</DropdownMenuLabel>}
               </DropdownMenuContent>
             </DropdownMenu>
+            )}
           </footer>
-          <p className="tour-keys">
-            ← → move · Space next · P pause · Esc end · about {minutes} min
-          </p>
+          <p className="tour-keys">{manual ? '← → move · Space next · Esc end' : `← → move · Space next · P pause · Esc end · about ${minutes} min`}</p>
         </aside>,
         document.body,
       )}

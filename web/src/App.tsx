@@ -4,10 +4,11 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
-import { Shapes, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
+import { Shapes, Presentation, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
+import { boardHasKeys, keysOwner } from './layers'
 import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
@@ -537,6 +538,8 @@ function Canvas({ initial }: { initial: Board }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"], .cm-editor')
+      // (not while a menu is open: it has the keys, and the palette would open under it)
+      if (keysOwner()?.layer === 'menu') return
       if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) {
         e.preventDefault()
         board.setPalette(true)
@@ -544,13 +547,25 @@ function Canvas({ initial }: { initial: Board }) {
       }
       // A section, as FigJam's Ctrl+Alt+G: around the selected cards, or an empty one in the middle of the screen. Also
       // from inside a note (a click on a sticky note puts the cursor in it), where it types nothing.
-      if ((e.ctrlKey || e.metaKey) && e.altKey && !e.getModifierState('AltGraph') && letterOf(e) === 'g' && !board.expanded && !board.palette) {
+      if ((e.ctrlKey || e.metaKey) && e.altKey && !e.getModifierState('AltGraph') && letterOf(e) === 'g' && boardHasKeys(true)) {
         e.preventDefault()
         ;(document.activeElement as HTMLElement | null)?.blur()
         board.addSection({ around: rf.getNodes().filter(n => n.selected && !isSection(n)).map(n => n.id) })
         return
       }
-      if (typing || board.expanded || board.palette || document.querySelector('[role="menu"], [role="dialog"]')) return
+      // what's over the board has the keys (layers.ts): full screen, a dialog, a menu; a tour has the bare ones, and
+      // leaves the board its Ctrl ones and ? for the list of keys
+      if (typing || !boardHasKeys(e.ctrlKey || e.metaKey || e.key === '?')) return
+      // Ctrl+A picks every card on this board (as on any whiteboard), never the page's words; in a tour, nothing
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && letterOf(e) === 'a') {
+        e.preventDefault()
+        if (document.body.classList.contains('tour-on')) return
+        rf.setNodes(ns => ns.map(n => {
+          const pick = !n.hidden && !n.data.tucked && (n.data.space || 'main') === board.space
+          return n.selected === pick ? n : { ...n, selected: pick }
+        }))
+        return
+      }
       // Esc leaves draw mode
       if (e.key === 'Escape' && board.drawing) {
         board.setDrawing(false)
@@ -918,6 +933,12 @@ function Canvas({ initial }: { initial: Board }) {
             <DropdownMenuItem disabled={!nodes.length} onSelect={() => board.bringTogether()}>
               <Shrink strokeWidth={1.75} />
               Bring cards together
+            </DropdownMenuItem>
+          )}
+          {!board.focusing && (
+            <DropdownMenuItem disabled={!nodes.length} onSelect={() => board.makeTour()}>
+              <Presentation strokeWidth={1.75} />
+              Make a tour of this board
             </DropdownMenuItem>
           )}
           {hasDrawings && (
@@ -1567,6 +1588,9 @@ function SelectionBar() {
       <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A group round them, to move and fold together (Ctrl+Alt+G)">
         <SquareDashed className="size-4" strokeWidth={1.75} /> Group
       </button>
+      <button type="button" className="focus-bar-btn" onClick={() => board.makeTour(rf.getNodes().filter(n => n.selected && !n.hidden).map(n => n.id))} title="A tour of them, in reading order, to present with Next: put them in order and give them words on its card">
+        <Presentation className="size-4" strokeWidth={1.75} /> Tour
+      </button>
       <button type="button" className="focus-bar-btn" onClick={fold} title="Fold them to their title bars, or open them (F)">
         <ChevronsDownUp className="size-4" strokeWidth={1.75} /> Fold
       </button>
@@ -1607,7 +1631,8 @@ function UsageAsk() {
       .catch((e: Error) => board.toast(e.message))
   }
   return (
-    <div className="focus-bar glass whitespace-nowrap" role="dialog" aria-label="Anonymous usage counts">
+    // (a region, not a dialog: it waits at the bottom while the board works as usual, its keys included)
+    <div className="focus-bar glass whitespace-nowrap" role="region" aria-label="Anonymous usage counts">
       <span>Cockpit counts how often features are used and how often something fails, anonymously. Never what's on your board.</span>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => board.setSettingsOpen(true)}>
         What's sent

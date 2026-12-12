@@ -12,6 +12,8 @@ import { spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ago, onEvent, useData } from '../lib'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
+import { topSurface, watchSurfaces } from '../layers'
+import { useSurface } from '../useSurface'
 
 /** The questions of one space: what waits (newest first), what was answered a moment ago, and older answers. */
 export function useSpaceQuestions(space: string) {
@@ -40,6 +42,8 @@ export function useSpaceQuestions(space: string) {
     else held.push({ first: q, by: q.by, count: 1, open })
   }
   return {
+    /** the questions have come from the server (before that the list is empty, not "none") */
+    loaded: !!qs.data,
     held,
     sendNow: (q: Question) =>
       post<{ sent: number }>(`/api/questions/${q.id}/send`).then(
@@ -116,6 +120,12 @@ export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
  * Questions at the side of the screen, in every space: a tab on the right edge says how many wait here; a click slides
  * the panel in. A new question in the space shown slides it in by itself.
  */
+/** Something over the board that a panel coming out by itself would land on or under. */
+const covered = () => {
+  const top = topSurface()
+  return !!top && top.layer !== 'panel' && top.layer !== 'chrome'
+}
+
 export function QuestionsPanel() {
   const space = useBoardData(d => d.space)
   const s = useSpaceQuestions(space)
@@ -124,28 +134,46 @@ export function QuestionsPanel() {
   // (kept by space: another space's questions showing up after a switch are not new ones)
   const seen = useRef<{ space: string; ids: Set<string> } | null>(null)
   useEffect(() => {
+    // (the questions waiting when Cockpit opens aren't new: they come in a moment after it does)
+    if (!s.loaded) return
     const ids = new Set(s.open.map(q => q.id))
     const was = seen.current
-    if (was && was.space === space && [...ids].some(id => !was.ids.has(id))) setOpen(true)
+    if (was && was.space === space && [...ids].some(id => !was.ids.has(id))) {
+      // never over full screen, a dialog or a menu: the tab's count says so, and it comes out once they close
+      if (covered()) pending.current = true
+      else setOpen(true)
+    }
     seen.current = { space, ids }
-  }, [s.open, space])
+  }, [s.open, s.loaded, space])
+  const pending = useRef(false)
+  // (out now, however it came out: nothing is waiting to bring it out again once it's closed)
+  if (open) pending.current = false
+  useEffect(
+    () =>
+      watchSurfaces(() => {
+        if (!pending.current || covered()) return
+        pending.current = false
+        setOpen(true)
+      }),
+    [],
+  )
+  // on the overlay stack: a side panel that leaves the keys to the board, and Esc slides it away
+  useSurface('questions', open, { layer: 'panel', esc: () => setOpen(false), el: () => document.querySelector('.qpanel') })
   useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
   // Esc, or a click anywhere else, slides it away (what was typed in it stays)
   useEffect(() => {
     if (!open) return
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     const away = (e: PointerEvent) => {
       const el = e.target as HTMLElement
-      if (!el.closest?.('.qpanel, .qpanel-tab, [data-radix-popper-content-wrapper], [role=menu], [data-sonner-toast]')) setOpen(false)
+      if (!el.closest?.('.qpanel, .qpanel-tab, .tour-panel, [data-radix-popper-content-wrapper], [role=menu], [data-sonner-toast]')) setOpen(false)
     }
-    addEventListener('keydown', key)
     addEventListener('pointerdown', away, true)
     return () => {
-      removeEventListener('keydown', key)
       removeEventListener('pointerdown', away, true)
     }
   }, [open])
-  // the pointer resting on the tab a moment opens it too
+  // the pointer resting on the tab a moment opens it too: moved onto it, not left where the panel was closed with Esc
+  // (the tab comes back under a still pointer, and would bring the panel straight back)
   const hover = useRef<number>(0)
   useEffect(() => () => window.clearTimeout(hover.current), [])
   if (!s.mine.length && !open) return null
@@ -156,8 +184,8 @@ export function QuestionsPanel() {
           type="button"
           className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')}
           onClick={() => setOpen(true)}
-          onMouseEnter={() => (window.clearTimeout(hover.current), (hover.current = window.setTimeout(() => setOpen(true), 250)))}
-          onMouseLeave={() => window.clearTimeout(hover.current)} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
+          onMouseMove={() => hover.current || (hover.current = window.setTimeout(() => ((hover.current = 0), setOpen(true)), 250))}
+          onMouseLeave={() => (window.clearTimeout(hover.current), (hover.current = 0))} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
           <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
           {s.open.length > 0 && <span className="qpanel-count">{s.open.length}</span>}
         </button>

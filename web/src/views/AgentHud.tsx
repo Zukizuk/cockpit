@@ -30,6 +30,8 @@ import { viewJump } from './Navigator'
 import { ago, onEvent } from '../lib'
 import { forClaude, isSignInError, signInHelp } from '../forClaude'
 import { cn } from '@/lib/utils'
+import { boardHasKeys } from '../layers'
+import { useSurface } from '../useSurface'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -263,15 +265,17 @@ export function AgentHud() {
     setOpen(false)
     setSeenAt(Date.now())
   }
+  // on the overlay stack: a side panel; Esc folds it away (keeping what's half typed)
+  useSurface('chat', open, { layer: 'panel', esc: fold, el: () => document.querySelector('.orb-panel') })
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
-      const inField = el?.closest?.('input, textarea, [contenteditable=true], [role=dialog]')
+      // (what's over the board has the keys, full screen or a dialog: Enter there never opens the chat under it)
+      const inField = el?.closest?.('input, textarea, [contenteditable=true]') || !boardHasKeys()
       if (e.key === 'Enter' && !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !anySelected) {
         e.preventDefault()
         show()
-      } else if (e.key === 'Escape' && open) fold()
-      else if (e.key === 'Tab' && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      } else if (e.key === 'Tab' && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
         // Tab is "the next agent" anywhere in the open line, not only in its text box: after a click on the hint or a
         // button, focus is on the page or the panel, and Tab would otherwise walk off onto the board's cards
         const now = document.activeElement as HTMLElement | null

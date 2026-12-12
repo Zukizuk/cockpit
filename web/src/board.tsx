@@ -10,7 +10,7 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
+import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
@@ -20,7 +20,8 @@ export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', 
 
 export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
-import { useData, useEvent } from './lib'
+import { emit, useData, useEvent } from './lib'
+import { noteFirstLine } from './components/NotePane'
 
 export const SIZES: Record<CardType, { w: number; h: number }> = {
   item: { w: 620, h: 700 },
@@ -330,11 +331,14 @@ function savedTheme(): Theme {
   }
 }
 
-export type Prefs = { stickyColor: StickyColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras; inView: InView }
-const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false }, inView: { lines: [], tasks: true } }
+export type Prefs = { stickyColor: StickyColor; captionColor: CaptionColor; singleKeys: boolean; tips: boolean; tidyGap: number; changelog: string; editor: Editor; theme: Theme; extras: Extras; inView: InView }
+const DEFAULT_PREFS: Prefs = { stickyColor: 'ink', captionColor: 'auto', singleKeys: true, tips: true, tidyGap: 24, changelog: '', editor: 'notepad', theme: savedTheme(), extras: { dictionary: false, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false }, inView: { lines: [], tasks: true } }
 
 interface Ctx {
   addCard: (type: CardType, ref: string, opts?: PlaceOpts) => string
+  /** A tour of your own: one stop a card (or group), in reading order, each card's caption as its words; none given,
+   * the whole board shown (its groups and the cards outside them). Returns the tour card's id. */
+  makeTour: (ids?: string[]) => string | undefined
   /** Takes a card off the board (Undo in the toast brings it back). quiet: no toast, for when the card's thing is gone anyway. */
   removeCard: (id: string, opts?: { quiet?: boolean; undo?: boolean }) => void
   /** Cards React Flow is about to take off (the Delete key): kept for Undo first. */
@@ -447,7 +451,8 @@ interface Ctx {
   /** A copy of a space and what is in it (its stickies, tables and decks copied too), and goes to it; returns its id. */
   duplicateSpace: (id: string) => Promise<string | undefined>
   /** Removes a space; its cards go to Main. */
-  deleteSpace: (id: string) => void
+  /** withCards: its cards are taken off the board too (their files stay); else they go to Main. Undo brings all back. */
+  deleteSpace: (id: string, opts?: { withCards?: boolean }) => void
   /** Sends cards to another space (out of view here); Undo brings them back. */
   moveToSpace: (ids: string[], space: string) => void
   /** Pen strokes and boxes drawn on the board (every space; each shows in its own). */
@@ -481,7 +486,7 @@ interface Ctx {
   clearDrawings: () => void
   /** Comments on cards, by card id. */
   comments: Record<string, CardComment[]>
-  addComment: (card: string, text: string, by?: 'you' | 'Claude') => Promise<void>
+  addComment: (card: string, text: string, by?: 'you' | 'Claude', opts?: { toClaude?: boolean }) => Promise<void>
   removeComment: (id: string) => Promise<void>
   /** Tucks cards away: tabs at the top edge of the screen, off the board, until brought back. */
   /** Tucks cards away at the top; with `shelf`, puts them away on the shelf instead (until a day, if given). */
@@ -660,11 +665,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
   const prefs = useMemo<Prefs>(
-    () => (config.data ? { stickyColor: config.data.stickyColor, singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs, inView: !!config.data.extras?.inView }, inView: { lines: config.data.inView?.lines ?? [], tasks: config.data.inView?.tasks !== false } } : DEFAULT_PREFS),
+    () => (config.data ? { stickyColor: config.data.stickyColor, captionColor: config.data.captionColor || 'auto', singleKeys: config.data.singleKeys, tips: config.data.tips !== false, tidyGap: config.data.tidyGap, changelog: config.data.changelog, editor: config.data.editor || 'notepad', theme: config.data.theme || 'system', extras: { dictionary: !!config.data.extras?.dictionary, tables: !!config.data.extras?.tables, journal: !!config.data.extras?.journal, cloud: !!config.data.extras?.cloud, trackers: !!config.data.extras?.trackers, outputs: !!config.data.extras?.outputs, inView: !!config.data.extras?.inView }, inView: { lines: config.data.inView?.lines ?? [], tasks: config.data.inView?.tasks !== false } } : DEFAULT_PREFS),
     [config.data],
   )
   const prefsRef = useRef(prefs)
   useTheme(prefs.theme)
+  // (captions take their paper from :root[data-caption], styles.css)
+  useEffect(() => {
+    document.documentElement.dataset.caption = prefs.captionColor
+  }, [prefs.captionColor])
   prefsRef.current = prefs
   useEvent('outputs', () => outputs.reload())
 
@@ -1097,8 +1106,46 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (focusSavedRef.current && ids.some(i => inFocus(i) || holdsFocus(i))) toggleFocusRef.current()
       const here = rf.getNodes().filter(n => !n.hidden)
       const shelved = shelf ? { at: Date.now(), ...(shelf.until ? { until: shelf.until } : {}) } : undefined
+      // (one already put away, a piece of a diagram tucked a moment ago with the rest: nothing more to do)
+      for (const id of [...set]) if (!here.some(n => n.id === id)) set.delete(id)
+      if (!set.size) return
       // a section tucked takes what's in it along: one tab, and they come back with it
       const held = new Map<string, string>()
+      // a piece of a diagram drawn at once: the whole diagram goes, as one group (a section round it, titled as it is),
+      // not block by block; a section holding all of it already is the one that goes
+      const made: CardNode[] = []
+      for (const d of new Set([...set].map(id => here.find(n => n.id === id)?.data.diagram).filter((x): x is string => !!x))) {
+        const pieces = here.filter(n => n.data.diagram === d)
+        const holder = here.find(s => isSection(s) && s.data.diagram !== d && pieces.every(p => contentsOf(s, here).includes(p)))
+        for (const p of pieces) set.delete(p.id)
+        if (holder) {
+          set.add(holder.id)
+          continue
+        }
+        const bs = pieces.map(boxOf)
+        const PAD = 40
+        const x0 = Math.min(...bs.map(b => b.x)) - PAD
+        const y0 = Math.min(...bs.map(b => b.y)) - PAD
+        const w = Math.max(...bs.map(b => b.x + b.w)) - x0 + PAD
+        const h = Math.max(...bs.map(b => b.y + b.h)) - y0 + PAD
+        const words = (n?: CardNode) => n?.data.shape?.text.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim()).find(Boolean)
+        const named = pieces.find(n => n.data.shape?.kind === 'text' && (n.data.shape.size === 'title' || n.data.shape.size === 'large'))
+        const title = (words(named) || pieces.find(isSection)?.data.title || 'Diagram').slice(0, 80)
+        const id = `section-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+        const first = pieces[0].data
+        made.push({
+          id,
+          type: 'section',
+          position: { x: x0, y: y0 },
+          width: Math.round(w),
+          height: Math.round(h),
+          zIndex: SECTION_Z,
+          dragHandle: '.card-drag',
+          hidden: true,
+          data: { ref: id, born: Date.now(), title, ...(first.space ? { space: first.space } : {}), ...(first.madeBy ? { madeBy: first.madeBy } : {}), ...(first.agents ? { agents: first.agents } : {}), tucked: true, ...(shelved ? { shelf: shelved } : {}) },
+        } as CardNode)
+        for (const p of pieces) held.set(p.id, id)
+      }
       const bySize = here.filter(isSection).sort((a, b) => boxOf(a).w * boxOf(a).h - boxOf(b).w * boxOf(b).h)
       for (const s of bySize.filter(s => set.has(s.id)))
         for (const n of contentsOf(s, here))
@@ -1119,10 +1166,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             held.set(n.id, s.id)
           }
       }
+      if (!set.size && !made.length) return
       remember()
       rf.setNodes(ns =>
-        ns.map(n =>
-          set.has(n.id)
+        [...made, ...ns].map(n =>
+          made.includes(n)
+            ? n
+            : set.has(n.id)
             ? { ...n, hidden: true, selected: false, data: { ...n.data, tucked: true, ...(shelved ? { shelf: shelved } : {}) } }
             : held.has(n.id)
             ? { ...n, hidden: true, selected: false, data: { ...n.data, inside: held.get(n.id) } }
@@ -1130,9 +1180,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         ),
       )
       persist()
-      const sections = [...set].filter(id => isSection(rf.getNode(id) ?? {}))
+      for (const m of made) set.add(m.id)
+      const sections = [...set].filter(id => made.some(m => m.id === id) || isSection(rf.getNode(id) ?? {}))
       const words =
-        set.size === 1 && sections.length === 1
+        made.length && set.size === 1
+          ? 'The diagram is tucked away at the top, as one group'
+          : set.size === 1 && sections.length === 1
           ? along
             ? 'Tucked away at the top, with its group'
             : 'Group tucked away at the top, with what was in it'
@@ -1651,6 +1704,59 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       persist()
     },
     [rf, remember, persist],
+  )
+
+  const makeTour = useCallback(
+    (ids?: string[]) => {
+      const here = rf.getNodes().filter(n => !n.hidden && spaceOf(n) === spaceRef.current && n.type !== 'tour')
+      const sections = here.filter(isSection)
+      const inSome = (n: CardNode, among: CardNode[]) => among.some(s => s.id !== n.id && contentsOf(s, here).some(c => c.id === n.id))
+      let picked = ids ? here.filter(n => ids.includes(n.id)) : here
+      // a group taken is one stop, with what is in it; what is in a group taken isn't a stop of its own
+      const groups = picked.filter(isSection)
+      picked = picked.filter(n => !inSome(n, groups))
+      // (the whole board: its outermost groups, and the cards in none)
+      if (!ids) picked = picked.filter(n => !inSome(n, sections))
+      if (!picked.length) {
+        toast(ids ? 'Pick the cards to show first' : 'Nothing on this board to show yet')
+        return undefined
+      }
+      // reading order: rows top to bottom (cards whose tops are close count as one row), left to right in a row
+      const box = (n: CardNode) => boxOf(n)
+      picked.sort((a, b) => (Math.abs(box(a).y - box(b).y) < 80 ? box(a).x - box(b).x : box(a).y - box(b).y))
+      const nameOf = (n: CardNode) =>
+        n.data.title ||
+        (n.type === 'note' ? noteFirstLine(String(n.data.ref))?.slice(0, 80) : undefined) ||
+        n.data.shape?.text.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*[-•]\s+/, '').trim()).find(Boolean) ||
+        // (a file named by when it was made, like a new note's, says nothing: what kind of card it is, then)
+        String(n.data.ref).split(/[\\/]/).pop()!.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/^\d{4}-\d{2}-\d{2}[-\d]*$/, '') ||
+        (n.type === 'note' ? (isSticky('note', String(n.data.ref)) ? 'A sticky note' : 'A note') : 'A card')
+      // a diagram's pieces (not in a group taken) are one stop together, named as its first piece (its title, at the top)
+      const units: CardNode[][] = []
+      const diagrams = new Map<string, CardNode[]>()
+      for (const n of picked) {
+        const d = !isSection(n) && n.data.diagram
+        const unit = d ? diagrams.get(d) : undefined
+        if (unit) unit.push(n)
+        else {
+          units.push([n])
+          if (d) diagrams.set(d, units[units.length - 1])
+        }
+      }
+      const stops = units.map(u => ({ cards: u.map(n => n.id), say: u[0].data.caption?.text.trim() ?? '', label: nameOf(u[0]).slice(0, 80) }))
+      const name = ids ? 'My tour' : `Tour of ${spacesRef.current.find(s => s.id === spaceRef.current)?.name ?? 'Main'}`
+      // room kept for it as it opens to be edited (a stop is about 86px there), and the board goes to it
+      const size = { w: sizeFor('tour', '').w, h: Math.min(640, 150 + stops.length * 86) }
+      const id = addCard('tour', `tour:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true, size })
+      rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, title: name, tour: { stops, by: 'you' } } } : n.selected ? { ...n, selected: false } : n)))
+      persist()
+      // it opens to be put in order and given words (TourCard)
+      setTimeout(() => emit('tour-edit', { id }), 150)
+      setTimeout(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.2, maxZoom: 1, minZoom: Math.min(rf.getZoom(), 1) }), 450)
+      return id
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, toast, addCard],
   )
 
   /** Takes several cards off at once: one Undo brings them all back. */
@@ -2300,9 +2406,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // ---- comments -------------------------------------------------------------------------------------------------
   const commentsData = useData(() => get<{ cards: Record<string, CardComment[]> }>('/api/comments'), [], { refreshOn: ['comments'] })
   const addComment = useCallback(
-    async (card: string, text: string, by: 'you' | 'Claude' = 'you') => {
+    async (card: string, text: string, by: 'you' | 'Claude' = 'you', opts: { toClaude?: boolean } = {}) => {
       try {
-        await post('/api/comments', { card, text, by })
+        await post('/api/comments', { card, text, by, ...(opts.toClaude ? { toClaude: true } : {}) })
         commentsData.reload()
       } catch (err: any) {
         toast(err.message)
@@ -2479,14 +2585,25 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   )
 
   const deleteSpace = useCallback(
-    (id: string) => {
+    (id: string, opts: { withCards?: boolean } = {}) => {
       if (id === 'main') return toast("Main can't be removed")
       const gone = spacesRef.current.find(x => x.id === id)
       if (!gone || blockedByFocus()) return
       if (spaceRef.current === id) switchSpace('main')
+      remember() // before it goes: Undo brings the space back, its cards and drawings with it
       setSpaces(spacesRef.current.filter(x => x.id !== id))
-      remember() // (Undo brings the space back, its cards and drawings with it)
       setDrawings(drawingsRef.current.filter(d => d.space !== id)) // drawings aren't cards: they go with the space
+      if (opts.withCards) {
+        // taken off as "Remove from board" does (locked ones too: the board they were locked on is going); files stay
+        const cards = rf.getNodes().filter(n => spaceOf(n) === id)
+        for (const n of cards) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
+        for (const n of cards) noteRecent(String(n.type), n.data.ref, true)
+        const out = new Set(cards.map(n => n.id))
+        rf.setNodes(ns => ns.filter(n => !out.has(n.id)))
+        persist()
+        const k = cards.filter(n => !isSection(n)).length
+        return toast(k ? `Removed ${gone.name} and its ${k === 1 ? 'card' : `${k} cards`}` : `Removed ${gone.name}`, { label: 'Undo', run: undoThis() })
+      }
       let moved = 0
       rf.setNodes(ns =>
         ns.map(n => {
@@ -2497,10 +2614,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         }),
       )
       persist()
-      toast(moved ? `Removed ${gone.name}; its cards are in Main` : `Removed ${gone.name}`)
+      toast(moved ? `Removed ${gone.name}; its cards are in Main` : `Removed ${gone.name}`, { label: 'Undo', run: undoThis() })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rf, persist, toast, switchSpace, setDrawings],
+    [rf, persist, toast, switchSpace, setDrawings, discardIfEmpty],
   )
 
   const moveToSpace = useCallback(
@@ -2774,7 +2891,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
-    addCard, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    addCard, makeTour, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
     setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,

@@ -134,6 +134,9 @@ function CommandSeparator({
     <CommandPrimitive.Separator
       data-slot="command-separator"
       className={cn("-mx-1 h-px bg-border", className)}
+      // a line between groups, only drawn: a list of choices may hold only choices and groups (axe-core)
+      role="none"
+      aria-hidden
       {...props}
     />
   )

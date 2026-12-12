@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import { useOpeningReleaseGuard } from "./opening-release"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
+import { OnStack } from "@/useSurface"
 
 function DropdownMenu({
   ...props
@@ -51,7 +52,10 @@ function DropdownMenuContent({
         )}
         {...props}
         {...guard}
-      />
+      >
+        {props.children}
+        <OnStack layer="menu" />
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   )
 }
@@ -242,7 +246,10 @@ function DropdownMenuSubContent({
         className
       )}
       {...props}
-    />
+    >
+      {props.children}
+      <OnStack layer="menu" />
+    </DropdownMenuPrimitive.SubContent>
     </DropdownMenuPrimitive.Portal>
   )
 }

@@ -62,8 +62,9 @@ for (;;) {
       process.exit(0)
     }
     if (j?.ping) {
+      // (a comment's wake already says where it is from and which card: said once)
       const about = j.ping.about ? ` (about the card "${j.ping.about}")` : ''
-      console.log(`The user, on the Cockpit board${about}: ${j.ping.text}`)
+      console.log(/^On the board, the user /.test(j.ping.text) ? j.ping.text : `The user, on the Cockpit board${about}: ${j.ping.text}`)
       console.log(boardReply())
       process.exit(0)
     }

@@ -1057,7 +1057,7 @@ export function BoardAgent() {
         ...(url ? { url } : {}),
         ...(peek ? { peek: peek.length > PEEK ? `${peek.slice(0, PEEK)}…` : peek } : {}),
         ...(caption ? { caption: caption.text } : {}),
-        ...(thread?.length ? { comments: thread.slice(-20).map(c => ({ by: c.by, text: c.text })) } : {}),
+        ...(thread?.length ? { comments: thread.slice(-20).map(c => ({ by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}) })) } : {}),
       }
       if (type === 'study') {
         const d = decks.data?.find(x => x?.path === ref)
@@ -1156,8 +1156,8 @@ export function BoardAgent() {
   threads.current = board.comments
   useEffect(
     () =>
-      onEvent('comments', (d: { card?: string; by?: string; text?: string }) => {
-        if (d.by !== 'you' || !d.card || !d.text || !mentionsAgent(d.text)) return
+      onEvent('comments', (d: { card?: string; by?: string; text?: string; to?: string }) => {
+        if (d.by !== 'you' || !d.card || !d.text || !(d.to === 'Claude' || mentionsAgent(d.text))) return
         const c = seenNow.current.find(x => x.id === d.card)
         if (!c) return
         const thread = threads.current[d.card] ?? []
@@ -2036,6 +2036,8 @@ export function BoardAgent() {
   // a question (or a plan) is seen where the person is: a Questions card open in this space shows it; otherwise the
   // Questions panel slides in at the side of the screen (no card is moved or brought onto the board)
   const showQuestion = () => {
+    // (a comment thread left open, where the user asked, gives way: the question is what to answer now)
+    emit('comments-close', {})
     const card = rf.getNodes().find(n => n.type === 'questions')
     if (card && !card.hidden && !card.data.tucked && !card.data.inside && spaceOf(card) === board.space) {
       if (card.data.folded) bringOut(card.id)
@@ -2525,7 +2527,7 @@ export function BoardAgent() {
   }
   const spaceOfId = (id: string) => board.spaces.find(x => x.id === id)?.name ?? 'Main'
 
-  const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
+  const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf', 'csv'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
   /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
   const saveMarks = (c: Built, marks: unknown) =>
     c.type === 'note' ? post('/api/notes/marks', { path: c.ref, marks }) : post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks })

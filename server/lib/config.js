@@ -26,6 +26,8 @@ export const REPOSITORY = String(PKG.repository?.url || PKG.repository || '').re
 
 /** How the board behaves, set in Settings. */
 export const STICKY_COLORS = ['ink', 'yellow', 'orange', 'pink', 'green']
+/** A caption's paper: auto is white on a dark board and black on a light one. */
+export const CAPTION_COLORS = ['auto', 'yellow', 'green', 'pink', 'blue']
 export const TIDY_GAPS = [12, 24, 40]
 /** Where "Open in editor" opens a note or text file: Notepad, VS Code, or the file's default program. */
 export const EDITORS = ['notepad', 'vscode', 'default']
@@ -68,6 +70,8 @@ export function defaults() {
     kokoroHost: '',
     /** A new sticky note's paper (each note can still be given its own). */
     stickyColor: 'ink',
+    /** A caption's paper (auto: white on a dark board, black on a light one). */
+    captionColor: 'auto',
     /** Single-letter shortcuts on the board (N, L, T…); off leaves only Ctrl combinations. */
     singleKeys: true,
     /** Now and then a short tip in the top right (a few, each once); off: none. */
@@ -83,7 +87,7 @@ export function defaults() {
     /** Look through Projects, Desktop and synced folders for tracker.json files (off: only the ones listed). */
     scanTrackers: false,
     /** Extras: special things the person turns on themselves (Settings > Add-ons); each is off until then. */
-    extras: { dictionary: false, tables: false, journal: false, cloud: false, trackers: false, outputs: false, inView: false },
+    extras: { dictionary: false, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false },
     /** The Always in view add-on: the thoughts it goes round, and whether the open tasks go round with them. */
     inView: { lines: [], tasks: true },
     /** What each agent may see on the board (Settings > Agents). */
@@ -141,6 +145,7 @@ export function loadConfig() {
   const days = Number(raw.sessionsDays)
   if (Number.isFinite(days) && days >= 1 && days <= 30) cfg.sessionsDays = days
   if (STICKY_COLORS.includes(raw.stickyColor)) cfg.stickyColor = raw.stickyColor
+  if (CAPTION_COLORS.includes(raw.captionColor)) cfg.captionColor = raw.captionColor
   if (typeof raw.singleKeys === 'boolean') cfg.singleKeys = raw.singleKeys
   if (typeof raw.tips === 'boolean') cfg.tips = raw.tips
   if (TIDY_GAPS.includes(raw.tidyGap)) cfg.tidyGap = raw.tidyGap
@@ -203,6 +208,10 @@ export function saveConfig(patch) {
   if (patch.stickyColor !== undefined) {
     if (!STICKY_COLORS.includes(patch.stickyColor)) throw new UserError(`stickyColor is one of ${STICKY_COLORS.join(', ')}`)
     raw.stickyColor = patch.stickyColor
+  }
+  if (patch.captionColor !== undefined) {
+    if (!CAPTION_COLORS.includes(patch.captionColor)) throw new UserError(`captionColor is one of ${CAPTION_COLORS.join(', ')}`)
+    raw.captionColor = patch.captionColor
   }
   if (patch.singleKeys !== undefined) {
     if (typeof patch.singleKeys !== 'boolean') throw new UserError('singleKeys is true or false')

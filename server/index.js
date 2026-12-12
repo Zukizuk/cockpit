@@ -1487,8 +1487,8 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, comments.listComments())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const c = comments.addComment({ card: body.card, text: body.text, by: body.by })
-      broadcast('comments', { card: body.card, by: c.by, text: c.text })
+      const c = comments.addComment({ card: body.card, text: body.text, by: body.by, toClaude: body.toClaude === true })
+      broadcast('comments', { card: body.card, by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}) })
       return json(res, 200, c)
     }
     if (a && b === 'remove' && method === 'POST') {

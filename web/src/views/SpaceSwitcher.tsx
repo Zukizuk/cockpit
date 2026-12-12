@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { Bot, Check, ChevronDown, Cloud, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
 import { get } from '../api'
 import { useBoard } from '../board'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
 import { useCommitOnce } from '../lib/useCommitOnce'
 
@@ -151,15 +151,20 @@ export function SpaceSwitcher() {
           {current.agents === 'shared' ? <ShieldOff strokeWidth={1.75} /> : <Bot strokeWidth={1.75} />}
           {current.agents === 'shared' ? 'Stop letting agents see this' : 'Let agents see this'}
         </DropdownMenuItem>
+        {/* two ways: its cards kept (in Main) or taken off with it; either is one Undo away */}
         {current.id !== 'main' && (
-          <DropdownMenuItem
-            onSelect={() =>
-              board.toast(`Remove ${current.name}? Its cards go to Main.`, { label: 'Remove', ms: 6000, run: () => board.deleteSpace(current.id) })
-            }
-          >
-            <Trash2 strokeWidth={1.75} />
-            Remove this board
-          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Trash2 strokeWidth={1.75} />
+              Remove this board
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem onSelect={() => board.deleteSpace(current.id)}>Move its cards to Main</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => board.deleteSpace(current.id, { withCards: true })}>
+                Remove its cards too
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

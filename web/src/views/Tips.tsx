@@ -4,6 +4,7 @@ import { Lightbulb, X } from 'lucide-react'
 import { post, track } from '../api'
 import { useBoard, type CardNode } from '../board'
 import { mod } from '../platform'
+import { topSurface } from '../layers'
 
 // Tips (a pilot): now and then, a short one in the top right that fits what's on the board, each shown once. Quiet by
 // design: none in the first minutes, never two within ten minutes, three a day at most, none while something else is
@@ -74,6 +75,11 @@ export function Tips() {
       action: { label: 'Bring together', run: () => boardRef.current.bringTogether() },
     },
     {
+      id: 'tour-or-walk',
+      text: 'Ask Claude to "walk me through this file" and it marks the parts that matter in that one card, step by step. "Give me a tour of this board" goes card to card. To present it yourself, select cards and press Tour.',
+      when: s => s.cards.length >= 5 && s.minutes >= 8,
+    },
+    {
       id: 'right-click',
       text: 'Right-click a card, or an empty part of the board, for everything you can do with it: tidy up, group cards, let agents see a card, and more.',
       when: s => s.cards.length >= 3 && s.minutes >= 3,
@@ -101,7 +107,8 @@ export function Tips() {
     const look = () => {
       const b = boardRef.current
       if (tip || b.focusing || b.drawing || document.hidden) return
-      if (document.querySelector('[role="dialog"], .reader-page') || document.activeElement?.closest('input, textarea, [contenteditable="true"]')) return
+      // (never over anything open: a panel, full screen, a dialog, a tour)
+      if (topSurface() || document.activeElement?.closest('input, textarea, [contenteditable="true"]')) return
       const minutes = (Date.now() - opened.current) / 60_000
       if (minutes < FIRST_AFTER) return
       const st = load()

@@ -6,6 +6,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
+import { OnStack } from "@/useSurface"
 
 function Dialog({
   ...props
@@ -67,6 +68,7 @@ function DialogContent({
         {...props}
       >
         {children}
+        <OnStack layer="dialog" />
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"

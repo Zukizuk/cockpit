@@ -12,6 +12,7 @@ import { useBoard } from '../board'
 import { emit, onEvent } from '../lib'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { useSurface } from '../useSurface'
 
 const RECENT_KEY = 'cockpit.dictionary.recent'
 const MORE_AT = 5
@@ -429,6 +430,8 @@ function LookUp({ at, onClose, onMore }: { at: Picked; onClose: () => void; onMo
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const entry = r?.entries[0]
+  // on the overlay stack: a small popup by the word, with the keys; Esc closes it (its own listener has it first)
+  useSurface('lookup', true, { layer: 'menu', keys: true, esc: onClose, el: () => box.current })
 
   // below the word, or above it when there's no room; inside the window
   useLayoutEffect(() => {
