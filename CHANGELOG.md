@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 12 December 2026 (version 0.2.75)
 
 **New**
 - Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K. Its stops are in reading order (a group or a diagram is one stop); put them in order, take some out and add words if you like, then Present. You go on with Next, Space or the arrow keys: nothing plays or moves on by itself.
