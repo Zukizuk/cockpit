@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 12 December 2026 (version 0.2.74)
 
 **New**
 - Always in view, an add-on (Settings > Add-ons, off until you turn it on): one quiet line at the top of every board, just under the tucked tabs, that goes round the thoughts you want to keep seeing and your open tasks, one at a time. Done on a task ticks it off. The pencil on the line changes your thoughts, or right-click a sticky note: Keep in view. It holds still while you point at it, type or drag, steps aside in Focus, full screen and a tour, and the eye hides it for an hour.
