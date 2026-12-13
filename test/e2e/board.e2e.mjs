@@ -173,7 +173,14 @@ function makePdf(lines) {
 /** A click there: nothing selected. */
 const clearSelection = async () => {
   await page.keyboard.press('Escape')
-  await page.mouse.click(EMPTY.x, EMPTY.y)
+  // EMPTY, unless a card has landed there by now (new cards go where there's room in view): then the nearest bare board
+  const at = await page.evaluate(([x, y]) => {
+    const bare = (x, y) => document.elementFromPoint(x, y)?.classList.contains('react-flow__pane')
+    if (bare(x, y)) return { x, y }
+    for (let yy = innerHeight - 120; yy > 150; yy -= 40) for (let xx = innerWidth - 200; xx > 200; xx -= 60) if (bare(xx, yy)) return { x: xx, y: yy }
+    return { x, y }
+  }, [EMPTY.x, EMPTY.y])
+  await page.mouse.click(at.x, at.y)
   await page.waitForTimeout(250)
 }
 

@@ -346,9 +346,10 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   const editRef = useRef<HTMLDivElement>(null)
   const textRef = useRef(note.text)
   textRef.current = note.text
-  const restAgain = useCallback(() => {
+  // (a click elsewhere on the page means the window is in use: only a blur may come from leaving the window)
+  const restAgain = useCallback((clicked?: unknown) => {
     setTimeout(() => {
-      if (!document.hasFocus() || editRef.current?.contains(document.activeElement) || !hasMarkdownBlocks(textRef.current)) return
+      if ((clicked !== true && !document.hasFocus()) || editRef.current?.contains(document.activeElement) || !hasMarkdownBlocks(textRef.current)) return
       setWake(null)
       setRested(true)
     }, 0)
@@ -357,7 +358,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   useEffect(() => {
     if (!sticky || !live) return
     const away = (e: Event) => {
-      if (!editRef.current?.contains(e.target as Node)) restAgain()
+      if (!editRef.current?.contains(e.target as Node)) restAgain(true)
     }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)

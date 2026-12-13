@@ -88,11 +88,16 @@ export function closeSurface(id: string, { restore = true } = {}) {
   stack = stack.filter(e => e !== gone)
   sync()
   if (restore && typeof document !== 'undefined') {
-    queueMicrotask(() => giveFocusBack(gone))
-    // and once more when what slides out has gone: focus still inside it then drops onto <body> as it is removed
+    let left: Element | null = null
+    queueMicrotask(() => {
+      giveFocusBack(gone)
+      left = document.activeElement
+    })
+    // and once more when what slides out has gone, if the focus was still in it and went with it (not when a click
+    // elsewhere put it on the page: a click on the empty board leaves focus on <body>, and that's where it stays)
     setTimeout(() => {
       const now = document.activeElement
-      if (!stack.some(e => e.id === id) && (!now || now === document.body || !now.isConnected)) giveFocusBack(gone)
+      if (left && left !== document.body && !left.isConnected && (!now || now === document.body) && !stack.some(e => e.id === id)) giveFocusBack(gone)
     }, 400)
   }
 }
