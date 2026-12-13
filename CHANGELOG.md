@@ -2,7 +2,10 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 13 December 2026 (version 0.2.77)
+
+**Improved**
+- Plainer words in messages, settings and errors: a message that joined two sentences with a colon now says them one after the other (Copied. Paste it into Excel), and quotes are plain straight ones.
 
 **Fixed**
 - With a card clicked and a panel open over the board (Questions, the chat), Esc closes the panel only; it no longer also lets go of the card and loses your place (seen in Safari).
