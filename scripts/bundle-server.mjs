@@ -1,6 +1,6 @@
 // Bundles the server for the release: a few files and chunks instead of node_modules' thousands, so the zip unzips
 // and installs in seconds. Each entry keeps its path (Claude Code's settings point at server/mcp.js and
-// server/claude/outputs-hook.js, and the installer and shortcuts at server/index.js); mammoth, xlsx and jszip stay
+// server/claude/outputs-hook.js and board-hook.js, and the installer and shortcuts at server/index.js); mammoth, xlsx and jszip stay
 // in chunks of their own, loaded only when an Office file is opened.
 //
 //   node scripts/bundle-server.mjs <out dir>     (scripts/package.mjs runs it into the release's app folder)
@@ -12,7 +12,7 @@ import { build } from 'rolldown'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export async function bundleServer(outDir) {
-  const entries = ['server/index.js', 'server/mcp.js', 'server/claude/outputs-hook.js', 'server/lib/office-worker.js', 'server/lib/reader-worker.js']
+  const entries = ['server/index.js', 'server/mcp.js', 'server/claude/outputs-hook.js', 'server/claude/board-hook.js', 'server/lib/office-worker.js', 'server/lib/reader-worker.js']
   await build({
     cwd: root,
     input: Object.fromEntries(entries.map(e => [e.replace(/\.js$/, ''), path.join(root, e)])),

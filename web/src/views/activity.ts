@@ -107,6 +107,9 @@ export function describeActivity(e: AgentLogEntry): ActivityRow {
         return { ...row, says: 'sent back a page', details: lines, to }
       case 'told':
         return { ...row, says: 'sent a message from the board', details: lines, to }
+      case 'heard':
+        // (Cockpit's hook in Claude Code handed a chat what waited for it, at its next prompt or turn end)
+        return { ...row, says: lines.length > 1 ? `heard ${lines.length} board messages` : 'heard a board message', details: lines }
       case 'stopped':
         return { ...row, says: e.to?.length ? `stopped ${listOf(e.to)} listening` : 'pressed Stop listening (no one was listening)', details: [] }
     }

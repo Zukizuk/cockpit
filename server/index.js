@@ -325,9 +325,14 @@ function answerWaiter(w, payload) {
 const pingQueue = []
 const QUEUE_MAX = 20
 const QUEUE_FOR = 10 * 60_000
+// (one addressed to a chat keeps for a working day: Cockpit's hooks in Claude Code hand it over at the chat's next
+// prompt or turn end, however long that is; GET /api/agent/pending)
+const QUEUE_CHAT_FOR = 8 * 3600_000
 const prunePings = (now = Date.now()) => {
-  for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > QUEUE_FOR) pingQueue.splice(i, 1)
+  for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > (pingQueue[i].chat ? QUEUE_CHAT_FOR : QUEUE_FOR)) pingQueue.splice(i, 1)
 }
+// The chats the user let go with Stop listening (chat id or label): Cockpit's turn-end hook doesn't ask them to listen again
+const stoppedChats = new Set()
 // Whom a ping is for: a chat's label ("Claude · cockpit") and, when known, the chat itself (its id: a Cockpit chat's
 // own, or run-<pid> of the agent that started the board tools). Two chats in one folder share a label: the id tells
 // them apart, so a page or question goes back to the very chat that made it.
@@ -961,6 +966,33 @@ async function api(req, res, url) {
     })
     return
   }
+  // What waits for a chat, for Cockpit's hooks in Claude Code (server/claude/board-hook.js): at each prompt and each
+  // turn's end the hook takes what the user sent on the board since (a Tell Claude, an @Claude comment, a Do it, a
+  // page's Send, answers, a draft's Check it), so a chat hears it with no listener running. Also whether the chat has
+  // questions or a plan still open on the board, and whether it listens (the hook asks it to, once, if not).
+  if (area === 'agent' && a === 'pending' && method === 'GET') {
+    const w = { label: String(url.searchParams.get('label') || '').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80) }
+    if (!w.label && !w.chat) return json(res, 400, { error: 'Say which chat (label or chat)' })
+    const messages = []
+    for (let p, n = 0; n < 10 && (p = takeQueued(w)); n++) {
+      if (!p.ping?.text) continue
+      if (p.ping.page?.id) pageTold(p.ping.page.id, w.label)
+      const about = p.ping.about ? ` (about the card "${p.ping.about}")` : ''
+      messages.push(/^On the board, the user /.test(p.ping.text) ? p.ping.text : `The user, on the Cockpit board${about}: ${p.ping.text}`)
+    }
+    for (const n of withAnswers({ label: w.label, chat: w.chat }, [])) {
+      for (const x of n.answered || []) messages.push(`On the board, the user answered your question "${x.question}": ${x.answer}`)
+      for (const x of n.pagesSent || []) messages.push(`On the board, the user pressed Send on your page "${x.page}": read its card for their answers.`)
+      for (const x of n.draftsToCheck || []) messages.push(`On the board, the user pressed Check it on your draft "${x.draft}"${x.note ? ` (${x.note})` : ''}: read its card first (their edits are in it), then change it in place with setDraft.`)
+    }
+    const mine = q => (q.chat && w.chat ? q.chat === w.chat : !!w.label && q.label === w.label)
+    let open = 0
+    try {
+      open = questions.listQuestions().filter(q => !q.answeredAt && q.by !== 'you' && mine(q)).length
+    } catch {}
+    if (messages.length) logAgentCall({ agent: w.label || 'Claude', tool: 'ping', kind: 'heard', subject: messages.map(m => m.slice(0, 200)).join('\n'), what: `heard ${messages.length === 1 ? 'a board message' : `${messages.length} board messages`} through Cockpit's hook` })
+    return json(res, 200, { messages, open, listening: isListening(w) || isCockpitChat(w.chat), stopped: stoppedChats.has(w.chat) || stoppedChats.has(w.label) })
+  }
   if (area === 'agent' && a === 'listening' && method === 'GET') {
     const chat = String(url.searchParams.get('chat') || '')
     const label = String(url.searchParams.get('label') || '')
@@ -1011,6 +1043,7 @@ async function api(req, res, url) {
     // the user's Stop listening: every listening chat is let go, and told not to start again unasked
     if (a === 'stop-listening') {
       const stopped = [...pingWaiters].map(w => w.label)
+      for (const w of pingWaiters) stoppedChats.add(w.chat || w.label)
       for (const w of [...pingWaiters]) answerWaiter(w, { stopped: true })
       logAgentCall({ agent: 'You', tool: 'ping', kind: 'stopped', to: stopped, what: `stopped ${stopped.join(', ') || 'no one'} listening` })
       return json(res, 200, { stopped })

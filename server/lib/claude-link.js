@@ -1,7 +1,8 @@
 // Whether Cockpit is connected to Claude Code, and connecting it from Settings (the installer asks once, but only
 // when Claude Code's command is there then and someone says yes; this is the way to do it afterwards).
-// Two parts: the Outputs hook (a Stop hook in ~/.claude/settings.json: what each turn made) and the board tools (the
-// MCP server, registered for the user in ~/.claude.json by `claude mcp add`).
+// Three parts: the Outputs hook (a Stop hook in ~/.claude/settings.json: what each turn made), board messages (a hook on
+// each prompt and turn end: what the user sent on the board reaches the chat with no listener running) and the board
+// tools (the MCP server, registered for the user in ~/.claude.json by `claude mcp add`).
 import { appPath } from './app-root.js'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -12,6 +13,7 @@ import { DATA_DIR, HOME, loadConfig, writeFileAtomic } from './config.js'
 // these paths are what Claude Code's settings point at: the installed layout keeps them where they are in the source
 const MCP = appPath('server', 'mcp.js')
 const HOOK = appPath('server', 'claude', 'outputs-hook.js')
+const BOARD_HOOK = appPath('server', 'claude', 'board-hook.js')
 const SETUP = appPath('scripts', 'claude-setup.mjs')
 const settingsFile = () => path.join(HOME, '.claude', 'settings.json')
 const userFile = () => path.join(HOME, '.claude.json')
@@ -64,6 +66,8 @@ export async function claudeLink() {
   const stops = readJson(settingsFile()).hooks?.Stop || []
   const hooks = stops.flatMap(g => g.hooks || []).map(h => String(h.command || '')).filter(c => /outputs-hook\.js/i.test(c) && /cockpit/i.test(c))
   const hook = hooks.some(c => fwd(c).includes(fwd(HOOK))) ? 'yes' : hooks.length ? 'other' : 'no'
+  const prompts = (readJson(settingsFile()).hooks?.UserPromptSubmit || []).flatMap(g => g.hooks || []).map(h => String(h.command || '')).filter(c => /board-hook\.js/i.test(c) && /cockpit/i.test(c))
+  const messages = prompts.some(c => fwd(c).includes(fwd(BOARD_HOOK))) ? 'yes' : prompts.length ? 'other' : 'no'
   const server = readJson(userFile()).mcpServers?.cockpit
   const tools = !server ? 'no' : (server.args || []).some(a => same(a, MCP)) ? 'yes' : 'other'
   const claude = await findClaude()
@@ -76,7 +80,7 @@ export async function claudeLink() {
   const command = process.platform === 'win32'
     ? `claude mcp add --scope user cockpit -- "${process.execPath}" "${MCP}"`
     : `${claude ? shellQuote(claude) : 'claude'} mcp add --scope user cockpit -- ${shellQuote(process.execPath)} ${shellQuote(MCP)}`
-  return { hook, tools, fence: fenceState(loadConfig()), lastOutput, claude: !!claude, command }
+  return { hook, messages, tools, fence: fenceState(loadConfig()), lastOutput, claude: !!claude, command }
 }
 
 function run(file, args) {
@@ -159,7 +163,7 @@ export async function settleDrawingHook() {
   writeFileAtomic(marker, new Date().toISOString() + '\n')
 }
 
-/** Connects both parts to this copy of Cockpit (each replaces an older one); returns what's connected now. */
+/** Connects every part to this copy of Cockpit (each replaces an older one); returns what's connected now. */
 export async function connectClaude() {
   const { readSettings, withHook, write } = await import(new URL(`file:///${SETUP.replace(/\\/g, '/')}`).href)
   const problems = []

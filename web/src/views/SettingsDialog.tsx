@@ -963,7 +963,8 @@ function ClaudeConnection() {
   // outputs coming in another way (an older hook, a mod) count as connected
   const recent = st.lastOutput && Date.now() - st.lastOutput < 7 * 86_400_000
   const outputs = st.hook === 'yes' || recent ? 'yes' : st.hook
-  const all = outputs === 'yes' && st.tools === 'yes'
+  const messages = st.messages ?? 'no'
+  const all = outputs === 'yes' && st.tools === 'yes' && messages === 'yes'
   const connect = async () => {
     setBusy(true)
     try {
@@ -981,6 +982,7 @@ function ClaudeConnection() {
     <div className="grid gap-2.5 rounded-lg bg-ink/[0.03] p-3">
       <LinkRow on={outputs === 'yes'} name="What chats make" what="Drawings, files and drafts a chat makes come to Cockpit" state={word(outputs)} />
       <LinkRow on={st.tools === 'yes'} name="Board tools" what="Claude can show you things and work on your board with you" state={word(st.tools)} />
+      <LinkRow on={messages === 'yes'} name="Board messages" what="What you say or answer on the board reaches the chat at its next prompt or turn end" state={word(messages)} />
       {!all && (
         <div className="flex items-center gap-3 pt-1">
           <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">

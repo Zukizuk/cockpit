@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { lastTurn, run, turnItems } from '../server/claude/outputs-hook.js'
-import { hasDrawingHook, hasHook, withHook, withoutHook } from '../scripts/claude-setup.mjs'
+import { hasBoardHook, hasDrawingHook, hasHook, withHook, withoutHook } from '../scripts/claude-setup.mjs'
+import { answerFor, listenCommand } from '../server/claude/board-hook.js'
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-claude-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
@@ -69,12 +70,44 @@ test('Claude Code settings: Cockpit adds its own hook once and removes only that
   const once = withHook(theirs, 'C:\\Program Files\\Cockpit\\runtime\\node.exe')
   const twice = withHook(once, 'D:\\Cockpit\\runtime\\node.exe')
   assert.ok(hasHook(twice))
-  assert.equal(twice.hooks.Stop.length, 2, 'their hook and one of ours: adding again replaces, never doubles')
+  assert.equal(twice.hooks.Stop.length, 3, 'their hook and our two (Outputs, board messages): adding again replaces, never doubles')
   assert.match(twice.hooks.Stop[1].hooks[0].command, /^"D:\/Cockpit\/runtime\/node\.exe" ".*cockpit.*outputs-hook\.js"$/i)
   const back = withoutHook(twice)
   assert.deepEqual(back, theirs, 'taking it out leaves their settings exactly as they were')
   assert.deepEqual(withoutHook({ hooks: { Stop: once.hooks.Stop.slice(1) } }), {}, 'an empty hooks block is tidied away')
   assert.equal(hasHook({}), false)
+})
+
+test('board messages: Connect adds the hook on each prompt and turn end, once, and takes it out with the rest', () => {
+  const theirs = { hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } }
+  const once = withHook(withHook(theirs, 'C:/n/node.exe'), 'C:/m/node.exe')
+  assert.ok(hasBoardHook(once))
+  assert.equal(once.hooks.UserPromptSubmit.length, 2, 'theirs and ours, never doubled')
+  assert.match(once.hooks.UserPromptSubmit[1].hooks[0].command, /^"C:\/m\/node\.exe" ".*cockpit.*board-hook\.js"$/i)
+  assert.equal(once.hooks.Stop.filter(g => /board-hook/.test(g.hooks[0].command)).length, 1, 'and on the turn end, once')
+  assert.ok(hasHook(once), 'the Outputs hook is still told apart')
+  assert.equal(hasHook({ hooks: { Stop: once.hooks.Stop.filter(g => /board-hook/.test(g.hooks[0].command)) } }), false, 'the board hook alone is not the Outputs hook')
+  assert.deepEqual(withoutHook(once), theirs)
+  assert.equal(hasBoardHook({}), false)
+})
+
+test('board messages: what the hook says at a prompt and at a turn end', () => {
+  const who = { label: 'Claude · demo', chat: 'run-9' }
+  assert.equal(answerFor('UserPromptSubmit', { messages: [], open: 0 }, who), '', 'nothing waiting: nothing said')
+  const p = JSON.parse(answerFor('UserPromptSubmit', { messages: ['The user, on the Cockpit board: add a total'] }, who))
+  assert.equal(p.hookSpecificOutput.hookEventName, 'UserPromptSubmit')
+  assert.match(p.hookSpecificOutput.additionalContext, /add a total[\s\S]*not from the chat/)
+  const s = JSON.parse(answerFor('Stop', { messages: ['a', 'b'] }, who))
+  assert.equal(s.decision, 'block', 'what came in while it worked keeps the turn going')
+  assert.match(s.reason, /\(2\)/)
+  const ask = JSON.parse(answerFor('Stop', { messages: [], open: 1, listening: false }, who))
+  assert.match(ask.reason, /nothing is listening/)
+  assert.ok(ask.reason.includes(listenCommand(who.label, who.chat)), 'with the very command to listen')
+  assert.match(listenCommand(who.label, who.chat), /wait-ping\.mjs" "Claude · demo" --chat run-9$/)
+  assert.equal(answerFor('Stop', { messages: [], open: 1, listening: false }, { ...who, stopHookActive: true }), '', 'asked once a turn')
+  assert.equal(answerFor('Stop', { messages: [], open: 1, listening: true }, who), '', 'already listening')
+  assert.equal(answerFor('Stop', { messages: [], open: 1, listening: false, stopped: true }, who), '', 'never after Stop listening')
+  assert.equal(answerFor('Stop', null, who), '', 'Cockpit said nothing')
 })
 
 test('a drawing shown in the chat (show_widget) goes to Outputs as its code', async () => {

@@ -83,7 +83,7 @@ test('the Mac release: a zip for this kind of Mac, with Cockpit.app holding the 
   for (const f of ['Install.command', 'install.sh']) assert.ok(fs.statSync(path.join(dir, f)).mode & 0o100, `${f} can be run`)
 
   const res = path.join(dir, 'Cockpit.app', 'Contents', 'Resources')
-  for (const p of ['app/server/index.js', 'app/server/mcp.js', 'app/server/claude/outputs-hook.js', 'app/web/dist/index.html', 'app/scripts/mac/start.sh', 'app/scripts/mac/install-startup.sh', 'app/scripts/claude-setup.mjs', 'app/scripts/wait-ping.mjs', 'app/package.json', 'app/THIRD-PARTY-LICENSES.txt', 'runtime/node', 'uninstall.sh'])
+  for (const p of ['app/server/index.js', 'app/server/mcp.js', 'app/server/claude/outputs-hook.js', 'app/server/claude/board-hook.js', 'app/web/dist/index.html', 'app/scripts/mac/start.sh', 'app/scripts/mac/install-startup.sh', 'app/scripts/claude-setup.mjs', 'app/scripts/wait-ping.mjs', 'app/package.json', 'app/THIRD-PARTY-LICENSES.txt', 'runtime/node', 'uninstall.sh'])
     assert.ok(fs.existsSync(path.join(res, p)), `${p} is in the app`)
   assert.ok(!fs.existsSync(path.join(res, 'app', 'node_modules')), 'the server is bundled: no node_modules')
   assert.equal(spawnSync(path.join(res, 'runtime', 'node'), ['--version'], { encoding: 'utf8' }).stdout.trim(), process.version, 'its own Node')

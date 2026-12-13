@@ -389,6 +389,8 @@ export interface Config {
 /** Whether Cockpit is connected to Claude Code (Settings > Claude Code). yes: to this copy; other: to another copy. */
 export interface ClaudeLink {
   hook: 'yes' | 'other' | 'no'
+  /** the board-messages hook (each prompt and turn end): what the user sent on the board reaches the chat */
+  messages?: 'yes' | 'other' | 'no'
   tools: 'yes' | 'other' | 'no'
   /** Claude Code's deny rules for Cockpit's notes and data folders are in its settings */
   fence?: 'yes' | 'no'

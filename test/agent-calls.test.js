@@ -345,3 +345,32 @@ test('comments: one naming Claude starts the turn of the chat that made the card
     { COCKPIT_FAKE_AGENTS: '1' },
   )
 })
+
+test('board messages: the hook hands a chat what waits for it at its next prompt or turn end, once; asks it to listen when it left a question', async () => {
+  await withServer(async ({ post, base }) => {
+    const port = new URL(base).port
+    const hook = (event, extra = {}) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [path.join(here, '..', 'server', 'claude', 'board-hook.js')], { env: { ...process.env, COCKPIT_PORT: port, CLAUDE_PID: '77', COCKPIT_CHAT: '' } })
+        let out = ''
+        child.stdout.on('data', d => (out += d))
+        child.on('error', reject)
+        child.on('close', code => (code === 0 ? resolve(out.trim() ? JSON.parse(out) : null) : reject(new Error(`exit ${code}`))))
+        child.stdin.end(JSON.stringify({ hook_event_name: event, cwd: path.join(T, 'demo'), ...extra }))
+      })
+    assert.equal(await hook('UserPromptSubmit'), null, 'nothing waiting: nothing said')
+    const q = await post('/api/questions', { question: 'Which colour?', guess: 'green', label: 'Claude · demo', chat: 'run-77' }).then(r => r.json())
+    const ask = await hook('Stop')
+    assert.equal(ask.decision, 'block')
+    assert.match(ask.reason, /nothing is listening[\s\S]*wait-ping\.mjs" "Claude · demo" --chat run-77/)
+    assert.equal(await hook('Stop', { stop_hook_active: true }), null, 'asked once a turn')
+    await post(`/api/questions/${q.id}`, { answer: 'blue' })
+    const p = await hook('UserPromptSubmit')
+    assert.match(p.hookSpecificOutput.additionalContext, /answered your question "Which colour\?": blue/)
+    assert.equal(await hook('UserPromptSubmit'), null, 'told once')
+    await post('/api/agent/ping', { text: 'add a total row' })
+    const s = await hook('Stop')
+    assert.equal(s.decision, 'block', 'what came in while it worked keeps the turn going')
+    assert.match(s.reason, /add a total row/)
+  })
+})
