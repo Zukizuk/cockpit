@@ -1,8 +1,9 @@
 # Cockpit
 
-A calm, free-form board for the things you want in front of you: links to read later, files, sticky notes,
-snippets to copy, and what your AI agents make. Paste a link or a file path anywhere and it becomes
-a card you can read, move, resize and put beside anything else.
+A board your AI works on. Claude (or Codex, Gemini CLI, Cursor and other agents) puts its work next to your chat as
+pages, tables and diagrams; you change what's wrong in a click and hit Send. Your links to read later, files, sticky
+notes and snippets sit on the same board: paste a link or a file path anywhere and it becomes a card you can read,
+move, resize and put beside anything else.
 
 It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. Windows 10 and 11,
 macOS 13 or later (Apple silicon or Intel), and Linux.
