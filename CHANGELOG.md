@@ -5,7 +5,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **Fixed**
-- With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note.
+- With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note or opening the chat.
 - Focus comes back to the board when a panel that slides out closes, instead of being lost.
 
 ## 12 December 2026 (version 0.2.75)

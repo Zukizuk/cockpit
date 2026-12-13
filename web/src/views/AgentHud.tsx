@@ -271,7 +271,8 @@ export function AgentHud() {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       // (what's over the board has the keys, full screen or a dialog: Enter there never opens the chat under it)
-      const inField = el?.closest?.('input, textarea, [contenteditable=true]') || !boardHasKeys()
+      // (and Enter on a button that has the focus, a tour card's Play reached with Tab, presses the button)
+      const inField = el?.closest?.('input, textarea, [contenteditable=true], button, a[href], [role="button"], [role="switch"], [role="checkbox"], [role="menuitem"], summary') || !boardHasKeys()
       if (e.key === 'Enter' && !inField && !e.ctrlKey && !e.altKey && !e.metaKey && !anySelected) {
         e.preventDefault()
         show()
