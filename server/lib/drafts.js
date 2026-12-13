@@ -136,7 +136,7 @@ const differs = (a, b) => ['to', 'subject', 'body'].some(k => String(a?.[k] ?? '
  */
 export function claudeChange(cfg, rel, change = {}, read) {
   const was = readDraft(cfg, rel)
-  if (!read || typeof read !== 'object') throw new UserError('Read the draft first (read()): the user may have changed it')
+  if (!read || typeof read !== 'object') throw new UserError('Read the draft first (read()), as the user may have changed it')
   if (differs(was, read)) {
     const now = JSON.stringify(fields(was))
     throw new UserError(`The user changed the draft since you read it, so nothing was written. Make your change on what is there now: ${now.length > 6000 ? `${now.slice(0, 6000)}…` : now}`, 409)

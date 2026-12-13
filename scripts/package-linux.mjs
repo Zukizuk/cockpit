@@ -27,7 +27,7 @@ const givenNode = process.env.COCKPIT_PACKAGE_NODE
 if (process.platform === 'win32') throw new Error('The Linux release is built on Linux or a Mac (tar keeps the files\' permissions)')
 if (!fs.existsSync(path.join(root, 'web', 'dist', 'index.html'))) throw new Error('Build the web app first: npm run build')
 for (const a of archs) if (!['x64', 'arm64'].includes(a)) throw new Error(`Unknown kind of computer: ${a} (x64 or arm64)`)
-if (givenNode && archs.length !== 1) throw new Error('COCKPIT_PACKAGE_NODE is for one kind of computer: set COCKPIT_PACKAGE_ARCHS too')
+if (givenNode && archs.length !== 1) throw new Error('COCKPIT_PACKAGE_NODE is for one kind of computer. Set COCKPIT_PACKAGE_ARCHS too')
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
 

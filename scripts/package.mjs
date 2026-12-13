@@ -73,7 +73,7 @@ const iscc = [
 if (iscc) {
   execFileSync(iscc, ['/Q', `/DVersion=${pkg.version}`, `/DStage=${stage}`, `/DOutDir=${out}`, path.join(root, 'scripts/package/cockpit.iss')], { stdio: 'inherit' })
 } else if (process.env.CI) {
-  throw new Error("Inno Setup's compiler (ISCC.exe) isn't installed: the release needs Setup.exe")
+  throw new Error("Inno Setup's compiler (ISCC.exe) isn't installed. The release needs Setup.exe")
 } else {
   console.log("\nSkipped Setup.exe: install Inno Setup 6 (winget install JRSoftware.InnoSetup) or set ISCC to its ISCC.exe")
 }

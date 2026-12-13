@@ -64,7 +64,7 @@ export function useItemActions(read: ShownRead | null, reload: () => void, nodeI
   const copyPicture = useCallback(() => {
     if (!e || !read) return
     copyImage(imageUrl(e.id, e.path, read.mtime)).then(
-      () => board.toast('Picture copied: paste it anywhere'),
+      () => board.toast('Picture copied. Paste it anywhere'),
       (err: any) => board.toast(err?.message || "Couldn't copy the picture"),
     )
   }, [e, read, board])

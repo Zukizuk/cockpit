@@ -29,7 +29,7 @@ const givenNode = process.env.COCKPIT_PACKAGE_NODE
 if (process.platform !== 'darwin') throw new Error('The Mac release is built on a Mac (it builds Cockpit.app with Swift)')
 if (!fs.existsSync(path.join(root, 'web', 'dist', 'index.html'))) throw new Error('Build the web app first: npm run build')
 for (const a of archs) if (!['arm64', 'x64'].includes(a)) throw new Error(`Unknown kind of Mac: ${a} (arm64 or x64)`)
-if (givenNode && archs.length !== 1) throw new Error('COCKPIT_PACKAGE_NODE is for one kind of Mac: set COCKPIT_PACKAGE_ARCHS too')
+if (givenNode && archs.length !== 1) throw new Error('COCKPIT_PACKAGE_NODE is for one kind of Mac. Set COCKPIT_PACKAGE_ARCHS too')
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
 

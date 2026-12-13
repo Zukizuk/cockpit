@@ -91,7 +91,7 @@ const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -
 export function describeActivity(e: AgentLogEntry): ActivityRow {
   const [who, ...rest] = String(e.agent || 'An agent').split(' · ')
   const row: ActivityRow = { who, from: rest.join(' · ') || undefined, says: '', details: [] }
-  const to = (e.to?.length ? `to ${listOf(e.to)}` : 'no one was listening yet: it waits for them') as string
+  const to = (e.to?.length ? `to ${listOf(e.to)}` : 'no one was listening yet, so it waits for them') as string
   if (e.refused) return { ...row, says: 'was turned away', details: [e.refused] }
   if (e.tool === 'ping' && e.kind) {
     const subject = String(e.subject || '')
@@ -134,7 +134,7 @@ export function describeActivity(e: AgentLogEntry): ActivityRow {
     const [, verb, subject, whom] = old
     const says = { answered: 'answered a question', approved: 'said Do it to a plan', 'turned down': "said Don't to a plan", 'sent the page': 'sent back a page' }[verb]!
     const cut = subject.length >= 60 ? `${subject}…` : subject
-    return { ...row, says, details: [cut], to: /^no one/.test(whom) ? 'no one was listening yet: it waits for them' : `to ${whom.replace(/ \(.*\)$/, '')}` }
+    return { ...row, says, details: [cut], to: /^no one/.test(whom) ? 'no one was listening yet, so it waits for them' : `to ${whom.replace(/ \(.*\)$/, '')}` }
   }
   return { ...row, says: e.what || 'used the board', details: [] }
 }

@@ -329,7 +329,7 @@ export async function startChat({ agent, model = '', cwd, text, edit = false, sp
 /** A follow-up in a chat, to the same agent or another one (who then gets the conversation so far). */
 export async function sendToChat(id, { text, edit, space = '', agent, model, about = [] }) {
   const chat = readChat(id)
-  if (live.has(id)) throw new UserError('It is still working: wait, or Stop it first')
+  if (live.has(id)) throw new UserError('It is still working. Wait, or Stop it first')
   if (!String(text || '').trim()) throw new UserError('Type something first')
   const who = agent ?? chat.agent
   if (!AGENTS.some(a => a.id === who)) throw new UserError('Pick Claude or Codex')

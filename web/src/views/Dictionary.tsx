@@ -60,7 +60,7 @@ const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window
 async function keepWord(board: ReturnType<typeof useBoard>, e: DictEntry) {
   if (board.prefs.extras.journal) {
     await post('/api/notes/append', { text: journalLine(e) })
-    board.toast(`Kept “${e.w}” in today's journal`)
+    board.toast(`Kept "${e.w}" in today's journal`)
   } else await board.newSticky(journalLine(e))
 }
 
@@ -148,7 +148,7 @@ function Pron({ entry }: { entry: DictEntry }) {
     <span className="dict-pron">
       {entry.ipa && <span>| {entry.ipa} |</span>}
       {canSpeak && (
-        <button type="button" className="dict-speak" aria-label={`Say “${entry.w}”`} title="Say it" onClick={() => speak(entry.w)}>
+        <button type="button" className="dict-speak" aria-label={`Say "${entry.w}"`} title="Say it" onClick={() => speak(entry.w)}>
           <Volume2 className="size-[15px]" strokeWidth={1.75} />
         </button>
       )}
@@ -226,7 +226,7 @@ function FromLine({ r }: { r: DictResult }) {
   if (!r.from?.length || r.entries.some(e => e.w.toLowerCase() === r.word)) return null
   return (
     <p className="dict-from">
-      “{r.word}” is a form of {r.from.join(' and ')}
+      "{r.word}" is a form of {r.from.join(' and ')}
     </p>
   )
 }
@@ -340,7 +340,7 @@ function DictionaryDialog({ open, setOpen, start }: { open: boolean; setOpen: (o
         <DialogDescription className="sr-only">Look up an English word.</DialogDescription>
         <div className="dict-bar">
           {trail.length > 0 ? (
-            <button type="button" className="dict-icon-btn" aria-label={`Back to “${trail.at(-1)}”`} title={`Back to “${trail.at(-1)}”`} onClick={back}>
+            <button type="button" className="dict-icon-btn" aria-label={`Back to "${trail.at(-1)}"`} title={`Back to "${trail.at(-1)}"`} onClick={back}>
               <ArrowLeft className="size-4" strokeWidth={1.75} />
             </button>
           ) : (
@@ -384,7 +384,7 @@ function DictionaryDialog({ open, setOpen, start }: { open: boolean; setOpen: (o
           ) : err ? (
             <p className="dict-empty">{err}</p>
           ) : !r ? null : !r.entries.length ? (
-            <p className="dict-empty">“{word}” isn't in the dictionary. Check the spelling, or try the word it comes from.</p>
+            <p className="dict-empty">"{word}" isn't in the dictionary. Check the spelling, or try the word it comes from.</p>
           ) : (
             <>
               <FromLine r={r} />
@@ -477,7 +477,7 @@ function LookUp({ at, onClose, onMore }: { at: Picked; onClose: () => void; onMo
     <div
       ref={box}
       role="dialog"
-      aria-label={`“${at.word}” in the dictionary`}
+      aria-label={`"${at.word}" in the dictionary`}
       className="dict dict-pop glass"
       style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0 }}
       onMouseDown={e => e.preventDefault()}
@@ -487,7 +487,7 @@ function LookUp({ at, onClose, onMore }: { at: Picked; onClose: () => void; onMo
       ) : !r ? (
         <p className="dict-empty">Looking it up…</p>
       ) : !entry ? (
-        <p className="dict-empty">“{at.word}” isn't in the dictionary.</p>
+        <p className="dict-empty">"{at.word}" isn't in the dictionary.</p>
       ) : (
         <>
           <FromLine r={r} />

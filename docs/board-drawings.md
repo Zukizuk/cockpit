@@ -17,7 +17,7 @@ Rules that hold throughout: menus fit what was clicked and show nothing an on-sc
   Esc, clears it. Shift+click adds or removes one. Selecting a drawing clears selected cards, and the other way round.
 - A selected drawing shows a thin dashed outline round its bounds, in the accent colour.
 - **Drag** a selected drawing to move it (pen points, box rect, text position all shift). One Undo.
-- **Delete / Backspace** removes the selected drawings. One Undo. No Allow needed: it's the user's own action.
+- **Delete / Backspace** removes the selected drawings. One Undo. No Allow needed, because it's the user's own action.
 - **Right-click** a drawing: a menu with, in order: the five colour swatches in one row (current one ticked),
   "Make a section of the N cards in it" (only when it's a closed shape with cards inside, see 3), "Edit the text"
   (text only), "Duplicate" (Ctrl+D; the copy lands 24 px down and right, selected), "Copy as a picture",
@@ -25,7 +25,7 @@ Rules that hold throughout: menus fit what was clicked and show nothing an on-sc
 - **Copy as a picture** (also Ctrl+C with drawings selected): puts a PNG of the selected drawings on the clipboard, drawn
   at 2x on the board's background colour with 16 px margin, as the image card's "Copy the picture" does
   (reuse its clipboard code). Toast "Copied the drawing".
-- Draw mode keeps working as now; in draw mode the pointer draws, it doesn't select.
+- Draw mode keeps working as now. In draw mode the pointer draws and doesn't select.
 
 ## 2. Text on the board (a new drawing kind)
 

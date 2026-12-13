@@ -73,7 +73,7 @@ export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast
   if (!tablesOn) {
     await post('/api/config', { extras: { tables: true } })
     await Promise.resolve(board.reloadPrefs())
-    board.toast('Tables turned on (Settings > Add-ons): the chart reads its numbers from one')
+    board.toast('Tables turned on (Settings > Add-ons). The chart reads its numbers from one')
   }
   const t = await post<TableData>('/api/tables/new', { title, rows: clean })
   const tableId = board.addCard('table', t.path, nearId ? { near: nearId } : undefined)
@@ -512,7 +512,7 @@ export function ChartCard({ id, data, selected }: NodeProps<CardNode>) {
     const legend = kind === 'pie' || !chart || chart.series.length < 2 ? [] : chart.series.map((s, j) => ({ name: s.name, color: getComputedStyle(card).getPropertyValue(`--series-${j + 1}`).trim() || '#888' }))
     const subtitle = kind !== 'pie' && chart?.series.length === 1 && !title.includes(chart.series[0].name) ? ` · ${chart.series[0].name}` : ''
     copyPng(chartPicture(card, `${title}${subtitle}`, legend)).then(
-      () => board.toast('Chart copied: paste it anywhere'),
+      () => board.toast('Chart copied. Paste it anywhere'),
       (e: Error) => board.toast(e?.message || "Couldn't copy the chart"),
     )
   }

@@ -146,7 +146,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
       await save()
       const r = await post<{ how: string; when?: string; to: string[]; label: string }>('/api/drafts/check', { path: ref, note })
       const who = r.to.join(', ') || r.label || 'Claude'
-      setSaid(r.how === 'chat' ? (r.when === 'now' ? `${who} is looking at it` : `${who} looks once it's done`) : r.how === 'listening' ? `Sent to ${who}` : `${r.label || 'Its chat'} isn't listening: it gets this with its next board call`)
+      setSaid(r.how === 'chat' ? (r.when === 'now' ? `${who} is looking at it` : `${who} looks once it's done`) : r.how === 'listening' ? `Sent to ${who}` : `${r.label || 'Its chat'} isn't listening. It gets this with its next board call`)
     } catch (e: any) {
       board.toast(e.message)
     }

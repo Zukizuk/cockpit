@@ -55,7 +55,7 @@ for (;;) {
     }
     if (j?.updating) {
       console.log(
-        `Cockpit is updating itself to ${j.updating}: it will be back in about a minute. Wait until ` +
+        `Cockpit is updating itself to ${j.updating}. It will be back in about a minute. Wait until ` +
           `http://127.0.0.1:${port}/api/health answers with version ${j.updating}, then start this again in the background ` +
           '(the update replaces the Node this listener runs on, so it has to stop).',
       )

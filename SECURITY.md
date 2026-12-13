@@ -7,4 +7,4 @@ If you find one (a way for a web page, another user, or a file you open to reach
 run something), please **don't open a public issue**. Report it privately through GitHub's
 [security advisories](../../security/advisories/new) for this repository.
 
-You'll get a reply within a week. Thank you.
+You'll get a reply within a week.

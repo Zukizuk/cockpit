@@ -1,11 +1,11 @@
 # Contributing to Cockpit
 
-Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome.
+Bug reports, ideas and pull requests are welcome.
 
 ## Before you start
 
 - For anything bigger than a small fix, open an issue first so we can agree on the shape of it.
-- Cockpit aims to stay small and calm. A change that adds a setting, a panel or a paragraph of instructions needs a
+- Cockpit aims to stay small. A change that adds a setting, a panel or a paragraph of instructions needs a
   good reason; a change that removes one is usually welcome.
 
 ## Setting up

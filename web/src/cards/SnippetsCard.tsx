@@ -76,7 +76,7 @@ async function copyText(id: string) {
     await navigator.clipboard.writeText(text)
   } catch {
     await post(`/api/snippets/${id}/copy`).catch(() => {
-      throw new Error("This window can't use the clipboard: show it and select it instead")
+      throw new Error("This window can't use the clipboard. Show it and select it instead")
     })
   }
 }

@@ -880,7 +880,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         savedRev.current = theirs.rev ?? 0
         savedBoard.current = theirs
         adoptRef.current(merged)
-        toast('Another Cockpit window changed the board too: both kept')
+        toast('Another Cockpit window changed the board too. Both kept')
         saveAgain.current = true
       } else {
         if (!saveFailed.current) toast("Couldn't save the board's layout. Trying again")
@@ -1078,7 +1078,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   /** A toast's Undo: takes back the change it's about, only while that is still the last one (else it says so). */
   const undoThis = () => {
     const n = lastStep()
-    return () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since: Ctrl+Z takes back one change at a time'))
+    return () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since. Ctrl+Z takes back one change at a time'))
   }
   undoThisRef.current = undoThis
 
@@ -1435,7 +1435,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           }
           rf.setNodes(ns => ns.map(n => (n.id === id ? { ...foldNode({ ...n, width: 280 }, true), position: { x: shelfX, y } } : n)))
           persist()
-          if (!opts.quiet) toast('In the side column (Focus is on): it opens where it belongs when everything comes back')
+          if (!opts.quiet) toast('In the side column (Focus is on). It opens where it belongs when everything comes back')
           return id
         }
       }
@@ -1789,7 +1789,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       remember()
       rf.setNodes(ns => ns.map(n => (ids.includes(n.id) ? lockNode(n, locked) : n)))
       persist()
-      toast(locked ? (ids.length === 1 ? 'Locked in place: Tidy leaves it where it is' : `${ids.length} cards locked in place`) : 'Unlocked')
+      toast(locked ? (ids.length === 1 ? 'Locked in place. Tidy leaves it where it is' : `${ids.length} cards locked in place`) : 'Unlocked')
     },
     [rf, persist, remember, toast],
   )
@@ -2038,7 +2038,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         // page's title, isn't told "File")
         await items.reload()
         const id = addCard('item', e.id, opts)
-        if (e.readError) toast("Couldn't read that page here; it opens in the browser from its card")
+        if (e.readError) toast("Couldn't read that page here. It opens in the browser from its card")
         else if (body.url) clearToast()
         return id
       } catch (err: any) {

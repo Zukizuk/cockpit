@@ -6,7 +6,7 @@
 2. **No duplicates of what's already on screen.** If a strip button, badge or bar does it, it isn't also in the main
    menu. The one exception is the way back out of a state, such as Unfold or Show its contents.
 3. **Nothing that makes no sense right now.** For example, nothing about Focus or Lock while Focus is on.
-4. **Cut what's rarely used.** Claude can do the heavy lifting instead: formulas, Markdown, rewriting.
+4. **Cut what's rarely used.** Claude can do these instead: formulas, Markdown, rewriting.
 
 Each line is **Keep**, **More** (moved under the More submenu), **Cut**, or **Fix** (a bug).
 

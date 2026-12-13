@@ -15,17 +15,17 @@ to an HTML page, which can't be moved, joined or edited piece by piece.
 - Agents write the format they already know. Claude is already trained, by the whiteboard type's instructions, to
   write `{type: "shape" | "container" | "text" | "arrow", x, y, w, h, kind, color, text}`. Cockpit takes **that same
   format** in one call (`drawDiagram(elements)`), relative to a spot on the board, instead of inventing its own.
-- Layout rules are part of the tool, not hoped for: the whiteboard's rules (24 between neighbours, 64 where an arrow
+- Layout rules are part of the tool, not left to hope. The whiteboard's rules (24 between neighbours, 64 where an arrow
   runs, 144 for a labelled one; a title and a 10-word takeaway first; at most four colours; one strong colour on what
   matters; centres aligned; a section's contents 24 inside it) go in the tool description, and the board checks the
   result (overlaps, text cut off, arrows crossing blocks) and says so, as it already does for cards.
 - Editing by people: double-click a shape to type in it; a small toolbar (kind, colour, outline) like a sticky note's.
 
-**2. The rawest material to start from**
+**2. The source material**
 - The Fabric Platform Standard board's own 32 elements (read 1 Dec): 4 sections 330 × 596 at x 0 / 394 / 788 / 1220,
   rounded blocks 282 × 128 placed 24 inside with 140 between rows, text `**Title**` then `- bullets`, left aligned,
-  colours white / green / yellow, arrows from section to section (right → left), and a dashed terracotta arrow
-  bottom → bottom labelled "gaps found update the standard".
+  colours white / green / yellow, arrows from section to section (right side to left side), and a dashed terracotta arrow
+  from bottom side to bottom side labelled "gaps found update the standard".
 - The whiteboard type's instructions: the element format, kinds (rect, rounded, ellipse, diamond, pill, hexagon,
   parallelogram, database, queue, document, cloud, person), colours, text sizes, arrow sides, heads, dash, bends.
 - Cockpit's existing pieces: sections, `connectTo` arrows with labels and dashes, sticky notes, the layout report.
@@ -33,7 +33,7 @@ to an HTML page, which can't be moved, joined or edited piece by piece.
 **3. Methods and tools**
 - React Flow custom node `shape` (SVG outline per kind, fill tint by colour, markdown-lite text: bold, italic,
   bullets), sized by w/h, in sections by the existing `inside`/section logic.
-- Arrows: Cockpit's existing edges (sides, label, dash, heads) between any cards, so shape → section works too.
+- Arrows: Cockpit's existing edges (sides, label, dash, heads) between any cards, so shape to section works too.
 - `board_act` Board action `drawDiagram(elements, at?)`: the whiteboard format, ids local to the call (e1, e2) mapped
   to new cards; containers become sections; written back to front in one Undo.
 - Reuse over reinvent: no tldraw (as I last knew, its SDK shows a watermark unless you buy a licence key; not checked

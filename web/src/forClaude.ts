@@ -27,6 +27,6 @@ export function forClaude(error: string, where: string) {
     `Where: ${where}`,
     `Error: ${error}`,
     `Cockpit ${appVersion() || '(version unknown)'} on ${platform()}.`,
-    "Cockpit's log is ~/.cockpit/server.log (the newest lines are at the end): read it to see what went wrong.",
+    "Cockpit's log is ~/.cockpit/server.log (the newest lines are at the end). Read it to see what went wrong.",
   ].join('\n')
 }

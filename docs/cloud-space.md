@@ -2,7 +2,7 @@
 
 A space of its own, beside Work and Personal, marked with a cloud. Its cards are kept on the VPS, so a Claude session
 running there can read and change them; Cockpit on the PC shows them and changes them too. The other spaces stay on the
-PC, as now: nothing of theirs goes up.
+PC, as now. Nothing of theirs goes up.
 
 ## How it connects (as the journal does)
 
@@ -17,8 +17,8 @@ PC, as now: nothing of theirs goes up.
 
 ## Syncing
 
-- While the cloud space is open in Cockpit: it pulls every minute or so, and pushes a change a moment after it's made.
-- Not open: nothing runs (no background work, as you chose for the journal); it catches up when you open it.
+- While the cloud space is open in Cockpit, it pulls every minute or so, and pushes a change a moment after it's made.
+- When it isn't open, nothing runs (no background work, as you chose for the journal), and it catches up when you open it.
 - Each card has a revision. A card changed in both places keeps both (the other as a copy), as the journal does.
 
 ## What goes in it, at first
@@ -28,7 +28,7 @@ from the PC (they point at things only the PC has), and not drawings yet.
 
 ## What it can't do
 
-It isn't live: a VPS Claude doesn't see you select cells, can't walk you through a table step by step, and isn't woken by
+It isn't live. A VPS Claude doesn't see you select cells, can't walk you through a table step by step, and isn't woken by
 your comment the moment you write it (it sees it on its next look, within the minute). That needs a live connection
 between the two (a tunnel), which this plan avoids on purpose.
 
@@ -41,7 +41,7 @@ between the two (a tunnel), which this plan avoids on purpose.
 
 ## What's on the VPS already (the vps session, 29 Nov)
 
-- Claude sessions there run as zuki; python3 3.12, no node on the host: the gate and the MCP server are Python stdlib.
+- Claude sessions there run as zuki, with python3 3.12 and no node on the host, so the gate and the MCP server are Python stdlib.
 - MCP servers are user scope in ~/.claude.json (only mira today).
 - Kokoro already has a Board in Cockpit's card shapes (22 Nov): store /srv/hermes/data/desk/cockpit (shown, outputs,
   board.json, an inbox drained every 2 s), fed by Mira, research cards and Kokoro chats; backed up nightly.
@@ -50,7 +50,7 @@ between the two (a tunnel), which this plan avoids on purpose.
 
 ## Kokoro's Board, read closely (the vps session, 29 Nov)
 
-- It is a pin-and-view surface: every card points at a shown entry (written text, a file, a link, a live widget),
+- It only pins and shows. Every card points at a shown entry (written text, a file, a link, a live widget),
   written once. No notes or tables to edit, no sections, comments or questions; no revisions, no conflict check.
 - Outside changes go through the desk API on 127.0.0.1:8095 (add, pin, place, unpin) or its inbox; the store belongs to
   hermes, so a gate run as zuki must use the API, not the files.
@@ -70,7 +70,7 @@ between the two (a tunnel), which this plan avoids on purpose.
 
 ## Decided too (29 Nov, Marzuk)
 
-- Inside Kokoro, as a new editable layer (not the pins). Cockpit only for now: Kokoro's own #board page unchanged.
+- Inside Kokoro, as a new editable layer (not the pins). Cockpit only for now, with Kokoro's own #board page unchanged.
 - The vps session builds the VPS side (desk layer and API, the gate and its key, the MCP server); this session builds
   Cockpit's side. Both build to the contract below.
 
@@ -87,10 +87,10 @@ title? (section), ref? (pin: a shown entry id, so Kokoro's existing pins can sit
 **Gate** (Cockpit's own key, `restrict,command=` running `~/services/cockpit-cloud/gate.py`, as zuki; it calls the desk
 API, never the files). One JSON request on stdin, one JSON answer on stdout, ASCII-only:
 
-- `{"op": "list"}` -> `{"layout": {rev, cards}, "notes": [{id, text, color, rev, updated, by}], "tables": [{id, title,
+- `{"op": "list"}` returns `{"layout": {rev, cards}, "notes": [{id, text, color, rev, updated, by}], "tables": [{id, title,
   rows, meta, rev, updated, by}], "threads": {cardId: {rev, comments: [{id, by, text, at}]}}, "questions": [{id,
   question, guess?, choices?, about?, by, at, answer?, answeredAt?}]}`
-- `{"op": "save", "items": [...]}` -> `{"results": [{"status": 200 | 409 | 400, "item"?: saved, "current"?: theirs}]}`.
+- `{"op": "save", "items": [...]}` returns `{"results": [{"status": 200 | 409 | 400, "item"?: saved, "current"?: theirs}]}`.
   Each item: `{"kind": "note" | "table" | "layout" | "comment" | "question" | "answer" | "remove", "id"?, "rev"?, ...its
   fields}`. No id: a new one. A rev that isn't the current one: 409 with `current`; Cockpit then keeps both (its own
   saved as a copy beside it). Limits as the journal gate: 8 MB in, 60 items, 50 000 characters a note, 500 x 30 a table.

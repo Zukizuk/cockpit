@@ -91,7 +91,7 @@ export function SpaceSwitcher() {
               className={cn('space-star', s.starred && 'is-on')}
               aria-label={s.starred ? `Unstar ${s.name}` : `Star ${s.name}`}
               aria-pressed={!!s.starred}
-              title={s.starred ? 'Starred: offered first when you move a card. Click to unstar' : 'Star it: offered first when you move a card'}
+              title={s.starred ? 'Starred. Offered first when you move a card. Click to unstar' : 'Star it: offered first when you move a card'}
               onClick={e => {
                 e.preventDefault()
                 e.stopPropagation()
@@ -118,7 +118,7 @@ export function SpaceSwitcher() {
                 return board.setSettingsOpen(true)
               }
               board.newSpace('Cloud', { cloud: true })
-              board.toast('The cloud space: its cards are kept on the VPS too')
+              board.toast('The cloud space keeps its cards on the VPS too')
             }}
           >
             <Cloud strokeWidth={1.75} />

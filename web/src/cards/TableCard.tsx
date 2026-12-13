@@ -205,7 +205,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
             rowsRef.current = merged
             dirty.current = true
             setT(x => (x ? { ...x, rows: merged } : x))
-            board.toast('This table was changed elsewhere too: both kept')
+            board.toast('This table was changed elsewhere too. Both kept')
           } catch (e2: any) {
             dirty.current = true
             board.toast(e2.message)
@@ -396,7 +396,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'c') {
         const out = rows.slice(g.r0, g.r1 + 1).map((_, i) => shows(g.r0 + i).slice(g.c0, g.c1 + 1).map((v, j) => display(v, g.r0 + i ? settingOf(meta, g.c0 + j) : null).text))
-        board.copy(toTsv(out), `Copied ${rangeName(g)}: paste it into Excel`)
+        board.copy(toTsv(out), `Copied ${rangeName(g)}. Paste it into Excel`)
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
       } else if (e.key === 'Escape' && escFree()) select(undefined)
@@ -499,7 +499,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     change(next)
   }
 
-  const copy = () => board.copy(toTsv(rows), 'Copied: paste it into Excel')
+  const copy = () => board.copy(toTsv(rows), 'Copied. Paste it into Excel')
   const keepTitle = async (v: string | null) => {
     setNaming(false)
     if (v === null || !v.trim() || v.trim() === t?.title) return
@@ -531,7 +531,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     const asking = multi(g) || formula ? 'walk me through how it works' : 'tell me about it'
     try {
       const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": ${asking}, on the board.`, about: title })
-      board.toast(r.told.length ? 'Asked Claude: it will walk you through it' : 'No Claude chat is listening for the board right now')
+      board.toast(r.told.length ? 'Asked Claude. It will walk you through it' : 'No Claude chat is listening for the board right now')
     } catch (e: any) {
       board.toast(e.message)
     }

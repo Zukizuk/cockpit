@@ -164,7 +164,7 @@ function Split({ left, right }: { left: Shown; right: Shown }) {
       )}
       <div className="compare-bar glass" role="toolbar" aria-label="Side by side">
         <IconButton icon={ArrowLeftRight} label="Swap sides" onClick={() => show(right, left)} />
-        <IconButton icon={Link2} label={linked ? 'Scrolling together: click to scroll each on its own' : 'Scroll both together'} onClick={toggleLinked} active={linked} />
+        <IconButton icon={Link2} label={linked ? 'Scrolling together. Click to scroll each on its own' : 'Scroll both together'} onClick={toggleLinked} active={linked} />
         <IconButton icon={Diff} label={diff ? 'Back to the two pages' : 'Show the differences'} onClick={() => setDiff(d => !d)} active={diff} />
         <span className="mx-1 h-5 w-px bg-ink/10" />
         <IconButton icon={X} label="Close both (Esc)" onClick={() => board.expand(null)} />

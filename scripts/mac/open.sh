@@ -14,7 +14,7 @@ alert() {
 
 if ! up; then
   # start.sh says why when it can't start the server (no Node, for one)
-  why="$(/bin/bash "$here/start.sh" 2>&1 >/dev/null)" || alert "${why:-Its server didn’t start.}"
+  why="$(/bin/bash "$here/start.sh" 2>&1 >/dev/null)" || alert "${why:-Its server didn't start.}"
   for _ in $(seq 60); do
     sleep 0.25
     up && break

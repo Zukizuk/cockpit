@@ -225,7 +225,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
               </div>
               <textarea className="study-input" aria-label={`Card ${i + 1} front`} placeholder="Front (the question)" value={c.q} onChange={e => change(i, { q: e.target.value })} />
               <textarea className="study-input" aria-label={`Card ${i + 1} back`} placeholder="Back (the answer)" value={c.a} onChange={e => change(i, { a: e.target.value })} />
-              <textarea className="study-input" aria-label={`Card ${i + 1} choices`} placeholder="Choices, one per line (optional: makes it a quiz question; include the answer)" value={c.choicesText} onChange={e => change(i, { choicesText: e.target.value })} />
+              <textarea className="study-input" aria-label={`Card ${i + 1} choices`} placeholder="Choices, one per line (optional, makes it a quiz question; include the answer)" value={c.choicesText} onChange={e => change(i, { choicesText: e.target.value })} />
               {!c.choicesText.trim() && (
                 <label className="study-check">
                   <input type="checkbox" checked={!!c.write} onChange={e => change(i, { write: e.target.checked })} /> Type the answer

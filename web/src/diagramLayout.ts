@@ -59,7 +59,7 @@ let counter = 0
 function itemOf(raw: unknown, what: string): Item {
   if (typeof raw === 'string' || typeof raw === 'number') {
     const text = words(raw)
-    if (!text) throw new Error(`An empty ${what}: give its words.`)
+    if (!text) throw new Error(`An empty ${what}. Give its words.`)
     return { id: `n${++counter}`, text }
   }
   if (!raw || typeof raw !== 'object') throw new Error(`A ${what} is text, or { text, id?, color?, kind? }.`)
@@ -73,7 +73,7 @@ function itemOf(raw: unknown, what: string): Item {
   return { id: words(r.id) || `n${++counter}`, text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
 }
 const listOf = (raw: unknown, what: string): unknown[] => {
-  if (!Array.isArray(raw) || !raw.length) throw new Error(`Give the ${what}: an array.`)
+  if (!Array.isArray(raw) || !raw.length) throw new Error(`Give the ${what} as an array.`)
   return raw
 }
 
@@ -104,9 +104,9 @@ function arrowsOf(raw: unknown, items: Item[]): Arrow[] {
   if (!Array.isArray(raw)) throw new Error('arrows is an array of { from, to, label?, dash? } (or [from, to] pairs).')
   const find = (which: unknown, end: string) => {
     const q = words(which).toLowerCase()
-    if (!q) throw new Error(`An arrow has no ${end}: give each one as { from, to } or [from, to], by a block's id or its first words.`)
+    if (!q) throw new Error(`An arrow has no ${end}. Give each one as { from, to } or [from, to], by a block's id or its first words.`)
     const it = items.find(i => i.id.toLowerCase() === q) ?? items.find(i => plain(i.text.split('\n')[0]).toLowerCase() === plain(q)) ?? items.find(i => plain(i.text).toLowerCase().includes(plain(q)))
-    if (!it) throw new Error(`No block "${words(which)}" to join an arrow to: name one by its id or its first words.`)
+    if (!it) throw new Error(`No block "${words(which)}" to join an arrow to. Name one by its id or its first words.`)
     return it.id
   }
   return raw.map(a => {
@@ -421,7 +421,7 @@ export function layoutDiagram(input: unknown): { kind: LayoutKind; elements: Ele
     try {
       input = JSON.parse(input)
     } catch {
-      throw new Error("The layout isn't valid JSON: give it as an object.")
+      throw new Error("The layout isn't valid JSON. Give it as an object.")
     }
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Give the layout: { kind: "flow" | "cycle" | "tree" | "columns" | "lanes", … }.')
@@ -432,6 +432,6 @@ export function layoutDiagram(input: unknown): { kind: LayoutKind; elements: Ele
   const elements = kind === 'flow' || kind === 'cycle' ? flow(spec, kind === 'cycle') : kind === 'tree' ? tree(spec) : groups(spec, kind === 'lanes')
   const ids = elements.filter(e => e.type !== 'arrow').map(e => e.id)
   const twice = ids.find((id, i) => ids.indexOf(id) !== i)
-  if (twice) throw new Error(`Two blocks share the id "${twice}": give each its own.`)
+  if (twice) throw new Error(`Two blocks share the id "${twice}". Give each its own.`)
   return { kind, elements }
 }

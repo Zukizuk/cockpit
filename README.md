@@ -2,10 +2,10 @@
 
 A board your AI works on. Claude (or Codex, Gemini CLI, Cursor and other agents) puts its work next to your chat as
 pages, tables and diagrams; you change what's wrong in a click and hit Send. Your links to read later, files, sticky
-notes and snippets sit on the same board: paste a link or a file path anywhere and it becomes a card you can read,
+notes and snippets sit on the same board. Paste a link or a file path anywhere and it becomes a card you can read,
 move, resize and put beside anything else.
 
-It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. Windows 10 and 11,
+It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. It supports Windows 10 and 11,
 macOS 13 or later (Apple silicon or Intel), and Linux.
 
 ![Cockpit's board](docs/screenshot.png)
@@ -19,11 +19,11 @@ Download Cockpit for your computer:
 [![Download for Mac (Intel)](https://img.shields.io/badge/Download-Mac_(Intel)-555555?style=for-the-badge&logo=apple&logoColor=white)](../../releases/latest/download/Cockpit-mac-x64.zip)
 [![Download for Linux](https://img.shields.io/badge/Download-Linux_(x64)-E95420?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest/download/Cockpit-linux-x64.tar.gz)
 
-- **Windows:** run `Cockpit-Setup.exe`. It isn't signed yet, so Windows may say it protected your PC: click
+- **Windows:** run `Cockpit-Setup.exe`. It isn't signed yet, so Windows may say it protected your PC. Click
   **More info**, then **Run anyway**.
-- **Mac:** unzip it and double-click **Install.command**. The first time, macOS says it can't check it: open
+- **Mac:** unzip it and double-click **Install.command**. The first time, macOS says it can't check it. Open
   **System Settings → Privacy & Security** and click **Open Anyway**.
-- **Linux:** unpack it and run `Cockpit/install.sh` (an arm64 computer: `Cockpit-linux-arm64.tar.gz` from the
+- **Linux:** unpack it and run `Cockpit/install.sh` (on an arm64 computer, use `Cockpit-linux-arm64.tar.gz` from the
   [latest release](../../releases/latest)).
 
 Updates install themselves from **Settings → Updates** on all three. The other ways to install are below.
@@ -40,7 +40,7 @@ It downloads the latest release, checks it against the checksum GitHub publishes
 Windows stopping to check each file as it does for a zip downloaded in the browser.
 
 Or with the installer: download `Cockpit-Setup-<version>.exe` from the [latest release](../../releases/latest) and
-run it. No admin rights needed. It isn't signed, so Windows may say it protected your PC: click **More info**, then
+run it. No admin rights needed. It isn't signed, so Windows may say it protected your PC. Click **More info**, then
 **Run anyway**. Its checkboxes choose whether Cockpit starts at login, gets the
 <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> hotkey, is in Explorer's Send to, and connects to Claude Code. Remove it
 in Settings > Apps.
@@ -60,7 +60,7 @@ use Settings > Apps if you installed with Setup); your notes and board are kept.
 Settings button; **Settings → Updates → Update now** downloads it, checks it against the checksum GitHub publishes,
 and installs it. Your notes and board stay as they are. You can turn the daily check off in the same place.
 
-Windows may warn that the installer is from an unknown publisher: the release isn't code-signed yet. Choose
+Windows may warn that the installer is from an unknown publisher because the release isn't code-signed yet. Choose
 **More info → Run anyway**, or build it yourself (see [Develop](#develop)).
 
 ### On a Mac
@@ -111,7 +111,7 @@ and (if you use Claude Code) offers to connect the two. Cockpit opens in a windo
 Chromium or Brave is installed, otherwise in your default browser. Choose files uses your desktop's file dialog
 (zenity or kdialog), and pasting files copied in your file manager needs `wl-paste` (Wayland) or `xclip` (X11). To
 update, press **Install** in **Settings → Updates**, or run the same line again. To remove Cockpit, run `~/.local/share/cockpit/uninstall.sh`; your notes and board
-are kept. There's no Ctrl+Alt+K on Linux yet: set a keyboard shortcut to `cockpit` in your desktop's settings.
+are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpit` in your desktop's settings.
 
 ## What it does
 
@@ -186,10 +186,9 @@ claude mcp add --scope user cockpit -- "$env:LOCALAPPDATA\Programs\Cockpit\runti
 `remove-hook` takes the hook out again.
 
 Connect also adds two rules to Claude Code's settings (`permissions.deny`), so Claude Code doesn't read your notes
-folder or Cockpit's data folder (`~/.cockpit`) directly: it gets what you share through the board tools instead.
+folder or Cockpit's data folder (`~/.cockpit`) directly. It gets what you share through the board tools instead.
 Settings → Agents turns them off. They stop Claude Code's own file tools and the common shell commands; on Windows,
-Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could. It's a
-fence, not a lock.
+Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could. They guard against accidental reads, not a determined command.
 
 The Outputs button appears in the dock once something has arrived. Any other program or agent can add to it too, by
 writing a JSON file to `%USERPROFILE%\.cockpit\inbox\`:
@@ -253,7 +252,7 @@ Notes are plain Markdown files, so any editor (and any agent) can read them.
 - HTML you open runs in a sandbox with no access to Cockpit.
 - **Usage counts are on unless you turn them off.** Cockpit counts how often features are used and how often
   something fails (a count, never the error's text), and sends those counts once a day with the version, the Windows
-  build and the kind of PC, under a random id. Never what's on your board. A notice says so a few minutes after
+  build and the kind of PC, under a random id. It never sends what's on your board. A notice says so a few minutes after
   Cockpit first opens, with Turn off beside it, and nothing is sent until it's answered; turning off forgets anything
   counted. Settings → Privacy shows exactly what's sent and turns it off. A build with no key in `package.json`
   (`cockpitTelemetry`), such as a fork, never counts or sends. The code is `server/lib/telemetry.js`.
@@ -261,7 +260,7 @@ Notes are plain Markdown files, so any editor (and any agent) can read them.
 
 ## Optional integrations
 
-These stay out of the way until you set them up:
+These are off until you set them up:
 
 - **Todoist**: paste your API token in Settings.
 - **Trackers**: `tracker.json` files from the tracker mod for Claude Code. One a Claude Code chat works in is added

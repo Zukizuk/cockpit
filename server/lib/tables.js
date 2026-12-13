@@ -151,7 +151,7 @@ export function readTable(cfg, rel) {
  *  else wrote it). */
 export function writeTable(cfg, rel, rows, baseMtime, meta) {
   const abs = resolveTable(cfg, rel)
-  if (baseMtime && fs.existsSync(abs) && Math.abs(fs.statSync(abs).mtimeMs - baseMtime) > 1) throw new UserError('Changed elsewhere: reload it first', 409)
+  if (baseMtime && fs.existsSync(abs) && Math.abs(fs.statSync(abs).mtimeMs - baseMtime) > 1) throw new UserError('Changed elsewhere. Reload it first', 409)
   // a BOM, so Excel reads it as UTF-8
   writeFileAtomic(abs, '﻿' + toCsv(tidyRows(rows)))
   if (meta !== undefined) writeMeta(cfg, rel, meta)

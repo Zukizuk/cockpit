@@ -293,7 +293,7 @@ export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
     <>
     {/* the list as an agent sees it: always there, even with the card folded */}
     <TaskList
-      aria-label={agentSees ? "Today's tasks" : "Today's tasks (not shared with you: you can add a task, not read them)"}
+      aria-label={agentSees ? "Today's tasks" : "Today's tasks (not shared with you. You can add a task, not read them)"}
       value={agentSees ? agentTasks : []}
       {...byAgent}
       className="sr-only"

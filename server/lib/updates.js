@@ -330,7 +330,7 @@ export function loadFailure({ dataDir = DATA_DIR, version = VERSION } = {}) {
 export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) {
   const st = status(cfg)
   if (!st.installed && (st.macApp || st.linuxApp)) return applyUnix(st, { log, onInstall })
-  if (!st.installed) throw new Error('This copy runs from source: update it with git pull')
+  if (!st.installed) throw new Error('This copy runs from source. Update it with git pull')
   if (!st.available) throw new Error('Cockpit is up to date')
   if (busy) throw new Error('An update is already running')
   const { latest } = st

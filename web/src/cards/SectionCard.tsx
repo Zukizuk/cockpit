@@ -54,7 +54,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
   const folded = !!data.folded
   const inside = () => board.sectionCards(id)
   const fold = (f: boolean) => board.foldSection(id, f)
-  const fit = () => void (board.fitSection(id) || board.toast('Nothing in it yet: drop cards in it'))
+  const fit = () => void (board.fitSection(id) || board.toast('Nothing in it yet. Drop cards in it'))
   const setColor = (color: StickyColor | null) => {
     rf.setNodes(ns =>
       ns.map(n => {
@@ -96,7 +96,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
       {/* what's in it laid out in rows, nothing on top of anything, the section fitted round it (Undo puts it back) */}
       <Item
         onSelect={() => {
-          if (!board.tidySection(id)) return board.toast('Nothing in it yet: drop cards in it')
+          if (!board.tidySection(id)) return board.toast('Nothing in it yet. Drop cards in it')
           track('section.tidy')
           board.toast('Tidied', { label: 'Undo', run: () => board.undo() })
         }}
@@ -139,7 +139,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
           track('section.picture')
           const png = new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))).then(() => boardPicture(ids, arrows, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }))
           copyPng(png).then(
-            () => board.toast('Group copied as a picture: paste it anywhere'),
+            () => board.toast('Group copied as a picture. Paste it anywhere'),
             (e: Error) => board.toast(e?.message || "Couldn't copy the picture"),
           )
         }}

@@ -349,7 +349,7 @@ export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
         </ToggleGroup>
         {!rows.length && (
           <p className="px-1 py-2 text-[13.5px] text-muted-foreground">
-            {tab === 'todo' ? 'Nothing to check.' : tab === 'reading' ? 'Nothing being read.' : tab === 'done' ? 'Nothing done yet.' : 'No favourites yet: star an article you liked (the star on its bar, full screen).'}
+            {tab === 'todo' ? 'Nothing to check.' : tab === 'reading' ? 'Nothing being read.' : tab === 'done' ? 'Nothing done yet.' : 'No favourites yet. Star an article you liked, using the star on its bar in full screen.'}
           </p>
         )}
         <div className="later-list">

@@ -205,14 +205,14 @@ function PaletteBody() {
               >
                 <StickyNote strokeWidth={1.5} />
                 <span className="shrink-0">{board.prefs.extras.journal ? "Add to today's journal" : 'New sticky note'}</span>
-                <span className="min-w-0 truncate text-muted-foreground">“{value.split('\n')[0].slice(0, 60)}”</span>
+                <span className="min-w-0 truncate text-muted-foreground">"{value.split('\n')[0].slice(0, 60)}"</span>
               </CommandItem>
             )}
             {kind === 'text' && board.prefs.extras.dictionary && /^[\p{L}'’-]{2,40}$/u.test(value) && (
               <CommandItem forceMount value={`__define ${value}`} onSelect={() => (close(), openDictionary(value))}>
                 <BookA strokeWidth={1.5} />
                 <span className="shrink-0">Look up</span>
-                <span className="min-w-0 truncate text-muted-foreground">“{value}”</span>
+                <span className="min-w-0 truncate text-muted-foreground">"{value}"</span>
               </CommandItem>
             )}
             {kind === 'text' && board.prefs.extras.tables && looksTabular(value) && (

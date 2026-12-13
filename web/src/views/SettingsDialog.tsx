@@ -304,7 +304,7 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
           ))}
         </ToggleGroup>
       </Row>
-      <Row name="Open notes in" hint="For “Open in…” on notes and text files">
+      <Row name="Open notes in" hint={'For "Open in…" on notes and text files'}>
         <ToggleGroup type="single" variant="outline" size="sm" value={cfg.editor ?? 'notepad'} onValueChange={v => v && save({ editor: v }, 'Saved.')}>
           {EDITORS.map(ed => (
             <ToggleGroupItem key={ed.value} value={ed.value} className="px-3">
@@ -359,7 +359,7 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     id: 'outputs',
     name: 'Outputs',
     icon: Inbox,
-    about: 'A list of what your Claude Code chats made (files, pages, links), each chat’s after every turn, with a dot when something new comes in.',
+    about: 'A list of what your Claude Code chats made (files, pages, links), each chat\'s after every turn, with a dot when something new comes in.',
     how: 'Press O, or the Outputs button on the dock. Drag one onto the board to keep it there.',
   },
   {
@@ -767,7 +767,7 @@ function ConnectAgents() {
     }
     setBusy('')
     board.toast(
-      `${done.length ? `Connected ${done.join(', ')}. Restart them (or start new chats) to use the board.` : ''}${failed.length ? ` ${failed.join(', ')} couldn't be changed: see its row.` : ''}`.trim(),
+      `${done.length ? `Connected ${done.join(', ')}. Restart them (or start new chats) to use the board.` : ''}${failed.length ? ` ${failed.join(', ')} couldn't be changed. See its row.` : ''}`.trim(),
     )
     get<Harness[]>('/api/harnesses').then(setList, () => {})
   }
@@ -1035,7 +1035,7 @@ function PrivacySection({ usage, setUsage, setMsg }: { usage: TelemetryStatus | 
       </Button>
       {showSent && (
         <pre className="max-h-56 overflow-auto rounded-md bg-ink/[0.03] p-3 font-mono text-[11.5px] text-muted-foreground">
-          {usage.preview.length ? JSON.stringify(usage.preview, null, 2) : usage.on ? 'Nothing waiting. Today is sent tomorrow.' : 'Nothing: usage counts are off.'}
+          {usage.preview.length ? JSON.stringify(usage.preview, null, 2) : usage.on ? 'Nothing waiting. Today is sent tomorrow.' : 'Nothing. Usage counts are off.'}
         </pre>
       )}
       {usage.choice === 'yes' && (

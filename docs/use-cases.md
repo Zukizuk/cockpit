@@ -1,6 +1,6 @@
 # Cockpit: use cases worth a video
 
-Draft 2, 30 Nov 2026. Draft 1 listed roles; this one shows **what people would actually do**, step by step, so each
+Draft 2, 30 Nov 2026. Draft 1 listed roles; this one shows **what people would do**, step by step, so each
 one can become a 60 to 90 second video. Anything marked **(new)** isn't built yet; everything else works today.
 
 ## The line under every video
@@ -40,10 +40,10 @@ Pick one:
 4. Paste three venue links: each becomes a clean, readable card. Claude puts them in a comparison table and draws an
    arrow from the winner to Day 1.
 5. Select the budget, then Make a chart. "Walk me through the total": Claude lights up the cells one step at a time.
-6. Put "Book the bus" on the shelf until Friday: it comes back to the board on Friday.
+6. Put "Book the bus" on the shelf until Friday. It comes back to the board on Friday.
 
 **The wow:** thirty seconds from a sentence to a plan you can click on.
-**Video:** blank board → the sentence → cards appear one after another → answer a question → chart → *"Plan anything."*
+**Video:** blank board, the sentence, cards appear one after another, answer a question, chart, then *"Plan anything."*
 **(new)** "Set up a space for…" in the + box, so this starts without opening a chat.
 
 ### 2. Stop babysitting the terminal
@@ -55,17 +55,17 @@ minutes ago. And what each chat made is scattered.
 1. Start the task in Claude Code. Claude puts its plan on the board as a table with a *Do it* column. You untick
    step 4 and add a row; it follows the table.
 2. You go into a meeting. Claude hits a decision, asks in the Questions panel with its guess, and **doesn't stop**.
-3. Back after the meeting: the panel slides in with two questions. Enter keeps the guess, or type over it; your
+3. Back after the meeting, the panel slides in with two questions. Enter keeps the guess, or type over it; your
    answer reaches Claude at once.
 4. Claude shows a before/after of the file it changed, side by side. You comment on the card *"call it retryAfter"*;
    the comment wakes Claude and it renames it.
-5. It wants to delete eight old files: the Allow box lists them, one Allow.
+5. It wants to delete eight old files. The Allow box lists them, and one Allow covers them all.
 6. Outputs shows what every chat made today, across projects. The commands it wants you to run are in Snippets, ready
    to copy (any secret hidden).
 
 **The wow:** you came back to decisions and results, not scrollback.
-**Video:** terminal + board side by side → plan table → clock jumps ahead → questions slide in → answer → comment →
-Claude fixes it → *"Claude doesn't wait for you."*
+**Video:** terminal + board side by side, plan table, clock jumps ahead, questions slide in, answer, comment,
+Claude fixes it, then *"Claude doesn't wait for you."*
 **(new)** Claude lanes (see the feature ideas below) would let the plan table itself hand out the work.
 
 ### 3. The night shift
@@ -81,7 +81,7 @@ Claude fixes it → *"Claude doesn't wait for you."*
 4. Answer by editing the note or a cell; it syncs back, and Mira picks it up next time.
 
 **The wow:** the board filled itself overnight.
-**Video:** dark room, message to Mira → time-lapse of the night → morning, open the space → the cards are there →
+**Video:** dark room, message to Mira, time-lapse of the night, morning, open the space, the cards are there, then
 *"I went to bed. My AI didn't."*
 **(new)** Questions and comments both ways in the cloud space (this evening's work) make the morning reply native.
 
@@ -97,7 +97,7 @@ Claude fixes it → *"Claude doesn't wait for you."*
 4. Fold the sections you're done with. Later keeps the ones worth a proper read (To check, Reading, Done).
 
 **The wow:** the arrows. You see the argument, not a list.
-**Video:** a browser with twelve tabs → paste → cards land → Claude sorts them → arrows draw → *"Read the argument, not
+**Video:** a browser with twelve tabs, paste, cards land, Claude sorts them, arrows draw, then *"Read the argument, not
 the tabs."*
 
 ### 5. The incident war room
@@ -109,10 +109,10 @@ the tabs."*
    *ruled out* checkbox.
 3. For each hypothesis it leaves the command to check it in Snippets. You run them and paste the output back.
 4. It draws arrows from each piece of evidence to the hypothesis it supports, and ticks off the ones the evidence kills.
-5. Fixed: Claude writes the post-mortem from the board. The space **is** the record.
+5. Once it's fixed, Claude writes the post-mortem from the board. The space **is** the record.
 
 **The wow:** the post-mortem writes itself from what's on the board.
-**Video:** red alert → logs pasted → timeline fills → hypotheses ruled out one by one → *"Debug on a board, not in
+**Video:** red alert, logs pasted, timeline fills, hypotheses ruled out one by one, then *"Debug on a board, not in
 your head."*
 
 ### 6. Design review, with marks
@@ -126,7 +126,7 @@ your head."*
 3. Tick the fixes to do. Claude Code fixes them; the new screenshot goes next to the old one.
 
 **The wow:** Claude circling the bug on your own screenshot.
-**Video:** design vs build → marks appear on the screenshot → fixes ticked → after shot → *"Review with your eyes."*
+**Video:** design vs build, marks appear on the screenshot, fixes ticked, after shot, then *"Review with your eyes."*
 
 ### 7. The meeting cockpit
 
@@ -140,7 +140,7 @@ your head."*
    Snippets, ready to paste into Slack.
 
 **The wow:** the follow-up is ready before the call ends, and nobody saw your private notes.
-**Video:** the screen share with blurred cards → ticks during the call → action table → *"Leave the meeting with the
+**Video:** the screen share with blurred cards, ticks during the call, action table, then *"Leave the meeting with the
 follow-up done."*
 **(new)** The meeting's transcript comes in by itself (from Granola or Claude's meeting notes) and becomes the decisions
 table.
@@ -165,7 +165,7 @@ table.
 2. Claude builds a concept table and walks you through it one step at a time, and draws the idea as cards and arrows.
 3. Quiz time: it asks in the Questions panel with choices. Your answers go into a score table, and the weak spots get
    highlighted.
-4. Ctrl+D on any word for its meaning (Dictionary); J for today's journal page: what you learned.
+4. Ctrl+D on any word for its meaning (Dictionary); J for today's journal page, where you write what you learned.
 
 **The wow:** the walk-through lighting up one step at a time.
 
@@ -173,7 +173,7 @@ table.
 
 **Who:** everyone, once they're hooked.
 
-1. Ctrl+Alt+K from anywhere: Cockpit is up.
+1. Ctrl+Alt+K from anywhere brings Cockpit up.
 2. Morning: Today's tasks (Todoist or Cockpit's own), the cards whose shelf day is today, Later's *to check*.
 3. All day: Send to any file, paste any link, keep what you paste often in Snippets, Q then 1 to 9 for your pinned
    things.
@@ -186,7 +186,7 @@ table.
 1. *"Explain this repo."* Claude builds a map: the folder as a card, a section per module with a note on what it does,
    arrows for how data flows, and a table of what to read first.
 2. Ask about any card; comment on one to have it explain more.
-3. The space is the onboarding: share it instead of a wiki page.
+3. The space is the onboarding. Share it instead of a wiki page.
 
 **The wow:** a diagram of your own code, drawn in front of you.
 **(new)** A tour mode to step through it (see below).
@@ -201,10 +201,10 @@ table.
 | Trip planner | Places to stay as link cards, two side by side, a section per day, the visa reminder on the shelf | Pretty, and everyone travels |
 | Job hunt | Applications table (status dropdown, interview dates going orange), a CV tailored per job, cover-letter paragraphs in Snippets | Very relatable |
 | Interview practice | Claude interviews you through the Questions panel and scores you in a table | Interactive |
-| Wedding or event | Budget in GH₵ with a chart, guest table, seating drawn as boxes | Local and warm |
+| Wedding or event | Budget with a chart, guest table, seating drawn as boxes | Everyone has planned one |
 | Home admin | Bills on the shelf until they're due, receipts pasted as pictures, a monthly chart | Everyday pain |
 | Video planning | A storyboard of screenshots joined by arrows, a shot list with ticks, script notes | We'd use it for these very videos |
-| Phone to board | Tell Mira *"put this on my board"* wherever you talk to her; it's there when you sit down | Feels like magic |
+| Phone to board | Tell Mira *"put this on my board"* wherever you talk to her; it's there when you sit down | Quick to show |
 | Fitness log | Workouts with dates, a progress chart, Claude adjusting next week | Simple and visual |
 
 ---

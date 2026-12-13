@@ -11,9 +11,9 @@ keyboard and other ways to move between things on a board (his Work space) befor
 - Tables and notes: the title in the header is a button that starts renaming on one click. A long title fills the
   header, so grabbing it to drag often renames instead. That's the annoyance.
 
-## The plan (seven pieces, in the order I'd build them)
+## The plan (eight pieces, in the order I'd build them)
 
-1. **Zoom to a card, and back (Z).** Select a card, press **Z**: the view glides to fill the screen with it, nothing
+1. **Zoom to a card, and back (Z).** Select a card, press **Z**. The view glides to fill the screen with it, and nothing
    else changes. **Z** again, **Esc** or **Backspace** glides back to exactly where you were. Same for several cards or
    a section. (FigJam and Miro use Shift+2 for this; Shift+2 works too.)
 2. **Focus mode on a key (Shift+Z).** Today's Focus (others folded aside) from the keyboard; Shift+Z or Esc brings
@@ -31,8 +31,8 @@ keyboard and other ways to move between things on a board (his Work space) befor
    letters, Enter zooms to it (Z's zoom, so Z or Esc comes back). Sections are listed with what's in them.
 6. **Section to section (Page Down / Page Up).** Zooms to the next / previous section in reading order, like slides;
    Home shows everything. Handy for walking someone through a board.
-7. **Dragging that just works.**
-   - The title no longer renames on one click: a click (or a drag) on it selects and moves the card. Rename with
+7. **Dragging a long title.**
+   - The title no longer renames on one click. A click (or a drag) on it selects and moves the card. Rename with
      **F2**, the menu's Rename, or a click on the title of a card that's **already selected** (as files are renamed in
      Explorer).
    - **Alt+drag anywhere on a card** moves it, even over its body (a table's cells, a page).

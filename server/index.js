@@ -925,7 +925,7 @@ async function api(req, res, url) {
       if (agentWindow === res) agentWindow = null
       // calls waiting on this window won't be answered: said at once, not after their whole wait
       for (const [id, c] of [...agentCalls]) {
-        if (c.target === res) endCall(id, { reason: new UserError("Cockpit's window closed before it answered. Nothing may have changed: look again (snapshot or read) before trying again.") })
+        if (c.target === res) endCall(id, { reason: new UserError("Cockpit's window closed before it answered. Nothing may have changed. Look again (snapshot or read) before trying again.") })
       }
     })
     return

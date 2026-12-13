@@ -1485,16 +1485,16 @@ export function BoardAgent() {
       for (const w of what) {
         const s = sectionList.find(x => x.name.toLowerCase() === w.toLowerCase())
         if (s) {
-          if (s.spaceId !== board.space) throw new Error(`The group "${s.name}" is on another board: switchSpace there first.`)
+          if (s.spaceId !== board.space) throw new Error(`The group "${s.name}" is on another board, so switchSpace there first.`)
           if (s.state) throw new Error(`The group "${s.name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first (foldSection or tuckSection with false).`)
           const sec = rf.getNode(s.id) as CardNode | undefined
           if (sec) picked.push(sec, ...board.sectionCards(s.id).filter(n => !n.hidden && may.has(n.id)))
           continue
         }
         const c = pick(visible, w, c => c.id, c => c.title, 'card')
-        if (c.spaceId !== board.space) throw new Error(`"${c.title}" is on another board: switchSpace there first.`)
+        if (c.spaceId !== board.space) throw new Error(`"${c.title}" is on another board, so switchSpace there first.`)
         const n = rf.getNode(c.id) as CardNode | undefined
-        if (!n || n.hidden) throw new Error(`"${c.title}" isn't on the board just now (tucked away, on the shelf or put aside): bring it back first.`)
+        if (!n || n.hidden) throw new Error(`"${c.title}" isn't on the board just now (tucked away, on the shelf or put aside), so bring it back first.`)
         picked.push(n)
       }
       ids = new Set(picked.map(n => n.id))
@@ -1523,7 +1523,7 @@ export function BoardAgent() {
     }
     const inBox = (b: Rect) => b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y
     const drawings = new Set(seenDrawings().filter(d => inBox(boundsOf(d))).map(d => d.id))
-    if (!ids.size && !drawings.size) throw new Error('Nothing you may see is in view: the user is looking at cards not shared with you, or at empty board. Name the cards or groups to look at.')
+    if (!ids.size && !drawings.size) throw new Error('Nothing you may see is in view. The user is looking at cards not shared with you, or at empty board. Name the cards or groups to look at.')
     const arrows = new Set(rf.getEdges().filter(e => ids.has(e.source) && ids.has(e.target)).map(e => e.id))
     const leftOut = here.filter(n => !ids.has(n.id) && !isSection(n) && !n.id.startsWith('welcome-') && meets(n, box)).length
     for (let f = 0; f < 2; f++) await frame()
@@ -1738,7 +1738,7 @@ export function BoardAgent() {
   // held while it writes; changed since it read, nothing is written and Claude is told what is there now
   const changeDraft = async (ref: string, ch: DraftGiven) => {
     const read = draftReads.get(ref)
-    if (!read) throw new Error('Read the draft first (read()): the user may have changed it.')
+    if (!read) throw new Error('Read the draft first (read()), as the user may have changed it.')
     await draftHold(ref, true)
     try {
       const d = await post<DraftData>('/api/drafts/claude', { path: ref, change: ch, read })
@@ -2106,7 +2106,7 @@ export function BoardAgent() {
     const color = names[given] ?? 'ink'
     const card = (which: unknown) => {
       const c = pick(visible, which, c => c.id, c => c.title, 'card')
-      if (c.spaceId !== board.space) throw new Error(`"${c.title}" is in another space: switchSpace there first, or moveToSpace it here.`)
+      if (c.spaceId !== board.space) throw new Error(`"${c.title}" is in another space. switchSpace there first, or moveToSpace it here.`)
       const n = rf.getNode(c.id)
       if (!n) throw new Error(`No card "${c.title}" on the board.`)
       return { id: c.id, title: c.title, box: boxOf(n) }
@@ -2488,7 +2488,7 @@ export function BoardAgent() {
         } catch (e) {
           throw new Error(`Stop ${i + 1}: ${(e as Error).message}${sections.length ? ` Its groups (sections): ${sections.map(n => `"${n.data.title}"`).join(', ')}.` : ''}`)
         }
-        if (c.value.tucked || c.value.onShelf || c.value.inFoldedSection) throw new Error(`Stop ${i + 1}: "${c.title}" is put away (${c.value.onShelf ? 'on the shelf' : c.value.tucked ? 'tucked away' : 'in a folded group'}): bring it back first (bringBack(), or the group's foldSection(name, false)).`)
+        if (c.value.tucked || c.value.onShelf || c.value.inFoldedSection) throw new Error(`Stop ${i + 1}: "${c.title}" is put away (${c.value.onShelf ? 'on the shelf' : c.value.tucked ? 'tucked away' : 'in a folded group'}), so bring it back first (bringBack(), or the group's foldSection(name, false)).`)
         if (!ids.includes(c.id)) {
           ids.push(c.id)
           names.push(c.title)
@@ -2751,7 +2751,7 @@ export function BoardAgent() {
         onAddSection={(title, titles) => {
           const named = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
           const away = named.filter(c => c.spaceId !== board.space)
-          if (away.length) throw new Error(`${away.map(c => `"${c.title}"`).join(', ')} ${away.length === 1 ? 'is' : 'are'} in another space: switchSpace there first, or moveToSpace them here.`)
+          if (away.length) throw new Error(`${away.map(c => `"${c.title}"`).join(', ')} ${away.length === 1 ? 'is' : 'are'} in another space. switchSpace there first, or moveToSpace them here.`)
           const make = () => {
             const id = board.addSection({ around: named.map(c => c.id), title })
             touchCard(id, 'made')
@@ -2798,7 +2798,7 @@ export function BoardAgent() {
           const id = sectionList.find(s => s.name === name)?.id
           const s = id && rf.getNode(id)
           if (!s) throw new Error(`No section "${name}".`)
-          if (s.data.tucked || s.data.inside) throw new Error(`The section "${name}" is tucked away: tuckSection("${name}", false) brings it back first.`)
+          if (s.data.tucked || s.data.inside) throw new Error(`The section "${name}" is tucked away. tuckSection("${name}", false) brings it back first.`)
           board.foldSection(s.id, fold)
           touchCard(s.id, 'arranging')
           said(fold ? `Claude folded the group "${name}"` : `Claude opened the group "${name}"`)
@@ -2922,7 +2922,7 @@ export function BoardAgent() {
             onPlay={
               c.type === 'tour'
                 ? from => {
-                    if (c.spaceId !== board.space) throw new Error(`The tour is in the space "${c.value.space}": switchSpace there first (the user sees it play).`)
+                    if (c.spaceId !== board.space) throw new Error(`The tour is in the space "${c.value.space}". switchSpace there first (the user sees it play).`)
                     const n = rf.getNode(c.id)?.data.tour?.stops.length ?? 0
                     if (from > n) throw new Error(`The tour has ${n} stops.`)
                     startTour(c.id, from - 1)

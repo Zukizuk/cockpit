@@ -45,5 +45,5 @@ Write-Host 'Cockpit is uninstalled. Your notes and board are still in Documents\
 $sh2 = New-Object -ComObject WScript.Shell
 $app = Join-Path ([Environment]::GetFolderPath('Programs')) 'Cockpit.lnk'
 if ((Test-Path $app) -and ($sh2.CreateShortcut($app).Arguments -match '--app-id=')) {
-  Write-Host 'Cockpit was also installed as an app from Edge: remove it from Edge (edge://apps) or Settings > Apps.'
+  Write-Host 'Cockpit was also installed as an app from Edge. Remove it from Edge (edge://apps) or Settings > Apps.'
 }

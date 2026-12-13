@@ -78,7 +78,7 @@ export function cellsText(names: string[]): string {
 /** The table's cells in a block ("B7:D7"), or a chart's marks at a label (and in one series, if given). */
 export function findSpots(cardId: string, what: { cells?: string; at?: string; series?: string }): { kind: 'table' | 'chart'; spots: Spot[] } {
   const got = spotsOf(cardId)
-  if (!got) throw new Error('Circle cells of a table or a part of a chart: this card has neither (open it if it is folded).')
+  if (!got) throw new Error('Circle cells of a table or a part of a chart. This card has neither (open it if it is folded).')
   if (got.kind === 'table') {
     const g = parseRange(what.cells ?? '')
     if (!g) throw new Error('Name the cells to circle: cells: "B7" or "B7:D7" (row 1 is the header).')

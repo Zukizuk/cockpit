@@ -35,7 +35,7 @@ if ($made) {
   $profile = [regex]::Match($made.Arguments, '--profile-directory=("[^"]+"|\S+)').Groups[1].Value
   $app = "$($made.TargetPath)|--profile-directory=$profile --app-id=$id"
 } else {
-  Write-Warning 'The installed Cockpit app was not found: Ctrl+Alt+K has nothing to open until it is installed (then run this again)'
+  Write-Warning 'The installed Cockpit app was not found. Ctrl+Alt+K has nothing to open until it is installed (then run this again)'
 }
 Set-Content -Path (Join-Path $bin 'app.txt') -Value $app -NoNewline
 Set-Content -Path (Join-Path $bin 'server.txt') -Value $vbs -NoNewline

@@ -47,7 +47,7 @@ export function useSpaceQuestions(space: string) {
     held,
     sendNow: (q: Question) =>
       post<{ sent: number }>(`/api/questions/${q.id}/send`).then(
-        r => (r.sent ? qs.reload() : board.toast(`${q.by} isn't listening: it gets your answers with its next look at the board`)),
+        r => (r.sent ? qs.reload() : board.toast(`${q.by} isn't listening. It gets your answers with its next look at the board`)),
         (e: Error) => board.toast(e.message),
       ),
     mine,

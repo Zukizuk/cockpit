@@ -15,7 +15,7 @@ tests below now live in `test/e2e/board.e2e.mjs`.
   - Free text dropped on a shape stays separate in tldraw (tried by hand). Excalidraw binds it only when the text tool clicks near the shape's centre.
 - **Shapes grow to fit their words** in Excalidraw (tried by hand) and tldraw (source). PowerPoint offers growing as an option. Cockpit cuts the words off (`overflow: hidden`).
 - **Bold:** tldraw (Ctrl+B, tried), Miro, FigJam and PowerPoint have it. Excalidraw has none. Cockpit has `**bold**`.
-- **What agents actually make** (61 eval boards, 118 shapes):
+- **What agents make** (61 eval boards, 118 shapes):
   - Kinds: 104 rounded, 14 words-only titles.
   - Fills: only white (71) and green (33).
   - Words: 19 characters at the median, 56 at most; 22 run over several lines.
@@ -23,8 +23,8 @@ tests below now live in `test/e2e/board.e2e.mjs`.
   - 99 of 106 arrows touch a shape.
   - Agents drew nothing with the pen or box tools.
 - **Contrast** (WCAG, 4.5:1 needed):
-  - Shape text #1d1d1b passes on all 7 fills, 10.6–15.1:1. The fills are the same in light and dark.
-  - Coloured text inks (orange, blue, green, purple, red) fail on every fill (1.9–3.5:1) and on the light board (2.7–3.5:1). They pass only on the dark board (5.0–6.4:1).
+  - Shape text #1d1d1b passes on all 7 fills, 10.6 to 15.1:1. The fills are the same in light and dark.
+  - Coloured text inks (orange, blue, green, purple, red) fail on every fill (1.9 to 3.5:1) and on the light board (2.7 to 3.5:1). They pass only on the dark board (5.0 to 6.4:1).
 
 ## The model: one shape, one optional text
 
@@ -45,9 +45,9 @@ tests below now live in `test/e2e/board.e2e.mjs`.
   - A shape you make is a `shape` card, like Claude's.
   - Claude sees it with its words (when shared or selected) and can change its fill (`setColor`) and its words (`setText` / `append`).
 - **Editing states:**
-  - **Idle → Selected:** click. You get handles to resize, dots on each side to drag an arrow from, and the right-click menu.
-  - **Selected → Editing the words:** double-click, or "Edit the words".
-  - **Editing → Idle:** Ctrl+Enter or a click away keeps the words; Esc drops the changes.
+  - **Idle to Selected:** click. You get handles to resize, dots on each side to drag an arrow from, and the right-click menu.
+  - **Selected to Editing the words:** double-click, or "Edit the words".
+  - **Editing to Idle:** Ctrl+Enter or a click away keeps the words; Esc drops the changes.
   - **A shape just made by hand opens straight into Editing.** Left empty, it stays an empty shape.
 
 ### Deliberately not supported
@@ -75,8 +75,8 @@ Open the dev board with `?try=shapes`. The switch sits at the top middle.
 - **C · Convert.**
   - Draw as now. A drawn box offers "Make it a shape", next to the box and in its right-click menu, and takes the words written inside it.
 - **All three:**
-  - Words never cut off: the shape grows to fit them.
-  - Double-click editing no longer closes by itself. React Flow was focusing the card just after the double-click; that was a real bug and is fixed here.
+  - Words are never cut off. The shape grows to fit them.
+  - Double-click editing no longer closes by itself. React Flow was focusing the card just after the double-click. That was a bug and is fixed here.
 
 ## Acceptance criteria (Playwright: `test/e2e/shapes.e2e.mjs`)
 
@@ -92,10 +92,10 @@ These are run with `COCKPIT_TRY_SHAPES=box|add|convert`. Results: **A 8/8, B 8/8
 8. The words read 4.5:1 or better on all 7 fills, in light and dark.
 9. (C) A drawn box with text written in it becomes one shape with those words, and the drawings go.
 
-## A short test with 3–5 people who haven't used the drawing tools
+## A short test with 3 to 5 people who haven't used the drawing tools
 
 - **Who:**
-  - 3–5 people who use Miro, FigJam or PowerPoint, and none who have drawn on Cockpit.
+  - 3 to 5 people who use Miro, FigJam or PowerPoint, and none who have drawn on Cockpit.
   - Give each person a different order of variants (A-B-C, B-C-A, C-A-B) so learning doesn't favour one.
 - **Setup:** the dev build, an empty space, screen and voice recorded. Say nothing about where things are.
 - **Tasks, read aloud one at a time:**
@@ -110,6 +110,6 @@ These are run with `COCKPIT_TRY_SHAPES=box|add|convert`. Results: **A 8/8, B 8/8
   - time
   - wrong clicks before the right one
   - where they looked first
-  - a 1–5 "how easy" after each task
+  - a 1 to 5 "how easy" after each task
 - **Pass mark:** task 1 done unaided in under 30 s by at least 4 of 5 people. Pick the variant with the most unaided task-1 finishes; break ties on time.
 - **Ask at the end:** "Was there anything you expected to be able to do and couldn't?"

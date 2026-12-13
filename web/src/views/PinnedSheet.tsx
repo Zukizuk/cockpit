@@ -312,7 +312,7 @@ function PinnedBody() {
           <button
             type="button"
             aria-pressed={kept}
-            title={kept ? 'Kept open: click to let it close by itself again' : 'Keep open beside the board'}
+            title={kept ? 'Kept open. Click to let it close by itself again' : 'Keep open beside the board'}
             onClick={() => board.setQuickKept(!kept)}
             className={cn(
               'absolute top-[10px] right-10 grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 hover:bg-ink/[0.08] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',

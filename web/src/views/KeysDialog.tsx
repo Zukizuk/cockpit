@@ -148,7 +148,7 @@ export function KeysDialog() {
     ...(board.prefs.extras.dictionary
       ? [
           { keys: ['D'], what: 'The Dictionary' },
-          { keys: ['Ctrl', 'D'], what: 'The selected word’s meaning, right beside it' },
+          { keys: ['Ctrl', 'D'], what: 'The selected word\'s meaning, right beside it' },
         ]
       : []),
   ]
@@ -211,7 +211,7 @@ export function KeysDialog() {
             ))}
           </div>
         ) : (
-          <p className="py-6 text-center text-[13.5px] text-muted-foreground">No shortcut for “{find.trim()}”.</p>
+          <p className="py-6 text-center text-[13.5px] text-muted-foreground">No shortcut for "{find.trim()}".</p>
         )}
       </DialogContent>
     </Dialog>

@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   func fail(_ problem: String) {
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "Cockpit couldn’t start."
+    alert.messageText = "Cockpit couldn't start."
     alert.informativeText = problem
     alert.runModal()
     NSApp.terminate(nil)
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   func waitForServer() {
     if retrying { return }
     retrying = true
-    web.loadHTMLString(notice("Cockpit’s server isn’t answering. Trying again…"), baseURL: nil)
+    web.loadHTMLString(notice("Cockpit's server isn't answering. Trying again…"), baseURL: nil)
     DispatchQueue.global(qos: .utility).async {
       // (a moment's pause even when it answers at once: a board that keeps failing to load isn't reloaded in a spin)
       repeat { Thread.sleep(forTimeInterval: 2) } while !serverUp()
@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let again = Date().timeIntervalSince(lastCrash) < 30
     lastCrash = Date()
     if again {
-      webView.loadHTMLString(notice("Cockpit’s page stopped twice. View › Reload to try again."), baseURL: nil)
+      webView.loadHTMLString(notice("Cockpit's page stopped twice. View › Reload to try again."), baseURL: nil)
     } else {
       webView.load(URLRequest(url: home))
     }

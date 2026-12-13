@@ -12,12 +12,12 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **Fixed**
 - With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note or opening the chat.
 - Focus comes back to the board when a panel that slides out closes, instead of being lost.
-- Updating on Windows is dependable. On battery, Windows used to hold the installer back until the charger went in, and pressing Try again meanwhile broke the update for good: now it starts on battery too, and Try again clears the earlier try first. A download that drops or stalls carries on from where it stopped. A file still in use no longer makes the install hang. If an update stops, Cockpit opens again on the version you had and says why (the file in use, the download that kept dropping, or Windows not starting the installer), and so does Setup.exe.
+- Updating on Windows is dependable. On battery, Windows used to hold the installer back until the charger went in, and pressing Try again meanwhile broke the update for good. Now it starts on battery too, and Try again clears the earlier try first. A download that drops or stalls carries on from where it stopped. A file still in use no longer makes the install hang. If an update stops, Cockpit opens again on the version you had and says why (the file in use, the download that kept dropping, or Windows not starting the installer), and so does Setup.exe.
 
 ## 12 December 2026 (version 0.2.75)
 
 **New**
-- Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K. Its stops are in reading order (a group or a diagram is one stop); put them in order, take some out and add words if you like, then Present. You go on with Next, Space or the arrow keys: nothing plays or moves on by itself.
+- Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K. Its stops are in reading order (a group or a diagram is one stop); put them in order, take some out and add words if you like, then Present. You go on with Next, Space or the arrow keys. Nothing plays or moves on by itself.
 - Captions can have a colour: Settings > Board > Captions. Auto is white on a dark board and black on a light one; yellow, green, pink and blue are there too.
 - Settings > Board now has whether Claude's tours speak and how fast.
 - Ctrl+A selects every card on the board.
@@ -68,7 +68,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## 11 December 2026 (version 0.2.71)
 
 **New**
-- Cards can have a caption: a few lines for whoever looks at the board, saying what the card is and how to read it (where a chart's numbers come from, what to look at first in a table). Its first line peeks out on a tab above the card, and a click opens the rest; pin it to keep it open, for a walk-through or a shared screen. A pinned caption is part of its card on the board: Tidy, Line up and putting cards side by side leave room for it, and its group grows to hold it. Add one from the card's menu (Add a caption), or ask Claude to write one. Claude asks before it changes a caption you wrote.
+- Cards can have a caption: a few lines for whoever looks at the board, saying what the card is and how to read it (where a chart's numbers come from, what to look at first in a table). Its first line peeks out on a tab above the card, and a click opens the rest; pin it to keep it open, for a walk-through or a shared screen. A pinned caption is part of its card on the board. Tidy, Line up and putting cards side by side leave room for it, and its group grows to hold it. Add one from the card's menu (Add a caption), or ask Claude to write one. Claude asks before it changes a caption you wrote.
 
 **Fixed**
 - Table formulas with fixed cells, as Excel writes them (=B2/SUM($B$2:$B$7)), work instead of showing #SYNTAX.
@@ -76,7 +76,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## 11 December 2026 (version 0.2.70)
 
 **New**
-- Claude can give you a guided tour of your board. Ask it to show you around, and it makes one: the board moves to each card in turn, dims the rest and rings what Claude is pointing at (a line in a note or PDF, cells in a table, a bar in a chart, part of a picture), while Claude's words are shown and read aloud. Go on with Next or the arrow keys, pause with P, and press Ask Claude to ask about the card you're on. The tour stays on the board as a card, so you can play it again or start from any stop. The voice is one on your computer; you can pick another, change the speed, or turn the voice off and just read.
+- Claude can give you a guided tour of your board. Ask it to show you around and it makes one. The board moves to each card in turn, dims the rest and rings what Claude is pointing at (a line in a note or PDF, cells in a table, a bar in a chart, part of a picture), while Claude's words are shown and read aloud. Go on with Next or the arrow keys, pause with P, and press Ask Claude to ask about the card you're on. The tour stays on the board as a card, so you can play it again or start from any stop. The voice is one on your computer; you can pick another, change the speed, or turn the voice off and just read.
 
 **Fixed**
 - A video's card takes the video's shape, and an audio card is just as tall as its player, instead of a big empty card.
@@ -104,7 +104,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## 10 December 2026 (version 0.2.67)
 
 **New**
-- Cards out of view are easy to find: a small chip at the edge of the board says how many are past it, and a click glides there. When nothing is in view but the board has cards, a box in the middle says where they are, with Go there.
+- Cards out of view are easy to find. A small chip at the edge of the board says how many are past it, and a click glides there. When nothing is in view but the board has cards, a box in the middle says where they are, with Go there.
 
 **Improved**
 - Sticky notes show their Markdown: a table, headings, lists and code show formatted on the board, as Read shows other notes. Click to write, and it's formatted again once you click away. Sticky notes of plain lines look as before.
@@ -124,8 +124,8 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **New**
 - Drafts you write with Claude: an email or a Slack or Teams message Claude writes for you goes on the board as a draft card (To, Subject, Body), not in the chat. You both edit the same draft: Claude reads your edits before it changes anything, changes it in place (no second version), and marks what it changed until you press Keep or Undo, or type over it. Check it asks the chat that wrote it to look again, with a word on what to look at if you like. Copy, or Open in mail to send it from your mail app. New email draft is in Ctrl+K, and a draft caught in Outputs can be opened as a draft card.
-- Claude can look at your board: it gets a picture of what you see, or of the cards or group it names, to check how what it made looks or to answer about what's on your screen. Only cards it may see are in the picture; the rest are left out. It looks only when it needs to, and you see "Claude took a look at the board".
-- Install updates from Settings → Updates on a Mac or Linux too, with one click, as on Windows. No more pasting a line in Terminal.
+- Claude can look at your board. It gets a picture of what you see, or of the cards or group it names, to check how what it made looks or to answer about what's on your screen. Only cards it may see are in the picture; the rest are left out. It looks only when it needs to, and you see "Claude took a look at the board".
+- Install updates from Settings > Updates on a Mac or Linux too, with one click, as on Windows. No more pasting a line in Terminal.
 - Download buttons for Windows, Mac and Linux at the top of Cockpit's GitHub page.
 - Tidy up is on the dock, beside Bring cards together. It was only in the right-click menu.
 - Drag a card out of the "more" list of tucked cards onto the board, as you can a tab.
@@ -136,8 +136,8 @@ Newest first. Each change is listed under New, Improved or Fixed.
   - A card or board has one switch, "Let agents see this", in place of Share with agents and Private from agents.
   - Settings says Agents instead of Claude.
   - Extras are now Add-ons, and Cloud space stays hidden unless you have a server of your own.
-- Outputs is off unless you turn it on, in Settings → Add-ons. Few people used it.
-- Settings → Agents lists only the agents on your computer. Chat settings show who answers; the model, folder and your own tools are under More.
+- Outputs is off unless you turn it on, in Settings > Add-ons. Few people used it.
+- Settings > Agents lists only the agents on your computer. Chat settings show who answers; the model, folder and your own tools are under More.
 - Claude Code's fence round Cockpit's files is set up by Connect; its switch is gone from Settings.
 - Notes: choose your notes folder with a folder picker. Settings calls them plain text files, which they are.
 - Connecting Todoist has three short steps, and says it's optional.
@@ -158,7 +158,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## 9 December 2026 (version 0.2.64)
 
 **New**
-- Drag a tucked tab from the top of the board onto the board: the card comes out where you let it go. A click still brings it back as before.
+- Drag a tucked tab from the top of the board onto the board and the card comes out where you let it go. A click still brings it back as before.
 
 **Improved**
 - A card back from the shelf on its day comes onto the board where you're looking, tagged "Back from the shelf" until you touch it, instead of waiting unseen among the tucked tabs. One in another space comes out when you go there.
@@ -232,7 +232,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A shape you draw starts as an outline only; fill it when you want to (right-click, pick a colour).
 - A shape's words are centred while you type them, not only once you click away.
 - Charts can be made any size: drag a corner and the chart fills the card.
-- Charts show money and dates as their columns do: GH₵ 2,050.00 in the tooltip, GH₵ on the axis, 29 Nov under the bars. The axis stops nearer the biggest value, and long labels are cut only when they must be.
+- Charts show money and dates as their columns do: €2,050.00 in the tooltip, € on the axis, 29 Nov under the bars. The axis stops nearer the biggest value, and long labels are cut only when they must be.
 
 ## 5 December 2026 (version 0.2.58)
 
@@ -245,7 +245,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Double-clicking a shape to change its words no longer closes the box again straight away.
-- Your board is always saved: a save that gets no answer is tried again after 15 seconds, and a change still waiting when you close the window goes too. Before, one stuck save could quietly stop every save after it.
+- Your board is always saved. A save that gets no answer is tried again after 15 seconds, and a change still waiting when you close the window goes too. Before, one stuck save could quietly stop every save after it.
 
 ## 5 December 2026 (version 0.2.57)
 
@@ -336,7 +336,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Claude can fill in the boxes and ticks of a page it made, in place: the page works itself out again at once. Before, it made a second copy of the page with the new values.
 - When you're working on the board, Claude asks its questions there (on a card, with buttons) instead of only in the chat you aren't looking at.
 - Clear all in Claude outputs says "Clearing…" and empties the list at once, instead of looking as if nothing happened until you clicked again. Cleared chats are archived, not deleted, and chats untouched for 30 days are archived by themselves, so the list loads faster and is checked less often.
-- Claude no longer stops seeing new cards after the computer's clock is set back (a time sync, or a change by hand): it kept seeing the board as it was until the clock caught up again.
+- Claude no longer stops seeing new cards after the computer's clock is set back (a time sync, or a change by hand). Before, it kept seeing the board as it was until the clock caught up again.
 
 ## 2 December 2026 (version 0.2.52)
 
@@ -724,7 +724,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - When Claude lines up two cards joined by an arrow, it leaves room between them, so the arrow and its label show.
 
 **Fixed**
-- Settings → Agents listed a message you sent with Tell Claude as "You looked at the board · could see no cards". It now reads "You told Claude: …".
+- Settings > Agents listed a message you sent with Tell Claude as "You looked at the board · could see no cards". It now reads "You told Claude: …".
 
 ## 25 November 2026 (version 0.2.12)
 
@@ -783,14 +783,14 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Full screen has the card's menu too: ⋮ on its bar, or right-click the bar. It holds what makes sense there (open elsewhere, copy, pin, Comment, sharing with agents, moving to another space, archive, Remove from board) and leaves out what's about the board, like folding, focus, tuck and lock. Archiving a note full screen now takes its card off the board too.
 
 **Fixed**
-- An update (Settings → Updates) rewrote the Start menu entry and Explorer's Send to → Cockpit even when they pointed somewhere else, like another copy of Cockpit. It now refreshes them only when they point at the copy being updated. A new install can skip Send to with -NoSendTo. The installer also ends with a success code instead of 1.
+- An update (Settings > Updates) rewrote the Start menu entry and Explorer's Send to > Cockpit even when they pointed somewhere else, like another copy of Cockpit. It now refreshes them only when they point at the copy being updated. A new install can skip Send to with -NoSendTo. The installer also ends with a success code instead of 1.
 
 ## 24 November 2026 (version 0.2.7)
 
 **New**
-- **You decide what Claude sees on your board.** Until now, Claude could read every card in every space. Now agents see only what you share with them: the cards you select, cards you share (right-click a card: Share with agents), the cards in a space you share (the space menu at the top left), and cards Claude made itself. Keep a card or a whole space private and agents never see it, whatever else is set. Settings → Agents sets this for Claude Code and for other agents: Nothing, What I share (the default), or Everything except private cards. Shared and private cards show a small mark in their corner.
-- **What agents looked at.** Settings → Agents lists each time an agent read or used the board, and which cards it could see then (their titles, never what's in them).
-- **Claude Code is kept out of Cockpit's files.** Connect now also asks Claude Code not to read your notes folder or Cockpit's own data folder directly; it gets what you share through the board instead. If Claude Code is already connected, this is added once when the new version starts. Settings → Agents turns it off. It stops Claude Code's file tools and the common shell commands, but on Windows a command that reads files another way still could: it's a fence, not a lock.
+- **You decide what Claude sees on your board.** Until now, Claude could read every card in every space. Now agents see only what you share with them: the cards you select, cards you share (right-click a card, then Share with agents), the cards in a space you share (the space menu at the top left), and cards Claude made itself. Keep a card or a whole space private and agents never see it, whatever else is set. Settings > Agents sets this for Claude Code and for other agents: Nothing, What I share (the default), or Everything except private cards. Shared and private cards show a small mark in their corner.
+- **What agents looked at.** Settings > Agents lists each time an agent read or used the board, and which cards it could see then (their titles, never what's in them).
+- **Claude Code is kept out of Cockpit's files.** Connect now also asks Claude Code not to read your notes folder or Cockpit's own data folder directly; it gets what you share through the board instead. If Claude Code is already connected, this is added once when the new version starts. Settings > Agents turns it off. It stops Claude Code's file tools and the common shell commands, but on Windows a command that reads files another way still could. It makes reading those folders harder, not impossible.
 - **Claude gets an overview, not your contents.** Looking at the board gives Claude only each card's title, kind and space. It reads a card's contents (a note's text, a table's rows, its comments) only when it asks for that one card, and only if it's shared with it. Later and Snippets list titles only; a snippet's text is read one at a time, and a secret's never. After Claude does something, it hears back only whether that worked, not the whole board again.
 - Claude can add a line to a shared note or rewrite it (a rewrite waits for your Allow), and now hears whether that worked. Before, a change written the wrong way did nothing and Claude was told it was done.
 
@@ -798,7 +798,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Drawings Claude shows in a chat now come to Outputs too, as artifacts do: each is kept as a page that opens in Cockpit looking as it did in the chat. Whatever sends a chat's outputs (Cockpit's hook, or a mod) sends the drawing's code, and Cockpit keeps the page.
 - A sticky note's strip has a Tuck away button.
 - A card's right-click menu is in a clearer order: what the card does (open, copy, rename, pin) first, then how it shows (fold, focus, compare, tuck), lock and hide, agents, other spaces, and Remove from board last on its own.
-- Sticky notes roll up into their strip: the new button on the strip, F, or right-click → Roll up. The note rolls up as one piece, curled corner and all; rolled, it shows its title (or its first line) with the roll under it; double-click it, or the same button, to unroll it. Fold all cards leaves sticky notes as they are.
+- Sticky notes roll up into their strip: the new button on the strip, F, or right-click, then Roll up. The note rolls up as one piece, curled corner and all; rolled, it shows its title (or its first line) with the roll under it; double-click it, or the same button, to unroll it. Fold all cards leaves sticky notes as they are.
 
 **Fixed**
 - Closing the board's right-click menu without picking anything flashed a copy of it at the top-left corner of the window. It now just fades where it was.
@@ -811,7 +811,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A short password pasted on the board, 12 characters or more of mixed letters and digits like `nkC6Hsyvm8UnRe`, now goes into Snippets as a secret. Before, only 20 characters or more counted. Words with a number on the end or a date still don't.
 - A snippet you keep without a name shows its value once, instead of the same text twice as its name and its value.
 - Installing and updating are quicker. Cockpit is now about 250 files instead of 2,250, so it unzips in a few seconds.
-- The journal is now an extra, off until you turn it on in Settings → Extras. If you already write in it, it stays on. With it off, words typed in the + box become a sticky note, and Keep in the Dictionary keeps the word on a sticky note.
+- The journal is now an extra, off until you turn it on in Settings > Extras. If you already write in it, it stays on. With it off, words typed in the + box become a sticky note, and Keep in the Dictionary keeps the word on a sticky note.
 
 ## 24 November 2026 (version 0.2.5)
 
@@ -858,7 +858,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
   - **Tables.** A grid right on the board, from the + box: no card around it, just its name above it (drag it by that) and a + on its right and bottom edges for a column or a row. Right-click a cell to insert or delete its row or column. Type in the cells; Tab and Enter move along (Enter after Tab goes back to the row's first column, as in Excel) and add a row at the end. Paste a block copied from Excel and it fills the cells; Copy puts it back for Excel, or as Markdown for a note or a chat. Each table is a .csv file in your notes folder (tables/), so it opens in Excel too. A table taken off the board is kept, and the + box finds it by name to put it back; one you never typed in just goes. Delete table (in its menu) moves it to the notes folder's archive. Claude can make a table on your board, read it and fill it in; writing over all of it or taking a row out waits for your Allow.
 
 **Improved**
-- **Is Claude Code connected?** Settings → Claude Code now says whether Outputs and Claude's board tools are connected, and a Connect button sets them up if the installer didn't (if Claude Code's command wasn't found then, say). The Outputs button is always on the bottom toolbar, and while it's empty it points there.
+- **Is Claude Code connected?** Settings > Claude Code now says whether Outputs and Claude's board tools are connected, and a Connect button sets them up if the installer didn't (if Claude Code's command wasn't found then, say). The Outputs button is always on the bottom toolbar, and while it's empty it points there.
 - **Outputs, tidier.** Each chat in the Outputs panel folds: the newest is open, the rest show just their name and how much they made, and a click opens one. What a chat made ("18 links", "4 drafts"…) is shown as chips you click to see only those, in the panel and on its card on the board; the card is named after the chat.
 - **Focus on several cards.** Select two or more (drag a box, or Shift+click) and choose Focus on these cards from a card's menu: they're laid out side by side in the middle, everything else folds into a column on the left, and Bring everything back puts every card back as it was. Claude can do it too ("put Post ideas and the Note apps table side by side and focus on them").
 - Claude can put a card next to another one ("put the table to the right of Post ideas": right, left, below or above, in a free spot) and tidy the board as Ctrl+Alt+T does; Ctrl+Z undoes either.
@@ -880,7 +880,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## 22 November 2026 (version 0.1.7)
 
 **New**
-- **Send to → Cockpit.** Right-click files or folders in Explorer, choose Send to, then Cockpit: each one comes onto the board, a folder as a folder card, and Cockpit comes to the front. If Cockpit isn't running, it starts and they're waiting on the board. (Installing or updating to this version adds the entry.)
+- **Send to > Cockpit.** Right-click files or folders in Explorer, choose Send to, then Cockpit: each one comes onto the board, a folder as a folder card, and Cockpit comes to the front. If Cockpit isn't running, it starts and they're waiting on the board. (Installing or updating to this version adds the entry.)
 - **Choose files…** in the + box opens Windows' own Open dialog. Pick one file or several; each becomes a card.
 
 **Improved**

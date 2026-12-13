@@ -34,7 +34,7 @@ export function listTasks(today = localDay()) {
 
 export function addTask(content, id) {
   const all = readAll()
-  if (all.length >= MAX) throw new UserError('That is a lot of tasks: tick some off first')
+  if (all.length >= MAX) throw new UserError('That is a lot of tasks. Tick some off first')
   // the card makes its own id so the task shows at once; a repeat of the same id is the same task
   const tid = typeof id === 'string' && /^[a-z0-9-]{6,40}$/i.test(id) ? id : crypto.randomUUID()
   const existing = all.find(t => t.id === tid)

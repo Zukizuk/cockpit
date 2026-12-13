@@ -391,7 +391,7 @@ function Canvas({ initial }: { initial: Board }) {
       if (Math.abs(z - 1) < 0.08) return void (toldAt = 1)
       if (Math.abs(z - toldAt) < 0.04) return
       toldAt = z
-      board.toast(`The window is zoomed to ${Math.round(z * 100)}%, so its edges are off screen: Ctrl+0 puts it back`)
+      board.toast(`The window is zoomed to ${Math.round(z * 100)}%, so its edges are off screen. Ctrl+0 puts it back`)
     }
     const zoomCheck = setTimeout(checkWindowZoom, 1500)
     addEventListener('resize', checkWindowZoom)
@@ -516,7 +516,7 @@ function Canvas({ initial }: { initial: Board }) {
       }
       else if (looksSecret(text))
         post('/api/snippets', { text, secret: true }).then(
-          () => board.toast('Kept in Snippets as a secret: hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
+          () => board.toast('Kept in Snippets as a secret, hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
           (err: Error) => board.toast(err.message),
         )
       // (a table copied from a terminal goes in as a Markdown table, so the note shows it as one)
@@ -777,7 +777,7 @@ function Canvas({ initial }: { initial: Board }) {
       e.preventDefault()
       const images = files.filter(f => f.type.startsWith('image/'))
       if (!images.length)
-        return board.toast(mac ? 'Only images can be dropped here. For other files: Choose files in the + box, or paste their path' : `Only images can be dropped here. For other files: Send to → Cockpit in ${fileManager}, or Choose files in the + box`)
+        return board.toast(mac ? 'Only images can be dropped here. For other files, choose files in the + box or paste their path' : `Only images can be dropped here. For other files, use Send to, then Cockpit in ${fileManager}, or choose files in the + box`)
       images.slice(0, 12).forEach((f, i) => board.showImage(f, { at: { x: at.x + i * 40, y: at.y + i * 40 } }))
       return
     }
@@ -1323,7 +1323,7 @@ function Dock() {
         {/* a little sticky note that peeks up on hover (FigJam's toolbar does this) */}
         <span aria-hidden className={cn('dock-sticky', `paper-${board.prefs.stickyColor}`)} />
       </DockButton>
-      <DockButton label="Quick access" shortcut="Q" hint="What you open again and again (a file, folder, site or note): pin it here to open it in one click." onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
+      <DockButton label="Quick access" shortcut="Q" hint="What you open again and again (a file, folder, site or note). Pin it here to open it in one click." onClick={() => board.setPinnedOpen(!board.pinnedOpen)} active={board.pinnedOpen}>
         <Pin className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
       <DockButton label="Later" shortcut="L" hint="Links and things to read or check later, with how many are left." onClick={() => board.addCard('later', 'later')}>
@@ -1687,7 +1687,7 @@ function FailureToasts() {
           b.toast('Something went wrong. Copy it for your agent and it can fix it with you.', {
             label: 'Copy for Claude',
             ms: 9000,
-            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied: paste it to your agent'),
+            run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied. Paste it to your agent'),
             second: { label: 'Details', run: () => b.toast(`${error} (${where})`, { label: 'Copy', ms: 12000, run: () => void b.copy(`${error} (${where})`, 'Copied') }) },
           })
         }, 80)

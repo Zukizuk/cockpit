@@ -365,7 +365,7 @@ export function AgentHud() {
   }
   const undoTurn = () => {
     if (!lastTurn) return
-    if (board.undoDepth() !== lastTurn.to) return board.toast("The board has changed since: Ctrl+Z takes back one change at a time")
+    if (board.undoDepth() !== lastTurn.to) return board.toast("The board has changed since. Ctrl+Z takes back one change at a time")
     if (board.undoBack(lastTurn.from)) {
       board.toast(`Took back what ${NAMES[chat?.agent ?? agent]} added, moved or took off (text it wrote stays)`)
       setLastTurn(null)
@@ -460,7 +460,7 @@ export function AgentHud() {
   const send = async () => {
     const t = text.trim()
     if (!t) return
-    if (working) return setErr(`${NAMES[chat!.agent]} is still working: stop it first (■ beside the orb)`)
+    if (working) return setErr(`${NAMES[chat!.agent]} is still working. Stop it first (■ beside the orb)`)
     setErr('')
     setText('')
     remember({ draft: '' })
@@ -814,8 +814,8 @@ export function AgentHud() {
                       <button
                         type="button"
                         className="orb-fix-copy"
-                        title="Copies the error with what Claude needs to fix it: paste it to Claude (the app or Claude Code)"
-                        onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied: paste it to Claude, and it can fix it with you')}
+                        title="Copies the error with what Claude needs to fix it. Paste it to Claude (the app or Claude Code)"
+                        onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied. Paste it to Claude, and it can fix it with you')}
                       >
                         Copy for Claude
                       </button>
