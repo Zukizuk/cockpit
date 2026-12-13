@@ -72,7 +72,9 @@ before(async () => {
   browser = inWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.COCKPIT_E2E_CHANNEL || (process.platform === 'linux' ? 'chrome' : 'msedge') })
   page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
   page.on('pageerror', e => console.log('page error:', e.message))
-  page.setDefaultTimeout(4000)
+  // COCKPIT_E2E_SLOW=4: the page runs 4 times slower, like a busy CI machine (Chromium only)
+  if (process.env.COCKPIT_E2E_SLOW && !inWebKit) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.COCKPIT_E2E_SLOW) })
+  page.setDefaultTimeout(6000)
   await page.route('**/api/open-url', route => route.fulfill({ json: { ok: true } }))
   await page.addInitScript(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1 })))
   await page.goto(base + '/')
@@ -142,7 +144,18 @@ const STATES = {
   comments: {
     id: 'comment',
     open: async () => {
-      await page.locator('.react-flow__node[data-id="plan"] .comment-bubble').click()
+      // (the plan in view first: a tour or full screen can leave the board moved away from it)
+      const node = page.locator('.react-flow__node[data-id="plan"]')
+      const box = await node.boundingBox()
+      const size = page.viewportSize()
+      if (!box || box.x < 0 || box.y < 0 || box.x + box.width > size.width || box.y + box.height > size.height) {
+        await act([{ ref: 'The plan', action: 'focus' }])
+        await page.waitForTimeout(600)
+      }
+      // (its bubble shows on a card with comments; if not, pointing at the card brings it, even under the chat)
+      const bubble = node.locator('.comment-bubble')
+      if (!(await bubble.isVisible())) await node.hover({ force: true })
+      await bubble.click()
       return until(async () => (await page.locator('.comment-pop').count()) > 0)
     },
   },
@@ -217,12 +230,15 @@ async function escClosesTopOnly(label) {
     return a ? `${a.tagName}.${String(a.className).slice(0, 40)}` : 'none'
   })
   await page.keyboard.press('Escape')
-  await page.waitForTimeout(350)
+  // (a dialog or panel that slides out stays on the stack until it has gone: a slow machine takes longer)
+  const want = JSON.stringify(before.filter(x => x !== top))
+  await until(async () => JSON.stringify(await ids()) === want, 3000)
   const now = await ids()
   // a surface that doesn't close on Esc (Pinned kept open) stays; otherwise exactly the top one goes
   const how = await page.evaluate(() => window.__escSeen ?? (window.cockpitLastEsc ? `taken by the stack for ${window.cockpitLastEsc}` : 'stopped before the window'))
   assert.deepEqual(now, before.filter(x => x !== top), `${label}: Esc closed only ${top}; focus was on ${at}, Esc ${how} (before ${JSON.stringify(before)}, after ${JSON.stringify(now)})`)
-  const lost = await page.evaluate(() => !document.activeElement || document.activeElement === document.body)
+  const isLost = () => page.evaluate(() => !document.activeElement || document.activeElement === document.body)
+  const lost = !(await until(async () => !(await isLost()), 1500))
   assert.ok(!lost, `${label}: focus went back somewhere after Esc closed ${top}, not to the page itself`)
 }
 
@@ -353,10 +369,13 @@ test('every state: no axe-core violations, light and dark at a narrow width', as
 test('the keyboard alone: open a tour, present it with clicker keys, blank the screen, jump to a stop, end it', async () => {
   await reset()
   // Tab from the board to the tour card's Play, as someone without a mouse would; Enter starts it
-  await page.locator('.react-flow__node-tour').locator('.tour-play').focus()
+  const play = page.locator('.react-flow__node-tour').locator('.tour-play')
+  await play.focus()
+  assert.ok(await until(() => play.evaluate(el => document.activeElement === el)), 'Play has the focus')
   await page.keyboard.press('Enter')
   const panel = page.locator('.tour-panel:not(.is-aside)')
-  await panel.waitFor()
+  if (!(await until(async () => (await panel.count()) > 0, 15000)))
+    assert.fail(`Enter on Play started no tour: ${await page.evaluate(() => JSON.stringify({ active: `${document.activeElement?.tagName}.${String(document.activeElement?.className).slice(0, 50)}`, layers: window.cockpitLayers(), panels: [...document.querySelectorAll('.tour-panel')].map(p => p.className), keys: document.body.dataset.keys, top: document.body.dataset.top }))}`)
   const count = () => panel.locator('.tour-count').innerText()
   assert.match(await count(), /1 of 3/)
   await page.keyboard.press('ArrowDown')
@@ -378,6 +397,6 @@ test('the keyboard alone: open a tour, present it with clicker keys, blank the s
   await page.keyboard.press('w')
   await page.keyboard.press('Escape')
   assert.ok(await until(async () => (await page.locator('.tour-panel').count()) === 0), 'Esc ends it')
-  const lost = await page.evaluate(() => !document.activeElement || document.activeElement === document.body)
+  const lost = !(await until(() => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body), 1500))
   assert.ok(!lost, 'focus is back on the board, not lost')
 })

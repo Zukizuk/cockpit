@@ -87,7 +87,14 @@ export function closeSurface(id: string, { restore = true } = {}) {
   if (!gone) return
   stack = stack.filter(e => e !== gone)
   sync()
-  if (restore && typeof document !== 'undefined') queueMicrotask(() => giveFocusBack(gone))
+  if (restore && typeof document !== 'undefined') {
+    queueMicrotask(() => giveFocusBack(gone))
+    // and once more when what slides out has gone: focus still inside it then drops onto <body> as it is removed
+    setTimeout(() => {
+      const now = document.activeElement
+      if (!stack.some(e => e.id === id) && (!now || now === document.body || !now.isConnected)) giveFocusBack(gone)
+    }, 400)
+  }
 }
 
 /** Focus back where it was when the surface opened, if it was lost with it (Radix puts its own back first). */

@@ -964,7 +964,7 @@ test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send
   assert.equal(await offer.count(), 0, 'and it goes')
   await page.locator('.comment-to-claude', { hasText: 'Claude gets this' }).waitFor()
   // the switch: nothing put in the words, the cursor stays where it is
-  await box.press('Control+a')
+  await box.press('ControlOrMeta+a')
   await box.press('Backspace')
   await page.keyboard.type('what changed?')
   const sw = page.getByRole('switch', { name: /Send to Claude/ })
@@ -975,7 +975,7 @@ test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send
   await page.keyboard.type(' since Monday')
   assert.equal(await box.inputValue(), 'what changed? since Monday', 'and the cursor stayed in the box')
   // (not sent: a comment to Claude with no chat listening waits for the next one, the next test's)
-  await box.press('Control+a')
+  await box.press('ControlOrMeta+a')
   await box.press('Backspace')
   await page.keyboard.press('Escape')
 })
@@ -4123,7 +4123,7 @@ test('a plain sticky turns formatted: when an agent writes a table into it, and 
   // (once the note has it: a click elsewhere lets it rest, formatted)
   assert.ok(await until(async () => (await card.innerText()).includes('Item'), 5000), 'the change came in')
   await clearSelection()
-  assert.ok(await until(async () => (await card.locator('.editor.is-rich table').count()) === 1, 5000), 'the table an agent wrote shows formatted')
+  assert.ok(await until(async () => (await card.locator('.editor.is-rich table').count()) === 1, 10000), 'the table an agent wrote shows formatted')
 
   const todo = (await stickyMade('Todo for Friday\n\nfirst')).card
   // (a new card can land on the usual empty spot: a click well to the right of every card instead)
@@ -5131,7 +5131,7 @@ test("a caption: Claude writes what a card is on it, its first line on a tab and
   assert.ok(await until(async () => await box.evaluate(el => document.activeElement === el)), 'the cursor in the box, not on the menu button')
   await page.waitForTimeout(400)
   assert.ok(await box.evaluate(el => document.activeElement === el), 'and it stays there once the menu has gone')
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('Rent is fixed until June\nThe rest moves.')
   await panel.getByRole('button', { name: 'Done' }).click()
   assert.ok(await until(async () => (await card('Caption budget')).value.caption === 'Rent is fixed until June'))

@@ -641,6 +641,9 @@ function Canvas({ initial }: { initial: Board }) {
         return
       }
       if (e.key === 'Escape' && picked.length) rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+      // Enter on a button that has the focus (a tour card's Play, reached with Tab) presses that button, even with a
+      // note selected
+      if (e.key === 'Enter' && e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [role="switch"], [role="checkbox"], [role="menuitem"], summary')) return
       // A selected note takes what's typed (Enter just puts the cursor in it), so typing meant for a note never
       // sets off the board's keys
       if (one?.type === 'note' && !ctrl && !alt && (e.key === 'Enter' || (e.key.length === 1 && e.key !== ' '))) {
