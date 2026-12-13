@@ -102,6 +102,31 @@ function onPage<T>(out: T): T {
   return (Array.isArray(out) ? out.filter(c => !(c && typeof c === 'object' && (c as { offPage?: unknown }).offPage)) : out) as T
 }
 
+// Words that say little in a search: left out when a search's words are looked for one by one.
+const SMALL = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'for', 'to', 'in', 'on', 'at', 'with', 'my', 'our', 'your'])
+type QueryInput = { text?: string; within?: string; kind?: string; closed?: boolean; from?: number }
+/**
+ * board_query. UI SDK's query finds the words as one run, so "Budget 2 review suggestions" found nothing for "Budget 2:
+ * review and suggestions" (13 Dec 2026): when the words as written find nothing on the board, what holds every one of
+ * them, in any order, is found (UI SDK's query for each word, kept where they all found it).
+ */
+async function findEvery(query: (input: QueryInput) => Promise<unknown>, input: QueryInput): Promise<unknown> {
+  const found = await query(input)
+  const here = (list: unknown[]) => list.filter((c): c is { ref: string } => !!c && typeof c === 'object' && typeof (c as { ref?: unknown }).ref === 'string' && !(c as { offPage?: unknown }).offPage)
+  if (!input.text || input.within || input.closed || !Array.isArray(found) || here(found).length) return found
+  const words = [...new Set(String(input.text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !SMALL.has(w)))]
+  if (words.length < 2) return found
+  let keep = new Map<string, unknown>()
+  for (const [i, w] of words.entries()) {
+    const each = await query({ ...input, text: w })
+    if (!Array.isArray(each)) return found
+    const by = new Map<string, unknown>(here(each).map(c => [c.ref, c]))
+    keep = i === 0 ? by : new Map([...keep].filter(([ref]) => by.has(ref)))
+    if (!keep.size) return found
+  }
+  return [...keep.values()]
+}
+
 let started = false
 let me = 0
 /** The steps of the call running now that the person has already allowed, all at once: how many of each action. */
@@ -279,7 +304,8 @@ export function startAgentBridge(asker: Ask) {
    * After a change: what the user now sees that may need fixing, cards on top of each other or sticking out of their
    * section (from the board's own value), so the agent needn't ask the user to look.
    */
-  const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows'])
+  // (setCaption: a pinned caption takes room above its card; makeChart: a chart card comes beside its table)
+  const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows', 'setCaption', 'makeChart'])
   const withLayout = async (out: unknown, steps: unknown) => {
     const acts = Array.isArray(steps) ? steps.map(s => String((s as { action?: unknown })?.action ?? '')) : []
     if (!acts.some(a => ARRANGING.has(a))) return out
@@ -434,7 +460,7 @@ export function startAgentBridge(asker: Ask) {
         allowed = new Map()
         current = null
       }
-      else if (c.tool === 'query') output = onPage(await agent.query((c.input || {}) as Parameters<typeof agent.query>[0]))
+      else if (c.tool === 'query') output = onPage(await findEvery(agent.query, (c.input || {}) as QueryInput))
       else output = { error: `No tool ${c.tool}` }
     } catch (e: any) {
       output = { error: e?.message || String(e) }

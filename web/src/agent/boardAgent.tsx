@@ -15,7 +15,7 @@ import { endWalk, startWalk } from '../components/Marked'
 import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { CLEAR_OF_CONTROLS, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, withRoom, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop } from '../api'
 import { startTour, stopSeconds } from '../tour'
@@ -139,7 +139,7 @@ type BoardOptions = {
   onRenameSpace?: (space: string, name: string) => void
   onRemoveSpace?: (space: string) => void
   onAddSticky?: (text: string, space?: string) => Promise<void>
-  onJot?: (text: string) => void
+  onJot?: (text: string) => Promise<string>
   onShow?: (target: string, space?: string) => Promise<void>
   onAddTable?: (title: string, rows: string[][], space?: string) => Promise<void>
   /** a study deck: flashcards and quiz questions (the cards are checked by the server) */
@@ -159,7 +159,7 @@ type BoardOptions = {
   onTurnOn?: (extra: string) => Promise<string>
   onShelveSection?: (section: string, days?: number) => void
   onFocusOn?: (cards: string[]) => void
-  onBringBack?: () => void
+  onBringBack?: () => string | void
   onCompare?: (cards: string[]) => void
   onAddSection?: (title: string, cards: string[]) => void | Promise<void>
   onFitSection?: (section: string) => void
@@ -184,9 +184,9 @@ function rowsOf(rows: unknown): string[][] {
   return out
 }
 
-/** Study cards as given: a list of { q, a, choices?, hint?, write? } (the server checks each card and says what to fix). */
+/** Study cards as given: a list of { q, a, choices?, hint?, write?, why? } (the server checks each card and says what to fix). */
 function cardsOf(cards: unknown): unknown[] {
-  if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint?, write? }, where choices (2 to 6, including a) makes it a quiz question.')
+  if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint?, write?, why? }, where choices (2 to 6, including a) makes it a quiz question, and why is the explanation shown once they have answered.')
   return cards
 }
 
@@ -289,7 +289,9 @@ const boardPrimitive = definePrimitive({
       removeSpace: (s: string) => call('onRemoveSpace')(space(s)),
       // (each resolves once the new card is there for the next step of the same call to use)
       addSticky: (t: string, s?: string) => track(call('onAddSticky')(text(t, 'note'), into(s))),
-      jot: (t: string) => call('onJot')(text(t, 'thought')),
+      // a line added to today's journal, not a card: its result says where the text went (13 Dec 2026: a chat that
+      // jotted to make a note on the board heard only "done", then looked for the note four calls running)
+      jot: (t: string) => track(call('onJot')(text(t, 'thought')).then(r => (resultLater('jot', r), r))),
       // everything in the space, sections whole, packed close together and shown whole
       bringTogether: () => call('onBringTogether')(),
       // how Cockpit is doing (version, extras, cards out of sight and why, recent errors, update): read it first when
@@ -381,7 +383,7 @@ const boardPrimitive = definePrimitive({
       addTable: (title: string, rows: unknown, s?: string) => {
         return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
       },
-      // flashcards and quiz questions on a study card: [{ q, a, choices?, hint?, write? }] (choices: 2 to 6, the answer among them)
+      // flashcards and quiz questions on a study card: [{ q, a, choices?, hint?, write?, why? }] (choices: 2 to 6, the answer among them; why: shown once answered)
       addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
       // a tour of the board: the user taken through it card by card, the view moving to each stop and its words said
       // aloud; stops [{ card, say, point? }] (point: words, cells, a chart's label, or { area } of a picture)
@@ -476,8 +478,8 @@ export type CardContent = {
   rows?: string[][]
   /** a table with formulas: what each cell shows (a formula's result), beside rows (what's written in it) */
   values?: string[][]
-  /** a study card: its cards (a question, its answer, choices for a quiz question) */
-  cards?: { q: string; a: string; choices?: string[]; hint?: string }[]
+  /** a study card: its cards (a question, its answer, choices for a quiz question, why: the explanation shown once answered) */
+  cards?: { q: string; a: string; choices?: string[]; hint?: string; why?: string }[]
   /** a study card: how each card went, by its question: times right, times missed, and the last answer (what was picked, if a quiz question) and when */
   results?: { q: string; right: number; missed: number; last?: { right: boolean; answer?: string; at: string } }[]
   /** a table: its columns' types and highlight rules, by heading */
@@ -527,7 +529,7 @@ type CardOptions = {
   /** a tour card: played (from a stop, counted from 1) */
   onPlay?: (from: number) => string
   /** its caption written (none: taken off), pinned open or not (left out: as it was) */
-  onCaption?: (text: string, pin?: boolean) => string
+  onCaption?: (text: string, pin?: boolean) => string | { said: string; after: Promise<unknown> }
   /** the sections it can go into (for moveToSection) */
   sections?: string[]
   onDisconnect?: (other: string) => void
@@ -597,7 +599,14 @@ const cardPrimitive = definePrimitive({
       },
       remove: () => call('onRemove')(),
       tuck: () => call('onTuck')(true),
-      bringBack: () => call('onTuck')(false),
+      // (a card in sight: nothing comes back, and it says so; a removed card is off the board, back only with the user's
+      // Undo. 5 Dec 2026: bringBack after a removal said done)
+      bringBack: () => {
+        const c = v()
+        if (!c.tucked && !c.onShelf && !c.inFoldedSection)
+          return `Nothing to bring back: it is on the board${c.folded ? ", folded to its bar (unfold() opens it; in Focus, Board's bringBack() ends Focus)" : ', not tucked away, on the shelf or in a folded group'}.`
+        return call('onTuck')(false)
+      },
       // put away on the shelf (out of the tray at the top too): back in the tray after `days`, or when brought back
       putOnShelf: (days?: unknown) => {
         const d = Math.round(Number(days))
@@ -655,36 +664,59 @@ const cardPrimitive = definePrimitive({
       setCaption: (text: unknown, pin?: unknown) => {
         if (typeof text !== 'string') throw new Error('Give the caption as text ("" takes it off).')
         const p = pin === true || pin === 'true' ? true : pin === false || pin === 'false' ? false : undefined
-        return call('onCaption')(text, p)
+        const r = call('onCaption')(text, p)
+        if (typeof r === 'string') return r
+        // (pinned: the step waits while the card moves clear of what its open caption lies on, if it must. Its words
+        // are said now: what a promise resolves to isn't passed on, UI SDK reports "done")
+        track(r.after)
+        return r.said
       },
     }
-    // only what this kind of card does: an agent sees a note's, a table's or a sticky note's own actions, not all of
-    // them on every card (UI SDK lists each function the api has)
-    const o = context.options()
-    const only: [boolean, (keyof typeof api)[]][] = [
-      [!!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
-      [!!o.onStudy, ['addCards', 'resetResults']],
-      [!!o.onDraft, ['setDraft']],
-      [!!o.onWrite, ['append', 'setText']],
-      [!!o.onColor || !!o.onFill, ['setColor']],
-      [!!o.onRename, ['rename']],
-      [!!o.onMarkUp, ['markUp']],
-      [!!o.onFillPage, ['fill']],
-      [!!o.onMarkText, ['markText', 'clearMarks']],
-      [!!o.onPlay, ['play']],
-      [!!o.onCaption, ['setCaption']],
-    ]
-    for (const [has, names] of only) if (!has) for (const n of names) delete (api as Partial<typeof api>)[n]
     // a change that failed leaves its error on the card for act to report; the next action starts clean (a read after a
     // refused setDraft was reported as that refusal again)
+    const all: Record<string, (...a: unknown[]) => unknown> = {}
     for (const k of Object.keys(api) as (keyof typeof api)[]) {
       const fn = api[k] as (...a: unknown[]) => unknown
-      ;(api as Record<string, unknown>)[k] = (...a: unknown[]) => {
+      all[k] = (...a: unknown[]) => {
         if (context.store.get().error) context.store.set({ error: null })
         return fn(...a)
       }
     }
-    return api
+    // only what this kind of card does: an agent sees a note's, a table's or a sticky note's own actions, not all of
+    // them on every card (UI SDK lists each function the api has, as it is when asked)
+    const only: [(o: CardOptions) => boolean, (keyof typeof api)[]][] = [
+      [o => !!o.onTable, ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart']],
+      [o => !!o.onStudy, ['addCards', 'resetResults']],
+      [o => !!o.onDraft, ['setDraft']],
+      [o => !!o.onWrite, ['append', 'setText']],
+      [o => !!o.onColor || !!o.onFill, ['setColor']],
+      [o => !!o.onRename, ['rename']],
+      [o => !!o.onMarkUp, ['markUp']],
+      [o => !!o.onFillPage, ['fill']],
+      [o => !!o.onMarkText, ['markText', 'clearMarks']],
+      [o => !!o.onPlay, ['play']],
+      [o => !!o.onCaption, ['setCaption']],
+    ]
+    // fitted again as the card's options change, in this same object: a file's card can come before what it holds is
+    // known (a document to mark, a page to fill, a picture to draw on), and a card made again for it would lose its
+    // ref when its title changes with it (13 Dec: markText refused on cards show had just made)
+    const live: Record<string, (...a: unknown[]) => unknown> = {}
+    let was = ''
+    const fit = (o: CardOptions) => {
+      const on = only.map(([has]) => has(o))
+      const now = on.map(Number).join('')
+      if (now === was) return
+      was = now
+      const off = new Set(only.flatMap(([, names], i) => (on[i] ? [] : (names as string[]))))
+      for (const k of Object.keys(live)) delete live[k]
+      // (all of them again, in the same order: the list an agent sees doesn't reshuffle)
+      for (const k of Object.keys(all)) if (!off.has(k)) live[k] = all[k]
+    }
+    fit(context.options())
+    context.onOptions(o => {
+      fit(o as CardOptions)
+    })
+    return live as Partial<typeof api> as typeof api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
   agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'play', 'setCaption', 'remove'] },
@@ -1063,7 +1095,7 @@ export function BoardAgent() {
         const d = decks.data?.find(x => x?.path === ref)
         if (d) {
           value.studied = studySummary(d)
-          content.cards = d.cards.filter(c => c.q && c.a).map(({ q, a, choices, hint }) => ({ q, a, ...(choices ? { choices } : {}), ...(hint ? { hint } : {}) }))
+          content.cards = d.cards.filter(c => c.q && c.a).map(({ q, a, choices, hint, why }) => ({ q, a, ...(choices ? { choices } : {}), ...(hint ? { hint } : {}), ...(why ? { why } : {}) }))
           content.results = d.cards.filter(c => d.results[c.id]).map(c => ({ q: c.q, ...d.results[c.id] }))
         }
       }
@@ -1993,32 +2025,52 @@ export function BoardAgent() {
     }
     if (!here.some(inBox)) return false
     const GAP = 28
-    const cols = Math.max(1, Math.ceil(Math.sqrt(mine.length)))
-    const sizes = mine.map(n => boxOf(n))
-    const colW = Math.max(...sizes.map(b => b.w))
-    const rows = Math.ceil(mine.length / cols)
-    const rowH = Array.from({ length: rows }, (_, r) => Math.max(...sizes.slice(r * cols, r * cols + cols).map(b => b.h)))
-    const W = cols * colW + (cols - 1) * GAP
-    const H = rowH.reduce((t, h) => t + h + GAP, -GAP)
+    // the pieces: a diagram's blocks together, as drawn (moved one by one they came apart); any other card by itself
+    const groups = new Map<string, CardNode[]>()
+    for (const n of mine) {
+      const k = n.data.diagram ? `d:${n.data.diagram}` : n.id
+      groups.set(k, [...(groups.get(k) || []), n])
+    }
+    const pieces = [...groups.values()].map(members => ({ members, box: unionOf(members.map(m => boxOf(m))) }))
+    // in rows, about as many to a row as there are rows
+    const cols = Math.max(1, Math.ceil(Math.sqrt(pieces.length)))
+    const offset = new Map<(typeof pieces)[number], { x: number; y: number }>()
+    let y = 0
+    let W = 0
+    for (let r = 0; r * cols < pieces.length; r++) {
+      const row = pieces.slice(r * cols, r * cols + cols)
+      let x = 0
+      for (const p of row) {
+        offset.set(p, { x, y })
+        x += p.box.w + GAP
+      }
+      W = Math.max(W, x - GAP)
+      y += Math.max(...row.map(p => p.box.h)) + GAP
+    }
+    const H = y - GAP
     // (room kept round it for the section's padding and its title)
     const spot = freeSpot({ x: u.x - PAD, y: u.y - PAD - 40 }, { w: W + PAD * 2, h: H + PAD * 2 + 40 }, here.filter(n => !isSection(n) || !!n.data.diagram || !inBox(n)))
-    const at = new Map<string, { x: number; y: number }>()
-    mine.forEach((n, i) => {
-      const r = Math.floor(i / cols)
-      at.set(n.id, { x: Math.round(spot.x + PAD + (i % cols) * (colW + GAP)), y: Math.round(spot.y + PAD + 40 + rowH.slice(0, r).reduce((t, h) => t + h + GAP, 0)) })
-    })
-    rf.setNodes(ns => ns.map(n => (at.has(n.id) ? { ...n, position: at.get(n.id)! } : n)))
+    const moveBy = new Map<string, { dx: number; dy: number }>()
+    for (const p of pieces) {
+      const o = offset.get(p)!
+      const dx = Math.round(spot.x + PAD + o.x - p.box.x)
+      const dy = Math.round(spot.y + PAD + 40 + o.y - p.box.y)
+      for (const m of p.members) moveBy.set(m.id, { dx, dy })
+    }
+    rf.setNodes(ns => ns.map(n => (moveBy.has(n.id) ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } } : n)))
     return true
   }
 
   // a section Claude just made round some cards, once laid out: if it lies on other cards, it moves (with what is in
   // it) to the nearest free spot, so nothing ends up under it (it had landed on a card, and the chat tidied the board)
-  const clearSection = async (id: string) => {
+  // (members: the cards it was made round. Laid out in rows it can come out wider, over a card that isn't one of them,
+  // which then counted as in it and went along)
+  const clearSection = async (id: string, members?: Set<string>) => {
     for (let f = 0; f < 6; f++) await frame()
     const s = rf.getNode(id) as CardNode | undefined
     if (!s || s.hidden) return
     const all = rf.getNodes() as CardNode[]
-    const inside = new Set(board.sectionCards(id).map(n => n.id))
+    const inside = members ?? new Set(board.sectionCards(id).map(n => n.id))
     const size = { w: s.measured?.width ?? s.width ?? 400, h: s.measured?.height ?? s.height ?? 300 }
     const me = boxOf(s)
     // (a section it sits in is no obstacle: the cards in that one are)
@@ -2031,6 +2083,39 @@ export function BoardAgent() {
     if (!dx && !dy) return
     rf.setNodes(ns => ns.map(n => (n.id === id || inside.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
     board.persist()
+  }
+
+  // a card Claude just pinned a caption on: the caption takes room above it (and left of it, when wider), which can lie
+  // on the cards there. If it does, the card moves, caption and all, to the nearest free spot, staying in its section
+  // (13 Dec: two tables captioned after they were placed covered the diagram above them). True when it moved.
+  const clearCard = async (id: string) => {
+    // (the caption is drawn and measured first: its room is known a frame or two after it's set)
+    for (let f = 0; f < 4; f++) await frame()
+    const n = rf.getNode(id) as CardNode | undefined
+    if (!n || n.hidden || n.data.locked || !n.data.captionRoom) return false
+    const all = rf.getNodes() as CardNode[]
+    const me = boxOf(n)
+    const home = sectionOf(n, all)
+    // as the overlap check counts it: by more than a sliver, on a card that isn't a section
+    const MIN = 12
+    const meets = (o: CardNode) => {
+      const b = boxOf(o)
+      return Math.min(me.x + me.w, b.x + b.w) - Math.max(me.x, b.x) > MIN && Math.min(me.y + me.h, b.y + b.h) - Math.max(me.y, b.y) > MIN
+    }
+    const others = all.filter(o => o.id !== id && !o.hidden && !o.data.tucked && spaceOf(o) === spaceOf(n))
+    if (!others.some(o => !isSection(o) && meets(o))) return false
+    // beside what it lay on, lined up with its edge, as a card dropped on others goes (a section it is in is no
+    // obstacle: the cards in it are, and any other section)
+    const pos = besideSpot({ x: me.x, y: me.y }, { w: me.w, h: me.h }, others.filter(o => !isSection(o) || !!o.data.diagram || !inSection(o, n)))
+    if (!pos) return false
+    rf.setNodes(ns => ns.map(x => (x.id === id ? { ...x, position: fromFootprint(pos, x) } : x)))
+    // its section grows round it where it went
+    if (home) {
+      await frame()
+      board.growAround([id], home.id)
+    }
+    board.persist()
+    return true
   }
 
   // a question (or a plan) is seen where the person is: a Questions card open in this space shows it; otherwise the
@@ -2688,7 +2773,14 @@ export function BoardAgent() {
             return readyClear(id)
           })
         }
-        onJot={t => turnOn('journal').then(() => post('/api/notes/thought', { text: t })).then(() => said("Claude added to today's journal"), (e: Error) => said(e.message))}
+        onJot={async t => {
+          await turnOn('journal')
+          const { path } = await post<{ path: string }>('/api/notes/thought', { text: t })
+          said("Claude added to today's journal")
+          const card = (rf.getNodes() as CardNode[]).find(n => n.type === 'note' && n.data.ref === path)
+          if (card) return `Added to today's journal (${path}): the card "Journal ${path.slice(8, 18)}" ${spaceOf(card) === board.space ? 'in the space shown' : `in the space "${spaceName(spaceOf(card))}"`}.`
+          return `Added to today's journal (${path}), a page of the journal and not a card: nothing new is on the board. For a note the user sees on the board, use addSticky.`
+        }}
         // (a beat first: cards just shown by a switchSpace in the same call aren't measured yet, and packed at a guessed
         // size they overlapped once drawn: a table lay on a diagram)
         onBringTogether={async () => {
@@ -2741,7 +2833,8 @@ export function BoardAgent() {
           } else board.enterFocus(ids)
           said(ids.length > 1 ? `Claude put ${ids.length} cards in focus` : 'Claude put a card in focus')
         }}
-        onBringBack={() => board.exitFocus()}
+        // (with Focus off nothing comes back, and it says so: 5 Dec 2026, bringBack after a removal said done)
+        onBringBack={() => (board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed card only with the user's Undo (Ctrl+Z).")}
         onCompare={titles => {
           // full screen, side by side, in the order named (the first on the left)
           const [a, b] = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)
@@ -2752,19 +2845,30 @@ export function BoardAgent() {
           const named = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
           const away = named.filter(c => c.spaceId !== board.space)
           if (away.length) throw new Error(`${away.map(c => `"${c.title}"`).join(', ')} ${away.length === 1 ? 'is' : 'are'} in another space. switchSpace there first, or moveToSpace them here.`)
-          const make = () => {
-            const id = board.addSection({ around: named.map(c => c.id), title })
+          // a diagram goes in whole, however many of its blocks are named (its title alone puts all of it in)
+          const ids = new Set(named.map(c => c.id))
+          const drawnIn = new Set(named.map(c => rf.getNode(c.id)?.data.diagram).filter(Boolean))
+          if (drawnIn.size) for (const n of rf.getNodes() as CardNode[]) if (!n.hidden && n.data.diagram && drawnIn.has(n.data.diagram) && spaceOf(n) === board.space) ids.add(n.id)
+          const make = async () => {
+            const id = board.addSection({ around: [...ids], title })
             touchCard(id, 'made')
             if (id) setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
+            said(`Claude put ${ids.size === 1 ? 'a card' : `${ids.size} cards`} in the group "${title}"`)
+            if (!id) return
             // the cards it was put round may lie anywhere, on top of each other too: laid out in rows inside it (once
-            // React Flow has it, a moment later)
-            if (id) setTimeout(() => (board.tidySection(id), void clearSection(id)), 60)
-            said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the group "${title}"`)
+            // React Flow has it, a moment later), then the section moved clear of other cards. The step ends when that
+            // is done, so what comes next in the same act goes round where it ended up (13 Dec: two sections made in
+            // one act landed on each other)
+            await new Promise(r => setTimeout(r, 60))
+            await new Promise<boolean>(r => {
+              if (!board.tidySection(id, r)) r(false)
+            })
+            await clearSection(id, ids)
           }
-          if (!gatherClear(named.map(c => c.id))) return make()
+          if (!gatherClear([...ids])) return make()
           return (async () => {
             for (let f = 0; f < 3; f++) await frame()
-            make()
+            await make()
           })()
         }}
         sectionNames={sectionNames}
@@ -2847,9 +2951,8 @@ export function BoardAgent() {
       {cards.map(c => (
         <div key={c.id} data-card={c.id} {...(visibleIds.has(c.id) ? {} : { 'data-agent-hidden': '' })}>
           <CardRoot
-            // what a card can do is settled when it's made: a picture is known once its item has loaded, so it's made
-            // again then, with markUp
-            key={c.value.image ? 'picture' : 'card'}
+            // (what it can do follows these options as they change: a picture's markUp, a document's markText, a page's
+            // fill, once its item has loaded)
             aria-label={c.title}
             className="sr-only"
             value={values.get(c.id) ?? c.value}
@@ -2941,7 +3044,11 @@ export function BoardAgent() {
                     board.setCaption(c.id, t ? { text: t, ...(pinned ? { pin: true } : {}), by: 'Claude' } : null)
                     said(t ? `Claude captioned ${c.title}` : `Claude took the caption off ${c.title}`)
                     if (!t) return `Took the caption off "${c.title}".`
-                    return `Captioned "${c.title}": "${captionFirst(t)}" shows on a tab above it${pinned ? ', and all of it stays open (pinned)' : '; a click opens the rest'}.`
+                    const done = `Captioned "${c.title}": "${captionFirst(t)}" shows on a tab above it${pinned ? ', and all of it stays open (pinned)' : '; a click opens the rest'}.`
+                    if (!pinned) return done
+                    // pinned open, it takes room above the card: where that lies on other cards, the card moves clear
+                    // (the step waits for it)
+                    return { said: `${done} Where the open caption lies on other cards, the card moves clear of them.`, after: clearCard(c.id) }
                   }
                 : undefined
             }

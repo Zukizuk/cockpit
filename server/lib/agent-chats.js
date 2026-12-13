@@ -48,7 +48,10 @@ function onPath(cmd) {
         err && (err.killed || !!err.signal || typeof err.code === 'string')
           ? null
           : err
-          ? []
+          ? // (exit 1 is "not found"; any other failure says nothing, and a path found before stands)
+            err.code === 1
+            ? []
+            : null
           : String(out || '')
               .split(/\r?\n/)
               .map(s => s.trim())
@@ -169,14 +172,32 @@ function lookForAgents() {
   looking ??= findAgents().finally(() => (looking = null))
   return looking
 }
+// what a status command prints when the person really isn't signed in
+const SIGNED_OUT = /not (logged|signed) in|log ?in required|please (log|sign) ?in|no (credentials|api key)/i
+/**
+ * Whether `claude auth status` says it's signed in. Only a clear no greys the orb: the JSON's loggedIn: false, or words
+ * that say so. A check that failed any other way (the CLI updating itself, a network blip refreshing the token, a busy
+ * PC) keeps what was known (`known`): the orb went grey every so often with the user signed in all along.
+ */
+export function claudeSignedIn(r, known) {
+  try {
+    const j = JSON.parse(r.out)
+    if (typeof j?.loggedIn === 'boolean') return j.loggedIn
+  } catch {}
+  if (r.unsure) return known
+  const text = `${r.out}\n${r.err || ''}`
+  if (SIGNED_OUT.test(text)) return false
+  if (r.ok && /logged in|signed in|login method/i.test(text)) return true
+  return known
+}
 async function findAgents() {
   const env = cleanEnv()
   // (a check that didn't answer in time, or couldn't start, says nothing about the sign-in: on a PC short of memory
   // starting the CLI took longer than the wait, and the orb went grey though the user was signed in)
   const status = (file, args) =>
     new Promise(resolve =>
-      execFile(file, args, { env, windowsHide: true, timeout: 20_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out) =>
-        resolve({ ok: !err, out: String(out || ''), unsure: !!err && (err.killed || !!err.signal || typeof err.code === 'string') }),
+      execFile(file, args, { env, windowsHide: true, timeout: 20_000, shell: /\.(cmd|bat)$/i.test(file) }, (err, out, errOut) =>
+        resolve({ ok: !err, out: String(out || ''), err: String(errOut || ''), unsure: !!err && (err.killed || !!err.signal || typeof err.code === 'string') }),
       ),
     )
   const before = id => agentsCache.list?.find(a => a.id === id)?.signedIn
@@ -186,11 +207,7 @@ async function findAgents() {
     let signedIn = false
     if (found[0]) {
       const r = await status(found[0], ['auth', 'status'])
-      try {
-        signedIn = !!JSON.parse(r.out).loggedIn
-      } catch {
-        signedIn = r.unsure ? (before('claude') ?? !!lastIn.claude) : r.ok && /logged in/i.test(r.out)
-      }
+      signedIn = claudeSignedIn(r, before('claude') ?? !!lastIn.claude)
       if (signedIn) lastIn.claude = true
     }
     return { found, signedIn }
@@ -200,7 +217,7 @@ async function findAgents() {
     const exe = codexBinary(found)
     if (!exe) return { found, signedIn: false }
     const r = await status(exe, ['login', 'status'])
-    const signedIn = r.unsure ? (before('codex') ?? !!lastIn.codex) : r.ok
+    const signedIn = r.ok || (!r.unsure && SIGNED_OUT.test(r.out + r.err) ? false : (before('codex') ?? !!lastIn.codex))
     if (signedIn) lastIn.codex = true
     return { found, signedIn }
   }

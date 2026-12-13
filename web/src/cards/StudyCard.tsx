@@ -2,6 +2,7 @@
 // (Edit cards); the deck is a .json in the notes folder's study/, with how the person did kept beside the cards, which
 // Claude reads back to see what was missed. A card with choices is a quiz question: the choices are buttons. A card with
 // write: true takes a typed answer: one that matches is right, otherwise the person sees both and says if they had it.
+// why, when a card has it, is the explanation, shown once they have answered (or flipped a flashcard).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Check, Eraser, GraduationCap, Heading, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
@@ -307,6 +308,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
                   <span className="study-label">The answer</span> <span>{card.a}</span>
                 </p>
               )}
+              {card.why && <p className="study-why">{card.why}</p>}
             </div>
           )}
           {answered === undefined && checked && (
@@ -357,6 +359,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
                 )
               })}
             </div>
+            {answered !== undefined && card.why && <p className="study-why">{card.why}</p>}
             {answered !== undefined && (
               <div className="study-verdict">
                 <span className={cn('study-verdict-line', answered ? 'is-right' : 'is-wrong')}>{answered ? 'Right' : `Not quite. The answer: ${card.a}`}</span>
@@ -373,6 +376,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
               <span className="study-text">{flipped ? card.a : card.q}</span>
               {!flipped && <span className="study-flip">Click or press Space to flip</span>}
             </button>
+            {flipped && card.why && <p className="study-why">{card.why}</p>}
             {card.hint && !flipped && (hint ? <p className="study-hint">{card.hint}</p> : (
               <button type="button" className="study-hint-btn" onClick={() => setHint(true)}>
                 Show hint

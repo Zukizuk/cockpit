@@ -1,5 +1,5 @@
 // The study card: flashcards and quiz questions Claude makes (or the person types), kept as a .json deck in the notes
-// folder's study/. A deck is { title, cards: [{ id, q, a, choices?, hint? }], results: { <card id>: { right, missed,
+// folder's study/. A deck is { title, cards: [{ id, q, a, choices?, hint?, why? }], results: { <card id>: { right, missed,
 // last: { right, answer?, at } } } }. The results are what the person got right and wrong, so Claude can read them back.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,10 +36,21 @@ function freePath(cfg, title) {
 }
 
 const text = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n)
-const same = (a, b) => a.toLowerCase() === b.toLowerCase()
+// a choice and the answer as written: case, spaces, curly quotes, dashes (a minus sign too) and the full stop at the
+// end aside. Nothing looser: a quiz that marks the wrong choice right is worse than one sent back to be fixed.
+const plain = s =>
+  s
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[‐-―−]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^["'\s]+|["'\s.!;:,]+$/g, '')
+const same = (a, b) => plain(a) === plain(b)
 
-/** One card as kept: a question and its answer, with 2 to 6 choices (the answer among them) when it is a quiz question.
- *  Throws for a card an agent got wrong, so it says what to fix. */
+/** One card as kept: a question and its answer, with 2 to 6 choices (the answer among them) when it is a quiz question,
+ *  and why, the explanation shown once they have answered. Throws for a card an agent got wrong, so it says what to fix. */
 export function tidyCard(c, n) {
   if (!c || typeof c !== 'object') throw new UserError(`Card ${n}: give { q, a }`)
   const q = text(c.q, MAX_TEXT)
@@ -55,14 +66,39 @@ export function tidyCard(c, n) {
     if (choices.length === 1) throw new UserError(`Card ${n}: a quiz question needs 2 to 6 choices (or none, for a flashcard)`)
     if (choices.length > 6) throw new UserError(`Card ${n}: at most 6 choices`)
     if (choices.length >= 2) {
-      if (!choices.some(x => same(x, a))) throw new UserError(`Card ${n}: the choices must include the answer "${a}"`)
+      const right = choices.find(x => same(x, a))
+      if (!right) throw Object.assign(new UserError(`Card ${n}: the choices must include the answer word for word: "${a}" is not one of ${choices.map(x => `"${x}"`).join(', ')}`), { notAChoice: true })
+      // kept as its choice reads, so the card marks that choice right
+      out.a = right
       out.choices = choices
     }
   }
   const hint = text(c.hint, MAX_TEXT)
   if (hint) out.hint = hint
+  const why = text(c.why, MAX_TEXT)
+  if (why) out.why = why
   // answered by typing it (a quiz question is answered by picking)
   if (c.write === true && !out.choices) out.write = true
+  return out
+}
+
+/** Claude's cards, every one checked: one error names all that need fixing, so one retry fixes them (13 Dec 2026: a
+ *  deck of 8 came back for card 2, and the retry cut every answer to its choice, losing the explanations). */
+function tidyAll(cards) {
+  const wrong = []
+  let choice = false
+  const out = cards.map((c, i) => {
+    try {
+      return tidyCard(c, i + 1)
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e
+      wrong.push(e.message)
+      choice ||= !!e.notAChoice
+      return null
+    }
+  })
+  if (choice) wrong.push("A quiz question's a is its right choice as that reads; put the explanation in why, which shows once they have answered.")
+  if (wrong.length) throw new UserError(wrong.join('\n'))
   return out
 }
 
@@ -114,7 +150,7 @@ export function newDeck(cfg, title, cards) {
   const given = Array.isArray(cards) ? cards : []
   if (given.length > MAX_CARDS) throw new UserError(`At most ${MAX_CARDS} cards in a deck`)
   const rel = freePath(cfg, title)
-  const tidy = given.length ? withIds(given.map((c, i) => tidyCard(c, i + 1))) : [{ id: 'c1', q: '', a: '' }]
+  const tidy = given.length ? withIds(tidyAll(given)) : [{ id: 'c1', q: '', a: '' }]
   write(cfg, rel, { title: String(title || '').trim().slice(0, 120) || 'Flashcards', cards: tidy, results: {} })
   return readDeck(cfg, rel)
 }
@@ -138,11 +174,11 @@ export function saveDeck(cfg, rel, { title, cards }) {
 /** Claude adds cards to the end. */
 export function addCards(cfg, rel, cards) {
   const was = readDeck(cfg, rel)
-  if (!Array.isArray(cards) || !cards.length) throw new UserError('Give the cards: [{ q, a, choices?, hint?, write? }]')
+  if (!Array.isArray(cards) || !cards.length) throw new UserError('Give the cards: [{ q, a, choices?, hint?, write?, why? }]')
   // a deck still holding only its blank starter card gives it up
   const base = was.cards.length === 1 && !was.cards[0].q && !was.cards[0].a ? [] : was.cards
   if (base.length + cards.length > MAX_CARDS) throw new UserError(`At most ${MAX_CARDS} cards in a deck`)
-  const added = withIds(cards.map((c, i) => tidyCard(c, i + 1)), base.map(c => c.id))
+  const added = withIds(tidyAll(cards), base.map(c => c.id))
   write(cfg, rel, { title: was.title, cards: [...base, ...added], results: was.results })
   return readDeck(cfg, rel)
 }

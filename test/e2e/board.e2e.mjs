@@ -4232,7 +4232,7 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addStudy', args: ['Spanish test', [
     { q: 'hablar, yo (preterite)', a: 'hablé' },
-    { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'] },
+    { q: 'ser, ayer', a: 'fue', choices: ['fue', 'era', 'fui'], why: 'Ayer is one finished moment, so the preterite.' },
     { q: 'ir, nosotros', a: 'fuimos' },
     { q: 'tener, yo', a: 'tuve', write: true },
     { q: 'poder, yo', a: 'pude', write: true },
@@ -4248,6 +4248,7 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   // a quiz question: a wrong choice shows the answer, then Next
   await card.getByRole('button', { name: 'era' }).click()
   await card.getByText(/Not quite\. The answer: fue/).waitFor()
+  await card.getByText('Ayer is one finished moment, so the preterite.').waitFor()
   await card.getByRole('button', { name: 'Next' }).click()
   // the last: flipped with Space (the card kept the keyboard), then Got it
   await card.getByText('ir, nosotros').waitFor()
@@ -4294,6 +4295,53 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   // a card that is wrong is refused with why
   const bad = await agent('act', { steps: [{ ref: 'Spanish test', action: 'addCards', args: [[{ q: 'x', a: 'y', choices: ['p', 'q'] }]] }] })
   assert.match(JSON.stringify(bad), /must include the answer/)
+  assert.match(JSON.stringify(bad), /put the explanation in why/)
+})
+
+test("jot: a line goes into today's journal, and Claude hears where: a page of the journal and not a card, or the journal's card when it is on the board", async () => {
+  await spaceForTest('Jot e2e')
+  const jot = async words => {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'jot', args: [words] }] })
+    return String(r.output?.steps?.[0]?.result ?? JSON.stringify(r).slice(0, 400))
+  }
+  const first = await jot('Ask the vendor about rate limits (jot e2e)')
+  assert.match(first, /^Added to today's journal \(journal\/\d{4}-\d{2}-\d{2}\.md\), a page of the journal and not a card: nothing new is on the board\. For a note the user sees on the board, use addSticky\.$/)
+  const rel = /\((journal\/[^)]+)\)/.exec(first)[1]
+  assert.match(fs.readFileSync(path.join(notesDir, ...rel.split('/')), 'utf8'), /Ask the vendor about rate limits \(jot e2e\)/, 'in the journal')
+  // the user puts the journal on the board (J, once jot has turned the Journal extra on): the next jot names its card
+  assert.ok(await until(async () => (await api('/api/config')).extras?.journal === true), 'the Journal extra is on')
+  await clearSelection()
+  await page.keyboard.press('j')
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'note' && c.ref === rel), 8000), 'the journal card is on the board')
+  assert.equal(await jot('Book the security review room (jot e2e)'), `Added to today's journal (${rel}): the card "Journal ${rel.slice(8, 18)}" in the space shown.`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test('board_query finds a card by its words in any run; bringBack says when nothing was put away', async () => {
+  await spaceForTest('Find e2e')
+  const title = 'Budget 2: review and suggestions'
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [title] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const found = async text => {
+    const out = (await agent('query', { text })).output
+    return Array.isArray(out) ? out.filter(c => c.component === 'card').map(c => c.label) : JSON.stringify(out).slice(0, 300)
+  }
+  assert.ok(await until(async () => (await found(title)).includes?.(title)), 'found as written')
+  // 13 Dec: these words in another run found nothing
+  assert.deepEqual(await found('Budget 2 review suggestions'), [title])
+  assert.ok(!(await found('Budget 3 review suggestions')).includes(title), 'not with a word it does not hold')
+  // on a card in sight, and with Focus off, nothing comes back, and Claude hears so (5 Dec: "done" after a removal)
+  const none = await agent('act', { steps: [{ ref: title, action: 'bringBack' }, { ref: 'Board', action: 'bringBack' }] })
+  assert.match(String(none.output?.steps?.[0]?.result), /^Nothing to bring back: it is on the board, not tucked away/, JSON.stringify(none).slice(0, 400))
+  assert.match(String(none.output?.steps?.[1]?.result), /^Nothing to bring back: Focus isn't on\. .*Undo \(Ctrl\+Z\)/)
+  // a card tucked away comes back as before
+  const back = await agent('act', { steps: [{ ref: title, action: 'tuck' }, { ref: title, action: 'bringBack' }] })
+  assert.equal(back.output?.ok, true, JSON.stringify(back).slice(0, 400))
+  assert.ok(!/Nothing/.test(String(back.output.steps[1].result ?? '')), 'it came back')
+  const card = (await agent('query', { text: title })).output.find(c => c.label === title)
+  assert.ok(card && !card.value?.tucked, `on the board again: ${JSON.stringify(card).slice(0, 300)}`)
+  await dropTestSpace('Find e2e', [{ ref: title, action: 'remove' }])
 })
 
 test('drafts: Claude puts an email on the board, the user edits it, Claude changes it in place on what it read (marked, Keep and Undo), Check it goes back to that chat', async () => {
@@ -5172,10 +5220,13 @@ test("a pinned caption takes room: Claude's overlap check counts it, placing a c
   ] })
   const board = async () => (await agent('snapshot')).output.find(c => c.label === 'Board').value
   assert.ok(await until(async () => (await board()).overlapping === undefined, 15000), 'apart, before the caption')
-  // pinned on the lower card, it lies over the one above: Claude is told
-  await agent('act', { steps: [{ ref: 'Room low', action: 'setCaption', args: ['**Monthly extras**\nFrom the March bank export.\n- Bus is a monthly pass.\n- More lines to make it tall.', true] }] })
-  assert.ok(await until(async () => JSON.stringify((await board()).overlapping ?? []).includes('Room low')), 'the pinned caption counts as part of its card')
-  // placed below again, it goes clear of the card above, caption and all
+  // pinned on the lower card, it would lie over the one above (the caption counts as part of its card): the card moves
+  // clear, caption and all, and Claude is told (13 Dec: captions pinned on tables covered the diagram above them)
+  const pinned = await agent('act', { steps: [{ ref: 'Room low', action: 'setCaption', args: ['**Monthly extras**\nFrom the March bank export.\n- Bus is a monthly pass.\n- More lines to make it tall.', true] }] })
+  assert.match(JSON.stringify(pinned.output), /moves clear/, JSON.stringify(pinned.output).slice(0, 400))
+  assert.equal(pinned.output?.layout, undefined, `nothing left on anything when the step ends: ${JSON.stringify(pinned.output?.layout)}`)
+  assert.ok(await until(async () => (await board()).overlapping === undefined), 'clear of the card above')
+  // placed below again, it stays clear of the card above, caption and all
   await agent('act', { steps: [{ ref: 'Room low', action: 'placeNextTo', args: ['Room top', 'below'] }] })
   assert.ok(await until(async () => (await board()).overlapping === undefined), 'placed clear')
   const gap = await page.evaluate(() => {
@@ -5198,6 +5249,101 @@ test("a pinned caption takes room: Claude's overlap check counts it, placing a c
   })
   assert.ok(inside, 'the caption is inside the section')
   await dropTestSpace('Caption room e2e', [{ ref: 'Board', action: 'removeSection', args: ['Room group', true] }])
+})
+
+/** Cards' boxes in board units (the board's pan and zoom taken out), each found by words in it. */
+const flowBoxes = (labels, selector = '.react-flow__node') =>
+  page.evaluate(
+    ([labels, selector]) => {
+      const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([-\d.]+)\)/.exec(document.querySelector('.react-flow__viewport')?.style.transform || '')
+      const [tx, ty, z] = m ? [+m[1], +m[2], +m[3]] : [0, 0, 1]
+      const pane = document.querySelector('.react-flow').getBoundingClientRect()
+      const out = {}
+      for (const l of labels) {
+        // (by its first words; a sticky note's are after its own buttons' labels)
+        const all = [...document.querySelectorAll(selector)]
+        const el = all.find(n => n.textContent.trim().startsWith(l)) ?? all.find(n => n.textContent.includes(l))
+        if (!el) continue
+        const r = el.getBoundingClientRect()
+        out[l] = { x: (r.left - pane.left - tx) / z, y: (r.top - pane.top - ty) / z, w: r.width / z, h: r.height / z }
+      }
+      return out
+    },
+    [labels, selector],
+  )
+
+test('a section made round cards: a diagram goes in whole, as drawn; a card it comes over stays out; the next step goes round it', async () => {
+  await spaceForTest('Section pieces e2e')
+  const board = async () => (await agent('snapshot')).output.find(c => c.label === 'Board').value
+  // a column of four, made one by one, and a card right beside its top one: where a second column of them would go
+  const step = async steps => {
+    const r = await agent('act', { steps })
+    assert.notEqual(r.output?.ok, false, JSON.stringify(r.output).slice(0, 300))
+  }
+  await step([{ ref: 'Board', action: 'addSticky', args: ['Col 1 e2e'] }])
+  for (const [n, above] of [['Col 2 e2e', 'Col 1 e2e'], ['Col 3 e2e', 'Col 2 e2e'], ['Col 4 e2e', 'Col 3 e2e']]) await step([{ ref: 'Board', action: 'addSticky', args: [n] }, { ref: n, action: 'placeNextTo', args: [above, 'below'] }])
+  await step([{ ref: 'Board', action: 'addSticky', args: ['Beside e2e'] }, { ref: 'Beside e2e', action: 'placeNextTo', args: ['Col 1 e2e', 'right'] }])
+  await page.waitForTimeout(400)
+  const column = await flowBoxes(['Col 1 e2e', 'Col 2 e2e', 'Col 3 e2e', 'Col 4 e2e', 'Beside e2e'])
+  assert.ok(['Col 2 e2e', 'Col 3 e2e', 'Col 4 e2e'].every(l => Math.abs(column[l].x - column['Col 1 e2e'].x) < 3), `a column: ${JSON.stringify(column)}`)
+  assert.ok(Math.abs(column['Beside e2e'].y - column['Col 1 e2e'].y) < 3, `the card beside the top one: ${JSON.stringify(column)}`)
+  // a diagram, drawn in open ground
+  const drawn = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [JSON.stringify({ kind: 'flow', title: 'Pipeline e2e', steps: ['Ingest e2e', 'Clean e2e', 'Store e2e'] })] }] })
+  assert.equal(drawn.output?.ok, true, JSON.stringify(drawn.output).slice(0, 300))
+  const blocks = ['Pipeline e2e', 'Ingest e2e', 'Clean e2e', 'Store e2e']
+  assert.ok(await until(async () => Object.keys(await flowBoxes(blocks)).length === 4), 'the diagram is drawn')
+  // each block's place beside the first step: what "as drawn" means
+  const shape = async () => {
+    const b = await flowBoxes(blocks)
+    return blocks.map(l => [b[l].x - b['Ingest e2e'].x, b[l].y - b['Ingest e2e'].y])
+  }
+  const drawnAs = await shape()
+  const besideAt = (await flowBoxes(['Beside e2e']))['Beside e2e']
+  // two sections in one act: the diagram named by its title alone, then the column
+  const grouped = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSection', args: ['Pipeline group e2e', ['Pipeline e2e']] },
+    { ref: 'Board', action: 'addSection', args: ['Column e2e', ['Col 1 e2e', 'Col 2 e2e', 'Col 3 e2e', 'Col 4 e2e']] },
+  ] })
+  assert.notEqual(grouped.output?.ok, false, JSON.stringify(grouped.output).slice(0, 300))
+  let after = {}
+  assert.ok(await until(async () => {
+    after = await board()
+    return after.overlapping === undefined && after.stickingOut === undefined
+  }, 15000), `nothing on anything: ${JSON.stringify({ overlapping: after.overlapping, stickingOut: after.stickingOut })}`)
+  const now = await shape()
+  assert.ok(now.every(([x, y], i) => Math.abs(x - drawnAs[i][0]) < 3 && Math.abs(y - drawnAs[i][1]) < 3), `the diagram as drawn: ${JSON.stringify(drawnAs)} then ${JSON.stringify(now)}`)
+  const cards = await flowBoxes([...blocks, 'Beside e2e'])
+  const secs = await flowBoxes(['Pipeline group e2e', 'Column e2e'], '.react-flow__node-section')
+  const inBox = (b, s) => b.x + b.w / 2 > s.x && b.x + b.w / 2 < s.x + s.w && b.y + b.h / 2 > s.y && b.y + b.h / 2 < s.y + s.h
+  for (const l of blocks) assert.ok(inBox(cards[l], secs['Pipeline group e2e']), `${l} is in its section`)
+  assert.ok(!inBox(cards['Beside e2e'], secs['Column e2e']), 'the card beside the column is not taken into its section')
+  assert.ok(Math.abs(cards['Beside e2e'].x - besideAt.x) < 3 && Math.abs(cards['Beside e2e'].y - besideAt.y) < 3, `and stays where it was: ${JSON.stringify(besideAt)} then ${JSON.stringify(cards['Beside e2e'])}`)
+  await dropTestSpace('Section pieces e2e', [])
+})
+
+test("what a chat shows comes with what its card can do: Claude marks a document, and fills a page, it has just shown", async () => {
+  // (a chat's show saves the entry and the board is told to bring it on: the card came before the board's list had the
+  // entry, so it never took markText, nor a page's fill, until the window was reloaded: 13 Dec)
+  await spaceForTest('Shown e2e')
+  const doc = path.join(T, 'Shown plan.md')
+  fs.writeFileSync(doc, '# Shown plan\n\nShip the beta on Friday.\n\nThen ask ten people what they think of it.\n')
+  const html = path.join(T, 'Shown form.html')
+  fs.writeFileSync(html, '<!doctype html><html><head><title>Shown form</title></head><body><h1>Shown form</h1><label>Name <input id="name"></label></body></html>')
+  // as the show tool does it, from another program: saved, then announced to the window
+  const inbox = path.join(data, 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, 'shown-doc.json'), JSON.stringify({ path: doc, from: 'Claude · e2e' }))
+  fs.writeFileSync(path.join(inbox, 'shown-page.json'), JSON.stringify({ path: html, from: 'Claude · e2e' }))
+  const card = async title => [(await agent('query', { text: title })).output].flat(2).find(c => c?.component === 'card' && String(c?.label || '').startsWith(title))
+  assert.ok(await until(async () => !!(await card('Shown plan')) && !!(await card('Shown form')), 15000), `both on the board: ${JSON.stringify((await agent('query', { text: 'Shown' })).output).slice(0, 600)}`)
+  // at once, with no reload: the document takes marks, the page has its boxes filled
+  const docCard = await card('Shown plan')
+  assert.ok(docCard.actions.includes('markText'), `the document's card can be marked: ${docCard.actions}`)
+  const pageCard = await card('Shown form')
+  assert.ok(pageCard.actions.includes('fill') && pageCard.actions.includes('setText'), `the page's card can be filled: ${pageCard.actions}`)
+  const marked = await agent('act', { steps: [{ ref: docCard.label, action: 'markText', args: [[{ text: 'Ship the beta on Friday.', note: 'The date' }]] }] })
+  assert.notEqual(marked.output?.ok, false, JSON.stringify(marked.output).slice(0, 400))
+  await dropTestSpace('Shown e2e', [])
 })
 
 test('states give way: a CSV row takes a mark; a question closes an open comment thread; a diagram tucks as one group and comes back whole', async () => {

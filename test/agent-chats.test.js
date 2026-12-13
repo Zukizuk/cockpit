@@ -212,3 +212,15 @@ test("a turn whose process is still closing after it said it's done: the next wa
   c.stopChat(chat.id)
   assert.ok(await until(() => stoppedLate), 'stopped')
 })
+
+test('the sign-in check greys the orb only on a clear "not signed in"', () => {
+  const r = (o) => ({ ok: true, out: '', err: '', unsure: false, ...o })
+  assert.equal(c.claudeSignedIn(r({ out: '{"loggedIn": true}' }), false), true)
+  assert.equal(c.claudeSignedIn(r({ ok: false, out: '{"loggedIn": false}' }), true), false)
+  assert.equal(c.claudeSignedIn(r({ ok: false, err: 'Not logged in. Run claude auth login' }), true), false)
+  assert.equal(c.claudeSignedIn(r({ out: 'Login method: Claude account' }), false), true)
+  // a failed check that doesn't say signed out keeps what was known (an update in progress, a network blip)
+  assert.equal(c.claudeSignedIn(r({ ok: false, err: 'EBUSY: resource busy' }), true), true)
+  assert.equal(c.claudeSignedIn(r({ ok: false, unsure: true }), true), true)
+  assert.equal(c.claudeSignedIn(r({ ok: false, out: 'garbage' }), true), true)
+})

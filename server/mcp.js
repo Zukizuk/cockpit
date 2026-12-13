@@ -63,10 +63,11 @@ const BOARD_FULL =
   'table (number and currency columns set with setColumnType, totals as formulas, what is off highlighted), and a chart ' +
   'only when it shows a trend or a comparison at a glance; to present numbers to someone else, a page you write ' +
   '(addPage) can look better than a table. For studying, keep the material in sections in learning order. Flashcards ' +
-  'and quizzes go on a study card: Board\'s addStudy(title, cards, space?) with cards = [{ q, a, choices?, hint?, write? }] ' +
-  '(a question and its answer; choices, 2 to 6 with the answer among them and in no fixed place, make it a quiz ' +
+  'and quizzes go on a study card: Board\'s addStudy(title, cards, space?) with cards = [{ q, a, choices?, hint?, write?, why? }] ' +
+  '(a question and its answer; choices, 2 to 6 with the answer among them word for word and in no fixed place, make it a quiz ' +
   'question the user answers by picking one; write: true, with no choices, has them type the answer, for open questions ' +
-  '(keep a short, so a typed answer can match it); a hint is optional). A flashcard (neither) is flipped, not answered. The user flips and answers on the card themselves: do ' +
+  '(keep a short, so a typed answer can match it); a hint, shown before they answer, and why, the explanation shown ' +
+  'once they have, are optional: the reasoning goes in why, so a stays the choice itself). A flashcard (neither) is flipped, not answered. The user flips and answers on the card themselves: do ' +
   "not ask the questions in the chat or the Questions list. The study card's read() gives its cards and the results " +
   '(per card: right, missed, the last answer and when): read it to see what they got wrong and go over exactly those, ' +
   'with addCards(cards) for more, or resetResults() to start fresh. An email or a message for someone (Slack, Teams, a ' +
@@ -83,7 +84,7 @@ const BOARD_FULL =
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
   "actions switchSpace(space), newSpace(name) (only when the user asks for a new space; a name like a space already there is turned back: switchSpace to it), renameSpace(space, name), removeSpace(space) to take off an empty space (remove or move its cards first, in the same call; Main stays), addSticky(text, space?), jot(text) into today's " +
-  'journal (the Journal extra: turned on by itself if it is off, and the user is told), show(pathOrUrl, space?) to put a file or link on the board; give space to put it in another space ' +
+  'journal, not a card (the Journal extra: turned on if it is off, and the user is told), show(pathOrUrl, space?) to put a file or link on the board; give space to put it in another space ' +
   'without moving the user there (make the space first with newSpace if it is new); tidy() packs the loose cards round ' +
   "the sections, as the user's Ctrl+Alt+T does, and tidy(section) lays out what is in a section in rows (in reading " +
   "order, a gap between cards) and fits the section round them; bringTogether() packs everything in the space, sections " +
@@ -317,7 +318,7 @@ const GUIDE_CUTS = [
   ['layout', "Layout: you can't see the board", 'If a step comes back',
     "Layout: a card's overlaps and sticksOut, the board's overlapping and stickingOut, and layout in a board_act answer say what overlaps; fix it (tidy(section), placeNextTo) before you say the board is tidy. "],
   ['study', 'Flashcards and quizzes go on a study card', 'An email or a message for someone',
-    "Flashcards and quizzes go on a study card, Board's addStudy(title, cards, space?) with cards [{ q, a, choices?, hint?, write? }]; the user answers on the card, never in the chat or the Questions list (board_guide topic study). "],
+    "Flashcards and quizzes go on a study card, Board's addStudy(title, cards, space?) with cards [{ q, a, choices?, hint?, write?, why? }]; the user answers on the card, never in the chat or the Questions list (board_guide topic study). "],
   ['drafts', 'An email or a message for someone', 'For a single question to settle a plan',
     "An email or a message for someone (Slack, Teams, a reply) goes on the board as a draft card, never only in the chat: Board's addDraft({ to, subject, body, kind? }, space?); change it in place with the card's setDraft after a read() (their edits are in it); they send it (board_guide topic drafts). "],
   ['documents', 'markText(passages, walk?)', 'placeNextTo(otherCard',

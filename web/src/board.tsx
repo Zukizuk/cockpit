@@ -527,8 +527,9 @@ interface Ctx {
   setSectionTitle: (id: string, title: string) => void
   /** Makes a section just big enough for what's in it; false when it holds nothing. */
   fitSection: (id: string) => boolean
-  /** what's in a section laid out in rows, the section fitted round it; false when it holds nothing */
-  tidySection: (id: string) => boolean
+  /** what's in a section laid out in rows (a diagram, or a section in it, as one piece), the section fitted round it;
+   * false when it holds nothing. done is told once it's laid out (cards just made are drawn first). */
+  tidySection: (id: string, done?: (laidOut: boolean) => void) => boolean
   /** Folds a section to its bar (what's in it hidden, where it was) or opens it again. */
   foldSection: (id: string, fold: boolean) => void
   /** The sections these cards are in grow to hold them, with room round them (never shrink); true if one did. */
@@ -1536,81 +1537,116 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
    * cards, then the section fitted round it. Nothing is resized; a locked card stays where it is. Undo puts it back.
    * False when it holds nothing.
    */
-  const tidyAgain = useRef<(id: string, tries: number) => boolean>(() => false)
-  const tidySection = useCallback(
-    (id: string, tries = 0) => {
-      const s = rf.getNode(id)
-      if (!s) return false
-      const all = rf.getNodes()
-      const cs = contentsOf(s, all).filter(n => !isSection(n) && !n.data.locked)
-      if (!cs.length) return false
-      // a card just made isn't drawn yet, so its height isn't known: laid out at a guess, it would stick out of the
-      // section once drawn. Wait for it (a second at most), then lay out
-      if (tries < 20 && cs.some(n => !n.hidden && !n.measured?.height)) {
-        setTimeout(() => tidyAgain.current(id, tries + 1), 50)
-        return true
-      }
-      const PAD = 40
-      const GAP = 28
-      // reading order: rows (cards whose tops are within half a card of each other), then left to right
-      const b = new Map(cs.map(n => [n.id, boxOf(n)]))
-      const order = [...cs].sort((p, q) => {
-        const a = b.get(p.id)!
-        const c = b.get(q.id)!
-        return Math.abs(a.y - c.y) > Math.min(a.h, c.h) / 2 ? a.y - c.y : a.x - c.x
-      })
-      // as many to a row as makes it about square: the widest row is that many cards' widths
-      const cols = Math.max(1, Math.ceil(Math.sqrt(order.length)))
-      const widths = order.map(n => b.get(n.id)!.w)
-      const rowW = Math.max(...widths, ...Array.from({ length: Math.ceil(order.length / cols) }, (_, r) => widths.slice(r * cols, r * cols + cols).reduce((t, w) => t + w + GAP, -GAP)))
-      const x0 = s.position.x + PAD
-      let x = x0
-      let y = s.position.y + PAD
-      let rowH = 0
-      const spots = new Map<string, { x: number; y: number }>()
-      for (const n of order) {
-        const { w, h } = b.get(n.id)!
-        if (x > x0 && x + w > x0 + rowW + 1) {
-          x = x0
-          y += rowH + GAP
-          rowH = 0
+  const tidyTry = useRef<(id: string, tries: number, done?: (laidOut: boolean) => void) => boolean>(() => false)
+  /** done, if given, is told once it's laid out: it waits for cards just made to be drawn (a second at most). */
+  const tidySection = useCallback((id: string, done?: (laidOut: boolean) => void) => tidyTry.current(id, 0, done), [])
+  tidyTry.current = (id, tries, done) => {
+    const no = () => (done?.(false), false)
+    const s = rf.getNode(id)
+    if (!s) return no()
+    const all = rf.getNodes()
+    const inside = contentsOf(s, all)
+    // What it lays out are pieces: a section in it with all it holds, a diagram drawn at once with its blocks where
+    // they were drawn, any other card by itself (13 Dec: a diagram put in a section came out as loose blocks in rows)
+    const pieces: CardNode[][] = []
+    const taken = new Set<string>()
+    for (const inner of inside.filter(n => isSection(n) && !inside.some(o => o !== n && isSection(o) && inSection(o, n)))) {
+      const members = [...new Map([inner, ...contentsOf(inner, all), ...heldBy(inner.id, all)].map(m => [m.id, m])).values()]
+      for (const m of members) taken.add(m.id)
+      pieces.push(members)
+    }
+    const drawn = new Map<string, CardNode[]>()
+    for (const n of inside) {
+      if (taken.has(n.id)) continue
+      if (n.data.diagram) drawn.set(n.data.diagram, [...(drawn.get(n.data.diagram) || []), n])
+      else pieces.push([n])
+    }
+    pieces.push(...drawn.values())
+    // (a diagram's own sections and its loose blocks, a title above its lanes, are one piece too)
+    for (let i = 0; i < pieces.length; i++) {
+      const ds = new Set(pieces[i].map(m => m.data.diagram).filter(Boolean))
+      if (!ds.size) continue
+      for (let j = pieces.length - 1; j > i; j--)
+        if (pieces[j].some(m => !!m.data.diagram && ds.has(m.data.diagram))) {
+          pieces[i] = [...pieces[i], ...pieces[j]]
+          pieces.splice(j, 1)
         }
-        spots.set(n.id, { x, y })
-        x += w + GAP
-        rowH = Math.max(rowH, h)
-      }
-      const moved = [...spots].map(([nid, p]) => ({ ...b.get(nid)!, ...p }))
-      const kept = contentsOf(s, all).filter(n => !spots.has(n.id)).map(boxOf)
-      const every = [...moved, ...kept]
-      const sx0 = Math.min(...every.map(r => r.x)) - PAD
-      const sy0 = Math.min(...every.map(r => r.y)) - PAD
-      const sx1 = Math.max(...every.map(r => r.x + r.w)) + PAD
-      const sy1 = Math.max(...every.map(r => r.y + r.h)) + PAD
-      remember()
-      glide()
-      rf.setNodes(ns =>
-        ns.map(n =>
-          spots.has(n.id)
-            ? { ...n, position: fromFootprint(spots.get(n.id)!, n) }
-            : n.id === id
-            ? { ...n, position: { x: sx0, y: sy0 }, width: Math.round(sx1 - sx0), height: Math.round(sy1 - sy0) }
-            : n,
-        ),
-      )
-      persist()
+    }
+    // a piece with something locked in it stays where it is
+    const fixed = pieces.filter(p => p.some(m => m.data.locked))
+    const free = pieces.filter(p => !fixed.includes(p))
+    if (!free.length) return no()
+    // a card just made isn't drawn yet, so its height isn't known: laid out at a guess, it would stick out of the
+    // section once drawn. Wait for it (a second at most), then lay out
+    if (tries < 20 && free.some(p => p.some(n => !n.hidden && !n.measured?.height))) {
+      setTimeout(() => tidyTry.current(id, tries + 1, done), 50)
       return true
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rf, remember, persist, glide],
-  )
+    }
+    const PAD = 40
+    const GAP = 28
+    // (round what's shown of it: the cards a folded section in it holds are hidden, where they were)
+    const around = (p: CardNode[]) => {
+      const bs = p.filter(m => !m.hidden).map(boxOf)
+      const x = Math.min(...bs.map(r => r.x))
+      const y = Math.min(...bs.map(r => r.y))
+      return { x, y, w: Math.max(...bs.map(r => r.x + r.w)) - x, h: Math.max(...bs.map(r => r.y + r.h)) - y }
+    }
+    // reading order: rows (pieces whose tops are within half a piece of each other), then left to right
+    const b = new Map(free.map(p => [p, around(p)]))
+    const order = [...free].sort((p, q) => {
+      const a = b.get(p)!
+      const c = b.get(q)!
+      return Math.abs(a.y - c.y) > Math.min(a.h, c.h) / 2 ? a.y - c.y : a.x - c.x
+    })
+    // as many to a row as makes it about square: the widest row is that many pieces' widths
+    const cols = Math.max(1, Math.ceil(Math.sqrt(order.length)))
+    const widths = order.map(p => b.get(p)!.w)
+    const rowW = Math.max(...widths, ...Array.from({ length: Math.ceil(order.length / cols) }, (_, r) => widths.slice(r * cols, r * cols + cols).reduce((t, w) => t + w + GAP, -GAP)))
+    const x0 = s.position.x + PAD
+    let x = x0
+    let y = s.position.y + PAD
+    let rowH = 0
+    const spots = new Map<CardNode[], { x: number; y: number }>()
+    for (const p of order) {
+      const { w, h } = b.get(p)!
+      if (x > x0 && x + w > x0 + rowW + 1) {
+        x = x0
+        y += rowH + GAP
+        rowH = 0
+      }
+      spots.set(p, { x, y })
+      x += w + GAP
+      rowH = Math.max(rowH, h)
+    }
+    // every card of a piece moves by the same amount (its pinned caption with it)
+    const moveBy = new Map<string, { dx: number; dy: number }>()
+    for (const [p, at] of spots) for (const m of p) moveBy.set(m.id, { dx: at.x - b.get(p)!.x, dy: at.y - b.get(p)!.y })
+    const every = [...[...spots].map(([p, at]) => ({ ...b.get(p)!, ...at })), ...fixed.map(around)]
+    const sx0 = Math.min(...every.map(r => r.x)) - PAD
+    const sy0 = Math.min(...every.map(r => r.y)) - PAD
+    const sx1 = Math.max(...every.map(r => r.x + r.w)) + PAD
+    const sy1 = Math.max(...every.map(r => r.y + r.h)) + PAD
+    remember()
+    glide()
+    rf.setNodes(ns =>
+      ns.map(n =>
+        moveBy.has(n.id)
+          ? { ...n, position: { x: n.position.x + moveBy.get(n.id)!.dx, y: n.position.y + moveBy.get(n.id)!.dy } }
+          : n.id === id
+          ? { ...n, position: { x: sx0, y: sy0 }, width: Math.round(sx1 - sx0), height: Math.round(sy1 - sy0) }
+          : n,
+      ),
+    )
+    persist()
+    done?.(true)
+    return true
+  }
 
   /**
    * The sections these cards are in grow, if need be, so each card sits inside with room round it: a card dropped in
    * half out, or one that got bigger (a table's new rows, a resize). A section never shrinks by itself (Fit does
    * that), and a locked one stays as it is. A section that grows may make the one it's in grow too.
    */
-  tidyAgain.current = tidySection
-
   const growAround = useCallback(
     (ids: string[], into?: string, at?: Record<string, XYPosition>, own?: boolean) => {
       const PAD = 40
@@ -2705,11 +2741,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // Something a chat showed (or the tray's Cockpit button sent) comes onto the board by itself.
   // A folder sent from Explorer (Send to > Cockpit) comes as a folder card.
-  useEvent('opened', (d: { id?: string; folder?: string; from?: string }) => {
+  useEvent('opened', async (d: { id?: string; folder?: string; from?: string }) => {
     if (d.folder) return void addCard('folder', d.folder)
     if (!d.id) return
+    // the list first, as showItem does: the card has its name and kind from the start (an agent marking a document
+    // it has just shown isn't told the card takes no markText, nor that it is called "File")
+    await Promise.resolve(items.reload()).catch(() => {})
     const id = addCard('item', d.id)
-    items.reload()
     // an agent's show (from "Claude · <folder>", "Codex · …"): shared with agents and marked as its own, like the cards it
     // makes on the board, so it doesn't drop out of its sight once another card is selected
     const agent = d.from && d.from !== 'you' && d.from !== 'Send to' ? d.from.split(' · ')[0].trim() : ''

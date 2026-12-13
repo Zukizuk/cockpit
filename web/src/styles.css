@@ -5865,6 +5865,16 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
   color: var(--muted-foreground);
   text-align: center;
 }
+/* why: the explanation, once they have answered */
+.study-why {
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: oklch(var(--contrast) / 0.05);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .study-hint-btn {
   align-self: center;
   font-size: 12px;

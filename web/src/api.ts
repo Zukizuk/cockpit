@@ -495,6 +495,8 @@ export interface StudyCardData {
   a: string
   choices?: string[]
   hint?: string
+  /** the explanation, shown once they have answered (a stays short: the choice, or what a typed answer must match) */
+  why?: string
   /** answered by typing (a card without choices) */
   write?: boolean
 }

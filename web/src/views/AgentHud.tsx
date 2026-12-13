@@ -196,7 +196,8 @@ export function AgentHud() {
       () => {},
     )
   useEffect(() => {
-    get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => setAgents([]))
+    // (a failed ask says nothing about the agents: the orb stays lit, and the next ask, on focus or a turn's end, says)
+    get<AgentInfo[]>('/api/chats/agents').then(setAgents, () => {})
     get<Record<AgentId, { id: string; name: string }[]>>('/api/chats/models').then(setModels, () => {})
     get<{ default: string }>('/api/chats/folder').then(
       r => setHomeFolder(r.default),

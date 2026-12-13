@@ -220,6 +220,24 @@ test('study decks: cards checked, results counted per card and read back, cleare
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['p', 'q'] }]), /must include the answer/)
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x', a: 'y', choices: ['y'] }]), /2 to 6 choices/)
   assert.throws(() => study.newDeck(cfg, 'Bad', [{ q: 'x' }]), /Card 1.*both q/)
+  // the answer as one of its choices written a little differently (case, a full stop, a hyphen for a minus sign): kept as the choice reads
+  const close = study.newDeck(cfg, 'Close', [
+    { q: 'KV cache per token?', a: '128 KiB.', choices: ['16 KiB', '128 KiB', '1 MiB'] },
+    { q: 'The causal mask?', a: 'sets future scores to -∞ before softmax', choices: ['Sets future scores to −∞ before softmax', 'Zeroes weights after softmax'], why: 'Each token reads only itself and the tokens before it.' },
+  ]).cards
+  assert.deepEqual(close.map(c => c.a), ['128 KiB', 'Sets future scores to −∞ before softmax'])
+  assert.equal(close[1].why, 'Each token reads only itself and the tokens before it.', 'why is kept')
+  // an answer that only says the same thing is not guessed at; every card to fix is named at once, with where the explanation goes
+  assert.throws(
+    () =>
+      study.newDeck(cfg, 'Bad', [
+        { q: 'Memory-bound?', a: 'Decode of each new token: it reads the whole KV cache', choices: ['Prefill of the prompt', 'Decode of each new token'] },
+        { q: 'Fine?', a: 'fine', choices: ['fine', 'not'] },
+        { q: 'Residuals?', a: 'They give gradients a direct path through N blocks', choices: ['They give gradients a direct path through deep stacks', 'They add non-linearity'] },
+      ]),
+    e => /^Card 1: the choices must include the answer/.test(e.message) && /\nCard 3: /.test(e.message) && !/Card 2/.test(e.message) && /put the explanation in why/.test(e.message),
+  )
+  assert.ok(!fs.existsSync(path.join(cfg.notesDir, 'study', 'Bad.json')), 'nothing written for a deck sent back')
   const typed = study.newDeck(cfg, 'Typed', [{ q: 'x', a: 'y', write: true }, { q: 'p', a: 'q', choices: ['q', 'r'], write: true }]).cards
   assert.deepEqual([typed[0].write, typed[1].write], [true, undefined], 'write is kept on a card without choices only')
   // added to, then answered
