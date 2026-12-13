@@ -1,9 +1,10 @@
-// The website's build step that fetches the newest release: it writes release.json when GitHub answers,
-// leaves the committed one alone when GitHub doesn't, and fails the build then only when told to.
+// The website's build step that fetches the newest release: it writes release.json when GitHub answers, keeps the
+// committed version and downloads when GitHub doesn't, takes the changes from the repository's CHANGELOG.md when
+// there is one, and fails the build only when told to.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,11 +29,16 @@ globalThis.fetch = async (url) => {
 }
 `
 
-function run(mode, extraEnv = {}) {
+const LOCAL = '# What\'s new\n\n## Coming next\n\n**Fixed**\n- Not out yet.\n\n## 13 December 2026 (version 0.2.76)\n\n**Fixed**\n- Updates install. Really.\n\n## 9 December 2026 (version 0.2.64)\n\n**New**\n- A change. More.\n'
+
+// local: the CHANGELOG.md text the script finds beside it, or null for none (a build without the repository).
+function run(mode, extraEnv = {}, local = null) {
   const dir = mkdtempSync(join(tmpdir(), 'cockpit-fetch-release-'))
   const out = join(dir, 'release.json')
   const log = join(dir, 'calls.txt')
-  const env = { ...process.env, SITE_RELEASE_OUT: out, STUB_LOG: log, STUB_MODE: mode, SITE_STRICT: '', GITHUB_TOKEN: '', ...extraEnv }
+  const changelog = join(dir, 'CHANGELOG.md')
+  if (local !== null) writeFileSync(changelog, local)
+  const env = { ...process.env, SITE_RELEASE_OUT: out, SITE_CHANGELOG: changelog, STUB_LOG: log, STUB_MODE: mode, SITE_STRICT: '', GITHUB_TOKEN: '', ...extraEnv }
   const res = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(STUB)}`, SCRIPT], { env, encoding: 'utf8' })
   const result = {
     status: res.status,
@@ -44,7 +50,7 @@ function run(mode, extraEnv = {}) {
   return result
 }
 
-test('GitHub answers: release.json gets the release and the changelog from that release tag', () => {
+test('GitHub answers, no repository: release.json gets the release and the changelog from that release tag', () => {
   const r = run('up')
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.written.version, '0.2.64')
@@ -60,7 +66,25 @@ test('GitHub unreachable: the build goes on and release.json is left alone', () 
   const r = run('down')
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.written, null)
-  assert.match(r.stderr, /building with the release.json already here/)
+  assert.match(r.stderr, /stay as in release.json/)
+})
+
+test('GitHub answers, in the repository: the changes are the repository CHANGELOG, released sections only', () => {
+  const r = run('up', {}, LOCAL)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.written.version, '0.2.64')
+  assert.deepEqual(r.written.changes.map((c) => c.version), ['0.2.76', '0.2.64'])
+  assert.equal(r.written.changes[0].text, 'Updates install.')
+  assert.deepEqual(r.calls, ['https://api.github.com/repos/Zukizuk/cockpit/releases/latest'])
+})
+
+test('GitHub unreachable, in the repository: version and downloads stay, the changes are still current', () => {
+  const r = run('down', {}, LOCAL)
+  assert.equal(r.status, 0, r.stderr)
+  const committed = JSON.parse(readFileSync(fileURLToPath(new URL('../site/src/release.json', import.meta.url)), 'utf8'))
+  assert.equal(r.written.version, committed.version)
+  assert.deepEqual(r.written.downloads, committed.downloads)
+  assert.deepEqual(r.written.changes.map((c) => c.version), ['0.2.76', '0.2.64'])
 })
 
 test('GitHub unreachable with SITE_STRICT=1: the build fails', () => {

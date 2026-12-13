@@ -30,10 +30,10 @@ Pick one:
 **Who:** anyone planning anything: an offsite, a launch, a move, a wedding.
 **The pain:** planning starts as a blank document and fifteen tabs.
 
-1. New space. Tell Claude: *"Plan a 3-day team offsite in Kumasi for 14 people, budget GH₵ 25,000."*
+1. New board. Tell Claude: *"Plan a 3-day team offsite in Lisbon for 14 people, budget €20,000."*
 2. The board fills while you watch (the frame shows which card Claude is on):
-   - sections Day 1, Day 2, Day 3, each with a sticky of what happens;
-   - a budget table in GH₵ with a total, where any line over budget turns red;
+   - groups Day 1, Day 2, Day 3, each with a sticky of what happens;
+   - a budget table in euros with a total, where any line over budget turns red;
    - a checklist with owners (a dropdown) and due dates, where anything late shows in orange.
 3. What it doesn't know, it asks in the Questions panel with its guess: *"Hotel or guesthouse? I'll go with hotel."*
    It keeps going on the guess; you change it with one click.

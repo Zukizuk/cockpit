@@ -1,4 +1,5 @@
 import './styles.css'
+import './chrome.ts'
 import baked from './release.json'
 import { isNewer, releaseFromGitHub, type Platform, type ReleaseInfo } from './release.ts'
 import { detectPlatform, macChip } from './platform.ts'
@@ -323,29 +324,6 @@ newestRelease().then((info) => {
   pointHero()
 }).catch(() => { /* GitHub unreachable or odd: the page keeps the release it was built with */ })
 
-// ---------- light and dark: follows the computer until the visitor picks ----------
-const dark = matchMedia('(prefers-color-scheme: dark)')
-const themeButton = $('#theme')
-let chosen: 'light' | 'dark' | null = null
-try {
-  const t = localStorage.getItem('cockpit-theme')
-  if (t === 'light' || t === 'dark') chosen = t
-} catch { /* storage blocked: follow the computer */ }
-function applyTheme() {
-  const isDark = chosen ? chosen === 'dark' : dark.matches
-  if (chosen) root.dataset.theme = chosen
-  else delete root.dataset.theme
-  root.classList.toggle('is-dark', isDark)
-  themeButton.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme')
-}
-themeButton.addEventListener('click', () => {
-  chosen = root.classList.contains('is-dark') ? 'light' : 'dark'
-  try { localStorage.setItem('cockpit-theme', chosen) } catch { /* keeps it for this visit */ }
-  applyTheme()
-})
-dark.addEventListener('change', applyTheme)
-applyTheme()
-
 // ---------- copy buttons ----------
 for (const b of $$<HTMLButtonElement>('.copy')) {
   b.addEventListener('click', async () => {
@@ -362,9 +340,6 @@ for (const b of $$<HTMLButtonElement>('.copy')) {
     setTimeout(() => { b.textContent = 'Copy'; status.textContent = '' }, 1600)
   })
 }
-
-// The nav gets a border once the page moves.
-addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY > 8), { passive: true })
 
 // ---------- sections arrive as you scroll; tiles and vignettes move only while in view ----------
 const arriving = $$('.never .wrap>div,.feat .txt,.vig,.more-hd,.tile,.agents>*,.zone,.zone-out,.log article,.os,#ph,#ch,#dh,#oh')

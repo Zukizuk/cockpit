@@ -98,7 +98,7 @@
       <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
         <div class="c note n-o x16"><div class="band-top"></div><div class="bd"><b>Ideas</b>Ask about the venue</div></div>
         <div class="c note n-y t-new x17"><div class="band-top"></div><div class="bd"><b class="type">Call the printer</b>before noon</div></div>
-      </div></div><div class="tt"><h3>Sticky notes <span class="kbd">N</span></h3><p>Click and type. Five colours, a title if you want one, and each is a plain text file.</p></div></article>
+      </div></div><div class="tt"><h3>Sticky notes <span class="kbd">N</span></h3><p>Click and type. Five colours, a title if you want one, and each is a Markdown file of its own.</p></div></article>
       <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
         <div class="c x18"><div class="hd">Snippets</div><div class="bd x19">
           <div class="snip"><span>npm run dev</span><span class="swap"><span class="pill">Copy</span><span class="pill on">Copied</span></span></div>
@@ -112,14 +112,14 @@
         <div class="c x21"><div class="bd x22">Write the notes</div></div>
         <div class="c x23"><div class="bd x22">Record the demo</div></div>
         <svg class="pen" viewBox="0 0 360 168"><path pathLength="1" d="M156 78 C 182 78, 180 104, 204 104"/><path class="hd2" pathLength="1" d="M196 98 L204 104 L196 110"/></svg>
-      </div></div><div class="tt"><h3>Arrows and sections</h3><p>Drag from a card's side to another to link them, and label the arrow. A section is a titled area whose cards move with it.</p></div></article>
+      </div></div><div class="tt"><h3>Arrows and groups</h3><p>Drag from a card's side to another to link them, and label the arrow. A group is a titled area whose cards move with it.</p></div></article>
       <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
         <div class="c note n-y x24"><div class="band-top x25"></div></div>
         <div class="c note n-p x26"><div class="band-top x25"></div></div>
         <div class="c note n-g x27"><div class="band-top x25"></div></div>
         <svg class="pen loopd" viewBox="0 0 360 168"><path pathLength="1" d="M46 72 C 42 28, 150 18, 230 22 S 326 36, 318 74 S 252 124, 170 122 S 40 116, 46 72"/></svg>
-        <span class="chipx loop-chip">Make a section of these?</span>
-      </div></div><div class="tt"><h3>Draw on the board <span class="kbd">B</span></h3><p>A pen, boxes, words and an eraser, behind the cards. Draw a loop round some cards and Cockpit offers to make a section of them.</p></div></article>
+        <span class="chipx loop-chip">Make a group of these 3 cards</span>
+      </div></div><div class="tt"><h3>Draw on the board <span class="kbd">B</span></h3><p>A pen, boxes, words and an eraser, right on the board. Draw a loop round some cards and Cockpit offers to make a group of them.</p></div></article>
       <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
         <div class="c x28"><div class="hd">Today</div><div class="todo"><div><span class="bx"></span>Reply to Sam</div><div><span class="bx"></span>Send the invoice</div><div><span class="bx"></span>Book the bus</div></div></div>
       </div></div><div class="tt"><h3>Today <span class="kbd">T</span></h3><p>A simple to-do list on your computer, or today's Todoist tasks once you add your token.</p></div></article>
@@ -136,12 +136,12 @@
         <div class="spaces"><span>Main</span><span>Work</span><span>Trip</span></div>
         <div class="c x33"><div class="hd">Venue options</div><div class="bd x30">3 shortlisted</div></div>
         <div class="bubble">Can we see the second one?</div>
-      </div></div><div class="tt"><h3>Spaces and comments</h3><p>A board for each project to switch between, and a comment thread on any card.</p></div></article>
+      </div></div><div class="tt"><h3>Boards and comments</h3><p>A board for each project to switch between, and a comment thread on any card. Switch on Send to Claude and a comment goes to Claude.</p></div></article>
       <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
         <p class="dline">Keep the plan <mark>concise</mark> and clear.</p>
         <div class="dict"><b>concise</b> <i>adjective</i><br>short and clear, with no extra words</div>
         <div class="xtra"><span class="pill">Dictionary</span><span class="pill">Tables</span><span class="pill">Journal</span></div>
-      </div></div><div class="tt"><h3>Extras, when you want them</h3><p>A Dictionary that works offline, Tables saved as .csv that paste to and from Excel, and a Journal with a page a day. Each stays off until you turn it on.</p></div></article>
+      </div></div><div class="tt"><h3>Add-ons, when you want them</h3><p>Tables saved as .csv that paste to and from Excel, on from the start. A Dictionary that works offline and a Journal with a page a day wait in Settings, Add-ons until you turn them on.</p></div></article>
     </div>
     <p class="also">Also: <b>Quick access</b> for your pins and what you open most, <b>folders</b> as a tree of their files, <b>pages</b> that keep what you type or tick, and a copy of the board kept every day.</p>
   </div>
@@ -153,12 +153,47 @@
       <div class="c ask pop x35"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Allow?</span></div><div class="bd"><span>Delete 8 old files in <code>src/legacy</code></span><div class="acts"><span>Allow</span><span>Don't</span></div></div></div>
     </div>
   </div>
+  <div class="more">
+    <div class="more-hd"><h2>What Claude can make for you there.</h2><p class="lede">Ask in Claude Code, or with the chat button on the board. What comes back is a card you can move, edit and keep.</p></div>
+    <div class="bento">
+      <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k1"><div class="hd">budget.csv</div><table class="tbl"><tbody><tr><td>Venue</td><td class="x40">8,000</td></tr><tr class="ring"><td>Bus</td><td class="x40">2,400</td></tr><tr><td>Food</td><td class="x40">3,100</td></tr></tbody></table></div>
+        <div class="c tourp k2"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Tour</span><span class="x4">2 of 5</span></div><div class="bd">Only the bus can still change.<div class="acts"><span>Back</span><span class="on">Next</span></div></div></div>
+      </div></div><div class="tt"><h3>Guided tours</h3><p>Claude shows you round a board card by card, ringing what it means and reading its words aloud. Or pick cards, make your own tour and present it with a clicker.</p></div></article>
+      <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k3"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Spend by month</span></div><div class="bars"><i class="b1"></i><i class="b2"></i><i class="b3 hi"></i><i class="b4"></i><i class="b5"></i></div></div>
+        <span class="chipx k4">March: the venue deposit</span>
+      </div></div><div class="tt"><h3>Charts, and where to look</h3><p>A chart from a table or a CSV. While Claude explains, it circles the cells, bars or slices it's talking about, with a few words beside them.</p></div></article>
+      <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k5"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Draft</span><span class="x4">Email</span></div><div class="bd k6"><div><span class="mute">To</span>sam@example.com</div><div><span class="mute">Subject</span>Demo on Friday</div><div><span class="chg">Could we move it to 3 pm?</span></div></div></div>
+      </div></div><div class="tt"><h3>Drafts you write together</h3><p>An email or a Slack or Teams message lands as a draft card. You both edit the same one, then Copy it or open it in your mail app.</p></div></article>
+      <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k7"><div class="hd"><span class="by"><span class="mini-orb"><span class="eyes"><i></i><i></i></span></span>Revision</span><span class="x4">3 of 12</span></div><div class="bd k6"><b>Where are snippets' secrets kept?</b><div class="opts"><span>In the cloud</span><span class="on">Encrypted on this computer</span></div></div></div>
+      </div></div><div class="tt"><h3>Flashcards and quizzes</h3><p>A study card from your notes: flip it, pick an answer or type one. Claude sees what you missed.</p></div></article>
+      <article class="tile"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k8"><div class="hd">contract.pdf</div><div class="bd k6"><span class="ln"></span><span class="ln hl"></span><span class="ln s"></span><span class="ln"></span></div></div>
+        <div class="c note n-y k9"><div class="bd">Notice is 60 days, not 30.</div></div>
+      </div></div><div class="tt"><h3>Walk-throughs</h3><p>Claude walks you through a PDF, a Word file, code or notes: passages light up, with its notes beside them.</p></div></article>
+      <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c k10"><div class="bd x22">You</div></div>
+        <div class="c k11"><div class="bd x22">Cockpit</div></div>
+        <div class="c k12"><div class="bd x22">Your files</div></div>
+        <svg class="pen k13" viewBox="0 0 360 168"><path pathLength="1" d="M92 84 H128"/><path class="hd2" pathLength="1" d="M120 78 L128 84 L120 90"/><path pathLength="1" d="M222 84 H254"/><path class="hd2" pathLength="1" d="M246 78 L254 84 L246 90"/></svg>
+      </div></div><div class="tt"><h3>Diagrams</h3><p>How something is built or how it flows, an org chart or a roadmap, drawn on the board as cards and arrows you can move.</p></div></article>
+      <article class="tile w"><div class="tv dots" aria-hidden="true"><div class="st">
+        <div class="c shot k14"><div class="hd">screenshot.png</div><div class="pic"><i class="p1"></i><i class="p2"></i><i class="p3"></i><span class="btnx">Export</span></div></div>
+        <svg class="pen k16" viewBox="0 0 360 168"><path pathLength="1" d="M200 122 C 186 100, 242 92, 254 110 S 232 134, 204 126"/></svg>
+        <span class="chipx k15">This one exports the CSV</span>
+      </div></div><div class="tt"><h3>Pictures to point at</h3><p>Put a screenshot on the board and mark it up with a pen, boxes and words, or ask Claude to ring the part it means.</p></div></article>
+    </div>
+    <p class="also">Also: <b>full screen</b> (<span class="kbd">Space</span>) and <b>Focus</b> (<span class="kbd">Shift</span> <span class="kbd">Z</span>), and <span class="kbd">H</span> to hide what cards say while you share your screen.</p>
+  </div>
   <div class="feat">
-    <div class="txt"><h2>Your files stay files.</h2><p>A sticky note is a text file. A note is Markdown, a table is a .csv. They sit in your Documents folder, so any editor, and any agent, can read them.</p>
-      <ul><li>Spaces for each project, sections, arrows and drawing.</li><li>Tuck a card away, or put it on the shelf until Friday.</li><li>A copy of the board is kept every day.</li></ul></div>
+    <div class="txt"><h2>Your files stay files.</h2><p>A sticky note or a note is a Markdown file, a table is a .csv. They sit in your Documents folder, so any editor, and any agent, can read them.</p>
+      <ul><li>A board for each project, groups, arrows and drawing.</li><li>Tuck a card away, or put it on the shelf until Friday.</li><li>A copy of the board is kept every day.</li></ul></div>
     <div class="vig dots" aria-hidden="true">
       <svg class="loop x36"><path class="drawp x37" pathLength="1" d="M30 60 C 40 20, 330 14, 360 60 S 360 270, 200 290 S 10 260, 30 60"/></svg>
-      <div class="c note n-o pop x38"><div class="band-top"></div><div class="bd"><b>Ideas</b>stickies/ideas.md</div></div>
+      <div class="c note n-o pop x38"><div class="band-top"></div><div class="bd"><b>Ideas</b>saved as a .md file</div></div>
       <div class="c pop x39"><div class="hd">budget.csv</div><table class="tbl"><tbody><tr><td>Venue</td><td class="x40">8,000</td></tr><tr><td>Bus</td><td class="x40">2,400</td></tr></tbody></table></div>
       <div class="c note n-g pop x41"><div class="band-top"></div><div class="bd"><b>Friday</b>Back from the shelf</div></div>
     </div>
@@ -166,9 +201,9 @@
 </div></section>
 
 <section class="band x42" id="agents" aria-labelledby="ah"><div class="wrap agents">
-  <div class="x43"><h2 id="ah">Works with the agents you already use.</h2><p class="lede">Cockpit adds two tools to your agent: <code>show</code> puts a file, page or diagram on the board instead of the chat, and <code>snippet</code> keeps a command or key ready to copy. Settings, Agents connects them in a click.</p>
+  <div class="x43"><h2 id="ah">Works with the agents you already use.</h2><p class="lede">Cockpit gives your agent its board: <code>show</code> puts a file, page or link on the board instead of the chat, <code>snippet</code> keeps a command or key ready to copy, and the board tools let it read what you share and add cards, tables, charts and diagrams. Settings, Agents connects them in a click.</p>
     <p class="lede">Or press the round chat button on the board and ask Claude or Codex right there, on your own plan.</p>
-    <div class="chips"><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Gemini CLI</span><span class="chip">Cursor</span><span class="chip">VS Code</span><span class="chip">Windsurf</span><span class="chip">OpenCode</span><span class="chip">and more</span></div></div>
+    <div class="chips"><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Gemini CLI</span><span class="chip">Cursor</span><span class="chip">VS Code</span><span class="chip">Windsurf</span><span class="chip">OpenCode</span><span class="chip">Antigravity</span><span class="chip">Grok CLI</span><span class="chip">Claude and ChatGPT apps</span></div></div>
   <div class="term" role="figure" aria-label="An example Claude Code session"><div class="bar"><i></i><i></i><i></i></div><pre><span class="u">› compare the three CRMs we shortlisted and put it on the board</span>
 
 <span class="t">● cockpit · show (table)</span>
@@ -185,23 +220,23 @@
   <span class="zone-tab"><span class="dot"></span>This computer · 127.0.0.1</span>
   <div class="priv">
     <div class="sw"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/></svg></span><div><b>Only on this computer</b><p>The server listens on 127.0.0.1 and turns away other sites and devices.</p></div></div>
-    <div class="sw"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg></span><div><b>Agents see what you share</b><p>Cards you select or share, and shared spaces. A private card never shows.</p></div></div>
+    <div class="sw"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg></span><div><b>Agents see what you let them</b><p>Out of the box, only cards you select or mark "Let agents see this". Settings, Agents can make it everything, or nothing.</p></div></div>
     <div class="sw"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/></svg></span><div><b>Secrets are encrypted</b><p>With your Mac's Keychain, or Windows' own data protection, and hidden until you reveal them.</p></div></div>
     <div class="sw"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20v-7M10.5 20V5M16 20v-9M3 20h18"/></svg></span><div><b>Usage counts ask first</b><p>Nothing is sent until you answer the notice. Never what's on your board, and Settings shows exactly what's sent and turns it off.</p></div></div>
   </div>
   </div>
-  <p class="zone-out"><b>What leaves it, and only when you ask:</b> a link you save is fetched to read it, a Todoist token goes only to Todoist, and a daily check asks GitHub for the newest release. You can turn that check off.</p>
+  <p class="zone-out"><b>What leaves it:</b> a link you save is fetched to read it, a Todoist token goes only to Todoist, a daily check asks GitHub for the newest release (you can turn it off), and What's new reads the changelog from GitHub. Usage counts go to PostHog in the EU, once a day, only if you say yes. A page Claude draws with icons loads an icon font from jsDelivr.</p>
 </div></section>
 
 <section class="band x45" id="changelog" aria-labelledby="ch"><div class="wrap">
-  <div class="x46"><h2 id="ch">New every few days.</h2><a class="x47" href="https://github.com/Zukizuk/cockpit/releases">All releases</a></div>
+  <div class="x46"><h2 id="ch">New every few days.</h2><a class="x47" href="/changelog">Full changelog</a></div>
   <div class="log"><!--release:changes--><!--/release:changes-->
   </div>
 </div></section>
 
 <section class="band dots x48" id="download" aria-labelledby="dh"><div class="wrap">
   <h2 id="dh">Download Cockpit</h2>
-  <p class="lede x49">Version <span id="dlVersion"><!--release:version--><!--/release:version--></span>. The Terminal line checks the download against the checksum GitHub publishes. Cockpit isn't code-signed yet, so your computer may ask once before it opens.</p>
+  <p class="lede x49">Version <span id="dlVersion"><!--release:version--><!--/release:version--></span>. The Terminal line checks the download against the checksum GitHub publishes. Cockpit isn't code-signed yet, so your computer may ask once before it opens. After that, updates install from Settings, Updates on every platform.</p>
   <p class="sr" id="copyStatus" aria-live="polite"></p>
   <div class="dl" id="dl">
     <article class="os" data-os="mac"><div class="top"><h3>macOS</h3><span class="you" hidden>Your computer</span></div>
@@ -211,7 +246,7 @@
     <article class="os" data-os="win"><div class="top"><h3>Windows</h3><span class="you" hidden>Your computer</span></div>
       <div class="files"><!--release:files-win--><!--/release:files-win--></div>
       <div class="cmd"><code>irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the Windows install line">Copy</button></div>
-      <p class="req"><b>Windows 10 or 11.</b> No admin rights needed. Updates install from Settings.</p></article>
+      <p class="req"><b>Windows 10 or 11.</b> No admin rights needed.</p></article>
     <article class="os" data-os="linux"><div class="top"><h3>Linux</h3><span class="you" hidden>Your computer</span></div>
       <div class="files"><!--release:files-linux--><!--/release:files-linux--></div>
       <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash</code><button class="copy" type="button" aria-label="Copy the Linux install line">Copy</button></div>
@@ -227,7 +262,7 @@
 
 <footer class="band x52"><div class="wrap">
   <a class="brand x47" href="#top">Cockpit</a>
-  <nav aria-label="Footer"><a href="https://github.com/Zukizuk/cockpit">GitHub</a><a href="https://github.com/Zukizuk/cockpit/releases">Releases</a><a href="https://github.com/Zukizuk/cockpit/blob/main/SECURITY.md">Security</a><a href="https://github.com/Zukizuk/cockpit/blob/main/LICENSE">MIT License</a></nav>
+  <nav aria-label="Footer"><a href="/changelog">Changelog</a><a href="https://github.com/Zukizuk/cockpit">GitHub</a><a href="https://github.com/Zukizuk/cockpit/releases">Releases</a><a href="https://github.com/Zukizuk/cockpit/blob/main/SECURITY.md">Security</a><a href="https://github.com/Zukizuk/cockpit/blob/main/LICENSE">MIT License</a></nav>
 </div></footer>
 </body>
 </html>

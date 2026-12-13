@@ -1,60 +1,60 @@
 {
-  "version": "0.2.64",
-  "date": "2026-12-09",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.64",
+  "version": "0.2.76",
+  "date": "2026-12-13",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.76",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-Setup-0.2.64.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-Setup-0.2.76.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.64/Cockpit-0.2.64-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
     {
-      "version": "0.2.64",
-      "date": "2026-12-09",
-      "text": "Drag a tucked tab from the top of the board onto the board: the card comes out where you let it go."
+      "version": "0.2.76",
+      "date": "2026-12-13",
+      "text": "With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note or opening the chat."
     },
     {
-      "version": "0.2.63",
-      "date": "2026-12-08",
-      "text": "Claude can change a page it made in place: the same card, where you put it, with its comments and what you typed, instead of a second copy."
+      "version": "0.2.75",
+      "date": "2026-12-12",
+      "text": "Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K."
     },
     {
-      "version": "0.2.62",
-      "date": "2026-12-07",
-      "text": "Claude can circle cells in a table, or bars, points and slices in a chart, to show you where to look while it explains, with a few words beside the circle."
+      "version": "0.2.74",
+      "date": "2026-12-12",
+      "text": "Always in view, an add-on (Settings > Add-ons, off until you turn it on): one quiet line at the top of every board, just under the tucked tabs, that goes round the thoughts you want to keep seeing and your open tasks, one at a time."
     }
   ]
 }

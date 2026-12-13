@@ -262,6 +262,35 @@ main:focus-visible{outline:none}
 .log article{padding:20px;border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line);display:grid;gap:8px;align-content:start}
 .log .v{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--muted)}
 .log .v b{color:var(--ink);font-weight:600}
+/* the changelog page */
+.nav nav a[aria-current=page]{color:var(--ink)}
+.cl-hero{padding-bottom:clamp(32px,4vw,56px)}
+.cl-hero .wrap{display:grid;gap:18px}
+.cl-hero .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.cl{padding-top:0}
+.cl-list{display:grid;gap:0}
+.cl-entry{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px 40px;padding:32px 0;border-top:1px solid var(--line);scroll-margin-top:80px}
+.cl-entry header{position:sticky;top:88px;align-self:start}
+.cl-entry h2{font-size:22px;letter-spacing:-.015em}
+.cl-entry h2 a{text-decoration:none}
+.cl-entry h2 a:hover{text-decoration:underline;text-underline-offset:3px}
+.cl-entry header p{color:var(--muted);font-size:15px;margin-top:4px}
+.cl-body{display:grid;gap:10px;max-width:46em}
+.cl-body h3{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px;margin-top:8px}
+.cl-body h3:first-child{margin-top:0}
+.cl-body h3::before{content:"";width:8px;height:8px;border-radius:3px;background:var(--line)}
+.cl-body h3.cl-new::before{background:var(--a1)}
+.cl-body h3.cl-improved::before{background:var(--blue)}
+.cl-body h3.cl-fixed::before{background:oklch(.7 .12 155)}
+.cl-body ul{margin:0;padding-left:20px;display:grid;gap:8px}
+.cl-body li{padding-left:2px}
+.cl-body li::marker{color:var(--muted)}
+.cl-body li ul{margin-top:8px}
+.cl-body code{font-size:.9em;padding:1px 5px;border-radius:5px;background:var(--surface);overflow-wrap:anywhere}
+.cl-body li{overflow-wrap:break-word}
+.cl-none{color:var(--muted)}
+.log-more{margin-top:20px;font-size:15px}
+@media(max-width:900px){.cl-entry{grid-template-columns:minmax(0,1fr);gap:12px}.cl-entry header{position:static}}
 .dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:32px}
 .os{padding:24px;border-radius:20px;background:var(--card);box-shadow:0 0 0 1px var(--line);display:grid;gap:14px;align-content:start;transition:box-shadow .3s}
 .os.mine{box-shadow:0 0 0 2px var(--ink)}
@@ -366,3 +395,44 @@ footer a:hover{color:var(--ink)}
 .still .drop{opacity:1;transform:none}
 .still .cursor{display:none}
 html.still{scroll-behavior:auto}
+/* "What Claude can make for you there": the stages of its tiles */
+.k1{left:14px;top:22px;width:184px}
+.k1 .tbl td{padding:5px 10px;font-size:12.5px}
+.k1 .ring{outline:2px solid var(--a3);outline-offset:-3px;border-radius:6px}
+.k2{left:208px;top:44px;width:140px;font-size:12.5px}
+.k2 .bd{display:grid;gap:8px;padding:10px 12px}
+.k2 .acts{display:flex;gap:6px;justify-content:flex-end}
+.k2 .acts span{padding:3px 9px;border-radius:7px;border:1px solid var(--line);font-size:12px}
+.k2 .acts .on{background:var(--btn);color:var(--btn-ink);border-color:transparent}
+.k3{left:30px;top:16px;width:230px}
+.bars{display:flex;align-items:flex-end;gap:12px;height:96px;padding:12px 18px}
+.bars i{flex:1;border-radius:4px 4px 0 0;background:color-mix(in oklab,var(--muted) 45%,var(--card))}
+.bars .b1{height:38%}.bars .b2{height:52%}.bars .b3{height:92%}.bars .b4{height:46%}.bars .b5{height:60%}
+.bars .hi{background:var(--blue);outline:2px solid var(--a3);outline-offset:4px}
+.k4{left:186px;top:118px}
+.k5{left:24px;top:22px;width:312px}
+.k6{display:grid;gap:4px;font-size:12.5px;padding:10px 14px}
+.mute{color:var(--muted);display:inline-block;width:64px}
+.chg{background:color-mix(in oklab,var(--a2) 45%,transparent);border-radius:4px;padding:1px 4px}
+.k7{left:34px;top:16px;width:292px}
+.opts{display:grid;gap:6px;margin-top:6px}
+.opts span{padding:5px 10px;border-radius:8px;border:1px solid var(--line)}
+.opts .on{border-color:oklch(.7 .12 155);background:color-mix(in oklab,oklch(.7 .12 155) 16%,transparent)}
+.k8{left:28px;top:20px;width:200px}
+.k8 .k6{gap:9px;padding:14px}
+.ln{display:block;height:6px;border-radius:3px;background:var(--line)}
+.ln.s{width:62%}
+.ln.hl{background:color-mix(in oklab,var(--a2) 70%,transparent);box-shadow:0 0 0 3px color-mix(in oklab,var(--a2) 40%,transparent);animation:ringin 6s var(--ease) infinite}
+.k9{left:204px;top:74px;width:132px;rotate:2deg}
+.k9 .bd{padding:10px 12px;font-size:13px}
+.k10{left:14px;top:66px;width:74px;text-align:center}
+.k11{left:132px;top:66px;width:86px;text-align:center}
+.k12{left:258px;top:66px;width:94px;text-align:center;white-space:nowrap}
+.k14{left:40px;top:14px;width:280px}
+.pic{position:relative;height:96px;margin:10px;border-radius:8px;background:linear-gradient(135deg,color-mix(in oklab,var(--blue) 22%,var(--surface)),var(--surface))}
+.pic i{position:absolute;left:14px;height:8px;border-radius:4px;background:var(--line)}
+.pic .p1{top:16px;width:120px}.pic .p2{top:34px;width:160px}.pic .p3{top:52px;width:90px}
+.btnx{position:absolute;right:62px;bottom:34px;padding:3px 10px;border-radius:6px;background:var(--btn);color:var(--btn-ink);font-size:11.5px}
+.k16 path{stroke:var(--a3)}
+.k15{left:150px;top:136px}
+@keyframes ringin{0%,12%{opacity:0}24%,100%{opacity:1}}

@@ -35,7 +35,9 @@ before(async () => {
   assert.equal(built.status, 0, built.stderr)
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x')
-    const file = path.join(out, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname))
+    // (vercel.json's cleanUrls: /changelog is changelog.html)
+    const clean = path.extname(url.pathname) === '' && url.pathname !== '/' ? `${url.pathname}.html` : url.pathname
+    const file = path.join(out, url.pathname === '/' ? 'index.html' : path.normalize(clean))
     if (!file.startsWith(out) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return }
     for (const rule of rules) if (rule.re.test(url.pathname)) for (const h of rule.headers) res.setHeader(h.key, h.value)
     res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream')
@@ -247,6 +249,26 @@ test('a stored answer is checked again before use: a bad one changes nothing', a
   await page.waitForTimeout(300)
   assert.equal(await page.textContent('#dlVersion'), release.version)
   assert.equal(await page.locator('#heroMeta img').count(), 0)
+  assert.deepEqual(problems, [])
+  await context.close()
+})
+
+test('the changelog page: reached from the home page, every released version, clean at phone and desktop widths', async () => {
+  const { page, context, problems } = await open()
+  await page.click('a:has-text("Full changelog")')
+  await page.waitForURL(/\/changelog$/)
+  const md = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')
+  const newest = /^## \d{1,2} [A-Z][a-z]+ \d{4} \(version (\d+\.\d+\.\d+)\)/m.exec(md)[1]
+  assert.equal(await page.locator('.cl-entry').first().getAttribute('id'), `v${newest}`)
+  assert.ok(await page.locator('.cl-entry').count() > 20)
+  assert.equal(await page.locator('.nav a[aria-current="page"]').textContent(), 'Changelog')
+  await page.click('#theme')
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-dark')), true)
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const sw = await page.evaluate(() => document.documentElement.scrollWidth)
+    assert.ok(sw <= width, `${width}: scrollWidth ${sw}`)
+  }
   assert.deepEqual(problems, [])
   await context.close()
 })
