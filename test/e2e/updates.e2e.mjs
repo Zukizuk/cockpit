@@ -47,7 +47,10 @@ after(async () => {
   fs.rmSync(T, { recursive: true, force: true })
 })
 
-/** A page whose /api/update answers whatever `state` is at the time (or nothing, while `down`). */
+/** A page whose /api/update answers whatever `state` is at the time (or nothing, while `down`). Its service worker is
+ * blocked (requests from a page a service worker controls can go past page.route). Null where the stub still isn't
+ * what the page gets (Playwright's WebKit has let the page's own answer past page.route before, see board.e2e.mjs):
+ * the test is skipped there, saying so, rather than waiting on a status that never comes. */
 async function stubbedPage() {
   const ctl = {
     down: false,
@@ -67,7 +70,9 @@ async function stubbedPage() {
       this.state = { ...this.state, ...s }
     },
   }
-  const page = await browser.newPage({ viewport: { width: 1300, height: 860 } })
+  const context = await browser.newContext({ viewport: { width: 1300, height: 860 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  page.on('close', () => void context.close().catch(() => {}))
   page.on('pageerror', e => console.log('page error:', e.message))
   await page.route(/\/api\/update(\/|$|\?)/, async route => {
     const url = route.request().url()
@@ -81,8 +86,15 @@ async function stubbedPage() {
   })
   await page.goto(base + '/')
   await page.locator('.react-flow').waitFor()
+  const stubbed = await page.evaluate(() => fetch('/api/update', { headers: { 'X-Cockpit': '1' } }).then(r => r.json()).then(s => s.latest?.version, () => ''))
+  if (stubbed !== '9.9.9') {
+    await page.close()
+    return null
+  }
   return { page, ctl }
 }
+const NOT_STUBBED = "this browser lets the page's own /api/update answer past page.route"
+
 
 async function openUpdates(page) {
   // the dock's Settings button (named for the update when there is one), else the More menu's
@@ -96,8 +108,10 @@ async function openUpdates(page) {
   return page.getByRole('button', { name: /Install 9\.9\.9|Downloading|Unpacking|Starting the installer|Installing|Try again/ })
 }
 
-test('Settings says each step of an update, and one Windows never started says why, over the board too', async () => {
-  const { page, ctl } = await stubbedPage()
+test('Settings says each step of an update, and one Windows never started says why, over the board too', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
   const button = await openUpdates(page)
   await button.waitFor()
   assert.equal(await button.textContent(), 'Install 9.9.9')
@@ -131,8 +145,10 @@ test('Settings says each step of an update, and one Windows never started says w
   await page.close()
 })
 
-test('an install that took Cockpit down and stopped: the note waits through the restart, then says why', async () => {
-  const { page, ctl } = await stubbedPage()
+test('an install that took Cockpit down and stopped: the note waits through the restart, then says why', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
   ctl.set({ busy: 'installing', step: 'install' })
   // a reload mid-install: the note is back at once
   await page.reload()
@@ -155,8 +171,10 @@ test('an install that took Cockpit down and stopped: the note waits through the 
   await page.close()
 })
 
-test('a finished install reloads into the new version', async () => {
-  const { page, ctl } = await stubbedPage()
+test('a finished install reloads into the new version', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
   ctl.set({ busy: 'installing', step: 'install' })
   await page.reload()
   await page.locator('.updating[role="status"]').waitFor()
