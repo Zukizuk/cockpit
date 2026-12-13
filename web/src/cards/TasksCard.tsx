@@ -327,7 +327,7 @@ export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
             <Input data-typeto value={text} onChange={e => setText(e.target.value)} placeholder={todoist ? 'Add a task, e.g. "send the report tomorrow 10am p1"' : 'Add a task'} />
           </form>
           {s.error && <p className="text-[13px] text-destructive">{s.error}</p>}
-          {!s.error && !rows.length && <p className="py-2 text-[13.5px] text-muted-foreground">{todoist ? 'Nothing due today.' : 'Nothing to do yet. Type above and press Enter.'}</p>}
+          {!s.error && !rows.length && <p className="py-2 text-[13.5px] text-muted-foreground">{todoist ? 'Nothing due today.' : 'Nothing to do yet'}</p>}
           <ul className="grid">
             {rows.map(r => (
               <TaskRow key={r.id} row={r} {...actionsFor(r)} />

@@ -100,7 +100,7 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
             </option>
           ))}
         </select>
-        {needsValue && <input aria-label="Value" value={value} onChange={e => setValue(e.target.value)} placeholder={type === 'date' ? '2026-12-31' : 'value'} />}
+        {needsValue && <input aria-label="Value" value={value} onChange={e => setValue(e.target.value)} placeholder={type === 'date' ? '2026-12-31' : 'Enter a value'} />}
         <div className="col-shades" role="radiogroup" aria-label="Colour">
           {SHADES.map(c => (
             <button key={c} type="button" role="radio" aria-checked={shade === c} aria-label={c} title={c} className={cn('col-swatch', `shade-${c}`, shade === c && 'is-on')} onClick={() => setShade(c)} />

@@ -307,7 +307,7 @@ export function ImageEditor() {
                 ...(color === 'black' ? { textShadow: '-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff' } : {}),
               }}
               value={typing.text}
-              placeholder="Type…"
+              placeholder="Type a label"
               aria-label="Text to add"
               onChange={e => setTyping(t => t && { ...t, text: e.target.value })}
               onKeyDown={e => {

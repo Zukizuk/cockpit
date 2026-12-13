@@ -102,6 +102,35 @@ function onPage<T>(out: T): T {
   return (Array.isArray(out) ? out.filter(c => !(c && typeof c === 'object' && (c as { offPage?: unknown }).offPage)) : out) as T
 }
 
+type Part = { component?: string; actions?: string[]; value?: { kind?: string } }
+/**
+ * board_snapshot with each kind of card's actions said once: the lists were over half its text (13k of 24k characters
+ * on a board of 57 cards, 13 Dec 2026), the same list on every card of a kind. A card whose list differs (a document
+ * that takes marks, a table) keeps its own. board_query keeps the full lists: it returns a few cards.
+ */
+export function compactActions<T>(out: T): T {
+  if (!Array.isArray(out)) return out
+  const cards = (out as Part[]).filter(c => c?.component === 'card' && Array.isArray(c.actions) && c.value?.kind)
+  const counts = new Map<string, Map<string, number>>()
+  for (const c of cards) {
+    const by = counts.get(c.value!.kind!) ?? new Map<string, number>()
+    const key = c.actions!.join(',')
+    by.set(key, (by.get(key) ?? 0) + 1)
+    counts.set(c.value!.kind!, by)
+  }
+  const usual = new Map<string, string>()
+  for (const [kind, by] of counts) {
+    const [key, n] = [...by].sort((a, b) => b[1] - a[1])[0]
+    if (n > 1) usual.set(kind, key)
+  }
+  if (!usual.size) return out
+  const byKind = Object.fromEntries([...usual].map(([kind, key]) => [kind, key.split(',')]))
+  const parts = (out as Part[]).map(c => (c?.component === 'card' && c.value?.kind && usual.get(c.value.kind) === c.actions?.join(',') ? (({ actions: _, ...rest }) => rest)(c) : c))
+  const at = parts.findIndex(c => c?.component === 'board') + 1
+  parts.splice(at, 0, { component: 'actions', label: 'Actions by kind', value: byKind, note: "What each kind of card can do; a card with its own actions list can do those instead." } as Part)
+  return parts as T
+}
+
 // Words that say little in a search: left out when a search's words are looked for one by one.
 const SMALL = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'for', 'to', 'in', 'on', 'at', 'with', 'my', 'our', 'your'])
 type QueryInput = { text?: string; within?: string; kind?: string; closed?: boolean; from?: number }
@@ -462,7 +491,7 @@ export function startAgentBridge(asker: Ask) {
         saw = []
       }
       if (c.tool === 'snapshot') {
-        output = onPage(agent.snapshot())
+        output = compactActions(onPage(agent.snapshot()))
         // the board itself always answers; nothing at all means the page couldn't be read, not an empty board
         if (Array.isArray(output) && !output.some(x => (x as { component?: string })?.component === 'board'))
           output = [{ component: 'note', text: "Cockpit's board couldn't be read just now (the page may be reloading). Nothing is lost: look again in a moment, and don't take this for an empty board." }, ...output]

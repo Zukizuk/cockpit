@@ -105,7 +105,7 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const titleSlot = naming ? (
     <TitleInput value={own} onDone={keepTitle} />
   ) : (
-    <TitleButton title={own} empty={day ? 'Untitled Journal' : 'Untitled'} always={!sticky} onName={() => setNaming(true)} />
+    <TitleButton title={own} empty={day ? `Journal, ${dayLabel(data.ref)}` : 'Untitled note'} always={!sticky} onName={() => setNaming(true)} />
   )
 
   const actions: CardAction[] = [

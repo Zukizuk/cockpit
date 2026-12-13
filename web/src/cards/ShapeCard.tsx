@@ -188,7 +188,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
                   className="shape-edit nodrag nowheel"
                   value={draft}
                   aria-label="The shape's words"
-                  placeholder="Type here. **Bold**, - bullets"
+                  placeholder="Type a label"
                   onChange={e => setDraft(e.target.value)}
                   onBlur={e => {
                     // (React Flow focuses the card itself just after a double-click picks it: that isn't leaving the words)

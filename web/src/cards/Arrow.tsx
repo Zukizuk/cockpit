@@ -183,7 +183,7 @@ function LabelInput({ value, onDone }: { value: string; onDone: (v: string | nul
     <input
       ref={ref}
       defaultValue={value}
-      placeholder="Label"
+      placeholder="Add a label"
       aria-label="Arrow label"
       maxLength={200}
       size={Math.max(6, value.length + 1)}

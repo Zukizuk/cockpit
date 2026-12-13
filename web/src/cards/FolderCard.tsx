@@ -132,7 +132,7 @@ export function FolderCard({ id, data, selected }: NodeProps<CardNode>) {
     if (!l) return depth ? <div className="folder-note" style={{ paddingLeft: 28 + depth * 16 }}>Loading…</div> : null
     if ('error' in l) return <div className="folder-note" style={{ paddingLeft: 12 + depth * 16 }}>{l.error}</div>
     const shown = q ? l.entries.filter(e => e.dir || e.name.toLowerCase().includes(q)) : l.entries
-    if (!shown.length) return <div className="folder-note" style={{ paddingLeft: 28 + depth * 16 }}>{q ? 'Nothing matches' : 'Empty'}</div>
+    if (!shown.length) return <div className="folder-note" style={{ paddingLeft: 28 + depth * 16 }}>{q ? 'No file matches' : 'Empty'}</div>
     return (
       <>
         {shown.map(e => {

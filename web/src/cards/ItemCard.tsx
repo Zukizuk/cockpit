@@ -243,7 +243,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
             }}
           />
         ) : (
-          <TitleButton title={e.title} empty="Untitled" always onName={() => setNaming(true)} />
+          <TitleButton title={e.title} empty="Untitled file" always onName={() => setNaming(true)} />
         )
       }
       subtitle={sub}

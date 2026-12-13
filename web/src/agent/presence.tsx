@@ -261,7 +261,7 @@ export function TellClaude({ who, about, text: preset, label = 'Tell Claude' }: 
             setText('')
           }
         }}
-        placeholder="Look at the board, or say what…"
+        placeholder="Tell Claude what to look at"
         aria-label={`Tell ${name}`}
         maxLength={2000}
       />

@@ -296,7 +296,7 @@ function ComparePicker({ open, onClose, exclude, onPick, replacing }: { open: bo
   const notes = (board.notes?.notes || []).filter(n => !(exclude.type === 'note' && exclude.ref === n.path)).slice(0, 60)
   return (
     <CommandDialog open={open} onOpenChange={o => !o && onClose()} title={replacing ? 'Put something else on this side' : 'Compare with…'} description="A card on this board, anything kept, a note, or a path or link to paste" className="palette" showCloseButton={false}>
-      <CommandInput value={q} onValueChange={setQ} placeholder={replacing ? 'Put something else on this side…' : 'Compare with… (a card, a note, or paste a path or link)'} />
+      <CommandInput value={q} onValueChange={setQ} placeholder={replacing ? 'Put something else on this side…' : 'Compare with a card, note, path or link'} />
       <CommandList>
         <CommandEmpty>Nothing by that name.</CommandEmpty>
         {pasted && (

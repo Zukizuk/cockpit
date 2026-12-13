@@ -194,7 +194,7 @@ export function InView() {
           <label className="inview-edit-label" htmlFor="inview-lines">
             Thoughts to keep in view, one a line
           </label>
-          <textarea id="inview-lines" className="study-input" rows={4} value={draft} autoFocus placeholder="Done is better than perfect." onChange={e => setDraft(e.target.value)} />
+          <textarea id="inview-lines" className="study-input" rows={4} value={draft} autoFocus placeholder="Pin a thought to keep in view" onChange={e => setDraft(e.target.value)} />
           <label className="study-check">
             <input type="checkbox" checked={tasksOn} onChange={e => setTasksOn(e.target.checked)} /> Go round my open tasks too
           </label>

@@ -425,7 +425,7 @@ const ACT_NOTE =
   "one the user must do or approve: tell them what it does, and look for no other way. Example: { \"steps\": [{ \"ref\": " +
   '"Board", "action": "addSticky", "args": ["Ideas\\n- one"] }, { "ref": "Ideas", "action": "setColor", "args": ["green"] }] }.'
 // board_snapshot and board_query need only how to look: what can be done is in board_act's description
-const LOOK_NOTE = BOARD_FULL.slice(0, BOARD_FULL.indexOf('Every board_act takes')).trim() + " What you can do on the board, and how, is in board_act's description."
+const LOOK_NOTE = BOARD_FULL.slice(0, BOARD_FULL.indexOf('Every board_act takes')).trim() + " What you can do on the board, and how, is in board_act's description. In a snapshot, 'Actions by kind' lists once what each kind of card can do; a card with its own actions list can do those instead."
 /** A board_query's words are text: { query } (or { q }, { search }) is taken for it. */
 export function queryArgs(args) {
   if (!args || typeof args !== 'object' || args.text !== undefined) return args

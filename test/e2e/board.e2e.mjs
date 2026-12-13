@@ -4888,6 +4888,27 @@ test("Claude's Tidy moves only the cards it can see: a private one stays where t
   assert.deepEqual(await at('stickies/private.md'), priv, 'the private card stayed put')
 })
 
+test("a snapshot says each kind of card's actions once; a query still gives a card's own", async () => {
+  await spaceForTest('Compact e2e')
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Compact one\n- a'] },
+    { ref: 'Board', action: 'addSticky', args: ['Compact two\n- b'] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  let snap = []
+  assert.ok(await until(async () => {
+    snap = (await agent('snapshot')).output
+    return snap.some(c => c.label === 'Compact one') && snap.some(c => c.label === 'Compact two')
+  }), 'both in the snapshot')
+  const kinds = snap.find(c => c.component === 'actions')
+  assert.ok(kinds?.value?.['sticky note']?.includes('setColor'), `actions by kind: ${JSON.stringify(kinds).slice(0, 300)}`)
+  assert.equal(snap.findIndex(c => c.component === 'actions'), snap.findIndex(c => c.component === 'board') + 1, 'right after the board')
+  for (const l of ['Compact one', 'Compact two']) assert.equal(snap.find(c => c.label === l).actions, undefined, `${l} carries no list of its own`)
+  const found = [(await agent('query', { text: 'Compact one' })).output].flat(2).find(c => c?.label === 'Compact one')
+  assert.ok(found?.actions?.includes('setColor'), 'a query gives the full list')
+  await dropTestSpace('Compact e2e', [{ ref: 'Compact one', action: 'remove' }, { ref: 'Compact two', action: 'remove' }])
+})
+
 test('cards out of view: a chip at the edge they are past, and with none in view a box that says where and goes there', async () => {
   await clearSelection()
   await spaceForTest('Out of view e2e')

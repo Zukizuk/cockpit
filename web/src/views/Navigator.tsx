@@ -414,7 +414,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
         <input
           autoFocus
           className="goto-input"
-          placeholder="Go to a card or group on this board…"
+          placeholder="Go to a card or group"
           aria-label="Go to"
           value={q}
           onChange={e => {

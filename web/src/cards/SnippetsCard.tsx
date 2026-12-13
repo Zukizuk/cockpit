@@ -317,7 +317,7 @@ function NewSnippet({ onKept }: { onKept: () => void }) {
         value={text}
         rows={1}
         spellCheck={false}
-        placeholder="Paste to keep…"
+        placeholder="Paste text to keep"
         aria-label="Something to keep"
         className={cn('snip-field', text && 'mono', isSecret && text && 'is-secret')}
         onChange={e => setText(e.target.value)}
@@ -326,7 +326,7 @@ function NewSnippet({ onKept }: { onKept: () => void }) {
       />
       {text && (
         <div className="snip-opts">
-          <input ref={name} value={title} onChange={e => setTitle(e.target.value)} onKeyDown={onKey} placeholder="Name" aria-label="Name" className="snip-name" />
+          <input ref={name} value={title} onChange={e => setTitle(e.target.value)} onKeyDown={onKey} placeholder="Name it" aria-label="Name" className="snip-name" />
           <RowButton icon={isSecret ? Lock : LockOpen} label={isSecret ? 'Secret: hidden, encrypted (click for plain)' : 'Plain (click to make it secret)'} onClick={() => setSecret(!isSecret)} active={isSecret} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

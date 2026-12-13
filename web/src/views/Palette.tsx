@@ -254,7 +254,7 @@ function PaletteBody() {
 
   return (
     <>
-      <CommandInput value={q} onValueChange={setQ} placeholder="Paste a link or a path, jot a thought, or search…" />
+      <CommandInput value={q} onValueChange={setQ} placeholder="Search, paste a link, or jot a thought" />
       <CommandList>
         {/* with a link, a path or words typed there's always something to do with them: no "nothing matches" */}
         {!kind && <CommandEmpty>Nothing kept matches.</CommandEmpty>}

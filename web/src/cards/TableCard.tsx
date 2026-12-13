@@ -722,7 +722,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                             <input
                               data-filter={c}
                               value={filters[c] ?? ''}
-                              placeholder="Filter…"
+                              placeholder="Filter rows"
                               aria-label={`Filter ${h.trim() || `column ${c + 1}`}`}
                               spellCheck={false}
                               onChange={e => setFilter(c, e.target.value)}

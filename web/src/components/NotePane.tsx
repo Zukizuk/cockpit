@@ -364,7 +364,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
     return () => document.removeEventListener('pointerdown', away, true)
   }, [sticky, live, restAgain])
   const resolveAsset = useCallback((href: string) => `/api/notes/asset?p=${encodeURIComponent(joinRel(path, href))}`, [path])
-  const hint = placeholder || (journal ? 'Start writing… Type [[ to refer to a note' : 'Start writing…')
+  const hint = placeholder || 'Start writing'
   if (note.status === 'loading') return <p className="text-muted-foreground">Loading…</p>
   return (
     <div className="note-pane flex min-h-0 flex-col gap-3">

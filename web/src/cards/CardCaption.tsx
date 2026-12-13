@@ -247,7 +247,7 @@ export function CardCaption({ nodeId, caption, hidden, room }: { nodeId: string;
             className="caption-input"
             value={draft}
             maxLength={CAPTION_MAX}
-            placeholder={'What this card is, and how to read it.\nThe first line shows on its tab.'}
+            placeholder="Add a caption"
             aria-label="Caption"
             onChange={e => setDraft(e.target.value)}
             onKeyDown={e => {

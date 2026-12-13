@@ -184,7 +184,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
               }
             }}
             rows={2}
-            placeholder={asking ? 'Ask Claude about this card. Enter sends' : 'Comment. Enter sends'}
+            placeholder={asking ? 'Ask Claude about this card' : 'Write a comment'}
             aria-label="New comment"
             className="comment-input"
           />

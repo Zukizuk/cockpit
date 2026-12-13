@@ -54,7 +54,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
   const folded = !!data.folded
   const inside = () => board.sectionCards(id)
   const fold = (f: boolean) => board.foldSection(id, f)
-  const fit = () => void (board.fitSection(id) || board.toast('Nothing in it yet. Drop cards in it'))
+  const fit = () => void (board.fitSection(id) || board.toast('Empty. Drag cards here'))
   const setColor = (color: StickyColor | null) => {
     rf.setNodes(ns =>
       ns.map(n => {
@@ -96,7 +96,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
       {/* what's in it laid out in rows, nothing on top of anything, the section fitted round it (Undo puts it back) */}
       <Item
         onSelect={() => {
-          if (!board.tidySection(id)) return board.toast('Nothing in it yet. Drop cards in it')
+          if (!board.tidySection(id)) return board.toast('Empty. Drag cards here')
           track('section.tidy')
           board.toast('Tidied', { label: 'Undo', run: () => board.undo() })
         }}
@@ -271,7 +271,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
           <ContextMenu>
             <ContextMenuTrigger asChild>
               <button type="button" className="section-bar nodrag" onClick={() => fold(false)} title="Open it">
-                <span className="truncate">{count === 0 ? 'Nothing in it' : count === 1 ? '1 card in it' : `${count} cards in it`}</span>
+                <span className="truncate">{count === 0 ? 'Empty' : count === 1 ? '1 card in it' : `${count} cards in it`}</span>
                 <span className="section-bar-open">Open</span>
               </button>
             </ContextMenuTrigger>

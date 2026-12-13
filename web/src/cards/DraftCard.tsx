@@ -240,7 +240,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
                 void checkIt(asking)
               }}
             >
-              <input className="draft-input nodrag" autoFocus aria-label="What should Claude look at?" placeholder="What should Claude look at? (optional)" value={asking} onChange={e => setAsking(e.target.value)} onKeyDown={e => e.key === 'Escape' && setAsking(null)} />
+              <input className="draft-input nodrag" autoFocus aria-label="What should Claude look at?" placeholder="Ask Claude to check something" value={asking} onChange={e => setAsking(e.target.value)} onKeyDown={e => e.key === 'Escape' && setAsking(null)} />
               <button type="submit" className="draft-chip is-primary">
                 <Send className="size-3.5" strokeWidth={2} /> Send
               </button>

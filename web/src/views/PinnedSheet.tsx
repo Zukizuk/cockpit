@@ -169,7 +169,7 @@ function PinRow({ p, n }: { p: Pin; n?: number }) {
           autoFocus
           defaultValue={initial}
           list={field === 'group' ? 'pin-groups' : undefined}
-          placeholder={field === 'group' ? 'Group name (empty: no group)' : 'Name'}
+          placeholder={field === 'group' ? 'Group name (optional)' : 'Name it'}
           aria-label={field === 'group' ? 'Group' : 'Name'}
           className="h-8"
           onFocus={ev => ev.currentTarget.select()}
@@ -328,7 +328,7 @@ function PinnedBody() {
             value={text}
             onChange={e => setText(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && add()}
-            placeholder="Paste a file or folder path, or a link, to pin it"
+            placeholder="Paste a path or link to pin"
             aria-label="Pin a path or a link"
             className="h-9"
           />
@@ -342,7 +342,7 @@ function PinnedBody() {
           {!items.length && !often.length && (
             <div className="grid justify-items-center gap-2 px-6 pt-10 text-center text-[13.5px] text-muted-foreground">
               <PinIcon className="size-5 opacity-60" strokeWidth={1.5} />
-              <p>Nothing here yet.</p>
+              <p>Nothing pinned yet. Paste a path or link above</p>
               <p className="text-[12.5px] leading-relaxed">
                 Paste a path or a link above, or choose Pin on a card or in the <KeyCaps keys={['Ctrl', 'K']} /> box. What you open on three different days
                 shows up here by itself. Drag any of them onto the board to make it a card.
