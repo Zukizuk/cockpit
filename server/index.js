@@ -613,7 +613,7 @@ function noteNewEntries(announce) {
     if (known.get(e.id) === at) continue
     known.set(e.id, at)
     const fresh = Date.now() - Date.parse(at) < 60_000
-    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id, ...(e.from ? { from: e.from } : {}) })
+    if (announce && fresh && e.from !== 'you' && !e.hidden && !e.later) announceOpen({ id: e.id, ...(e.from ? { from: e.from } : {}), ...(e.intoSpace ? { space: e.intoSpace } : {}) })
   }
 }
 
@@ -659,7 +659,11 @@ async function drainInbox() {
         else if (req.left && req.right) shown.addCompare({ left: req.left, right: req.right, from })
         // a folder (sent from Explorer) becomes a folder card
         else if (req.path && folders.isFolder(req.path)) announceOpen({ folder: folders.folderPath(req.path) })
-        else if (req.path) shown.addShown({ path: req.path, from })
+        else if (req.path) {
+          const e = shown.addShown({ path: req.path, from })
+          // a board to put it on, by name (as the show tool's space)
+          if (typeof req.space === 'string' && req.space.trim()) shown.updateShown(e.id, { intoSpace: req.space })
+        }
       } catch (e) {
         log(`inbox ${n}: ${e.message}`)
         broadcast('notice', { text: e.message })

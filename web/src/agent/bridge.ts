@@ -328,6 +328,31 @@ export function startAgentBridge(asker: Ask) {
   }
 
   /**
+   * A receipt for what the call made: each new card with its space, its section and whether that is the space shown
+   * (a card made in another space is out of the user's sight), so the agent needn't look again to know where its work
+   * went (13 Dec 2026: a review table went into the space shown, about another topic, and nothing said where).
+   */
+  const withReceipt = async (out: unknown) => {
+    const o = out as { appeared?: { ref?: string; component?: string; label?: string }[] } | null
+    const made = o?.appeared?.filter(a => a.component === 'card')
+    if (!o || !made?.length) return out
+    await new Promise(r => setTimeout(r, 150))
+    try {
+      const page = agent.snapshot() as { ref?: string; component?: string; label?: string; value?: { kind?: string; space?: string; section?: string } }[]
+      const shown = (page.find(c => c.component === 'board')?.value as { space?: string } | undefined)?.space
+      const appeared = o.appeared!.map(a => {
+        const c = a.component === 'card' ? page.find(x => x.ref === a.ref) : undefined
+        if (!c?.value) return a
+        const v = c.value
+        return { ref: a.ref, component: a.component, label: c.label ?? a.label, kind: v.kind, space: v.space, ...(v.section ? { section: v.section } : {}), spaceShown: !!shown && v.space === shown }
+      })
+      return { ...o, appeared }
+    } catch {
+      return out
+    }
+  }
+
+  /**
    * Several steps of one call that would each wait for the person: one question for all of them, before any runs
    * ("Claude wants to do 4 things: …", Allow all). Allowed, they go through; not, the call doesn't run at all. A step
    * named by a ref or title the page doesn't know is left to ask on its own.
@@ -452,7 +477,7 @@ export function startAgentBridge(asker: Ask) {
           stops.set(c.id, stop)
           try {
             later = {}
-            output = await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps)
+            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps))
           } finally {
             stops.delete(c.id)
           }

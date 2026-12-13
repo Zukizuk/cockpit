@@ -3252,8 +3252,11 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   // takes the person back to the board
   const walked = await agent('act', { steps: [{ ref: 'Contract.docx', action: 'markText', args: [[{ text: 'invoices are PAID   within 30 days', note: 'When you get paid' }], true] }] })
   assert.notEqual(walked.output?.ok, false, `case and spaces needn't match: ${JSON.stringify(walked.output).slice(0, 300)}`)
-  const guide = page.locator('.reader .doc-guide')
+  // (its bar stays at the bottom centre at every passage: it used to sit beside each one and move, 13 Dec)
+  const guide = page.locator('.doc-guide.is-bar')
   assert.ok(await until(async () => /1 of 1[\s\S]*When you get paid/.test(await guide.innerText().catch(() => ''))), `full screen, with the note: ${await guide.innerText().catch(() => '')}`)
+  const bar = await guide.evaluate(el => { const r = el.getBoundingClientRect(); return { below: innerHeight - r.bottom, off: Math.abs(r.left + r.width / 2 - innerWidth / 2), fixed: getComputedStyle(el).position } })
+  assert.ok(bar.fixed === 'fixed' && bar.below >= 0 && bar.below < 60 && bar.off < 4, `the bar at the bottom centre: ${JSON.stringify(bar)}`)
   // (the card under full screen keeps it lit too: the one asked about is in full screen)
   assert.ok(await page.evaluate(() => [...(CSS.highlights?.get('cockpit-mark-now') || [])].some(r => r.startContainer.parentElement?.closest('.reader'))), 'the passage shown now, lit up more')
   await guide.getByRole('button', { name: 'Done' }).click()
@@ -4344,6 +4347,45 @@ test('board_query finds a card by its words in any run; bringBack says when noth
   await dropTestSpace('Find e2e', [{ ref: title, action: 'remove' }])
 })
 
+test("an answer says where each new card went (its board, its group, whether it's the board shown); show can name another board", async () => {
+  // (13 Dec: a review table went into the board shown, about another topic, and the answer gave only its ref)
+  await spaceForTest('Receipt other e2e')
+  await spaceForTest('Receipt e2e')
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Receipt note'] },
+    { ref: 'Board', action: 'addSection', args: ['Receipt group', ['Receipt note']] },
+    { ref: 'Board', action: 'addSticky', args: ['Receipt elsewhere', 'Receipt other e2e'] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
+  const of = t => made.output.appeared?.find(a => a.label === t)
+  assert.deepEqual(of('Receipt note') && { space: of('Receipt note').space, section: of('Receipt note').section, spaceShown: of('Receipt note').spaceShown, kind: of('Receipt note').kind },
+    { space: 'Receipt e2e', section: 'Receipt group', spaceShown: true, kind: 'sticky note' }, JSON.stringify(made.output.appeared).slice(0, 600))
+  const away = of('Receipt elsewhere')
+  assert.ok(away, 'a card made on another board is in the answer too')
+  assert.deepEqual({ space: away.space, spaceShown: away.spaceShown }, { space: 'Receipt other e2e', spaceShown: false })
+  // a chat's show naming the other board: the card goes there and the user stays on this one
+  const doc = path.join(T, 'Receipt shown.md')
+  fs.writeFileSync(doc, '# Receipt shown\n\nFor the other board.\n')
+  const inbox = path.join(data, 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, 'shown-receipt.json'), JSON.stringify({ path: doc, from: 'Claude · e2e', space: 'Receipt other e2e' }))
+  const b0 = await api('/api/board')
+  const other = b0.spaces.find(s => s.name === 'Receipt other e2e').id
+  const shownId = b0.space
+  assert.ok(await until(async () => {
+    const b = await api('/api/board')
+    const entry = (await api('/api/shown')).find?.(e => e.path === doc) ?? null
+    return !!entry && b.cards.some(c => c.type === 'item' && c.ref === entry.id && c.space === other)
+  }, 15000), 'the shown card is on the other board')
+  assert.equal((await api('/api/board')).space, shownId, 'the user stays on the board they were on')
+  await agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Receipt group', true] }] })
+  await dropTestSpace('Receipt e2e', [])
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Receipt other e2e'] }] })
+  await page.waitForTimeout(400)
+  const left = (await agent('snapshot')).output.filter(c => c.component === 'card' && c.value?.space === 'Receipt other e2e').map(c => ({ ref: c.label, action: 'remove' }))
+  await dropTestSpace('Receipt other e2e', left)
+})
+
 test('drafts: Claude puts an email on the board, the user edits it, Claude changes it in place on what it read (marked, Keep and Undo), Check it goes back to that chat', async () => {
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addDraft', args: [{ to: 'sarah.mills@example.com', subject: 'Security review next week', body: 'Hi Sarah,\n\nCan we move the security review to Thursday?\n\nThanks,\nTom' }] }] })
@@ -4848,7 +4890,7 @@ test("Claude's Tidy moves only the cards it can see: a private one stays where t
 
 test('cards out of view: a chip at the edge they are past, and with none in view a box that says where and goes there', async () => {
   await clearSelection()
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Out of view'] }] })
+  await spaceForTest('Out of view e2e')
   await page.waitForTimeout(400)
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Far card\n\nhere'] }] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
@@ -4870,14 +4912,13 @@ test('cards out of view: a chip at the edge they are past, and with none in view
   }), 'the card is in view')
   await page.waitForTimeout(500)
   assert.equal(await page.locator('.offview-empty, .offview-chip').count(), 0, 'back in view: no box, no chip')
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(400)
+  await dropTestSpace('Out of view e2e', [{ ref: 'Far card', action: 'remove' }])
 })
 
 test("a tour: Claude takes the user through the board stop by stop, pointing at a cell and a line, Next and Esc; the card plays it again from a stop", async () => {
   // (words shown, not spoken: the test browser has no voice to wait on; quick, so a stop ends by itself soon)
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Tour e2e'] }] })
+  await spaceForTest('Tour e2e')
   await page.waitForTimeout(400)
   const made = await agent('act', { steps: [
     { ref: 'Board', action: 'addSticky', args: ['Why we are here\n- Check the budget\n- Plan the next step'] },
@@ -4898,9 +4939,16 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   assert.equal(await page.locator('.react-flow__node-tour').count(), 0, 'no tour card for a tour turned back')
 
   const toured = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['The budget', stops] }] })
-  assert.match(String(toured.output?.steps?.[0]?.result), /Made the tour "The budget" \(3 stops, about 1 min\) and started it/, JSON.stringify(toured.output).slice(0, 400))
+  assert.match(String(toured.output?.steps?.[0]?.result), /Made the tour "The budget" \(3 stops, about 1 min\) and offered it/, JSON.stringify(toured.output).slice(0, 400))
   const panel = page.locator('.tour-panel')
-  await panel.waitFor()
+  // offered, not played (13 Dec): nothing moves until Start; Enter starts it
+  const offer = page.locator('.tour-offer')
+  await offer.waitFor()
+  assert.match(await offer.innerText(), /Start the tour\? 3 stops, about 1 min/)
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains('tour-on'))), 'nothing dimmed or moved before Start')
+  await page.keyboard.press('Enter')
+  await offer.waitFor({ state: 'detached' })
+  await panel.locator('.tour-count').waitFor()
   assert.equal(await panel.locator('.tour-title').innerText(), 'The budget')
   assert.match(await panel.locator('.tour-count').innerText(), /1 of 3/)
   assert.match(await panel.locator('.tour-say').innerText(), /This board checks the budget\./)
@@ -4943,7 +4991,14 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   // Claude plays it again from a stop; the same title replaces it rather than making another
   const replay = await agent('act', { steps: [{ ref: 'The budget', action: 'play', args: [3] }] })
   assert.notEqual(replay.output?.ok, false, JSON.stringify(replay.output).slice(0, 300))
-  assert.ok(await until(async () => (await panel.count()) > 0 && /3 of 3/.test(await panel.locator('.tour-count').innerText())), 'played from stop 3')
+  // offered from stop 3; Not now (Esc) leaves it on its card, and Start plays it from there
+  await offer.waitFor()
+  assert.match(await offer.innerText(), /1 stop from stop 3/)
+  await page.keyboard.press('Escape')
+  await offer.waitFor({ state: 'detached' })
+  await agent('act', { steps: [{ ref: 'The budget', action: 'play', args: [3] }] })
+  await offer.getByRole('button', { name: 'Start' }).click()
+  assert.ok(await until(async () => (await panel.count()) > 0 && /3 of 3/.test(await panel.locator('.tour-count').innerText().catch(() => ''))), 'played from stop 3')
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
   const again = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['The budget', stops.slice(0, 2)] }] })
@@ -4953,6 +5008,46 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   await panel.waitFor({ state: 'detached' })
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
+})
+
+test("a tour stop can be a document's walk-through: its words, then the walk-through with the tour's keys, then the next stop", async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
+  await spaceForTest('Walk tour e2e')
+  const doc = path.join(T, 'Walk notes.md')
+  fs.writeFileSync(doc, '# Walk notes\n\nFirst, the order is placed.\n\nThen the card is charged.\n\nLast, the parcel ships.\n')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [doc] }, { ref: 'Board', action: 'addSticky', args: ['After the walk'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const docTitle = 'Walk notes'
+  assert.ok(await until(async () => [(await agent('query', { text: docTitle })).output].flat().some(c => c?.component === 'card' && /^Walk notes/.test(c.label))), 'the document is on the board')
+  const label = [(await agent('query', { text: docTitle })).output].flat().find(c => c?.component === 'card' && /^Walk notes/.test(c.label)).label
+  // walk on a card with nothing marked is turned back
+  const early = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['Early', [{ card: label, say: 'Read it.', walk: true }]] }] })
+  assert.match(JSON.stringify(early.output), /Stop 1: walk opens a document's walk-through.*markText/)
+  const marked = await agent('act', { steps: [{ ref: label, action: 'markText', args: [[{ text: 'First, the order is placed.', note: 'One' }, { text: 'Then the card is charged.', note: 'Two' }, { text: 'Last, the parcel ships.', note: 'Three' }]] }] })
+  assert.notEqual(marked.output?.ok, false, JSON.stringify(marked.output).slice(0, 300))
+  const toured = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['Order walk', [{ card: label, say: 'Read the three steps.', walk: true }, { card: 'After the walk', say: 'Done.' }]] }] })
+  assert.notEqual(toured.output?.ok, false, JSON.stringify(toured.output).slice(0, 300))
+  await page.locator('.tour-offer').getByRole('button', { name: 'Start' }).click()
+  // its words said (read), the walk-through opens full screen with its bar
+  const bar = page.locator('.doc-guide.is-bar')
+  assert.ok(await until(async () => /1 of 3/.test(await bar.innerText().catch(() => '')), 15000), 'the walk-through opens after the stop')
+  // the tour's keys: a number then Enter, Home, End
+  await page.keyboard.press('3')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => /3 of 3/.test(await bar.innerText().catch(() => ''))), 'a number then Enter')
+  await page.keyboard.press('Home')
+  assert.ok(await until(async () => /1 of 3/.test(await bar.innerText().catch(() => ''))), 'Home')
+  await page.keyboard.press('End')
+  assert.ok(await until(async () => /3 of 3/.test(await bar.innerText().catch(() => ''))), 'End')
+  // past the last passage the walk-through ends, full screen closes and the tour goes on to its next stop
+  await page.keyboard.press('PageDown')
+  assert.ok(await until(async () => (await page.locator('.reader').count()) === 0), 'full screen closed')
+  const panel = page.locator('.tour-panel:not(.is-aside)')
+  assert.ok(await until(async () => /2 of 2/.test(await panel.locator('.tour-count').innerText().catch(() => '')), 8000), 'the next stop')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  const left = (await agent('snapshot')).output.filter(c => c.component === 'card' && c.value?.space === 'Walk tour e2e').map(c => ({ ref: c.label, action: 'remove' }))
+  await dropTestSpace('Walk tour e2e', left)
 })
 
 // A space of its own for a test near the end of the file, when the tests before have made the 20 there can be: an
@@ -4968,8 +5063,21 @@ async function dropEmptySpaces(which = () => true, most = 1) {
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
 }
+// Takes test spaces off with their cards by writing the board (removeSpace refuses a space with cards in it, and many
+// tests leave theirs: at 20 spaces the next test couldn't make one). Spaces named "... e2e" go first, then the oldest.
+async function dropSpacesForTest(which = () => true, most = 1) {
+  const b = await api('/api/board')
+  const can = b.spaces.filter(s => s.id !== 'main' && s.id !== b.space && which(s))
+  const drop = new Set([...can.filter(s => / e2e$/.test(s.name)), ...can.filter(s => !/ e2e$/.test(s.name))].slice(0, most).map(s => s.id))
+  if (!drop.size) return
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), cards: b.cards.filter(c => !drop.has(c.space)) }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(600)
+}
 async function spaceForTest(name) {
   if ((await api('/api/board')).spaces.length >= 20) await dropEmptySpaces()
+  if ((await api('/api/board')).spaces.length >= 20) await dropSpacesForTest()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
   await page.getByRole('button', { name: new RegExp(`^Board: ${name}`) }).waitFor()
@@ -4977,6 +5085,11 @@ async function spaceForTest(name) {
 async function dropTestSpace(name, steps) {
   await agent('act', { steps: [...steps, { ref: 'Board', action: 'removeSpace', args: [name] }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
+  // still there (cards left in it): taken off with them
+  if ((await api('/api/board')).spaces.some(s => s.name === name)) {
+    await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+    await dropSpacesForTest(s => s.name === name)
+  }
 }
 
 test('at the 20 spaces there can be, an agent is told none was made, and the space shown is not shared by it', async () => {
@@ -5001,6 +5114,8 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   // three boards of its own (room made first: on a board as full as this file leaves it, 20 is the most there can be)
   let b = await api('/api/board')
   if (b.spaces.length > 17) await dropEmptySpaces(() => true, b.spaces.length - 17)
+  b = await api('/api/board')
+  if (b.spaces.length > 17) await dropSpacesForTest(() => true, b.spaces.length - 17)
   b = await api('/api/board')
   const names = ['Stars A', 'Stars C', 'Stars D']
   await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, ...names.map(n => ({ id: n.toLowerCase().replace(' ', '-'), name: n }))], space: 'main' }) })

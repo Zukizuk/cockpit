@@ -43,6 +43,8 @@ const BOARD_FULL =
   'Ideas"); say board and group to them, though the tools keep the names space and section. ' +
   'Which space: what you make goes in the space the user is looking at (the space shown), unless they name another ' +
   '("the Work space": switchSpace to it, or give space) or ask for a new one; make a space with newSpace only then. ' +
+  "When the work is plainly about another space's topic (a Cockpit review while the Transformers space is shown, and a " +
+  'Cockpit space is there), put it there (give space) and say so in the chat. ' +
   'Never hold the work back to ask where it goes: unsure, put it in the space shown, and ask on the board with that as ' +
   'your guess (another space? a new one?), then move it if they say so. ' +
   'Making it good: group cards in sections titled for what they hold, placed ' +
@@ -260,13 +262,16 @@ const BOARD_FULL =
   'say: what you would say there, one to three short spoken sentences, point?: where to look in its first card }. point is ' +
   'the words of a passage in a note, sticky, shape or document (exactly as read() gives them), cells in a table ("B3:C3"), ' +
   'a label on a chart ("Training", or { at, series }), or { area: [x, y, w, h] } on a picture (fractions of its width and ' +
-  'height); a plain string is read by the card. Cockpit puts a tour card on the board and plays it at once: the board ' +
-  'moves to each stop, dims the rest, rings what you point at and shows your words, spoken if the user has a voice on; ' +
+  'height); a plain string is read by the card; walk: true on a stop that is one document whose passages you marked ' +
+  '(markText first) opens its walk-through once your words are said, and the tour goes on when it ends. Cockpit puts a ' +
+  'tour card on the board and offers it (Start or Not now): nothing moves or is said until the user presses Start. Then ' +
+  'the board moves to each stop, dims the rest, rings what you point at and shows your words, spoken if the user has a voice on; ' +
   'they go on with Next or the arrow keys, and Ask Claude on a stop leaves you a comment on its card. Write it to be ' +
-  'heard: 5 to 12 stops, the overview first, then the parts in a sensible order (a flow in the order of its arrows), ' +
-  'then the takeaway; one idea a stop, plain sentences, no lists or markdown; what is particular to this work, never ' +
-  'what the user surely knows (what a CSV or an API is). The same title in that space replaces ' +
-  'the tour; a tour card\'s play(from?) plays it again (from a stop). One document passage by passage is ' +
+  'heard: as many stops as the content needs and no more (3 or 4 for a small thing; past 5, chapters of 3 to 5, one tour ' +
+  'each), the overview first, then the parts in a sensible order (a flow in the order of its arrows), ' +
+  'then the takeaway; one idea a stop, plain sentences, no lists or markdown; pitched at what the user knows (board_guide ' +
+  'topic teaching). The same title in that space replaces ' +
+  'the tour; a tour card\'s play(from?) offers it again (from a stop). One document passage by passage is ' +
   'markText(passages, true), not a tour. A card put away (tucked, on the shelf, in a folded group) can\'t be a stop: ' +
   'bring it back first. ' +
   'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, draw it on ' +
@@ -357,9 +362,62 @@ for (const [topic, from, to, instead] of GUIDE_CUTS) {
   BOARD_GUIDES[topic] = BOARD_NOTE.slice(i, j).trim()
   BOARD_NOTE = BOARD_NOTE.slice(0, i) + instead + BOARD_NOTE.slice(j)
 }
+// How to explain or teach (13 Dec 2026: a lesson on a topic new to the user was all diagrams, past the basics, because
+// one line added after a "too much detail" on their own project told every chat to skip what the user surely knows).
+// What helps a beginner gets in an expert's way and the other way round (the expertise reversal effect), so the level
+// is found out, not assumed.
+BOARD_GUIDES.teaching =
+  'Teaching: when the user asks to understand something (teach me, explain, how does it work, I am lost), build what a ' +
+  "good teacher would. First, what they know: for a topic new to them whose level the request doesn't show, ask once on " +
+  "the board (the Questions list's ask, with your guess as guess: new to it, or knows the basics) and go on with your " +
+  "guess; for their own project or work, don't ask. Then part 1 only: a document (addPage, or show a markdown file you " +
+  'write) with a numbered outline, the few key words defined in plain words, one small concrete example before the ' +
+  'general idea, then the idea; its sections numbered (1. What it is, 2. ...), and any cards beside it in groups with ' +
+  'the same numbers, 3 to 5 cards a group, in reading order, so it reads without a tour. Choose each part\'s form by ' +
+  'its content: a definition or a why is prose; a process, numbered steps or a flow (drawLayout); parts and how they ' +
+  'connect, a diagram; a comparison or exact values, a table; a trend, a chart; something to try, a page with inputs; ' +
+  'recall, a quiz (addStudy), offered afterwards. Not every part is a diagram, and nothing they did not ask for. Pitch ' +
+  "it at their level: for someone new to it no step is skipped and every term is explained; for someone who knows the " +
+  "basics they aren't repeated. Then offer the next step in one line on the board (part 2, a tour, the document's " +
+  'walk-through, a quiz) instead of building it. A quick question gets a short answer, not a lesson.'
 // diagrams: the drawLayout part stays in the core too, so the guide has all of it
 BOARD_GUIDES.diagrams = BOARD_FULL.slice(BOARD_FULL.indexOf('Diagrams: for an architecture')).trim()
 export { BOARD_NOTE }
+// Claude Code cuts a tool loaded at the start (tool search off, or the orb's chats) at 4,096 characters, and one found
+// through tool search at 16,384 (its docs, 13 Dec 2026): so board_act carries a core under CORE_MAX, the call format
+// and every action's name, and the rest comes on demand: board_guide { topic } for a part, { action } for one action,
+// topic board for all of it as it was before.
+export const CORE_MAX = 4_000
+BOARD_GUIDES.board = BOARD_NOTE
+const CARD_ACTIONS = ['read', 'comment', 'setCaption', 'rename', 'setColor', 'append', 'setText', 'setDraft', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'moveToSpace', 'focus', 'fold', 'unfold', 'tuck', 'bringBack', 'putOnShelf', 'hideContents', 'showContents', 'markText', 'clearMarks', 'markUp', 'fill', 'remove']
+const TABLE_ACTIONS = ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'walkThrough', 'makeChart']
+const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
+const LIST_OF = { add: 'lists', ask: 'questions', propose: 'questions' }
+export const BOARD_CORE = () =>
+  "You see only what the user shares with agents: cards they select or share, shared spaces, cards you made. A card they mean that you can't see: ask them to share it (right-click: Let agents see this); never read Cockpit's notes folder, ~/.cockpit or 127.0.0.1:4790 to get round it. On screen a space is a board and a section a group: say board and group to the user. " +
+  'Call: { steps: [{ ref, action, args }] }, ref being a ref or title (Board for the board). Several changes go as steps of one call (one Allow all). A card\'s read() gives its contents; board_snapshot gives titles only; board_query { text } finds a card by its words. ' +
+  'Where: in the space shown, or the one the user names; in another only when the work is plainly about that space\'s topic, and say so; newSpace only when asked. Never wait to ask where. ' +
+  'Form: sections titled, in reading order; steps, parts, a roadmap or an architecture: drawLayout({ kind: flow | cycle | tree | columns | lanes, title?, steps | root | groups, arrows?, replaces? }); like things: addTable(title, rows); numbers: a table, then a chart; flashcards and quizzes: addStudy(title, cards [{ q, a, choices?, why? }]); a message: addDraft({ to, subject, body }); prose: addPage(title, html) or show; to explain or teach: topic teaching first; a heading: plain text, not a sticky; 3 or 4 short sticky notes a space at most. ' +
+  "An answer says, for each new card, its space, its group and whether it is in view (shown: false is another space); layout says what overlaps: fix it with tidy(section) or placeNextTo. " +
+  `Board: ${BOARD_ACTIONS.join(', ')}. Card: ${CARD_ACTIONS.join(', ')}; tables also ${TABLE_ACTIONS.join(', ')}; a study card addCards. Lists: 'Today's tasks', 'Later list', 'Snippets list' take add, read, remove; 'Questions list' takes ask(question, guess) and propose(plan). ` +
+  `board_guide { action } gives an action's arguments; board_guide { topic } the how-to of a part, read before first use: ${Object.keys(BOARD_GUIDES).filter(t => t !== 'board').join(', ')}, or board for all. ` +
+  "Removals, setText, setRows, removeRow and disconnect wait for the user's Allow. A board message isn't the user typing (topic messages). A comment naming you: answer with comment(). " +
+  `When you leave the user questions or they will answer on the board, start "${process.execPath}" "${appPath('scripts', 'wait-ping.mjs')}" "Claude · <a few words>" --chat ${chatId()} in the background; it ends with what they said: act, then start it again.`
+/** One action's arguments and what it does: the sentences of the board's how-to that use it, and the guide it is in. */
+export function actionGuide(name) {
+  const a = String(name ?? '').trim().replace(/\(.*$/, '')
+  const known = [...BOARD_ACTIONS, ...CARD_ACTIONS, ...TABLE_ACTIONS, 'addCards', ...Object.keys(LIST_OF)]
+  if (!known.includes(a)) return null
+  const all = Object.values(BOARD_GUIDES).join(' ') + ' ' + BOARD_FULL
+  const used = new RegExp(`(^|[^A-Za-z])${a}\\(`)
+  // sentences, and the long lists of actions cut at their semicolons
+  const bits = [...new Set(all.split(/(?<=[.;])\s+/).filter(b => used.test(b)).map(b => b.trim()))]
+  const topic = GUIDE_OF[a] || LIST_OF[a]
+  const ref = BOARD_ACTIONS.includes(a) ? '"Board"' : LIST_OF[a] ? (a === 'add' ? "'Today's tasks', 'Later list' or 'Snippets list'" : "'Questions list'") : "the card's ref or title"
+  let text = `${a}: ref ${ref}.\n${bits.slice(0, 8).join('\n')}`
+  if (text.length > 3000) text = `${text.slice(0, 2999)}…`
+  return `${text}${topic ? `\nMore: board_guide topic ${topic}.` : ''}`
+}
 // board_act's own words (UI SDK's are for forms: setValue, setChecked, press), short, so the core fits
 const ACT_NOTE =
   'Runs the steps in order, in one call, and stops at the first that fails: the steps before it stay done, and the ' +
@@ -387,8 +445,13 @@ const GUIDE_OF = {
 export function guideFor(args, output) {
   if (!output || output.ok !== false) return ''
   const at = typeof output.error?.step === 'number' ? output.error.step : -1
-  const topic = GUIDE_OF[String(args?.steps?.[at]?.action ?? '')]
-  return topic ? `How ${topic} work (board_guide topic ${topic}): ${BOARD_GUIDES[topic]}` : ''
+  const action = String(args?.steps?.[at]?.action ?? '')
+  const topic = GUIDE_OF[action]
+  if (topic) return `How ${topic} work (board_guide topic ${topic}): ${BOARD_GUIDES[topic]}`
+  // the core names every action but gives few arguments: a failed one comes back with its own
+  // (not when the step was turned down, or only read: its arguments weren't the trouble)
+  if (action === 'read' || /refused|Needs a person|did not allow/i.test(String(output.error?.message ?? ''))) return ''
+  return actionGuide(action) ?? ''
 }
 
 // What every chat is told about Cockpit up front (the tools themselves may only be loaded when wanted): the eval of
@@ -403,9 +466,9 @@ export const INSTRUCTIONS =
   'workbook or a budget (lead with the takeaway, then a table and a chart, or a page you write to present them); study ' +
   'material (revision notes in sections; flashcards and quizzes on a study card, addStudy); research and ' +
   'links (each link a card, grouped in sections, a table to compare them); a report, explanation, post-mortem or ' +
-  'review (shown as a page, with how things are built or flow drawn beside it with drawLayout); a screenshot or picture to point at (put it on the board and mark it up); an email or ' +
+  'lesson (a numbered page or document first; a diagram beside it only for how things are built or flow); a screenshot or picture to point at (put it on the board and mark it up); an email or ' +
   'message for someone (a draft card, addDraft, which you and the user both edit in place). Put it in the space ' +
-  'the user is looking at, or the one they name; a new space only when they ask for one. Never wait to ask where: ' +
+  "the user is looking at or names (another only when the work is plainly that space's topic: say so); a new space only when asked. Never wait to ask where: " +
   'put it there and ask on the board if unsure. A file you write (.md, .html, .csv) is only seen once you show it: show it. When only the user ' +
   'can decide something, ask on the board with your guess and carry on. Then say in one line what is on the board, and ' +
   'keep the chat short. The board tools are board_snapshot, board_act and board_query; show puts a file, page or link ' +
@@ -437,6 +500,7 @@ export const TOOLS = [
         format: { type: 'string', enum: FORMATS, description: 'How to render `content`: markdown (default), html, code, text, diff, json, csv or mermaid. Ignored with `path`, whose type comes from its extension.' },
         language: { type: 'string', description: 'Language for code highlighting, e.g. python, sql, typescript.' },
         title: { type: 'string', description: 'A short title. Defaults to the file name or the first heading.' },
+        space: { type: 'string', description: "A board to put it on, by name, without taking the user there: only when the work is plainly about that board's topic. Default: the board the user is looking at." },
         note: { type: 'string', description: 'One line on why you are showing it.' },
       },
       additionalProperties: false,
@@ -470,13 +534,16 @@ export const TOOLS = [
     name: 'board_guide',
     title: 'How a part of the Cockpit board works',
     description:
-      "The how-to of one part of the board tools, which their own description only names: diagrams (drawLayout's every " +
-      'kind, drawDiagram, how a diagram looks good), pages (addPage), tables, drawings, pictures, drafts, study, documents ' +
-      '(markText). Read it before you first use that part in a chat; a step of it that fails brings it back by itself.',
+      "The how-to the board tools' own description only names. { action } gives one action's arguments and what it does " +
+      "(addTable, setCaption, drawLayout...); { topic } the how-to of a part: diagrams (drawLayout's every kind, " +
+      'drawDiagram, how a diagram looks good), pages, tables, study, drafts and the rest; topic board gives all of it. ' +
+      'Read a topic before you first use that part in a chat; a step of it that fails brings it back by itself.',
     inputSchema: {
       type: 'object',
-      properties: { topic: { type: 'string', enum: Object.keys(BOARD_GUIDES) } },
-      required: ['topic'],
+      properties: {
+        topic: { type: 'string', enum: Object.keys(BOARD_GUIDES) },
+        action: { type: 'string', description: 'One action by name, e.g. addTable.' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -485,7 +552,7 @@ export const TOOLS = [
   ...agentTools.map(t => ({
     name: `board_${t.name}`,
     description: t.name === 'act'
-      ? `On the user's Cockpit board (it must be open in a window). ${BOARD_NOTE}\n\n${ACT_NOTE}`
+      ? `On the user's Cockpit board (it must be open in a window). ${BOARD_CORE()}\n\n${ACT_NOTE}`
       : `On the user's Cockpit board (it must be open in a window). ${LOOK_NOTE}\n\n${t.description}`,
     inputSchema: t.inputSchema,
     annotations: { readOnlyHint: t.name !== 'act', destructiveHint: false, openWorldHint: false },
@@ -734,8 +801,13 @@ export async function callTool(name, args = {}, signal) {
     }
   }
   if (name === 'board_guide') {
+    if (args?.action !== undefined && args?.topic === undefined) {
+      const text = actionGuide(args.action)
+      if (!text) return { isError: true, content: [{ type: 'text', text: `No action "${args.action}". The actions are listed in board_act's description; board_guide { topic: "board" } has them all.` }] }
+      return { content: [{ type: 'text', text }] }
+    }
     const text = BOARD_GUIDES[String(args?.topic ?? '')]
-    if (!text) return { isError: true, content: [{ type: 'text', text: `No guide "${args?.topic}". The guides: ${Object.keys(BOARD_GUIDES).join(', ')}.` }] }
+    if (!text) return { isError: true, content: [{ type: 'text', text: `No guide "${args?.topic}". Give an action ({ action: "addTable" }) or a topic: ${Object.keys(BOARD_GUIDES).join(', ')}.` }] }
     return { content: [{ type: 'text', text }] }
   }
   if (name.startsWith('board_')) {
@@ -771,13 +843,14 @@ export async function callTool(name, args = {}, signal) {
         : addShown({ ...args, from })
     // the chat that showed it: a comment naming Claude on the card goes back to that chat (as a page's Send does)
     try {
-      updateShown(entry.id, { madeFor: { label: from, chat: chatId() } })
+      updateShown(entry.id, { madeFor: { label: from, chat: chatId() }, intoSpace: typeof args.space === 'string' && args.space.trim() ? args.space : null })
     } catch {}
     const running = await ensureServer()
     if (running && OFFICE.has(entry.format)) await getJson(`/api/shown/${encodeURIComponent(entry.id)}/text`, OFFICE_WAIT)
     const link = `http://${HOST}:${PORT}/#/shown/${entry.id}`
+    const where = typeof args.space === 'string' && args.space.trim() ? `on the board "${args.space.trim()}" (the board shown if there is none of that name)` : 'on the board the user is looking at'
     const text = running
-      ? `Shown in Cockpit: "${entry.title}" (${entry.format})${entry.readError ? `; the page could not be read (${entry.readError}), so only the link was kept` : ''}. Link: ${link}`
+      ? `Shown in Cockpit ${where}: "${entry.title}" (${entry.format})${entry.readError ? `; the page could not be read (${entry.readError}), so only the link was kept` : ''}. Link: ${link}`
       : `Saved for Cockpit: "${entry.title}" (${entry.format}). Cockpit isn't running, so it will be there when it starts.`
     return { content: [{ type: 'text', text }] }
   } catch (e) {

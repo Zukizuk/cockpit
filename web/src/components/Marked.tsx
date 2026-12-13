@@ -1,9 +1,11 @@
 // A document with passages Claude marked: lit up where they are, and a walk-through that goes from one to the next.
 // The walk-through is full screen: it opens the document there (closed again at Done if it opened it), with the note
-// of the passage being shown beside it (in the margin, or under it when there's no room), Back and Next, the arrow
-// keys and Space to go on, Esc to close. A click on a marked passage goes to its note. On the board the card only has
+// of the passage being shown in one bar that stays put at the bottom (as a tour's panel does: it used to sit beside
+// each passage and move at every step), Back and Next, and the tour's keys: → Space PageDown on, ← PageUp back, Home
+// and End, a number then Enter to go to that passage, Esc to close. A click on a marked passage goes to its note. On the board the card only has
 // its marks and a small "Walk through" to start. Claude can start it; the person can too. See marks.ts.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Highlighter, X } from 'lucide-react'
 import { findPassages, lightUp, openedForWalk, reportFound, useWalk, walkOf, walkTo, type Mark } from '../marks'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
@@ -43,8 +45,6 @@ const editable = (el: EventTarget | null) => !!(el as HTMLElement | null)?.close
 const hitAt = (ranges: (Range | null)[], x: number, y: number) =>
   ranges.findIndex(r => !!r && [...r.getClientRects()].some(b => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2))
 
-type Spot = { top: number; left: number; width: number; side: boolean }
-const NOTE_W = 256
 
 export function Marked({ id, kind = 'item', marks, compact, children }: { id: string; kind?: Shown['type']; marks?: Mark[]; compact?: boolean; children: ReactNode }) {
   const board = useBoardActions()
@@ -55,15 +55,18 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   const view = useId()
   const at = useWalk(id)
   const [ranges, setRanges] = useState<(Range | null)[]>([])
-  const [spot, setSpot] = useState<Spot | null>(null)
+  // a passage's number typed, then Enter: that passage
+  const typed = useRef({ n: '', at: 0 })
   const list = marks ?? []
   const key = JSON.stringify(list)
   const n = list.length
   // the walk-through is shown full screen only: a card keeps its marks lit and the current one stronger
   const step = at === undefined || !n ? undefined : Math.min(at, n - 1)
   const guiding = !compact && step !== undefined
-  // on the overlay stack, over full screen: it has the arrows, and Esc ends it (closing full screen if it opened it)
-  useSurface(`walk:${id}`, guiding, { layer: 'full', keys: true, esc: () => endWalk(opener, id), el: () => frame.current })
+  // on the overlay stack, over full screen: it has the arrows, and Esc ends it (closing full screen if it opened it). A
+  // layer above full screen's own: started together with full screen (a tour's walk-through stop), its effect runs
+  // before full screen's, its parent, and on the same layer it went under it and lost the keys
+  useSurface(`walk:${id}`, guiding, { layer: 'dialog', keys: true, esc: () => endWalk(opener, id), el: () => frame.current })
 
   // found in the words as drawn, and again when they change (a Word file comes in after a moment)
   useEffect(() => {
@@ -100,31 +103,12 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     if (!scroller) return
     const r = current.getBoundingClientRect()
     const s = scroller.getBoundingClientRect()
-    scroller.scrollBy({ top: r.top - s.top - s.height / 3, behavior: 'smooth' })
+    // (a third of the way down: the bar at the bottom never covers it)
+    scroller.scrollBy({ top: r.top - s.top - s.height / 3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [ranges, step, view, compact])
 
-  // the note beside its passage: in the margin on the right when there's room, else just under the passage
-  useLayoutEffect(() => {
-    const place = () => {
-      const current = step === undefined ? null : ranges[step] ?? null
-      const f = frame.current
-      if (!guiding || !f) return setSpot(null)
-      const fr = f.getBoundingClientRect()
-      const rects = current ? [...current.getClientRects()].filter(b => b.width > 0) : []
-      if (!rects.length) return setSpot({ top: 0, left: Math.max(0, fr.width - NOTE_W), width: Math.min(NOTE_W, fr.width), side: false })
-      const first = rects[0]
-      const last = rects[rects.length - 1]
-      const room = window.innerWidth - fr.right
-      if (room >= NOTE_W + 32) return setSpot({ top: first.top - fr.top - 6, left: fr.width + 22, width: NOTE_W, side: true })
-      const width = Math.min(360, fr.width)
-      setSpot({ top: last.bottom - fr.top + 10, left: Math.max(0, Math.min(last.left - fr.left, fr.width - width)), width, side: false })
-    }
-    place()
-    addEventListener('resize', place)
-    return () => removeEventListener('resize', place)
-  }, [ranges, step, guiding])
-
-  // the keys, full screen while it's being walked through: → and Space on, ← back (Esc closes full screen)
+  // the keys, full screen while it's being walked through, as in a tour: → Space PageDown on, ← PageUp back, Home and
+  // End, a number then Enter (Esc closes full screen)
   useEffect(() => {
     if (!guiding) return
     const onKey = (e: KeyboardEvent) => {
@@ -134,13 +118,35 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       if (e.key === ' ' && t?.closest?.('button')) return
       const now = walkOf(id)
       if (now === undefined || !hasKeys(`walk:${id}`)) return
-      if (e.key === 'ArrowRight' || e.key === ' ') {
+      const k = e.key
+      if (/^[0-9]$/.test(k)) {
+        const t = typed.current
+        t.n = (Date.now() - t.at < 1500 ? t.n : '') + k
+        t.at = Date.now()
+        return e.preventDefault()
+      }
+      if (k === 'Enter' && typed.current.n) {
+        e.preventDefault()
+        const to = Number(typed.current.n)
+        typed.current.n = ''
+        if (to >= 1 && to <= n) walkTo(id, to - 1)
+        return
+      }
+      // (Enter on a button presses that button)
+      if (k === 'Enter' && t?.closest?.('button')) return
+      if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'Enter') {
         e.preventDefault()
         if (now + 1 < n) walkTo(id, now + 1)
         else endWalk(opener, id)
-      } else if (e.key === 'ArrowLeft') {
+      } else if (k === 'ArrowLeft' || k === 'PageUp') {
         e.preventDefault()
         if (now > 0) walkTo(id, now - 1)
+      } else if (k === 'Home') {
+        e.preventDefault()
+        walkTo(id, 0)
+      } else if (k === 'End') {
+        e.preventDefault()
+        walkTo(id, n - 1)
       }
     }
     addEventListener('keydown', onKey)
@@ -182,14 +188,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
           </button>
         </div>
       )}
-      {guiding && spot && step !== undefined && (
-        <div
-          className={cn('doc-guide nokey nodrag', spot.side ? 'is-side' : 'is-under')}
-          style={{ top: spot.top, left: spot.left, width: spot.width }}
-          role="group"
-          aria-label="Walk-through"
-          data-no-marks
-        >
+      {guiding && step !== undefined && createPortal(
+        <div className="doc-guide is-bar nokey nodrag" role="group" aria-label="Walk-through" data-no-marks>
           <div className="doc-guide-top">
             <span>
               {step + 1} of {n}
@@ -220,8 +220,9 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
               </button>
             )}
           </div>
-          <p className="doc-guide-keys">← → or Space · Esc closes</p>
-        </div>
+          <p className="doc-guide-keys">← → or Space · a number, then Enter · Esc closes</p>
+        </div>,
+        document.body,
       )}
     </div>
   )

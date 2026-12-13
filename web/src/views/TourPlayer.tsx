@@ -2,12 +2,15 @@
 // board moves to the stop's cards, dims the rest, and points inside the card at what the words are about: a passage,
 // cells of a table, a bar of a chart, part of a picture. It goes on by itself after each stop (Pause stops that);
 // Next and Back, the arrow keys and Space move by hand; Esc or Done ends it and the view goes back to where it was.
-// A move or a click on the board pauses it, so the user can look round; Play brings the stop back.
+// A move or a click on the board pauses it, so the user can look round; Play brings the stop back. A tour Claude made
+// is offered first (Start or Not now), in the same panel, and nothing moves or is said before Start. A stop that is a
+// document's walk-through opens it once its words are said, and the tour goes on when the walk-through ends.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
 import { ChevronLeft, ChevronRight, MessageCircle, Pause, Play, RotateCcw, Route, Volume2, VolumeX, X } from 'lucide-react'
-import { boxOf, contentsOf, foldNode, isSection, spaceOf, useBoardData, type CardNode } from '../board'
+import { boxOf, contentsOf, foldNode, isSection, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
+import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
 import { findPassages } from '../marks'
 import { findSpots, unionRect, type Spot } from '../spots'
@@ -16,7 +19,7 @@ import { hasKeys } from '../layers'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { canSpeak, drawPdf, endTour, hush, say, sentencesOf, setVoicePrefs, stopSeconds, tourPlay, tourStopEnded, tourTo, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker, type TourRun } from '../tour'
+import { acceptTour, canSpeak, drawPdf, endTour, hush, say, sentencesOf, setVoicePrefs, stopSeconds, tourPlay, tourStopEnded, tourTo, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker, type TourRun } from '../tour'
 
 type Rect = { x: number; y: number; w: number; h: number }
 /** What a stop points at, found in its card: words lit (ranges), or a ring (in the board's own units). */
@@ -126,9 +129,52 @@ function freeArea(): Rect {
   return { x: left, y: top, w: Math.max(200, right - left), h: Math.max(160, bottom - top) }
 }
 
+/** With reduced motion asked for, the view jumps instead of gliding. */
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
 export function TourPlayer() {
   const run = useTourRun()
-  return run ? <Playing key={run.id} run={run} /> : null
+  return run ? run.offered ? <Offer key={`offer:${run.id}`} run={run} /> : <Playing key={run.id} run={run} /> : null
+}
+
+/** A tour offered: its title, how many stops and how long, Start and Not now (Enter and Esc). */
+function Offer({ run }: { run: TourRun }) {
+  const node = useStore(s => s.nodeLookup.get(run.id)?.internals.userNode as CardNode | undefined)
+  const space = useBoardData(d => d.space)
+  const prefs = useVoicePrefs()
+  const stops = node?.type === 'tour' ? node.data.tour?.stops ?? [] : []
+  useSurface('tour', true, { layer: 'panel', keys: 'bare', esc: endTour, el: () => document.querySelector('.tour-panel') })
+  // its card taken off, or its space left: the offer goes
+  useEffect(() => {
+    if (!node || !stops.length || spaceOf(node) !== space) endTour()
+  }, [!node, stops.length, node && spaceOf(node), space])
+  if (!node || !stops.length) return null
+  const minutes = Math.max(1, Math.round(stops.slice(run.at).reduce((s, x) => s + stopSeconds(x.say, prefs.rate), 0) / 60))
+  const n = stops.length - run.at
+  return createPortal(
+    <aside className="tour-panel tour-offer" role="dialog" aria-label={`Tour: ${node.data.title || 'Tour'}`} aria-describedby="tour-offer-what">
+      <header className="tour-top">
+        <span className="tour-eyebrow">
+          <Route className="size-3.5" strokeWidth={1.75} />
+          Tour{node.data.tour?.by ? ` · ${node.data.tour.by}` : ''}
+        </span>
+      </header>
+      <h2 className="tour-title">{node.data.title || 'Tour'}</h2>
+      <p id="tour-offer-what" className="tour-offer-what">
+        Start the tour? {n} stop{n === 1 ? '' : 's'}{run.at ? ` from stop ${run.at + 1}` : ''}, about {minutes} min{prefs.on ? ', spoken' : ''}.
+      </p>
+      <div className="tour-offer-buttons">
+        <button type="button" className="is-main" autoFocus onClick={acceptTour}>
+          <Play className="size-4" strokeWidth={1.75} /> Start
+        </button>
+        <button type="button" onClick={endTour}>
+          Not now
+        </button>
+      </div>
+      <p className="tour-keys">Enter starts · Esc not now · the tour stays on its card</p>
+    </aside>,
+    document.body,
+  )
 }
 
 function Playing({ run }: { run: TourRun }) {
@@ -190,7 +236,7 @@ function Playing({ run }: { run: TourRun }) {
       hush()
       drawPdf('')
       CSS.highlights?.delete('cockpit-tour')
-      if (spaceNow.current === was.space) void rf.setViewport(was.vp, { duration: 650, interpolate: 'smooth' })
+      if (spaceNow.current === was.space) void rf.setViewport(was.vp, { duration: still() ? 0 : 650, interpolate: 'smooth' })
     }
   }, [rf])
 
@@ -227,7 +273,7 @@ function Playing({ run }: { run: TourRun }) {
       const zoom = Math.max(0.12, Math.min(maxZoom, (area.w - pad * 2) / r.w, (area.h - pad * 2) / r.h))
       const x = area.x - pane.left + area.w / 2 - (r.x + r.w / 2) * zoom
       const y = area.y - pane.top + area.h / 2 - (r.y + r.h / 2) * zoom
-      return rf.setViewport({ x, y, zoom }, { duration, interpolate: 'smooth' })
+      return rf.setViewport({ x, y, zoom }, { duration: still() ? 0 : duration, interpolate: 'smooth' })
     },
     [rf],
   )
@@ -369,9 +415,29 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     }
   }, [run.beat, run.playing, voice?.voiceURI, prefs.rate, voiceFailed])
 
+  // a stop that is a document's walk-through: its words said, the walk-through opens (full screen sets the tour aside),
+  // and when it ends the tour goes on to the next stop. Next on the stop instead skips it.
+  const board = useBoardActions()
+  const expanded = useBoardData(d => d.expanded)
+  const walking = useRef(-1)
+  useEffect(() => {
+    if (!run.ended || !run.playing || !stop?.walk || !cards[0] || walking.current === at) return
+    const t = window.setTimeout(() => {
+      walking.current = at
+      startWalk({ expand: board.expand, expanded }, { type: cards[0].type === 'note' ? 'note' : 'item', ref: cards[0].data.ref }, 0)
+    }, 600)
+    return () => clearTimeout(t)
+  }, [run.ended, run.playing, at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (aside || walking.current !== at) return
+    walking.current = -1
+    if (last) tourStopEnded()
+    else tourTo(at + 1)
+  }, [aside]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // a stop done while playing: the next one, a breath later (the last stays, with Done and Start again)
   useEffect(() => {
-    if (!run.ended || !run.playing || last) return
+    if (!run.ended || !run.playing || last || stop?.walk) return
     const t = window.setTimeout(() => tourTo(at + 1), 1100)
     return () => clearTimeout(t)
   }, [run.ended, run.playing, last, at])

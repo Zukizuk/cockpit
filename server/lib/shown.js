@@ -312,6 +312,9 @@ export function updateShown(id, patch) {
     const chat = String(patch.madeFor.chat || '').trim().slice(0, 80)
     if (label || chat) entry.madeFor = { ...(label ? { label } : {}), ...(chat ? { chat } : {}) }
   }
+  // the board (space) a chat's show named, by name, for the window to put the card on; null: the one shown
+  if (patch.intoSpace === null) delete entry.intoSpace
+  else if (typeof patch.intoSpace === 'string' && patch.intoSpace.trim()) entry.intoSpace = patch.intoSpace.trim().slice(0, 80)
   // the user pressed Send on the page: when, and (once it reached the chat) who was told
   if (patch.sent === true) entry.sent = { at: new Date().toISOString() }
   if (typeof patch.sentTold === 'string' && entry.sent) entry.sent.told = patch.sentTold.slice(0, 200)

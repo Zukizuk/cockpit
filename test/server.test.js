@@ -564,22 +564,44 @@ test('mcp: initialize, list and show over stdio', async () => {
 
 test('mcp: the board tools fit what a client shows; the how-to of each part is a guide, sent back when a step of it fails', async () => {
   const m = await import('../server/mcp.js')
-  // (Claude Code cut a 30,670-character board_act at about 17,800: drawLayout's spec was never seen)
-  for (const t of m.TOOLS) assert.ok(t.description.length <= (t.name === 'board_act' ? m.BOARD_MAX : 4000), `${t.name}: ${t.description.length} characters`)
+  // Claude Code cuts a tool loaded at the start at 4,096 characters (a 30,670-character board_act was cut at about
+  // 17,800 when found through tool search: drawLayout's spec was never seen)
+  for (const t of m.TOOLS) assert.ok(t.description.length <= m.CORE_MAX, `${t.name}: ${t.description.length} characters`)
   const act = m.TOOLS.find(t => t.name === 'board_act').description
-  assert.match(act, /drawLayout\(spec, at\?\)/, 'drawLayout stays in the core')
+  assert.match(act, /drawLayout\(\{ kind: flow/, "drawLayout's shape stays in the core")
   assert.match(act, /replaces/, 'and how to redraw a diagram in place')
+  for (const a of ['addSticky', 'addTable', 'addStudy', 'setCaption', 'placeNextTo', 'makeChart', 'tour', 'checkUp', 'propose']) assert.match(act, new RegExp(`\\b${a}\\b`), `the core names ${a}`)
+  assert.match(act, /wait-ping\.mjs/, 'and how to listen')
   for (const [topic, text] of Object.entries(m.BOARD_GUIDES)) {
     assert.ok(text.length > 100, `guide ${topic}`)
-    assert.match(act, new RegExp(`board_guide topic ${topic}|board_guide topic diagrams`), `the core points at ${topic}`)
+    assert.match(act, new RegExp(`\\b${topic}\\b`), `the core names the guide ${topic}`)
   }
+  assert.ok(m.BOARD_GUIDES.board.includes('Every board_act takes'), 'topic board has all of it')
   assert.ok(m.INSTRUCTIONS.length < 2000)
   const failed = m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout', args: [{}] }] }, { ok: false, error: { step: 0, message: 'Give the layout' } })
   assert.match(failed, /^How diagrams work/)
   assert.match(failed, /drawDiagram\(elements, at\?\) takes/, 'the whole diagram guide comes back')
   assert.equal(m.guideFor({ steps: [{ ref: 'Board', action: 'drawLayout' }] }, { ok: true }), '')
+  // an action with no guide of its own comes back with its arguments; a refusal or a read with nothing
+  assert.match(m.guideFor({ steps: [{ ref: 'A', action: 'placeNextTo', args: [] }] }, { ok: false, error: { step: 0, message: 'No card' } }), /^placeNextTo: ref the card's ref or title\.\n.*placeNextTo\(otherCard, side\?\)/s)
+  assert.equal(m.guideFor({ steps: [{ ref: 'A', action: 'remove' }] }, { ok: false, error: { step: 0, message: 'Needs a person: refused' } }), '')
+  assert.equal(m.guideFor({ steps: [{ ref: 'A', action: 'read' }] }, { ok: false, error: { step: 0, message: 'No card A' } }), '')
+  assert.match(m.actionGuide('addTable'), /^addTable: ref "Board"\.\n.*addTable\(title, rows, space\?\).*\nMore: board_guide topic tables\.$/s)
+  assert.match(m.actionGuide('ask'), /^ask: ref 'Questions list'/)
+  assert.equal(m.actionGuide('nothing'), null)
   assert.deepEqual(m.queryArgs({ query: 'Post ideas' }), { text: 'Post ideas' })
   assert.deepEqual(m.queryArgs({ text: 'a', query: 'b' }), { text: 'a', query: 'b' })
+})
+
+test('mcp: board_guide gives one action, or a topic', async () => {
+  const m = await import('../server/mcp.js')
+  const one = await m.callTool('board_guide', { action: 'setCaption' })
+  assert.match(one.content[0].text, /setCaption\(text, pin\?\)/)
+  const topic = await m.callTool('board_guide', { topic: 'tables' })
+  assert.match(topic.content[0].text, /^Tables/)
+  const none = await m.callTool('board_guide', { action: 'fly' })
+  assert.equal(none.isError, true)
+  assert.match(none.content[0].text, /No action "fly"/)
 })
 
 test('mcp: show waits for a Word file\'s text; a read still being read is asked again, a change never', async () => {

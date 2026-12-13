@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 
 /** The tour playing: its card, the stop shown, and whether it goes on by itself (after the words are said). `beat`
  *  changes each time a stop starts or starts again, so the player moves the view and speaks again. */
-export type TourRun = { id: string; at: number; playing: boolean; beat: number; /** the stop's words, done */ ended?: boolean }
+export type TourRun = { id: string; at: number; playing: boolean; beat: number; /** the stop's words, done */ ended?: boolean; /** offered, not started: Start or Not now */ offered?: boolean }
 
 let run: TourRun | null = null
 let beat = 0
@@ -24,6 +24,18 @@ export function useTourRun(): TourRun | null {
 export function startTour(id: string, at = 0) {
   run = { id, at: Math.max(0, at), playing: true, beat: ++beat }
   changed()
+}
+/** Offers a tour Claude made (or asked to play), from a stop: nothing moves or is said until the user presses Start
+ *  (a tour the user starts themselves is taken far more often than one that plays on its own, and a voice that starts
+ *  by itself must be stoppable: WCAG 1.4.2). */
+export function offerTour(id: string, at = 0) {
+  run = { id, at: Math.max(0, at), playing: false, beat: ++beat, offered: true }
+  changed()
+}
+/** The offer taken: the tour plays from the stop it was offered at. */
+export function acceptTour() {
+  if (!run?.offered) return
+  startTour(run.id, run.at)
 }
 /** Goes to a stop of the tour playing (and plays on from there). */
 export function tourTo(at: number) {

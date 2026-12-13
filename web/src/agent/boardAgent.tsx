@@ -18,7 +18,7 @@ import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop } from '../api'
-import { startTour, stopSeconds } from '../tour'
+import { offerTour, stopSeconds } from '../tour'
 import { CAPTION_MAX, SHAPE_COLORS, SHAPE_KINDS, type Caption } from '../api'
 import { captionFirst } from '../cards/CardCaption'
 import { get, post, put, recentFailures, type ApiError, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck, type DraftData } from '../api'
@@ -192,7 +192,7 @@ function cardsOf(cards: unknown): unknown[] {
 
 /** A tour stop as given: its card (a title or ref; cards: several shown together; a section by its title), what is said
  *  there, and what it points at inside the card. */
-type StopGiven = { cards: string[]; say: string; point?: unknown }
+type StopGiven = { cards: string[]; say: string; point?: unknown; walk?: boolean }
 function stopsOf(stops: unknown): StopGiven[] {
   let list = stops
   // (some clients send an array as JSON text)
@@ -202,7 +202,7 @@ function stopsOf(stops: unknown): StopGiven[] {
     } catch {}
   }
   if (!Array.isArray(list) || !list.length) throw new Error('Give the stops: an array of { card, say, point? } in the order to take the user through them (card: a title or ref; cards: several shown together).')
-  if (list.length > 40) throw new Error(`${list.length} stops is too many for a tour: 5 to 12 is best (40 at most).`)
+  if (list.length > 40) throw new Error(`${list.length} stops is too many for a tour (40 at most): as many as the content needs, in chapters of 3 to 5; split it into two tours.`)
   return list.map((s, i) => {
     if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error(`Stop ${i + 1}: give { card, say, point? }.`)
     const o = s as Record<string, unknown>
@@ -213,7 +213,8 @@ function stopsOf(stops: unknown): StopGiven[] {
     if (!say) throw new Error(`Stop ${i + 1}: give say, the one to three sentences said at this stop.`)
     if (say.length > 1200) throw new Error(`Stop ${i + 1}: say is ${say.length} characters: keep a stop to about three sentences (under 1,200), and make another stop for the rest.`)
     const point = o.point ?? o.at ?? o.cells ?? o.passage
-    return { cards, say, ...(point !== undefined && point !== null && point !== '' ? { point } : {}) }
+    const walk = o.walk === true || words(o.walk).toLowerCase() === 'true'
+    return { cards, say, ...(point !== undefined && point !== null && point !== '' ? { point } : {}), ...(walk ? { walk } : {}) }
   })
 }
 
@@ -2582,7 +2583,10 @@ export function BoardAgent() {
       }
       // (a point is looked for in the stop's first card)
       const point = tourPoint(st.point, ids.length && first && ids[0] === first.id ? first : null, i + 1)
-      return { cards: ids, say: st.say, label: names.join(' and '), ...(point ? { point } : {}) }
+      // a stop that is a document's walk-through: the document, with what to read in it marked
+      if (st.walk && !(first && ids.length === 1 && isDocument(first) && marksOf(first)))
+        throw new Error(`Stop ${i + 1}: walk opens a document's walk-through, so the stop is one document with passages marked: its markText(passages) first.`)
+      return { cards: ids, say: st.say, label: names.join(' and '), ...(point ? { point } : {}), ...(st.walk ? { walk: true } : {}) }
     })
     const data: TourData = { stops, by: 'Claude' }
     const same = rf.getNodes().find(n => n.type === 'tour' && spaceOf(n) === to && (n.data.title || '').toLowerCase() === title.toLowerCase())
@@ -2606,12 +2610,14 @@ export function BoardAgent() {
       return `Made ${what} in the space "${spaceOfId(to)}". It plays when the user presses Take the tour on its card there (or call the card's play() once they are in that space).`
     }
     await nodeSoon(id)
-    startTour(id!, 0)
+    offerTour(id!, 0)
     said(same ? `Claude updated ${what}` : `Claude made ${what}`)
-    return `${same ? 'Updated' : 'Made'} ${what} and started it: the user is being taken through it now (the board moves to each stop and the words are shown, and spoken if their voice is on). They move on with Next or the arrow keys, and can ask about a stop with Ask Claude, which comments on that card.`
+    return `${same ? 'Updated' : 'Made'} ${what} and offered it: the user sees "Start the tour?" with Start and Not now, and nothing moves or is said until they press Start. Then the board moves to each stop and the words are shown, and spoken if their voice is on; they move on with Next or the arrow keys, and can ask about a stop with Ask Claude, which comments on that card. Tell them in a line that it is there.`
   }
   const spaceOfId = (id: string) => board.spaces.find(x => x.id === id)?.name ?? 'Main'
 
+  // (a note's marks live with the note: it is taken at its word, and walks nothing if it has none)
+  const marksOf = (c: Built) => c.type === 'note' || !!board.items.find(x => x.id === c.ref)?.marks?.length
   const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf', 'csv'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
   /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
   const saveMarks = (c: Built, marks: unknown) =>
@@ -3028,8 +3034,8 @@ export function BoardAgent() {
                     if (c.spaceId !== board.space) throw new Error(`The tour is in the space "${c.value.space}". switchSpace there first (the user sees it play).`)
                     const n = rf.getNode(c.id)?.data.tour?.stops.length ?? 0
                     if (from > n) throw new Error(`The tour has ${n} stops.`)
-                    startTour(c.id, from - 1)
-                    return `Playing "${c.title}" from stop ${from} of ${n}.`
+                    offerTour(c.id, from - 1)
+                    return `Offered "${c.title}" from stop ${from} of ${n}: it plays when the user presses Start.`
                   }
                 : undefined
             }

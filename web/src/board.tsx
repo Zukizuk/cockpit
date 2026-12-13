@@ -2741,7 +2741,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // Something a chat showed (or the tray's Cockpit button sent) comes onto the board by itself.
   // A folder sent from Explorer (Send to > Cockpit) comes as a folder card.
-  useEvent('opened', async (d: { id?: string; folder?: string; from?: string }) => {
+  useEvent('opened', async (d: { id?: string; folder?: string; from?: string; space?: string }) => {
     if (d.folder) return void addCard('folder', d.folder)
     if (!d.id) return
     // the list first, as showItem does: the card has its name and kind from the start (an agent marking a document
@@ -2755,6 +2755,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       setCardAgents([id], 'shared')
       rf.setNodes(ns => ns.map(n => (n.id === id && !n.data.madeBy ? { ...n, data: { ...n.data, madeBy: agent } } : n)))
     }
+    // a chat's show that named another board (its topic is that board's): the card goes there, the user stays put
+    const into = d.space ? spacesRef.current.find(s => s.name.trim().toLowerCase() === d.space!.trim().toLowerCase()) : undefined
+    if (id && into && into.id !== spaceRef.current) moveToSpace([id], into.id)
   })
   useEvent('notice', (d: { text: string }) => toast(d.text))
   // Claude left something to copy: its card comes up

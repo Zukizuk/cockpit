@@ -11,7 +11,7 @@ import type { TourStop } from '../api'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { endTour, sentencesOf, startTour, stopSeconds, tourTo, useTourRun } from '../tour'
+import { acceptTour, endTour, sentencesOf, startTour, stopSeconds, tourTo, useTourRun } from '../tour'
 import { stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
@@ -46,7 +46,9 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
     setStops([...stops, ...picked.map(n => ({ cards: [n.id], say: n.data.caption?.text.trim() ?? '', label: label(n).slice(0, 80) }))])
   }
   const title = data.title || 'Tour'
-  const playing = run?.id === id
+  // offered: Claude made or replayed it and the user hasn't pressed Start yet (nothing plays until they do)
+  const offered = run?.id === id && !!run.offered
+  const playing = run?.id === id && !offered
   // which stops still have a card on the board
   const here = useStore(s => stops.map(st => (st.cards.some(c => s.nodeLookup.has(c)) ? '1' : '0')).join(''))
   const minutes = Math.max(1, Math.round(stops.reduce((n, s) => n + stopSeconds(s.say), 0) / 60))
@@ -59,6 +61,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
     board.persist()
   }
   const play = (at: number) => (playing ? tourTo(at) : startTour(id, at))
+  const press = () => (offered ? acceptTour() : playing ? endTour() : startTour(id, 0))
   const actions: CardAction[] = [
     { label: mine ? 'Present' : 'Take the tour', icon: mine ? Presentation : Play, run: () => startTour(id, 0) },
     { label: 'Edit stops', icon: Pencil, run: () => setEditing(true) },
@@ -120,9 +123,9 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
           </div>
         ) : (
           <>
-        <button type="button" className={cn('tour-play', playing && 'is-playing')} onClick={() => (playing ? endTour() : startTour(id, 0))} disabled={!stops.length}>
+        <button type="button" className={cn('tour-play', playing && 'is-playing')} onClick={press} disabled={!stops.length}>
           {playing ? <Square className="size-3.5" strokeWidth={2} /> : mine ? <Presentation className="size-4" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
-          {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : mine ? 'Present' : 'Take the tour'}
+          {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : offered ? 'Start the tour' : mine ? 'Present' : 'Take the tour'}
         </button>
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
