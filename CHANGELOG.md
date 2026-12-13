@@ -7,6 +7,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **Fixed**
 - With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note or opening the chat.
 - Focus comes back to the board when a panel that slides out closes, instead of being lost.
+- Updating on Windows is dependable. On battery, Windows used to hold the installer back until the charger went in, and pressing Try again meanwhile broke the update for good: now it starts on battery too, and Try again clears the earlier try first. A download that drops or stalls carries on from where it stopped. A file still in use no longer makes the install hang. If an update stops, Cockpit opens again on the version you had and says why (the file in use, the download that kept dropping, or Windows not starting the installer), and so does Setup.exe.
 
 ## 12 December 2026 (version 0.2.75)
 

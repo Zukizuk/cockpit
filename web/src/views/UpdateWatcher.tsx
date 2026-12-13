@@ -1,10 +1,13 @@
 // Follows an install of a new version for as long as the page lives, not as long as Settings is open: when the new
 // version answers, the page reloads into it. Always mounted (once, in App); the Updates section in Settings only starts
 // the install (and says 'cockpit:update-started'), and this takes over. It also catches an install already running when
-// the page loads (a reload mid-install), by asking once at start.
-import { useEffect, useState } from 'react'
+// the page loads (a reload mid-install), by asking once at start. If the install stops, it says why, here, instead of
+// the "Updating" note just going away (or waiting for a Cockpit that never comes back).
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { get, type Config, type UpdateStatus } from '../api'
+import { Button } from '@/components/ui/button'
+import { get, type UpdateStatus } from '../api'
+import { useBoardData } from '../board'
 
 export function UpdateWatcher() {
   const [st, setSt] = useState<UpdateStatus | null>(null)
@@ -49,11 +52,33 @@ export function UpdateWatcher() {
     }
   }, [busy, asked])
 
-  return busy === 'installing' && st?.latest ? <Updating version={st.latest.version} /> : null
+  // the installer itself is running (not still unpacking): from here this server goes away and the new one answers
+  const [installing, setInstalling] = useState('')
+  useEffect(() => {
+    if (busy === 'installing' && st?.step !== 'unzip' && st?.step !== 'start' && st?.latest) setInstalling(st.latest.version)
+  }, [busy, st?.step, st?.latest])
+  // stopped before the installer took over (the download, the unpacking, Windows not starting it): say why, unless
+  // Settings is open, which says it already (beside Try again)
+  const settingsOpen = useBoardData(d => d.settingsOpen)
+  const [failed, setFailed] = useState('')
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    if (busy) wasBusy.current = true
+    else if (wasBusy.current && st?.error && !installing) {
+      wasBusy.current = false
+      if (!settingsOpen) setFailed(st.error)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, st?.error, installing])
+  useEffect(() => void (settingsOpen && setFailed('')), [settingsOpen])
+  if (installing) return <Updating version={installing} onFailed={why => (setInstalling(''), setFailed(why))} />
+  if (failed && !settingsOpen) return <UpdateFailed why={failed} onClose={() => setFailed('')} />
+  return null
 }
 
-/** While the installer replaces the app: wait for the new version to answer, then load it. */
-function Updating({ version }: { version: string }) {
+/** While the installer replaces the app: wait for the new version to answer, then load it; if the install stops (the
+ * server comes back as it was, with the reason), say so. */
+function Updating({ version, onFailed }: { version: string; onFailed: (why: string) => void }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const started = Date.now()
@@ -62,8 +87,9 @@ function Updating({ version }: { version: string }) {
     const poll = async () => {
       if (Date.now() - started > 180_000) setSlow(true)
       try {
-        const c = await get<Config>('/api/config')
-        if (c.version === version) return location.reload()
+        const s = await get<UpdateStatus>('/api/update')
+        if (s.current === version) return location.reload()
+        if (!s.busy && s.error) return onFailed(s.error)
       } catch {
         // the server is being replaced
       }
@@ -74,6 +100,7 @@ function Updating({ version }: { version: string }) {
       live = false
       clearTimeout(timer)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version])
   return createPortal(
     <div className="updating glass" role="status" aria-live="polite">
@@ -81,6 +108,21 @@ function Updating({ version }: { version: string }) {
       <p className="text-[13px] text-muted-foreground">
         {slow ? "This is taking longer than it should. If Cockpit doesn't come back, run the installer from the release page." : 'Cockpit will reopen in a moment. Your notes and board stay as they are.'}
       </p>
+    </div>,
+    document.body,
+  )
+}
+
+/** The update stopped: what went wrong, in the words the server has for it, until closed. */
+function UpdateFailed({ why, onClose }: { why: string; onClose: () => void }) {
+  return createPortal(
+    <div className="updating glass" role="alert">
+      <p className="text-[15px] font-medium">The update didn't install</p>
+      <p className="text-[13px] text-muted-foreground">{why}</p>
+      <p className="text-[13px] text-muted-foreground">Cockpit is still on the version you had. Settings &gt; Updates can try again.</p>
+      <Button size="sm" variant="ghost" className="justify-self-end" onClick={onClose}>
+        Close
+      </Button>
     </div>,
     document.body,
   )

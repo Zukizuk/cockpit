@@ -415,6 +415,8 @@ export interface UpdateStatus {
   available: boolean
   checkedAt: number
   busy: '' | 'downloading' | 'installing'
+  /** while installing: unzipping, waiting for Windows to start the installer, or the installer running */
+  step?: 'unzip' | 'start' | 'install'
   /** while downloading: bytes come so far, of how many; which try */
   progress?: { received: number; total: number; attempt: number }
   error: string

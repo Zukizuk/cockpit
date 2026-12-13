@@ -1186,10 +1186,14 @@ function Updates({ st, setSt }: { st: UpdateStatus | null; setSt: (s: UpdateStat
             <Button size="sm" onClick={updateNow} disabled={!!busy || !!running}>
               {running === 'downloading'
                 ? st.progress?.total
-                  ? `Downloading… ${mb(st.progress.received)} of ${mb(st.progress.total)} MB`
+                  ? `Downloading… ${mb(st.progress.received)} of ${mb(st.progress.total)} MB${(st.progress.attempt || 1) > 1 ? ` (try ${st.progress.attempt})` : ''}`
                   : 'Downloading…'
                 : running === 'installing'
-                  ? 'Installing…'
+                  ? st.step === 'unzip'
+                    ? 'Unpacking…'
+                    : st.step === 'start'
+                      ? 'Starting the installer…'
+                      : 'Installing…'
                   : busy === 'update'
                     ? 'Starting…'
                     : st.error

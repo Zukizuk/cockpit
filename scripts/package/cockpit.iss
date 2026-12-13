@@ -77,12 +77,15 @@ FinishedLabel=Cockpit is installed. Open it from the Start menu, or press Ctrl+A
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Args: String;
+  Args, ErrorFile: String;
+  Why: AnsiString;
   Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
+  { install.ps1 writes why it stopped here, to be shown instead of just its exit code }
+  ErrorFile := ExpandConstant('{tmp}\install-error.txt');
   Args := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\Cockpit\install.ps1') + '"' +
-    ' -InstallDir "' + ExpandConstant('{app}') + '" -NoOpen';
+    ' -InstallDir "' + ExpandConstant('{app}') + '" -NoOpen -ErrorFile "' + ErrorFile + '"';
   if not WizardIsTaskSelected('startup') then Args := Args + ' -NoStartup';
   if not WizardIsTaskSelected('hotkey') then Args := Args + ' -NoHotkey';
   if not WizardIsTaskSelected('sendto') then Args := Args + ' -NoSendTo';
@@ -91,6 +94,9 @@ begin
   Args := Args + ' ' + ExpandConstant('{param:Extra|}');
   WizardForm.StatusLabel.Caption := 'Setting up Cockpit...';
   if not Exec('powershell.exe', Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    SuppressibleMsgBox('Cockpit was copied, but setting it up stopped (code ' + IntToStr(Code) + '). ' +
-      'Run Setup again, or install from the zip to see what went wrong.', mbError, MB_OK, IDOK);
+  begin
+    if not LoadStringFromFile(ErrorFile, Why) then Why := 'no reason was given (code ' + IntToStr(Code) + ')';
+    SuppressibleMsgBox('Cockpit was copied, but setting it up stopped: ' + Why + #13#10#13#10 +
+      'Run Setup again once that is sorted.', mbError, MB_OK, IDOK);
+  end;
 end;

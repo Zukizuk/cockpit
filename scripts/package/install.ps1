@@ -11,6 +11,9 @@
 # Running it again updates an installed copy. -Update is how Cockpit updates itself (Settings > Updates): no
 # questions, the choices made at install kept, nothing opened. Your notes and board are never touched: they live in
 # Documents\Cockpit and %USERPROFILE%\.cockpit. Uninstall.cmd takes the app away.
+#
+# If it stops, it says why: -ErrorFile gets the reason (Setup.exe shows it), and an update leaves failed.json beside
+# its install.log and starts Cockpit again, so Settings > Updates can say what went wrong.
 param(
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Cockpit'),
   [switch]$NoStartup,
@@ -19,10 +22,29 @@ param(
   [switch]$NoOpen,
   [switch]$NoSendTo,
   [ValidateSet('ask', 'yes', 'no')][string]$Claude = 'ask',
-  [switch]$Update
+  [switch]$Update,
+  [string]$ErrorFile,
+  # the one-off task Cockpit started this update with (server/lib/updates.js); the tests name another
+  [string]$TaskName = 'Cockpit update'
 )
 $ErrorActionPreference = 'Stop'
 $from = $PSScriptRoot
+
+# anything that stops the install: say why, where someone will see it, instead of ending silently in a hidden window
+trap {
+  $why = "$($_.Exception.Message)".Trim()
+  Write-Host "Cockpit couldn't be installed: $why"
+  if ($ErrorFile) { try { [IO.File]::WriteAllText($ErrorFile, $why) } catch {} }
+  if ($Update) {
+    try { [IO.File]::WriteAllText((Join-Path (Split-Path $from) 'failed.json'), (@{ error = $why; at = (Get-Date).ToString('o') } | ConvertTo-Json -Compress)) } catch {}
+    # this update stopped Cockpit to replace its files: start it again (as it is now), so it can show the reason
+    $again = Join-Path $InstallDir 'app\scripts\start-hidden.vbs'
+    if (Test-Path $again) { try { Start-Process (Join-Path $env:WINDIR 'System32\wscript.exe') "`"$again`"" } catch {} }
+    cmd /d /c "schtasks /Delete /TN `"$TaskName`" /F >nul 2>&1"
+  }
+  try { Stop-Transcript | Out-Null } catch {}
+  exit 1
+}
 $startupDir = [Environment]::GetFolderPath('Startup')
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Cockpit.lnk'
 $sendTo = Join-Path ([Environment]::GetFolderPath('SendTo')) 'Cockpit.lnk'
@@ -43,20 +65,42 @@ if ($Update) {
 if (-not (Test-Path (Join-Path $from 'app\server\index.js'))) { throw "Run this from the unzipped Cockpit folder (app\ and runtime\ should be beside it)." }
 
 function Step($text) { Write-Host "  $text" }
+
+# What robocopy said went wrong, in a sentence: its first ERROR line (code and file) and the reason on the line after.
+function Get-CopyProblem($part, $out, $code) {
+  $lines = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+  $what = "robocopy stopped with code $code"
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match '(ERROR \d+) \(0x[0-9A-Fa-f]+\) (.*)$') {
+      $what = "$($Matches[1]) $($Matches[2])"
+      if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -notmatch 'ERROR|Waiting') { $what += ": $($lines[$i + 1])" }
+      break
+    }
+  }
+  $hint = ''
+  if ($what -match 'ERROR (5|32|33) ') { $hint = " A file in Cockpit's folder is in use: close anything running from $InstallDir (a terminal or an editor open there) and try again." }
+  elseif ($what -match 'ERROR 112 ') { $hint = ' The disk is full: free some space and try again.' }
+  "Copying the $part folder failed: $($what.TrimEnd('.')).$hint"
+}
 Write-Host ''
 Write-Host "Installing Cockpit to $InstallDir"
 
-# an update: stop what's running from the old copy first, so its files can be replaced
-# only this copy's helper (a clone set up with npm run setup has its own)
-Get-Process CockpitHotkey -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force
-Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($InstallDir) } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# an update: stop what's running from the old copy first, so its files can be replaced: anything started from its
+# folder (the helper, its Node) and any Node running its scripts (the server, chats' MCP servers). Only this copy's:
+# a clone set up with npm run setup has its own. Then wait for them to be gone: a file still open can't be replaced.
+$here = $InstallDir.TrimEnd('\') + '\'
+$running = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) -or
+    ($_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains($InstallDir))
+  } | Where-Object { $_.ProcessId -ne $PID })
+foreach ($p in $running) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+if ($running.Count) { try { Wait-Process -Id ($running | ForEach-Object { $_.ProcessId }) -Timeout 15 -ErrorAction SilentlyContinue } catch {} }
 
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 foreach ($part in 'app', 'runtime') {
-  $null = robocopy (Join-Path $from $part) (Join-Path $InstallDir $part) /MIR /NFL /NDL /NJH /NJS /NP /XD bin
-  if ($LASTEXITCODE -ge 8) { throw "Copying $part failed (robocopy $LASTEXITCODE)" }
+  # a few short retries (/R:5 /W:2), not robocopy's own million, 30 s apart: a file in use made an install look endless
+  $out = @(robocopy (Join-Path $from $part) (Join-Path $InstallDir $part) /MIR /NFL /NDL /NJH /NJS /NP /R:5 /W:2 /XD bin)
+  if ($LASTEXITCODE -ge 8) { throw (Get-CopyProblem $part $out $LASTEXITCODE) }
 }
 Copy-Item (Join-Path $from 'Uninstall.cmd'), (Join-Path $from 'uninstall.ps1') $InstallDir -Force
 Step 'Copied the app'
@@ -177,7 +221,7 @@ if ($claudeExe -and $Claude -ne 'no') {
 Write-Host ''
 if ($Update) {
   # the one-off task Cockpit started this update with (server/lib/updates.js)
-  cmd /d /c 'schtasks /Delete /TN "Cockpit update" /F >nul 2>&1'
+  cmd /d /c "schtasks /Delete /TN `"$TaskName`" /F >nul 2>&1"
   Write-Host 'Cockpit is updated.'
 }
 elseif ($hotkey) { Write-Host 'Cockpit is installed. Open it from the Start menu, or press Ctrl+Alt+K.' }

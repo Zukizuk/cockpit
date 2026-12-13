@@ -3,8 +3,11 @@
 //   - about once a day it asks GitHub for the project's latest release (just that: the request carries nothing
 //     about you or your board); Settings turns this off
 //   - when there's a newer one, Settings says so and offers Update now
-//   - Update now downloads the release zip, checks its SHA-256 against the one GitHub publishes, unzips it and runs
-//     its installer with -Update, apart from this server (which the installer stops and starts again)
+//   - Update now downloads the release zip (a stalled or dropped download is resumed), checks its size and SHA-256
+//     against what GitHub publishes, unzips it and runs its installer with -Update through a one-off Task Scheduler
+//     task, apart from this server (which the installer stops and starts again)
+//   - every step that can fail says why in Settings: a download that keeps dropping, an installer Windows didn't
+//     start, or an install that stopped (install.ps1 leaves failed.json and starts Cockpit again to show it)
 // A copy run from a clone never checks by itself (it's updated with git), only when asked (Check now).
 import { APP_ROOT } from './app-root.js'
 import crypto from 'node:crypto'
@@ -37,34 +40,54 @@ const CHECK_EVERY = 20 * 3600_000
 export const UPDATE_TASK = 'Cockpit update'
 const stateFile = () => path.join(DATA_DIR, 'update.json')
 let busy = '' // '' (idle) | 'downloading' | 'installing' while an update runs; a failure is left in lastError
-/** when 'installing' began (or the installer task started): on success the installer kills this server, so a server that
- * is still here long after it has failed without saying so */
+/** within 'installing', what's happening: 'unzip', 'start' (waiting for Windows to start the installer), 'install' */
+let step = ''
+/** when the installer itself started (not when the unzip began: a slow unzip, or Windows holding the task back, must
+ * not run out the grace while this update is still going, or Try again would remove the files it's about to use).
+ * On success the installer kills this server, so a server still here long after has failed without saying so. */
 let installingAt = 0
 const INSTALL_GRACE = 5 * 60_000
 let lastError = ''
+/** an install that stopped after it took this server down: install.ps1 leaves failed.json and starts Cockpit again,
+ * which says so here (kept apart from lastError, which a later check clears) */
+let failure = ''
+/** the folder of the update being installed, for the reason when it doesn't finish (its install.log) */
+let updateDir = ''
 const setBusy = (b, now = Date.now()) => {
   busy = b
-  installingAt = b === 'installing' ? now : 0
+  step = b === 'installing' ? step || 'unzip' : ''
+  installingAt = b === 'installing' && step === 'install' ? now : 0
 }
-/** Still "installing" past the grace: the update didn't finish, so it can be tried again. */
+const setStep = (s, now = Date.now()) => {
+  step = s
+  installingAt = s === 'install' ? now : 0
+}
+/** Still "installing" past the grace after the installer started: the update didn't finish, so it can be tried again. */
 function expireInstall(now = Date.now()) {
-  if (busy === 'installing' && now - installingAt > INSTALL_GRACE) {
+  if (busy === 'installing' && installingAt && now - installingAt > INSTALL_GRACE) {
+    const why = installerProblem(updateDir)
     setBusy('')
-    lastError = "The update didn't finish; try again"
+    lastError = why ? `The update didn't finish: ${why}` : "The update didn't finish; try again"
   }
 }
 /** For tests: puts the state in place. */
-export const _testState = { set: (b, at) => setBusy(b, at), expire: now => expireInstall(now), get: () => ({ busy, lastError }) }
+export const _testState = {
+  set: (b, at, s = b === 'installing' ? 'install' : '') => ((step = s), setBusy(b, at)),
+  expire: now => expireInstall(now),
+  get: () => ({ busy, step, lastError, failure }),
+  reset: () => ((step = ''), setBusy(''), (lastError = ''), (failure = '')),
+}
 /** while downloading: how much has come of how much (bytes), and which try this is */
 let progress = null
 
-function readState() {
+function readStateFrom(dataDir) {
   try {
-    return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {}
+    return JSON.parse(fs.readFileSync(path.join(dataDir, 'update.json'), 'utf8')) || {}
   } catch {
     return {}
   }
 }
+const readState = () => readStateFrom(DATA_DIR)
 
 /** -1, 0 or 1, comparing "0.1.10" and "v0.2.0" by their numbers. */
 export function compareVersions(a, b) {
@@ -94,7 +117,12 @@ export function parseRelease(r) {
 }
 
 /** What Settings shows. */
+let failureRead = false
 export function status(cfg) {
+  if (!failureRead) {
+    failureRead = true
+    failure = loadFailure()
+  }
   expireInstall()
   const s = readState()
   const latest = s.latest || null
@@ -109,8 +137,9 @@ export function status(cfg) {
     available: !!latest && compareVersions(latest.version, VERSION) > 0,
     checkedAt: s.checkedAt || 0,
     busy,
+    ...(busy === 'installing' ? { step } : {}),
     ...(busy === 'downloading' && progress ? { progress } : {}),
-    error: lastError,
+    error: lastError || failure,
   }
 }
 
@@ -134,37 +163,163 @@ export async function check(cfg, { force = false, get = fetch } = {}) {
   return status(cfg)
 }
 
-const run = (file, args) =>
-  new Promise((resolve, reject) => execFile(file, args, { windowsHide: true }, (e, out, err) => (e ? reject(new Error(String(err || e.message).trim())) : resolve(out))))
+/** Runs a program and gives its output; one that runs past timeout is stopped, and says so. */
+const run = (file, args, { timeout = 60_000 } = {}) =>
+  new Promise((resolve, reject) =>
+    execFile(file, args, { windowsHide: true, timeout }, (e, out, err) => {
+      if (!e) return resolve(out)
+      if (e.killed) return reject(new Error(`${path.basename(file)} didn't finish in ${Math.round(timeout / 1000)} s`))
+      reject(new Error(String(err || e.message).trim()))
+    }),
+  )
 
-/** Downloads the release's zip into memory, counting what has come (progress), retrying a dropped connection. */
-export async function download(latest, { tries = 3, get = fetch, wait = 2000 } = {}) {
+/** A failed fetch in words: Node says "fetch failed" and keeps the reason (ECONNRESET, ENOTFOUND...) in its cause. */
+export function netProblem(e) {
+  const code = e?.cause?.code || e?.code || ''
+  const words = {
+    ECONNRESET: 'the connection dropped',
+    ETIMEDOUT: 'the connection timed out',
+    UND_ERR_CONNECT_TIMEOUT: 'the connection timed out',
+    UND_ERR_SOCKET: 'the connection dropped',
+    ENOTFOUND: "GitHub couldn't be reached (no internet?)",
+    EAI_AGAIN: "GitHub couldn't be reached (no internet?)",
+    ECONNREFUSED: 'the connection was refused',
+  }[code]
+  if (words) return `${words} (${code})`
+  if (e?.name === 'TimeoutError') return 'the download took too long'
+  return e?.message || String(e)
+}
+
+/**
+ * Downloads the release's zip into memory, counting what has come (progress). A dropped connection, or one that stalls
+ * (no data for `stall` ms), is tried again, carrying on from where it stopped when the server allows it (a Range
+ * request: GitHub's downloads do), so a large zip on a shaky connection still gets there.
+ */
+export async function download(latest, { tries = 4, get = fetch, wait = 2000, stall = 45_000 } = {}) {
   let lastProblem
+  let parts = []
+  let have = 0
+  let tried = 0
   for (let attempt = 1; attempt <= tries; attempt++) {
-    progress = { received: 0, total: latest.size || 0, attempt }
+    tried = attempt
+    progress = { received: have, total: latest.size || 0, attempt }
+    const ctl = new AbortController()
+    // a stall ends the read itself too (not only the request): a body can sit waiting with its connection still open
+    const aborted = new Promise((_, reject) => ctl.signal.addEventListener('abort', () => reject(ctl.signal.reason), { once: true }))
+    aborted.catch(() => {})
+    let timer
+    let reader
+    const quiet = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => ctl.abort(new Error(`the download stalled (nothing came for ${Math.round(stall / 1000)} s)`)), stall)
+    }
     try {
-      const r = await get(latest.zip, { headers: { 'User-Agent': 'Cockpit' }, signal: AbortSignal.timeout(15 * 60_000) })
+      quiet()
+      const headers = { 'User-Agent': 'Cockpit', ...(have ? { Range: `bytes=${have}-` } : {}) }
+      const r = await Promise.race([get(latest.zip, { headers, signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(30 * 60_000)]) }), aborted])
       if (!r.ok) throw new Error(`the download failed (${r.status})`)
-      progress.total = Number(r.headers.get('content-length')) || progress.total
-      const parts = []
-      const reader = r.body.getReader()
+      if (have && r.status !== 206) {
+        // the server sent it all again: start over
+        parts = []
+        have = 0
+      }
+      const length = Number(r.headers.get('content-length')) || 0
+      progress.total = latest.size || (length ? have + length : 0)
+      progress.received = have
+      reader = r.body.getReader()
       for (;;) {
-        const { done, value } = await reader.read()
+        quiet()
+        const { done, value } = await Promise.race([reader.read(), aborted])
         if (done) break
         parts.push(value)
-        progress.received += value.length
+        have += value.length
+        progress.received = have
       }
+      clearTimeout(timer)
       const buf = Buffer.concat(parts)
-      if (latest.size && buf.length !== latest.size) throw new Error('the download was incomplete')
+      if (latest.size && buf.length !== latest.size) {
+        parts = []
+        have = 0
+        throw new Error(`the download was incomplete (${buf.length} of ${latest.size} bytes)`)
+      }
       return buf
     } catch (e) {
-      lastProblem = e
-      // a dropped connection or an incomplete download is tried again; a refusal (404 and the like) isn't
-      if (/download failed \(4\d\d\)/.test(e.message)) break
+      clearTimeout(timer)
+      reader?.cancel().catch(() => {})
+      const why = ctl.signal.aborted && ctl.signal.reason instanceof Error ? ctl.signal.reason : e
+      lastProblem = /download (failed|was incomplete|stalled)/.test(why.message || '') ? why : new Error(netProblem(why))
+      // a dropped connection, a stall or an incomplete download is tried again; a refusal (404 and the like) isn't
+      if (/download failed \(4\d\d\)/.test(lastProblem.message)) break
       if (attempt < tries) await new Promise(r => setTimeout(r, wait * attempt))
     }
   }
-  throw lastProblem
+  throw new Error(`${lastProblem.message}${tried > 1 ? ` (after ${tried} tries)` : ''}`)
+}
+
+/**
+ * The one-off task that runs the installer, as Task Scheduler XML: unlike schtasks' own /Create, it starts on battery
+ * too and isn't stopped when the charger comes out (13 Dec: on battery, Windows held the task back for nine minutes),
+ * a new run replaces one still hanging, and it ends within 30 minutes whatever happens.
+ */
+export function updateTaskXml(command, args) {
+  const x = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Installs a Cockpit update (the installer removes this task)</Description></RegistrationInfo>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>StopExisting</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <ExecutionTimeLimit>PT30M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>${x(command)}</Command><Arguments>${x(args)}</Arguments></Exec></Actions>
+</Task>
+`
+}
+
+/** The update task as schtasks /Query /V /FO CSV gives it: its status and last result (as 0x...), or null. */
+export function parseTaskQuery(csv) {
+  const row = String(csv || '').trim().split(/\r?\n/).pop() || ''
+  const cells = [...row.matchAll(/"((?:[^"]|"")*)"/g)].map(m => m[1].replace(/""/g, '"'))
+  if (cells.length < 7) return null
+  const n = Number(cells[6])
+  const result = Number.isFinite(n) ? `0x${(n >>> 0).toString(16).toUpperCase().padStart(8, '0')}` : cells[6]
+  return { status: cells[3], result }
+}
+
+/** Why an installer that started didn't finish: install.ps1's failed.json, else the last error in its install.log. */
+export function installerProblem(dir) {
+  if (!dir) return ''
+  try {
+    const f = JSON.parse(fs.readFileSync(path.join(dir, 'failed.json'), 'utf8').replace(/^\uFEFF/, ''))
+    if (f?.error) return String(f.error)
+  } catch {}
+  try {
+    const lines = fs.readFileSync(path.join(dir, 'install.log'), 'utf8').split(/\r?\n/).map(l => l.trim())
+    const err = lines.filter(l => /error|failed|exception|denied|in use/i.test(l) && !/^\*+$/.test(l)).pop()
+    if (err) return `${err} (more in ${path.join(dir, 'install.log')})`
+  } catch {}
+  return ''
+}
+
+/**
+ * What an earlier install left when it stopped after taking Cockpit down (install.ps1 writes failed.json, then starts
+ * Cockpit again): said once in Settings, then the record is set aside so it isn't said again.
+ */
+export function loadFailure({ dataDir = DATA_DIR, version = VERSION } = {}) {
+  const latest = readStateFrom(dataDir).latest
+  if (!latest?.version || compareVersions(latest.version, version) < 0) return ''
+  const file = path.join(dataDir, 'updates', latest.version, 'failed.json')
+  let why = ''
+  try {
+    why = String(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).error || '')
+    fs.renameSync(file, file.replace(/failed\.json$/, 'failed-seen.json'))
+  } catch {
+    return ''
+  }
+  return why ? `The update to ${latest.version} stopped: ${why}` : ''
 }
 
 /**
@@ -182,36 +337,55 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
   const dir = path.join(DATA_DIR, 'updates', latest.version)
   setBusy('downloading')
   lastError = ''
+  failure = ''
+  updateDir = dir
   progress = { received: 0, total: latest.size || 0, attempt: 1 }
   ;(async () => {
     try {
+      // an earlier try's task goes first: a run Windows held back must never start later on files being replaced
+      await removeUpdateTask()
       fs.rmSync(dir, { recursive: true, force: true })
       fs.mkdirSync(dir, { recursive: true })
       const buf = await download(latest)
       const sum = crypto.createHash('sha256').update(buf).digest('hex')
-      if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum)")
+      if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum); try again")
       const zip = path.join(dir, 'cockpit.zip')
       fs.writeFileSync(zip, buf)
+      setStep('unzip')
       setBusy('installing')
       // .NET's own unzip: Expand-Archive takes many minutes over node_modules' thousands of small files
       const ps = v => v.replace(/'/g, "''")
-      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${ps(zip)}', '${ps(dir)}')`])
+      try {
+        await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${ps(zip)}', '${ps(dir)}')`], { timeout: 10 * 60_000 })
+      } catch (e) {
+        throw new Error(`the download couldn't be unzipped (${e.message.split(/\r?\n/)[0]})`)
+      }
       const installer = path.join(dir, 'Cockpit', 'install.ps1')
-      if (!fs.existsSync(installer)) throw new Error("the release couldn't be unzipped (or has no installer)")
+      if (!fs.existsSync(installer)) throw new Error('the release has no installer')
       log(`update: installing ${latest.version} (sha256 ${sum.slice(0, 12)}…)`)
       // Started by Task Scheduler, through a hidden script, not as a child of this server: the installer stops this
       // server, and a child can be taken down with it (when the server runs inside a job, as when a terminal or an
-      // agent started it). The task is removed again by the installer.
+      // agent started it). The task is removed again by the installer. wscript runs with //B: a script problem ends it
+      // instead of opening a dialog no one sees, which kept the task "running" and refused every later try (13 Dec).
       const runner = path.join(dir, 'run-update.vbs')
-      const q = s => s.replace(/"/g, '""')
+      const q = v => v.replace(/"/g, '""')
       fs.writeFileSync(
         runner,
         `CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""${q(installer)}"" -InstallDir ""${q(installDir())}"" -Update", 0, False\r\n`,
       )
-      await run('schtasks.exe', ['/Create', '/TN', UPDATE_TASK, '/TR', `wscript.exe "${runner}"`, '/SC', 'ONCE', '/ST', '00:00', '/F'])
-      await run('schtasks.exe', ['/Run', '/TN', UPDATE_TASK])
+      const xml = path.join(dir, 'update-task.xml')
+      fs.writeFileSync(xml, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(updateTaskXml('wscript.exe', `//B //NoLogo "${runner}"`), 'utf16le')]))
+      setStep('start')
+      try {
+        await run('schtasks.exe', ['/Create', '/TN', UPDATE_TASK, '/XML', xml, '/F'], { timeout: 30_000 })
+        await run('schtasks.exe', ['/Run', '/TN', UPDATE_TASK], { timeout: 30_000 })
+      } catch (e) {
+        throw new Error(`Windows couldn't start the installer (Task Scheduler: ${e.message.split(/\r?\n/)[0]})`)
+      }
+      // schtasks says SUCCESS even when Windows refuses or holds back the run: wait for the installer's own log
+      await waitForInstaller(dir)
+      setStep('install')
       // (told only now that the installer has started: if the task couldn't be made, the chats were never asked to stop)
-      installingAt = Date.now()
       onInstall(latest.version)
     } catch (e) {
       setBusy('')
@@ -223,6 +397,34 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
     }
   })()
   return { ok: true, version: latest.version }
+}
+
+/** Takes away the update task, ending a run of it still going (a hung one would refuse every new run). */
+async function removeUpdateTask() {
+  if (process.platform !== 'win32') return
+  await run('schtasks.exe', ['/End', '/TN', UPDATE_TASK], { timeout: 15_000 }).catch(() => {})
+  await run('schtasks.exe', ['/Delete', '/TN', UPDATE_TASK, '/F'], { timeout: 15_000 }).catch(() => {})
+}
+
+/**
+ * Waits for the installer to start (install.ps1 -Update begins its install.log at once). If it hasn't in `within` ms,
+ * asks Task Scheduler why and fails with that, rather than waiting for an install that never began.
+ */
+export async function waitForInstaller(dir, { within = 90_000, every = 500, query = queryUpdateTask } = {}) {
+  const started = () => fs.existsSync(path.join(dir, 'install.log')) || fs.existsSync(path.join(dir, 'failed.json'))
+  const until = Date.now() + within
+  while (Date.now() < until) {
+    if (started()) return
+    await new Promise(r => setTimeout(r, every))
+  }
+  if (started()) return
+  const t = await query().catch(() => null)
+  const said = t ? ` (Task Scheduler: ${t.status || 'no status'}, last result ${t.result})` : ''
+  throw new Error(`Windows didn't start the installer within ${Math.round(within / 1000)} s${said}. Restart the PC and try again, or install with Setup.exe from the release page`)
+}
+
+async function queryUpdateTask() {
+  return parseTaskQuery(await run('schtasks.exe', ['/Query', '/TN', UPDATE_TASK, '/V', '/FO', 'CSV', '/NH'], { timeout: 15_000 }))
 }
 
 /**
@@ -258,6 +460,8 @@ function applyUnix(st, { log = () => {}, onInstall = () => {} } = {}) {
   const systemdRun = process.platform === 'linux' && process.env.INVOCATION_ID ? onPathUnix('systemd-run') : ''
   const { file, args } = unixUpdateCommand({ systemdRun, log: logFile })
   lastError = ''
+  failure = ''
+  setStep('install')
   setBusy('installing')
   log(`update: running the install line for ${st.latest.version}${systemdRun ? ' (systemd-run)' : ''}`)
   const child = spawn(file, args, { detached: true, stdio: 'ignore' })
@@ -282,7 +486,6 @@ function applyUnix(st, { log = () => {}, onInstall = () => {} } = {}) {
     } catch {}
   })
   child.unref()
-  installingAt = Date.now()
   onInstall(st.latest.version)
   return { ok: true, version: st.latest.version }
 }
