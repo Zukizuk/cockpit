@@ -149,14 +149,31 @@ function sync() {
 // still close.) Else the top surface closes, and nothing after it has the key: the board's own Esc (leaving draw mode,
 // letting go of the selection) only comes when nothing is open.
 if (typeof window !== 'undefined') {
-  addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || e.isComposing) return
+  const close = (e: KeyboardEvent) => {
     const t = escTarget(e.target)
     if (!t || t.esc === 'own' || !t.esc) return
     e.preventDefault()
     e.stopImmediatePropagation()
     ;(window as any).cockpitLastEsc = t.id
     t.esc()
+  }
+  // Focus on a card of the board (where a click on a card leaves it), not in a field: the board never gets that Esc
+  // while something over it closes on Esc (React Flow would blur the card and let go of the selection: two things for
+  // one press, and focus lost on <body>)
+  addEventListener(
+    'keydown',
+    e => {
+      if (e.key !== 'Escape' || e.isComposing || editable(e.target)) return
+      if (!(e.target instanceof Element) || !e.target.closest('.react-flow')) return
+      // (a surface on the board itself, a card's walk-through: what's inside it has the key first, as anywhere else)
+      if (inside(escTarget(e.target), e.target)) return
+      close(e)
+    },
+    true,
+  )
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing) return
+    close(e)
   })
   // for the tests and for looking at it in the console: the stack, bottom to top
   // (hit: what's at the middle of the surface is the surface itself, not something drawn over it)
