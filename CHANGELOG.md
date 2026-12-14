@@ -2,6 +2,27 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.79)
+
+**New**
+- Step through a board part by part. Page Down and Page Up go to the next or previous part and zoom to fit it, with a bar at the bottom: the arrows, the list of parts, and × to close. Press a part's number to jump to it (5 again goes from 5a to 5b). Esc takes you back to where you were. On a numbered board the parts follow the numbers, and a numbered heading brings the groups under it; a board without numbers goes group by group.
+- The map (M) names only the board's parts, number first, so the names no longer pile up. The part you're on is marked, Step through opens the bar, and a click on the map goes to the part.
+- The pill at the top right says when a Claude Code chat is working, and when it's done.
+
+**Improved**
+- Keep in view shows for a while when you open Cockpit, then fades. It comes back when you move the pointer near the top, or come back after a break, and it no longer sits on a dark box.
+- The Questions panel closes by itself a moment after you answer the last question.
+- The eye that hides a card's contents always shows on sticky notes and tables.
+- Back from the shelf sits beside the group's title instead of over it.
+- When Claude's change leaves cards on top of each other inside a group, the group is laid out again straight away.
+- A group Claude empties is taken off. A group you made stays, and Claude is told it's empty.
+- Claude builds each numbered part of a board as one group, so stepping through goes part by part.
+
+**Fixed**
+- A question from Claude no longer pops up during a tour. It waits, the tab counts it, and it comes out when the tour ends.
+- A tour stop that opens a document's walk-through now does so after Cockpit restarts too.
+- A tour no longer stalls on a stop when the voice stops without finishing.
+
 ## 14 December 2026 (version 0.2.78)
 
 **New**
