@@ -159,6 +159,8 @@ const AFTER = 30_000
  * The pill at the top right: while a call runs, what the agent is doing ("Claude is working on the board"); once it's
  * done, for half a minute, when it last was ("Claude worked on the board · 12 s ago"), then it goes. Calls close
  * together count as one stretch of work: "worked" if any of them changed something, "looked" if they only looked.
+ * A Claude Code chat with Cockpit's hooks says more: from the user's prompt to its turn's end it "is working" (between
+ * its board calls too, so a first card shown isn't taken for the whole answer), then "is done" for half a minute.
  */
 export function AgentPill() {
   const [s, setS] = useState<{ phase: 'idle' | 'busy' | 'after'; name: string; acted: boolean; tool: string; at: number }>({ phase: 'idle', name: 'Claude', acted: false, tool: '', at: 0 })
@@ -184,21 +186,40 @@ export function AgentPill() {
     return () => clearInterval(t)
   }, [s.phase, s.at])
   const listening = useListening()
-  const ago = Math.round((Date.now() - s.at) / 1000)
-  const when = ago < 5 ? 'just now' : `${ago} s ago`
+  const turns = useTurns()
+  const now = Date.now()
+  const working = turns.filter(t => t.working)
+  const done = working.length ? undefined : turns.filter(t => !t.working && now - t.at < AFTER).sort((a, b) => b.at - a.at)[0]
+  // (done shown its half minute, then gone)
+  useEffect(() => {
+    if (!done) return
+    const t = setTimeout(() => tick(x => x + 1), Math.max(0, done.at + AFTER - Date.now()) + 50)
+    return () => clearTimeout(t)
+  }, [done?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const agoOf = (at: number) => {
+    const ago = Math.round((now - at) / 1000)
+    return ago < 5 ? 'just now' : `${ago} s ago`
+  }
+  const turnText = working.length ? `${working[0].label}${working.length > 1 ? ` and ${working.length - 1} more are` : ' is'} working` : done ? `${done.label} is done · ${agoOf(done.at)}` : ''
   const text =
     s.phase === 'busy'
       ? s.tool === 'act'
         ? `${s.name} is working on the board`
         : `${s.name} is looking at the board`
-      : s.phase === 'after'
-        ? `${s.name} ${s.acted ? 'worked on' : 'looked at'} the board · ${when}`
-        : listening.length
-          ? `${nameOf(listening[0])} is listening`
-          : ''
-  const shown = s.phase !== 'idle' || listening.length > 0
+      : turnText ||
+        (s.phase === 'after'
+          ? `${s.name} ${s.acted ? 'worked on' : 'looked at'} the board · ${agoOf(s.at)}`
+          : listening.length
+            ? `${nameOf(listening[0])} is listening`
+            : '')
+  const idle = s.phase === 'idle' && !working.length && !done
+  const shown = !idle || listening.length > 0
   return (
-    <div className={cn('agent-pill glass', shown && 'is-shown', s.phase === 'after' && 'is-after', s.phase === 'idle' && 'is-listening')} role="status" aria-live="polite">
+    <div
+      className={cn('agent-pill glass', shown && 'is-shown', s.phase !== 'busy' && done && 'is-done', s.phase === 'after' && !turnText && 'is-after', idle && 'is-listening')}
+      role="status"
+      aria-live="polite"
+    >
       <span className="agent-pill-dot" aria-hidden />
       <span>{text}</span>
       {listening.length > 0 && s.phase !== 'busy' && <TellClaude who={listening} />}
@@ -210,6 +231,17 @@ export function AgentPill() {
       )}
     </div>
   )
+}
+
+export type Turn = { label: string; working: boolean; at: number }
+/** The Claude Code chats at work now, or just done, from Cockpit's hooks there (GET /api/agent/turns). */
+export function useTurns() {
+  const [turns, setTurns] = useState<Turn[]>([])
+  useEffect(() => {
+    get<{ turns: Turn[] }>('/api/agent/turns').then(r => setTurns(r.turns || []), () => {})
+    return onEvent('agent-turns', (d: { turns?: Turn[] }) => setTurns(d.turns || []))
+  }, [])
+  return turns
 }
 
 /** The chats listening for the user right now (each running scripts/wait-ping.mjs), by name. */

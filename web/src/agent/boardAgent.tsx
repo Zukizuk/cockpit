@@ -124,6 +124,8 @@ type BoardValue = {
   overlapping?: string[]
   /** cards on the space shown that stick out of the section they're in */
   stickingOut?: string[]
+  /** open sections on the space shown with nothing in them */
+  emptySections?: string[]
   /** what is drawn on the space shown (pen strokes, boxes and text), in the order drawn */
   drawings?: DrawingValue[]
   selected: string[]
@@ -1389,7 +1391,10 @@ export function BoardAgent() {
       const s = secs.filter(x => mx > x.x && mx < x.x + x.w && my > x.y && my < x.y + x.h).sort((p, q) => p.w * p.h - q.w * q.h)[0]
       if (s && (c.x < s.x - 2 || c.y < s.y - 2 || c.x + c.w > s.x + s.w + 2 || c.y + c.h > s.y + s.h + 2)) out.add(c.id)
     }
-    return { overlaps, out }
+    // sections with nothing in them: no card's middle, nor a smaller section's, inside (a folded one's cards are hidden:
+    // left out where it's listed)
+    const empty = new Set(secs.filter(s => !boxes.some(b => b.id !== s.id && b.mx > s.x && b.mx < s.x + s.w && b.my > s.y && b.my < s.y + s.h && (!b.section || b.w * b.h < s.w * s.h))).map(s => s.id))
+    return { overlaps, out, empty }
   }, [boxesKey])
   // What is drawn on the space shown, as the agent reads it. Only cards it may see are named (the rule for "in it" is
   // the board's: a card whose middle lies inside, not a section, not in one already).
@@ -1604,7 +1609,8 @@ export function BoardAgent() {
         for (const [id, others] of layout.overlaps)
           for (const o of others) if (id < o && titleOf.has(id) && titleOf.has(o)) pairs.push(`"${titleOf.get(id)}" and "${titleOf.get(o)}"`)
         const out = [...layout.out].filter(id => titleOf.has(id)).map(id => `"${titleOf.get(id)}"`)
-        return { ...(pairs.length ? { overlapping: pairs.slice(0, 20) } : {}), ...(out.length ? { stickingOut: out.slice(0, 20) } : {}) }
+        const empty = sectionList.filter(s => s.spaceId === board.space && s.state !== 'folded' && s.state !== 'tucked' && s.shelf < 0 && layout.empty.has(s.id)).map(s => s.name)
+        return { ...(pairs.length ? { overlapping: pairs.slice(0, 20) } : {}), ...(out.length ? { stickingOut: out.slice(0, 20) } : {}), ...(empty.length ? { emptySections: empty } : {}) }
       })(),
       ...(drawingList.length ? { drawings: drawingList } : {}),
       selected: visible.filter(c => c.value.selected).map(c => c.title),

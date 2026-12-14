@@ -3931,6 +3931,119 @@ test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back
   assert.ok(await until(async () => (await table.boundingBox()).x - b1.x > 60), 'Alt+drag on its cells moved it')
 })
 
+test('step through: Page Down goes part by part by their numbers, a heading brings the groups under it, a number jumps, the list picks one, Esc comes back; the map names the parts', async () => {
+  await page.keyboard.press('Escape')
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Steps test'] }] })
+  await page.waitForTimeout(400)
+  const els = [
+    { id: 'h2', type: 'shape', kind: 'rounded', x: 0, y: 0, w: 300, h: 60, text: '2. How it works' },
+    { id: 'l1', type: 'container', x: 0, y: 120, w: 260, h: 150, text: 'Lane one' },
+    { id: 'a', type: 'shape', kind: 'rounded', x: 20, y: 160, w: 200, h: 60, text: 'Collect' },
+    { id: 'l2', type: 'container', x: 320, y: 120, w: 260, h: 150, text: 'Lane two' },
+    { id: 'b', type: 'shape', kind: 'rounded', x: 340, y: 160, w: 200, h: 60, text: 'Report' },
+    { id: 'h1', type: 'shape', kind: 'rounded', x: 1000, y: 0, w: 300, h: 60, text: '1. Start here' },
+    { id: 's3', type: 'container', x: 0, y: 520, w: 300, h: 150, text: '3. Notes' },
+    { id: 'c', type: 'shape', kind: 'rounded', x: 20, y: 560, w: 200, h: 60, text: 'Later' },
+  ]
+  const drawn = await agent('act', { steps: [{ ref: 'Board', action: 'drawDiagram', args: [els] }] })
+  assert.equal(drawn.output.ok, true, JSON.stringify(drawn.output))
+  await page.locator('.react-flow__node-shape', { hasText: 'Later' }).first().waitFor()
+  await page.waitForTimeout(1100)
+  await clearSelection()
+  const vp = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__viewport')].map(el => el.style.transform).find(t => t && t !== 'translate(0px, 0px) scale(1)') ?? '')
+  const bar = async () => ((await page.locator('.step-bar').count()) ? (await page.locator('.step-bar .step-now').innerText()).replace(/\s+/g, ' ').trim() : '')
+  const start = await vp()
+
+  // part 1 first, though part 2 comes first in reading order
+  await page.keyboard.press('PageDown')
+  assert.ok(await until(async () => (await bar()) === '1 of 3 1. Start here'), `Page Down: part 1 (${await bar()})`)
+  await page.waitForTimeout(450)
+  await page.keyboard.press('PageDown')
+  assert.ok(await until(async () => (await bar()) === '2 of 3 2. How it works'), `then part 2 (${await bar()})`)
+  await page.waitForTimeout(500)
+  // its lanes are part of it: both in view
+  const inView = async t => {
+    const b = await page.locator('.react-flow__node-section', { hasText: t }).first().boundingBox()
+    const v = page.viewportSize()
+    return !!b && b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height
+  }
+  assert.ok((await inView('Lane one')) && (await inView('Lane two')), 'part 2 shows the lanes under its heading')
+  // a part's number jumps to it
+  await page.keyboard.press('3')
+  assert.ok(await until(async () => (await bar()) === '3 of 3 3. Notes'), `3: part 3 (${await bar()})`)
+  // the list of parts picks one
+  await page.locator('.step-bar .step-now').click()
+  const options = page.locator('.step-list [role="option"]')
+  assert.deepEqual((await options.allInnerTexts()).map(t => t.trim()), ['1. Start here', '2. How it works', '3. Notes'], 'the list has the parts in order')
+  await options.filter({ hasText: '2. How it works' }).click()
+  assert.ok(await until(async () => (await bar()) === '2 of 3 2. How it works'), `the list went to part 2 (${await bar()})`)
+  await page.waitForTimeout(450)
+  // Esc: the bar goes and the view is where it was
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await bar()) === '' && (await vp()) === start), `Esc came back (${await vp()} vs ${start})`)
+
+  // the map names the parts, not the lanes inside one
+  await page.keyboard.press('m')
+  await page.locator('.board-map').waitFor()
+  let words = []
+  assert.ok(await until(async () => (words = (await page.locator('.board-map .board-map-label').allTextContents()).map(t => t.trim())).length === 3), `three labels: ${words}`)
+  assert.deepEqual(words.map(w => w[0]).sort(), ['1', '2', '3'], `each part's number: ${words}`)
+  assert.ok(!words.some(w => w.startsWith('Lane')), `no lane named: ${words}`)
+  // Step through on the map opens the bar on the first part
+  await page.locator('.board-map-step').click()
+  assert.ok(await until(async () => (await bar()) === '1 of 3 1. Start here'), `Step through: part 1 (${await bar()})`)
+  await page.getByRole('button', { name: 'Close the step bar' }).click()
+  assert.ok(await until(async () => (await bar()) === ''), 'its × closed the bar')
+  await page.getByRole('button', { name: 'Close the map' }).click()
+})
+
+test("a group left with nothing in it: Claude's is taken off, the user's stays and Claude is told", async () => {
+  await page.keyboard.press('Escape')
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Empty test'] }] })
+  await page.waitForTimeout(400)
+  const act = async steps => {
+    const r = await agent('act', { steps })
+    assert.notEqual(r.output.ok, false, JSON.stringify(r.output))
+    return r.output
+  }
+  const sections = async () => (await api('/api/board')).cards.filter(c => c.type === 'section' && /^(Inbox|Keep|Mine)$/.test(c.title)).map(c => c.title)
+  await act([
+    { ref: 'Board', action: 'addSticky', args: ['Move me\n\nout'] },
+    { ref: 'Board', action: 'addSticky', args: ['Stay put\n\nhere'] },
+  ])
+  await note('Stay put').waitFor()
+  await page.waitForTimeout(600)
+  await act([
+    { ref: 'Board', action: 'addSection', args: ['Inbox', ['Move me']] },
+    { ref: 'Board', action: 'addSection', args: ['Keep', ['Stay put']] },
+  ])
+  assert.ok(await until(async () => (await sections()).includes('Inbox') && (await sections()).includes('Keep')), `both groups made: ${await sections()}`)
+  await page.waitForTimeout(600)
+  // Claude moves the only card out of its own group: the group goes with the answer saying so
+  const moved = await act([{ ref: 'Move me', action: 'moveToSection', args: ['Keep'] }])
+  assert.match(moved.layout?.removedEmpty ?? '', /"Inbox" had nothing left/, `the answer says so: ${JSON.stringify(moved.layout)}`)
+  assert.ok(await until(async () => !(await sections()).includes('Inbox')), `the empty group is gone: ${await sections()}`)
+  assert.ok((await sections()).includes('Keep'), 'the other stays')
+
+  // a group the user made (Ctrl+Alt+G) around a card: emptied, it stays, and Claude is told
+  await act([{ ref: 'Board', action: 'addSticky', args: ['Lone card\n\nalone'] }])
+  await note('Lone card').waitFor()
+  await page.waitForTimeout(600)
+  await clearSelection()
+  await note('Lone card').click({ position: { x: 150, y: 60 } })
+  await page.keyboard.press('Control+Alt+g')
+  await until(() => page.evaluate(() => document.activeElement?.matches('.section-title input')))
+  await page.waitForTimeout(400)
+  await page.locator('.section-title input').fill('Mine')
+  await page.locator('.section-title input').press('Enter')
+  assert.ok(await until(async () => (await sections()).includes('Mine')), `the user's group: ${await sections()}`)
+  await page.waitForTimeout(600)
+  const out = await act([{ ref: 'Lone card', action: 'moveToSection', args: ['Keep'] }])
+  assert.match(out.layout?.emptyNow ?? '', /"Mine" has nothing left/, `Claude is told: ${JSON.stringify(out.layout)}`)
+  await page.waitForTimeout(600)
+  assert.ok((await sections()).includes('Mine'), "the user's group stays")
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null
@@ -5240,20 +5353,41 @@ test('removing a board: its cards to Main, or taken off with it; Undo brings the
   await page.waitForTimeout(600)
 })
 
-test('Always in view (an add-on): a line at the top goes round thoughts and open tasks; Done ticks a task; the pencil changes the thoughts; Hide for an hour', async () => {
+test('Always in view (an add-on): a line at the top goes round thoughts and open tasks, shows a while and fades, the pointer near the top brings it back; Done ticks a task; the pencil changes the thoughts; Hide for an hour', async () => {
   const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) })
   await post('/api/config', { extras: { inView: true }, inView: { lines: ['Ship small, ship often.'], tasks: true } })
   const task = await post('/api/tasks', { content: 'In view task e2e' })
   await page.reload()
   const line = page.getByRole('region', { name: 'Always in view' })
   await line.waitFor()
-  // it goes round: the thought and the task both come up (8 s apart)
-  assert.ok(await until(async () => (await line.innerText()).includes('Ship small, ship often.'), 20000), 'the thought shows')
-  assert.ok(await until(async () => (await line.innerText()).includes('In view task e2e'), 20000), 'the task shows')
+  const away = () => page.locator('.inview').evaluate(e => e.classList.contains('is-away'))
+  // the pointer near the top middle: it comes back, and held under the pointer it stays
+  const peek = async () => {
+    const vp = page.viewportSize()
+    await page.mouse.move(vp.width / 2, 52)
+    await until(async () => !(await away()), 3000)
+    await line.hover()
+  }
+  // it goes round while it shows (8 s apart): the pointer kept near it, under the line, so it stays out (other tests'
+  // tasks can be in the round too)
+  assert.equal(await away(), false, 'it shows when the board opens')
+  let wiggle = 0
+  const near = async () => {
+    const vp = page.viewportSize()
+    await page.mouse.move(vp.width / 2 + (wiggle++ % 2 ? 4 : -4), 80)
+    return true
+  }
+  assert.ok(await until(async () => (await near()) && (await line.innerText()).includes('Ship small, ship often.'), 60000), 'the thought shows')
+  assert.ok(await until(async () => (await near()) && (await line.innerText()).includes('In view task e2e'), 60000), 'the task shows')
+  // held under the pointer it stays on the task: Done ticks it off
+  await line.hover()
   await line.getByRole('button', { name: 'Done: In view task e2e' }).click()
   assert.ok(await until(async () => (await api('/api/tasks')).find(t => t.content === 'In view task e2e')?.doneOn), 'ticked off')
+  // then, left alone, it fades out of the way, letting clicks through
+  await page.mouse.move(40, 500)
+  assert.ok(await until(async () => await away(), 15000), `it fades after a while: ${await page.evaluate(() => JSON.stringify({ focus: document.activeElement?.outerHTML.slice(0, 120), fv: document.activeElement?.matches(':focus-visible'), hover: [...document.querySelectorAll(':hover')].map(e => e.className?.toString?.().slice(0, 30)).slice(-3), editing: !!document.querySelector('.inview-edit') }))}`)
   // the pencil: thoughts one a line, tasks off
-  await line.hover()
+  await peek()
   await line.getByRole('button', { name: "Change what's in view" }).click()
   await page.getByLabel('Thoughts to keep in view, one a line').fill('Talk less, build more')
   await page.getByLabel('Go round my open tasks too').uncheck()
@@ -5261,7 +5395,7 @@ test('Always in view (an add-on): a line at the top goes round thoughts and open
   assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.[0] === 'Talk less, build more'), 'saved')
   assert.ok(await until(async () => (await line.innerText()).includes('Talk less, build more')), 'shown')
   // Hide for an hour: gone, and Show it brings it back
-  await line.hover()
+  await peek()
   await line.getByRole('button', { name: 'Hide for an hour' }).click()
   assert.ok(await until(async () => (await line.count()) === 0), 'hidden')
   await page.getByRole('button', { name: 'Show it' }).click()

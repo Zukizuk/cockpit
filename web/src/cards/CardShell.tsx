@@ -585,16 +585,24 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
 
 /**
  * "Back from the shelf", over the card's top-left corner, from the day it came back until the user touches it
- * (picks it, or clicks the tag): among the cards on the board, the one they put away for today.
+ * (picks it, or clicks the tag): among the cards on the board, the one they put away for today. A group's sits in its
+ * title row, after the name (inline), not over it (14 Dec 2026: it covered the group's title).
  */
-export function BackTag({ nodeId, back, selected }: { nodeId: string; back?: number; selected?: boolean }) {
+export function BackTag({ nodeId, back, selected, inline }: { nodeId: string; back?: number; selected?: boolean; inline?: boolean }) {
   const board = useBoardActions()
   useEffect(() => {
     if (back && selected) board.clearBack(nodeId)
   }, [back, selected, nodeId, board])
   if (!back) return null
   return (
-    <button type="button" className="back-tag nodrag" title="You put this on the shelf until today. Click to take the tag off" onClick={() => board.clearBack(nodeId)}>
+    <button
+      type="button"
+      className={cn('back-tag nodrag', inline && 'is-inline')}
+      title="You put this on the shelf until today. Click to take the tag off"
+      onPointerDown={inline ? e => e.stopPropagation() : undefined}
+      onDoubleClick={inline ? e => e.stopPropagation() : undefined}
+      onClick={() => board.clearBack(nodeId)}
+    >
       <CalendarClock className="size-[13px]" strokeWidth={2} aria-hidden />
       Back from the shelf
     </button>

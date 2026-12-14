@@ -12,7 +12,7 @@ import { spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { ago, onEvent, useData } from '../lib'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
-import { topSurface, watchSurfaces } from '../layers'
+import { isOpen, topSurface, watchSurfaces } from '../layers'
 import { useSurface } from '../useSurface'
 
 /** The questions of one space: what waits (newest first), what was answered a moment ago, and older answers. */
@@ -120,8 +120,10 @@ export function QuestionsCard({ id, data, selected }: NodeProps<CardNode>) {
  * Questions at the side of the screen, in every space: a tab on the right edge says how many wait here; a click slides
  * the panel in. A new question in the space shown slides it in by itself.
  */
-/** Something over the board that a panel coming out by itself would land on or under. */
+/** Something over the board that a panel coming out by itself would land on or under; a tour, offered or playing, too
+ *  (a question isn't part of it: it waits, counted on the tab, and comes out once the tour is over). */
 const covered = () => {
+  if (isOpen('tour')) return true
   const top = topSurface()
   return !!top && top.layer !== 'panel' && top.layer !== 'chrome'
 }
@@ -159,7 +161,16 @@ export function QuestionsPanel() {
   )
   // on the overlay stack: a side panel that leaves the keys to the board, and Esc slides it away
   useSurface('questions', open, { layer: 'panel', esc: () => setOpen(false), el: () => document.querySelector('.qpanel') })
-  useEffect(() => onEvent('questions-panel', (d: { open?: boolean }) => setOpen(d.open ?? true)), [])
+  // (Claude asking brings it out the same way: not over a tour, full screen or a dialog, but once they're gone)
+  useEffect(
+    () =>
+      onEvent('questions-panel', (d: { open?: boolean }) => {
+        const open = d.open ?? true
+        if (open && covered()) pending.current = true
+        else setOpen(open)
+      }),
+    [],
+  )
   // Esc, or a click anywhere else, slides it away (what was typed in it stays)
   useEffect(() => {
     if (!open) return
@@ -172,6 +183,19 @@ export function QuestionsPanel() {
       removeEventListener('pointerdown', away, true)
     }
   }, [open])
+  // the last open question answered (or plan settled): the panel slides away by itself a moment later, the answer seen
+  // first; not while something in it is being typed (14 Dec 2026: answered everything, and still had to close it)
+  const openCount = s.open.length
+  const openBefore = useRef(openCount)
+  useEffect(() => {
+    const was = openBefore.current
+    openBefore.current = openCount
+    if (!open || !(was > 0 && openCount === 0)) return
+    const t = window.setTimeout(() => {
+      if (!document.activeElement?.closest?.('.qpanel textarea, .qpanel input')) setOpen(false)
+    }, 1400)
+    return () => window.clearTimeout(t)
+  }, [openCount, open])
   // the pointer resting on the tab a moment opens it too: moved onto it, not left where the panel was closed with Esc
   // (the tab comes back under a still pointer, and would bring the panel straight back)
   const hover = useRef<number>(0)

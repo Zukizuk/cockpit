@@ -48,7 +48,10 @@ const BOARD_FULL =
   'Never hold the work back to ask where it goes: unsure, put it in the space shown, and ask on the board with that as ' +
   'your guess (another space? a new one?), then move it if they say so. ' +
   'Making it good: group cards in sections titled for what they hold, placed ' +
-  'in the order to read them, left to right then down. Not everything is a sticky note (a board of a dozen stickies reads ' +
+  'in the order to read them, left to right then down. A board in numbered parts (1. ..., 2. ..., 5a. ...): each part ' +
+  'is one section whose title starts with its number, holding all of the part (its heading, diagram, table, or the ' +
+  'smaller sections of its lanes or months), so the user steps through it part by part (Page Down, the map); a ' +
+  'section left with nothing in it is taken off. Not everything is a sticky note (a board of a dozen stickies reads ' +
   'as clutter): a heading or a label is words with no box (drawDiagram with one { type: "text" } element, or a ' +
   "section's title), steps, parts, stages or a roadmap are a diagram drawn with drawLayout (a roadmap is columns, what waits on what an arrow; a table only to track statuses), a list of like " +
   'things is a table; a sticky note is a note to read or add to, at most three or four in a space. A sticky note is short: a first line as its title, then 2 to 5 ' +
@@ -373,7 +376,7 @@ BOARD_GUIDES.teaching =
   "guess; for their own project or work, don't ask. Then part 1 only: a document (addPage, or show a markdown file you " +
   'write) with a numbered outline, the few key words defined in plain words, one small concrete example before the ' +
   'general idea, then the idea; its sections numbered (1. What it is, 2. ...), and any cards beside it in groups with ' +
-  'the same numbers, 3 to 5 cards a group, in reading order, so it reads without a tour. Choose each part\'s form by ' +
+  'the same numbers (each part one group, its title starting with the number), 3 to 5 cards a group, in reading order, so it reads without a tour. Choose each part\'s form by ' +
   'its content: a definition or a why is prose; a process, numbered steps or a flow (drawLayout); parts and how they ' +
   'connect, a diagram; a comparison or exact values, a table; a trend, a chart; something to try, a page with inputs; ' +
   'recall, a quiz (addStudy), offered afterwards. Not every part is a diagram, and nothing they did not ask for. Pitch ' +
@@ -397,8 +400,8 @@ export const BOARD_CORE = () =>
   "You see only what the user shares with agents: cards they select or share, shared spaces, cards you made. A card they mean that you can't see: ask them to share it (right-click: Let agents see this); never read Cockpit's notes folder, ~/.cockpit or 127.0.0.1:4790 to get round it. On screen a space is a board and a section a group: say board and group to the user. " +
   'Call: { steps: [{ ref, action, args }] }, ref being a ref or title (Board for the board). Several changes go as steps of one call (one Allow all). A card\'s read() gives its contents; board_snapshot gives titles only; board_query { text } finds a card by its words. ' +
   'Where: in the space shown, or the one the user names; in another only when the work is plainly about that space\'s topic, and say so; newSpace only when asked. Never wait to ask where. ' +
-  'Form: sections titled, in reading order; steps, parts, a roadmap or an architecture: drawLayout({ kind: flow | cycle | tree | columns | lanes, title?, steps | root | groups, arrows?, replaces? }); like things: addTable(title, rows); numbers: a table, then a chart; flashcards and quizzes: addStudy(title, cards [{ q, a, choices?, why? }]); a message: addDraft({ to, subject, body }); prose: addPage(title, html) or show; to explain or teach: topic teaching first; a heading: plain text, not a sticky; 3 or 4 short sticky notes a space at most. ' +
-  "An answer says, for each new card, its space, its group and whether it is in view (shown: false is another space); layout says what overlaps: fix it with tidy(section) or placeNextTo. " +
+  'Form: sections titled, in reading order, a numbered part one section with all of it inside; steps, parts, a roadmap or an architecture: drawLayout({ kind: flow | cycle | tree | columns | lanes, title?, steps | root | groups, arrows?, replaces? }); like things: addTable(title, rows); numbers: a table, then a chart; flashcards and quizzes: addStudy(title, cards [{ q, a, choices?, why? }]); a message: addDraft({ to, subject, body }); prose: addPage(title, html) or show; to explain or teach: topic teaching first; a heading: plain text, not a sticky; 3 or 4 short sticky notes a space at most. ' +
+  "An answer says, for each new card, its space, its group and whether it is in view (shown: false is another space); layout says what overlaps (fix it with tidy(section) or placeNextTo) and what was left empty. " +
   `Board: ${BOARD_ACTIONS.join(', ')}. Card: ${CARD_ACTIONS.join(', ')}; tables also ${TABLE_ACTIONS.join(', ')}; a study card addCards. Lists: 'Today's tasks', 'Later list', 'Snippets list' take add, read, remove; 'Questions list' takes ask(question, guess) and propose(plan). ` +
   `board_guide { action } gives an action's arguments; board_guide { topic } the how-to of a part, read before first use: ${Object.keys(BOARD_GUIDES).filter(t => t !== 'board').join(', ')}, or board for all. ` +
   "Removals, setText, setRows, removeRow and disconnect wait for the user's Allow. A board message isn't the user typing (topic messages). A comment naming you: answer with comment(). " +

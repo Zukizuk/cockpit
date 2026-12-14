@@ -335,17 +335,95 @@ export function startAgentBridge(asker: Ask) {
    */
   // (setCaption: a pinned caption takes room above its card; makeChart: a chart card comes beside its table)
   const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows', 'setCaption', 'makeChart'])
-  const withLayout = async (out: unknown, steps: unknown) => {
+  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[] } }
+  const boardOf = () => (agent.snapshot() as Comp[]).find(c => c.component === 'board')?.value
+  /**
+   * Cards on top of each other inside a group this change touched (a table that grew with addRows over the card under
+   * it, one moved in beside another): the group laid out again, as tidy(section) does, before the answer, so the user
+   * isn't left to tidy what Claude made (14 Dec 2026). A group the change didn't touch is left as the user arranged it.
+   * Answers the groups tidied.
+   */
+  const tidyTouched = async (out: unknown, steps: unknown, overlapping: string[]) => {
+    const comps = agent.snapshot() as Comp[]
+    const labelOf = new Map(comps.filter(c => c.ref && c.label).map(c => [c.ref!, c.label!]))
+    const sectionOf = new Map(comps.filter(c => c.component === 'card' && c.label && c.value?.section).map(c => [c.label!, c.value!.section!]))
+    const touched = new Set<string>()
+    const add = (v: unknown) => {
+      if (typeof v === 'string') touched.add(labelOf.get(v) ?? v)
+      else if (Array.isArray(v)) v.forEach(add)
+    }
+    for (const s of Array.isArray(steps) ? (steps as { ref?: unknown; args?: unknown }[]) : []) {
+      add(s?.ref)
+      add(s?.args)
+    }
+    for (const a of (out as { appeared?: { label?: string }[] } | null)?.appeared ?? []) add(a.label)
+    const groups = new Set<string>()
+    for (const pair of overlapping) {
+      const m = /^"(.*)" and "(.*)"$/.exec(pair)
+      if (!m) continue
+      const [a, b] = [sectionOf.get(m[1]), sectionOf.get(m[2])]
+      if (a && a === b && (touched.has(a) || touched.has(m[1]) || touched.has(m[2]))) groups.add(a)
+    }
+    const done: string[] = []
+    for (const g of groups) {
+      try {
+        const r = (await agent.act({ steps: [{ ref: 'Board', action: 'tidy', args: [g] }] } as Parameters<typeof agent.act>[0])) as { ok?: boolean } | null
+        if (r?.ok !== false) done.push(g)
+      } catch {}
+    }
+    if (done.length) await new Promise(r => setTimeout(r, 300))
+    return done
+  }
+  /** What the board was before a change, for what the change emptied: the sections with something in them. */
+  const filledNow = () => {
+    const b = boardOf()
+    const empty = new Set(b?.emptySections ?? [])
+    return (b?.sections ?? []).filter(s => !empty.has(s))
+  }
+  /**
+   * Sections this change left with nothing in it (every card moved out or taken off): one Claude made is taken off, one
+   * the user made is said, so no empty group stays behind (14 Dec 2026: Claude emptied a group and left it there).
+   */
+  const emptied = async (filled: string[]) => {
+    const now = boardOf()?.emptySections ?? []
+    const gone = now.filter(s => filled.includes(s))
+    const removed: string[] = []
+    const left: string[] = []
+    for (const s of gone) {
+      if (!ownSection(s)) {
+        left.push(s)
+        continue
+      }
+      try {
+        const r = (await agent.act({ steps: [{ ref: 'Board', action: 'removeSection', args: [s] }] } as Parameters<typeof agent.act>[0])) as { ok?: boolean } | null
+        ;(r?.ok !== false ? removed : left).push(s)
+      } catch {
+        left.push(s)
+      }
+    }
+    return {
+      ...(removed.length ? { removedEmpty: `${removed.map(s => `"${s}"`).join(', ')} had nothing left in ${removed.length === 1 ? 'it' : 'them'}: taken off.` } : {}),
+      ...(left.length ? { emptyNow: `${left.map(s => `"${s}"`).join(', ')} ${left.length === 1 ? 'has' : 'have'} nothing left in ${left.length === 1 ? 'it' : 'them'}: removeSection takes ${left.length === 1 ? 'it' : 'them'} off, unless the user wants ${left.length === 1 ? 'it' : 'them'} kept.` } : {}),
+    }
+  }
+  const withLayout = async (out: unknown, steps: unknown, filled: string[] = []) => {
     const acts = Array.isArray(steps) ? steps.map(s => String((s as { action?: unknown })?.action ?? '')) : []
-    if (!acts.some(a => ARRANGING.has(a))) return out
+    if (!acts.some(a => ARRANGING.has(a)) && !filled.length) return out
     // what moved settles first (a new section lays its cards out a moment after it's made; a card is measured once drawn)
     await new Promise(r => setTimeout(r, 300))
     try {
-      const b = (agent.snapshot() as { component?: string; value?: { overlapping?: string[]; stickingOut?: string[] } }[]).find(c => c.component === 'board')?.value
-      if (!b?.overlapping?.length && !b?.stickingOut?.length) return out
+      const empties = filled.length ? await emptied(filled) : {}
+      if (Object.keys(empties).length) out = { ...(out as object), layout: empties }
+      if (!acts.some(a => ARRANGING.has(a))) return out
+      let b = boardOf()
+      const tidied = b?.overlapping?.length ? await tidyTouched(out, steps, b.overlapping) : []
+      if (tidied.length) b = boardOf()
+      const said = { ...empties, ...(tidied.length ? { tidied: `Cards overlapped in ${tidied.map(g => `"${g}"`).join(', ')}: laid out again (tidy).` } : {}) }
+      if (!b?.overlapping?.length && !b?.stickingOut?.length) return Object.keys(said).length ? { ...(out as object), layout: said } : out
       return {
         ...(out as object),
         layout: {
+          ...said,
           ...(b.overlapping?.length ? { overlapping: b.overlapping } : {}),
           ...(b.stickingOut?.length ? { stickingOut: b.stickingOut } : {}),
           fix: 'tidy(section) lays out what is in a section in rows and fits it; placeNextTo moves one card; tidy() packs the loose cards.',
@@ -506,7 +584,8 @@ export function startAgentBridge(asker: Ask) {
           stops.set(c.id, stop)
           try {
             later = {}
-            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps))
+            const filled = filledNow()
+            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps, filled))
           } finally {
             stops.delete(c.id)
           }

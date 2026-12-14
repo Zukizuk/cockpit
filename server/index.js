@@ -333,6 +333,26 @@ const prunePings = (now = Date.now()) => {
 }
 // The chats the user let go with Stop listening (chat id or label): Cockpit's turn-end hook doesn't ask them to listen again
 const stoppedChats = new Set()
+// A Claude Code chat's turn, from Cockpit's hooks there: the user's prompt starts it (working), the turn's end that lets
+// the chat stop ends it (done). The board's pill says which, so a chat still at work between its board calls doesn't
+// look finished. A turn nothing is heard from for a while (stopped with Esc: no hook runs then) is let go quietly, and
+// done shows a minute at most. Keyed by the chat's id, else its label.
+const chatTurns = new Map() // key -> { label, working, at }
+const TURN_QUIET = 15 * 60_000
+const TURN_DONE_SHOWS = 60_000
+function turnsNow(now = Date.now()) {
+  for (const [k, t] of chatTurns) if (now - t.at > (t.working ? TURN_QUIET : TURN_DONE_SHOWS)) chatTurns.delete(k)
+  return [...chatTurns.values()].map(t => ({ label: t.label, working: t.working, at: t.at }))
+}
+const sayTurns = () => broadcast('agent-turns', { turns: turnsNow() })
+function setTurn(w, working) {
+  const key = w.chat || w.label
+  if (!key) return
+  // (done only for a turn the board saw start: a chat with no hook at its prompt says nothing)
+  if (!working && !chatTurns.get(key)?.working) return
+  chatTurns.set(key, { label: w.label || 'Claude', working, at: Date.now() })
+  sayTurns()
+}
 // Whom a ping is for: a chat's label ("Claude · cockpit") and, when known, the chat itself (its id: a Cockpit chat's
 // own, or run-<pid> of the agent that started the board tools). Two chats in one folder share a label: the id tells
 // them apart, so a page or question goes back to the very chat that made it.
@@ -973,6 +993,8 @@ async function api(req, res, url) {
   if (area === 'agent' && a === 'pending' && method === 'GET') {
     const w = { label: String(url.searchParams.get('label') || '').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80) }
     if (!w.label && !w.chat) return json(res, 400, { error: 'Say which chat (label or chat)' })
+    // (the hook at a prompt: the chat's turn starts)
+    if (url.searchParams.get('turn') === 'start') setTurn(w, true)
     const messages = []
     for (let p, n = 0; n < 10 && (p = takeQueued(w)); n++) {
       if (!p.ping?.text) continue
@@ -993,6 +1015,7 @@ async function api(req, res, url) {
     if (messages.length) logAgentCall({ agent: w.label || 'Claude', tool: 'ping', kind: 'heard', subject: messages.map(m => m.slice(0, 200)).join('\n'), what: `heard ${messages.length === 1 ? 'a board message' : `${messages.length} board messages`} through Cockpit's hook` })
     return json(res, 200, { messages, open, listening: isListening(w) || isCockpitChat(w.chat), stopped: stoppedChats.has(w.chat) || stoppedChats.has(w.label) })
   }
+  if (area === 'agent' && a === 'turns' && method === 'GET') return json(res, 200, { turns: turnsNow() })
   if (area === 'agent' && a === 'listening' && method === 'GET') {
     const chat = String(url.searchParams.get('chat') || '')
     const label = String(url.searchParams.get('label') || '')
@@ -1003,6 +1026,13 @@ async function api(req, res, url) {
   if (area === 'agent' && method === 'POST') {
     const body = await readBody(req)
     if (a === 'call' && body.chat) lastBoardChat = { chat: String(body.chat).slice(0, 60), label: String(body.label || ''), at: Date.now() }
+    // (a board call from a chat at work: its turn is still going)
+    if (a === 'call' && chatTurns.get(String(body.chat || '') || String(body.label || ''))?.working) chatTurns.get(String(body.chat || '') || String(body.label || '')).at = Date.now()
+    // the hook at a turn's end that lets the chat stop: done
+    if (a === 'turn') {
+      setTurn({ label: String(body.label || '').slice(0, 120), chat: String(body.chat || '').slice(0, 80) }, body.working === true)
+      return json(res, 200, { ok: true })
+    }
     if (a === 'call') return json(res, 200, { output: await callBoard(String(body.tool || ''), body.input, { agent: String(body.agent || ''), label: String(body.label || ''), chat: String(body.chat || '').slice(0, 60), res }) })
     if (a === 'result') {
       const c = agentCalls.get(String(body.id || ''))

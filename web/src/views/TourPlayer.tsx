@@ -388,29 +388,47 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     const from = Math.min(resumeAt.current, sentences.length - 1)
     let stopSaying = () => {}
     let readTimer = 0
+    // the voice's end can fail to come (Chromium drops an utterance now and then, and says nothing): a sentence that
+    // runs well past its time counts as said, so the stop goes on (a walk-through opens, the next stop comes) instead
+    // of waiting for a pause and play to say it again
+    let guard = 0
+    const watch = (text: string) => {
+      clearTimeout(guard)
+      guard = window.setTimeout(() => {
+        stopSaying()
+        tourStopEnded()
+      }, (stopSeconds(text, prefs.rate) * 2 + 3) * 1000)
+    }
     const read = () => {
       setSentence(-1)
       readTimer = window.setTimeout(tourStopEnded, stopSeconds(sentences.slice(from).join(' '), prefs.rate) * 1000)
     }
     // (once the view has moved there)
     const wait = window.setTimeout(() => {
-      if (voice && canSpeak() && !voiceFailed)
+      if (voice && canSpeak() && !voiceFailed) {
+        watch(sentences[from] ?? '')
         stopSaying = say(sentences, from, voice, prefs.rate, {
           sentence: i => {
             resumeAt.current = i
             setSentence(i)
+            watch(sentences[i])
           },
-          done: () => tourStopEnded(),
+          done: () => {
+            clearTimeout(guard)
+            tourStopEnded()
+          },
           failed: () => {
+            clearTimeout(guard)
             setVoiceFailed(true)
             read()
           },
         })
-      else read()
+      } else read()
     }, 700)
     return () => {
       clearTimeout(wait)
       clearTimeout(readTimer)
+      clearTimeout(guard)
       stopSaying()
     }
   }, [run.beat, run.playing, voice?.voiceURI, prefs.rate, voiceFailed])

@@ -778,6 +778,10 @@
   animation: none;
   opacity: 0.5;
 }
+/* a chat's turn just ended: the dot stops, the words stay plain (it's news: the work is finished) */
+.agent-pill.is-done .agent-pill-dot {
+  animation: none;
+}
 @keyframes agent-dot {
   50% {
     opacity: 0.35;
@@ -2244,14 +2248,19 @@ body:has(.select-bar) .focus-bar:not(.select-bar) {
 }
 
 .card.is-sticky .card-actions {
+  opacity: 1;
+}
+/* (the eye stays: whether a card's contents are hidden is worth seeing without hovering) */
+.card.is-sticky .card-actions > :not(.veil-btn) {
   opacity: 0;
+  transition: opacity 150ms ease-out;
 }
 
-.card.is-sticky:hover .card-actions,
-.card.is-sticky.is-selected .card-actions,
-.card.is-sticky .card-actions:focus-within,
-.card.is-sticky .card-actions:has([data-state='open']),
-.card.is-sticky.is-locked .card-actions {
+.card.is-sticky:hover .card-actions > *,
+.card.is-sticky.is-selected .card-actions > *,
+.card.is-sticky .card-actions:focus-within > *,
+.card.is-sticky .card-actions:has([data-state='open']) > *,
+.card.is-sticky.is-locked .card-actions > * {
   opacity: 1;
 }
 
@@ -4020,11 +4029,6 @@ table.data tbody tr:hover td {
   color-scheme: dark light;
 }
 
-/* the eye shows on a hovered card, or while its contents are hidden */
-.card:not(:hover) .veil-btn:not(.veil-on) {
-  opacity: 0;
-}
-
 /* ---- Extras (Settings > Add-ons) ----------------------------------------------------------------------------- */
 
 .extra-row {
@@ -4452,14 +4456,18 @@ table.data tbody tr:hover td {
 }
 
 .card.is-bare .card-actions {
+  opacity: 1;
+}
+.card.is-bare .card-actions > :not(.veil-btn) {
   opacity: 0;
+  transition: opacity 150ms ease-out;
 }
 
-.card.is-bare:hover .card-actions,
-.card.is-bare.is-selected .card-actions,
-.card.is-bare .card-actions:focus-within,
-.card.is-bare.is-locked .card-actions,
-.card.is-bare.is-veiled .card-actions {
+.card.is-bare:hover .card-actions > *,
+.card.is-bare.is-selected .card-actions > *,
+.card.is-bare .card-actions:focus-within > *,
+.card.is-bare.is-locked .card-actions > *,
+.card.is-bare.is-veiled .card-actions > * {
   opacity: 1;
 }
 
@@ -5699,6 +5707,30 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 /* its name and a way to close it, on top of it (the map is 200 × 150, React Flow's default) */
 .board-map-bar { position: absolute; z-index: 6; right: 16px; bottom: calc(84px + 150px); width: 200px; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px 0 10px; border-radius: 10px 10px 0 0; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1); font-size: 11.5px; color: var(--muted-foreground); }
 .board-map-label { fill: oklch(0.93 0 0); font-weight: 600; cursor: pointer; }
+.board-map-label.is-now { fill: oklch(0.8 0.12 45); }
+.board-map-step { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 6px; margin-left: -6px; border-radius: 6px; color: var(--foreground); font-weight: 500; }
+.board-map-step:hover { background: oklch(var(--contrast) / 0.1); }
+.board-map-step:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+
+/* The step bar (Navigator.tsx): part to part over the board, above the dock; its list of parts opens above it */
+.step-bar { position: fixed; z-index: 21; left: 50%; bottom: 78px; translate: -50% 0; display: flex; align-items: center; gap: 2px; max-width: min(560px, calc(100vw - 32px)); padding: 4px; border-radius: 12px; background: oklch(0.16 0 0 / 0.92); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1), 0 6px 20px oklch(0 0 0 / 0.3); color: oklch(0.93 0 0); font-size: 13px; }
+.step-btn { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: oklch(0.85 0 0); }
+.step-btn:hover { background: oklch(1 0 0 / 0.1); color: oklch(0.97 0 0); }
+.step-btn.is-end { opacity: 0.35; }
+.step-x { width: 26px; margin-left: 2px; color: oklch(0.7 0 0); }
+.step-btn:focus-visible, .step-now:focus-visible, .step-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.step-now { min-width: 0; display: flex; align-items: baseline; gap: 8px; height: 30px; padding: 0 10px; border-radius: 8px; line-height: 30px; text-align: left; }
+.step-now:hover { background: oklch(1 0 0 / 0.1); }
+.step-count { flex: none; color: oklch(0.72 0 0); font-variant-numeric: tabular-nums; font-size: 12px; }
+.step-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.step-list { position: absolute; left: 50%; translate: -50% 0; width: max(100%, 340px); bottom: calc(100% + 6px); max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; border-radius: 12px; background: oklch(0.16 0 0 / 0.96); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.1), 0 6px 20px oklch(0 0 0 / 0.3); }
+.step-item { width: 100%; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 8px; text-align: left; color: oklch(0.88 0 0); }
+.step-item:hover { background: oklch(1 0 0 / 0.08); }
+.step-item.is-now { background: oklch(1 0 0 / 0.12); color: oklch(0.98 0 0); font-weight: 500; }
+.step-item-n { flex: none; width: 14px; color: oklch(0.65 0 0); font-variant-numeric: tabular-nums; font-size: 12px; }
+.step-keys { margin: 4px 10px 2px; font-size: 11.5px; color: oklch(0.65 0 0); }
+@media (prefers-reduced-motion: no-preference) { .step-list { animation: step-up 140ms ease-out; } }
+@keyframes step-up { from { opacity: 0; transform: translateY(4px); } }
 .board-map-x { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted-foreground); }
 .board-map-x:hover { background: oklch(var(--contrast) / 0.1); color: var(--foreground); }
 .board-map-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
@@ -6072,6 +6104,18 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
   gap: 8px;
   max-width: min(560px, calc(100vw - 420px));
 }
+/* away: faded out, letting clicks through to the board (the pointer near it, or focus, brings it back) */
+.inview {
+  transition-property: opacity, translate;
+  transition-duration: 400ms;
+  transition-timing-function: var(--ease-out);
+}
+.inview.is-away {
+  opacity: 0;
+  translate: -50% -4px;
+  pointer-events: none;
+}
+/* plain words on the board, no pill behind them; a soft backdrop only while pointed at */
 .inview-line {
   display: flex;
   align-items: center;
@@ -6080,6 +6124,12 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
   height: 32px;
   padding: 0 4px 0 12px;
   border-radius: 999px;
+  text-shadow: 0 0 6px var(--background), 0 0 2px var(--background);
+  transition: background-color 150ms;
+}
+.inview:hover .inview-line,
+.inview:focus-within .inview-line {
+  background: oklch(var(--contrast) / 0.06);
 }
 .inview-icon {
   flex: none;
@@ -6164,7 +6214,7 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
   gap: 8px;
 }
 /* the edge chip for cards out of view goes below the line; a tour has the screen to itself */
-body:has(.inview) .offview-top {
+body:has(.inview:not(.is-away)) .offview-top {
   top: 84px;
 }
 body:has(.tour-panel) .inview {
@@ -6266,6 +6316,16 @@ body:has(.tour-panel) .inview {
 }
 .back-tag:hover {
   background: #c4673f;
+}
+/* a group's: in its title row, after the name (scaled with the title when zoomed out) */
+.back-tag.is-inline {
+  position: static;
+  flex-shrink: 0;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  box-shadow: none;
 }
 @keyframes back-tag-in {
   from {

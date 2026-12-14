@@ -29,8 +29,10 @@ keyboard and other ways to move between things on a board (his Work space) befor
    - Nothing selected: Tab picks the card nearest the middle of the screen.
 5. **Go to a card by name (G).** A small box like Ctrl+K, but only the cards and sections on this space: type a few
    letters, Enter zooms to it (Z's zoom, so Z or Esc comes back). Sections are listed with what's in them.
-6. **Section to section (Page Down / Page Up).** Zooms to the next / previous section in reading order, like slides;
-   Home shows everything. Handy for walking someone through a board.
+6. **Part to part (Page Down / Page Up).** Zooms to the next / previous part, like slides, with a step bar (‹ ›, the
+   list of parts, a part's number jumps, Esc back). Parts (web/src/parts.ts): the board's numbered titles in number
+   order, a numbered heading with the groups under it; no numbers, its groups in reading order. The map (M) names only
+   the parts. Home shows everything. (Section to section until 14 Dec 2026.)
 7. **Dragging a long title.**
    - The title no longer renames on one click. A click (or a drag) on it selects and moves the card. Rename with
      **F2**, the menu's Rename, or a click on the title of a card that's **already selected** (as files are renamed in

@@ -346,8 +346,9 @@ test('comments: one naming Claude starts the turn of the chat that made the card
   )
 })
 
-test('board messages: the hook hands a chat what waits for it at its next prompt or turn end, once; asks it to listen when it left a question', async () => {
-  await withServer(async ({ post, base }) => {
+test('board messages: the hook hands a chat what waits for it at its next prompt or turn end, once; asks it to listen when it left a question; the board sees its turn', async () => {
+  await withServer(async ({ post, get, base }) => {
+    const turns = () => get('/api/agent/turns').then(r => r.json()).then(r => r.turns)
     const port = new URL(base).port
     const hook = (event, extra = {}) =>
       new Promise((resolve, reject) => {
@@ -358,12 +359,16 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
         child.on('close', code => (code === 0 ? resolve(out.trim() ? JSON.parse(out) : null) : reject(new Error(`exit ${code}`))))
         child.stdin.end(JSON.stringify({ hook_event_name: event, cwd: path.join(T, 'demo'), ...extra }))
       })
+    assert.deepEqual(await turns(), [], 'no turn heard of yet')
     assert.equal(await hook('UserPromptSubmit'), null, 'nothing waiting: nothing said')
+    assert.deepEqual((await turns()).map(t => [t.label, t.working]), [['Claude · demo', true]], 'the prompt starts its turn')
     const q = await post('/api/questions', { question: 'Which colour?', guess: 'green', label: 'Claude · demo', chat: 'run-77' }).then(r => r.json())
     const ask = await hook('Stop')
     assert.equal(ask.decision, 'block')
     assert.match(ask.reason, /nothing is listening[\s\S]*wait-ping\.mjs" "Claude · demo" --chat run-77/)
+    assert.equal((await turns())[0].working, true, 'a turn end that keeps it going: still working')
     assert.equal(await hook('Stop', { stop_hook_active: true }), null, 'asked once a turn')
+    assert.equal((await turns())[0].working, false, 'its turn end: done')
     await post(`/api/questions/${q.id}`, { answer: 'blue' })
     const p = await hook('UserPromptSubmit')
     assert.match(p.hookSpecificOutput.additionalContext, /answered your question "Which colour\?": blue/)

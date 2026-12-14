@@ -3,18 +3,20 @@
 // - Alt+← and Alt+→ go back and forward through where you've looked (every jump remembers the view before it).
 // - Tab and Shift+Tab: the next or previous card in reading order; arrows: the nearest card that way; Ctrl+arrows
 //   nudge the selected cards (Shift: further), one Undo for a run of presses.
-// - G: go to a card or section on this space by a few letters of its name. Page Down and Page Up: section to section,
-//   Home: everything.
+// - G: go to a card or section on this space by a few letters of its name. Home: everything.
+// - Page Down and Page Up: part to part (parts.ts: the board's numbered parts in their order, else its groups), with a
+//   step bar at the bottom: ‹ ›, the list of parts, a part's number to jump to it, Esc back to where you were.
 // - Alt+drag anywhere on a card moves it, even over a table's cells. M shows or hides a map of the space.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MiniMap, getViewportForBounds, useReactFlow, type MiniMapNodeProps, type Viewport } from '@xyflow/react'
-import { useBoard, isSection, type CardNode } from '../board'
+import { MiniMap, getViewportForBounds, useReactFlow, useStoreApi, type MiniMapNodeProps, type Viewport } from '@xyflow/react'
+import { useBoard, isSection, sectionOf, type CardNode } from '../board'
 import { readingOrder } from '../layout'
+import { numberOf, partsOf, type Part } from '../parts'
 import { fitEverything } from '../draw'
 import { emit, onEvent } from '../lib'
 import { useThrottledStore } from '../flowMemo'
 import { cn } from '@/lib/utils'
-import { X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { boardHasKeys, escFree } from '../layers'
 import { useSurface } from '../useSurface'
 
@@ -39,6 +41,53 @@ export const viewJump = () => emit('view-jump')
 
 type Box = { id: string; x: number; y: number; w: number; h: number }
 const boxOfNode = (n: CardNode): Box => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 300, h: n.measured?.height ?? n.height ?? 200 })
+
+/** A card's name: the one agents know it by (its title, a note's first line, a shape's words), else its header's. Its
+ * own words when they start with a part's number: the agents' name leaves out a "1. " it reads as a list's. */
+const nodeName = (n: CardNode) => {
+  if (isSection(n)) return String(n.data.title || 'Group')
+  const agentName = document.querySelector(`[data-card="${CSS.escape(n.id)}"] > [aria-label]`)?.getAttribute('aria-label')
+  const head = document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .card-head .truncate, .react-flow__node[data-id="${CSS.escape(n.id)}"] .note-title`)?.textContent
+  const words = n.data.shape?.text?.split('\n').map(l => l.replace(/^\s*(#+|[-*•])\s+/, '').replace(/[*`]/g, '').trim()).find(Boolean)
+  const own = [words, head?.trim()].find(w => w && numberOf(w))
+  return (own || agentName || head || n.type || 'Card').trim()
+}
+
+/** The board's parts now (parts.ts), from what is at its top level: groups in no group, cards in none. */
+const partsNow = (nodes: CardNode[]): Part[] => {
+  const shown = nodes.filter(n => !n.hidden)
+  const top = shown.filter(n => !sectionOf(n, shown))
+  return partsOf(readingOrder(top.map(n => ({ ...boxOfNode(n), name: nodeName(n), section: isSection(n) }))))
+}
+
+/** The parts' labels on the map: every part its number (or the start of its name) first, then as many words as fit
+ * before the next label, so two never sit on top of each other and none is crowded out by a long one. */
+type MapPart = { id: string; x: number; y: number; title: string; number?: string }
+type Rect = { x: number; y: number; w: number; h: number }
+function mapLabels(parts: MapPart[], font: number) {
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
+  const boxFor = (p: MapPart, words: string): Rect => ({ x: p.x, y: p.y - font * 1.25, w: words.length * font * 0.6 + font * 0.4, h: font * 1.25 })
+  const apart = (a: Rect, b: Rect) => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h
+  const placed = new Map<string, { words: string; box: Rect }>()
+  const order = [...parts].sort((a, b) => a.y - b.y || a.x - b.x)
+  for (const p of order) {
+    const words = p.number ?? cut(p.title, 8)
+    const box = boxFor(p, words)
+    if ([...placed.values()].every(o => apart(box, o.box))) placed.set(p.id, { words, box })
+  }
+  for (const p of order) {
+    if (!placed.has(p.id)) continue
+    for (const n of [24, 16, 10]) {
+      const words = cut(p.title, n)
+      const box = boxFor(p, words)
+      if ([...placed].every(([id, o]) => id === p.id || apart(box, o.box))) {
+        placed.set(p.id, { words, box })
+        break
+      }
+    }
+  }
+  return new Map([...placed].map(([id, o]) => [id, o.words]))
+}
 
 /** The card nearest `from` in a direction: ahead of it that way, the straightest and closest first. */
 export function nearestThatWay(from: Box, others: Box[], dir: 'left' | 'right' | 'up' | 'down'): Box | undefined {
@@ -68,7 +117,9 @@ export function Navigator() {
   // where Z went, and for which cards: Z goes back only from there; with other cards picked, or the board moved since,
   // Z zooms to what's picked now (before, it went back first, and a second Z was needed)
   const zoomedTo = useRef<{ key: string; v: Viewport } | null>(null)
-  const sectionAt = useRef(-1)
+  // the step bar: the parts as they were when it moved, and which one it's on; its list of parts open or not
+  const [steps, setSteps] = useState<{ parts: Part[]; at: number } | null>(null)
+  const [outline, setOutline] = useState(false)
   const nudging = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [goTo, setGoTo] = useState(false)
   const [map, setMap] = useState(() => !!read().map)
@@ -82,7 +133,7 @@ export function Navigator() {
     zoomedFrom.current = null
     past.current = []
     future.current = []
-    sectionAt.current = -1
+    setSteps(null)
   }, [board.space])
 
   const glide = (v: Viewport) => void rf.setViewport(v, { duration: 320 })
@@ -118,7 +169,7 @@ export function Navigator() {
   const back = () => {
     const to = zoomedFrom.current
     zoomedFrom.current = null
-    sectionAt.current = -1
+    setSteps(null)
     if (to) {
       future.current = []
       glide(to)
@@ -137,6 +188,14 @@ export function Navigator() {
     const sy1 = sy0 + b.h * zoom
     const seen = Math.max(0, Math.min(sx1, innerWidth) - Math.max(sx0, 0)) * Math.max(0, Math.min(sy1, innerHeight) - Math.max(sy0, 0))
     if (seen < 0.6 * Math.max(1, (sx1 - sx0) * (sy1 - sy0))) void rf.setCenter(b.x + b.w / 2, b.y + Math.min(b.h / 2, innerHeight / zoom / 2 - 60), { zoom, duration: 300 })
+  }
+  // to a part, the step bar on it (from where you were: Esc goes back there)
+  const stepTo = (i: number, parts = partsNow(rf.getNodes() as CardNode[])) => {
+    if (!parts.length) return board.toast('No groups on this board')
+    const at = Math.max(0, Math.min(parts.length - 1, i))
+    setSteps({ parts, at })
+    setOutline(false)
+    zoomTo(parts[at].ids)
   }
   const middleCard = (cards: CardNode[]) => {
     const m = rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
@@ -256,23 +315,32 @@ export function Navigator() {
         setGoTo(true)
         return
       }
-      // section to section, like slides; Home: everything
+      // part to part, like slides; Home: everything
       if (key === 'PageDown' || key === 'PageUp') {
-        const sections = readingOrder(shown().filter(n => isSection(n) && !n.data.folded).map(boxOfNode))
-        if (!sections.length) return board.toast('No groups on this board')
+        const parts = partsNow(rf.getNodes() as CardNode[])
+        if (!parts.length) return board.toast('No groups on this board')
         done()
-        const sel = picked.find(isSection)
-        let i = sel ? sections.findIndex(s => s.id === sel.id) : sectionAt.current
-        i = key === 'PageDown' ? Math.min(sections.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)
-        sectionAt.current = i
-        zoomTo([sections[i].id])
-        return
+        // from the part the bar is on, else the one a picked card is in
+        const now = steps?.parts[steps.at]?.ids[0]
+        let i = now ? parts.findIndex(p => p.ids[0] === now) : -1
+        if (i < 0 && picked.length) i = parts.findIndex(p => p.ids.includes(picked[0].id))
+        return stepTo(key === 'PageDown' ? i + 1 : i < 0 ? 0 : i - 1, parts)
+      }
+      // with the bar up, a part's number goes to it (5 again: 5a, then 5b); on a board with no numbers, the nth part
+      if (steps && /^[1-9]$/.test(key) && !e.shiftKey) {
+        done()
+        const d = Number(key)
+        const { parts, at } = steps
+        if (!parts.some(p => p.number)) return d <= parts.length ? stepTo(d - 1, parts) : undefined
+        const same = parts.map((p, i) => (p.number && parseInt(p.number) === d ? i : -1)).filter(i => i >= 0)
+        if (!same.length) return board.toast(`No part ${d} on this board`)
+        return stepTo(same.find(i => i > at && parseInt(parts[at].number || '') === d) ?? same[0], parts)
       }
       if (key === 'Home') {
         done()
         remember()
         zoomedFrom.current = null
-        sectionAt.current = -1
+        setSteps(null)
         fitEverything(rf, board.drawings, board.space)
         return
       }
@@ -349,39 +417,108 @@ export function Navigator() {
     return Math.round((Math.max(x1 - x0, ((y1 - y0) * 200) / 150) / 200) * 11)
     // (the screen moves on a pan: looked at a few times a second)
   }, { onlyCards: false, ms: 200 })
+  // The map names the board's parts only (not every lane and month inside them), each once, never over another, and
+  // shows which part the step bar is on (14 Dec 2026: every group's name, piled up, couldn't be read).
+  const store = useStoreApi()
+  const [mapParts, setMapParts] = useState<{ parts: Part[]; at: MapPart[] }>({ parts: [], at: [] })
+  useEffect(() => {
+    if (!map) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = () => {
+      timer = undefined
+      const nodes = rf.getNodes() as CardNode[]
+      const parts = partsNow(nodes)
+      const at = parts.flatMap(p => {
+        const n = nodes.find(x => x.id === p.ids[0])
+        return n ? [{ id: n.id, x: n.position.x, y: n.position.y, title: p.title, number: p.number }] : []
+      })
+      setMapParts(was => (JSON.stringify(was.at) === JSON.stringify(at) ? was : { parts, at }))
+    }
+    look()
+    let seen = store.getState().nodes
+    const unsub = store.subscribe(s => {
+      if (s.nodes === seen || timer) return
+      seen = s.nodes
+      timer = setTimeout(look, 400)
+    })
+    return () => (unsub(), clearTimeout(timer))
+  }, [map, rf, store])
+  const labels = useMemo(() => mapLabels(mapParts.at, mapFont), [mapParts, mapFont])
+  const nowId = steps?.parts[steps.at]?.ids[0]
   const MapNode = useMemo(
     () =>
       function MapNode({ id, x, y, width, height, color, strokeColor, strokeWidth, borderRadius, className, shapeRendering, style, onClick }: MiniMapNodeProps) {
-        const n = rf.getNode(id) as CardNode | undefined
-        const title = n && isSection(n) ? String(n.data.title || 'Group') : ''
-        // (above the section, as its title stands on the board: a section is small on the map, its name isn't cut to it)
-        const words = title.length > 16 ? `${title.slice(0, 15)}…` : title
+        const words = labels.get(id)
+        // (above the part, as a group's title stands on the board: a part is small on the map, its name isn't cut to it)
         return (
           <g>
             <rect className={className} x={x} y={y} rx={borderRadius} ry={borderRadius} width={width} height={height} fill={color} stroke={strokeColor} strokeWidth={strokeWidth} shapeRendering={shapeRendering} style={style} />
             {!!words && (
-              <text className="board-map-label" x={x} y={y - mapFont * 0.35} fontSize={mapFont} onClick={e => onClick?.(e, id)}>
+              <text className={cn('board-map-label', id === nowId && 'is-now')} x={x} y={y - mapFont * 0.35} fontSize={mapFont} onClick={e => onClick?.(e, id)}>
                 {words}
               </text>
             )}
           </g>
         )
       },
-    [rf, mapFont],
+    [labels, mapFont, nowId],
   )
+  // a click on the map: the part it's in, with the step bar; a card in no part, that card
+  const goFromMap = (id: string) => {
+    const parts = partsNow(rf.getNodes() as CardNode[])
+    const i = parts.findIndex(p => p.ids.includes(id))
+    if (i >= 0) return stepTo(i, parts)
+    const n = rf.getNode(id) as CardNode | undefined
+    zoomTo([id])
+    if (n && !isSection(n)) select(id)
+  }
+  const part = steps?.parts[steps.at]
 
   return (
     <>
       {map && (
         <div className="board-map-bar nokey">
-          <span title="Drag to move around; click a card or group to go to it; G finds one by name">Click to go · G finds</span>
+          <button type="button" className="board-map-step" title="Go part by part (Page Down); click a part on the map to go to it; G finds a card by name" onClick={() => stepTo(steps ? steps.at : 0)}>
+            Step through
+            <ChevronRight size={13} strokeWidth={2} />
+          </button>
           <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
             <X size={14} strokeWidth={2} />
           </button>
         </div>
       )}
       {/* (offsetScale: room round the edge, so a section at the very top keeps its name on the map) */}
-      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this board" nodeComponent={MapNode} onNodeClick={(_, n) => (zoomTo([n.id]), isSection(n as CardNode) || select(n.id))} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this board" nodeComponent={MapNode} onNodeClick={(_, n) => goFromMap(n.id)} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
+      {steps && part && (
+        <div className="step-bar nokey" role="toolbar" aria-label="Step through this board">
+          <button type="button" className={cn('step-btn', steps.at === 0 && 'is-end')} aria-label="The part before (Page Up)" title="The part before (Page Up)" onClick={() => stepTo(steps.at - 1, steps.parts)}>
+            <ChevronLeft size={16} strokeWidth={2} />
+          </button>
+          <button type="button" className="step-now" aria-haspopup="listbox" aria-expanded={outline} title="All the parts" onClick={() => setOutline(o => !o)}>
+            <span className="step-count">
+              {steps.at + 1} of {steps.parts.length}
+            </span>
+            <span className="step-title">{part.title}</span>
+          </button>
+          <button type="button" className={cn('step-btn', steps.at === steps.parts.length - 1 && 'is-end')} aria-label="The next part (Page Down)" title="The next part (Page Down)" onClick={() => stepTo(steps.at + 1, steps.parts)}>
+            <ChevronRight size={16} strokeWidth={2} />
+          </button>
+          <button type="button" className="step-btn step-x" aria-label="Close the step bar" title="Close (Esc takes you back to where you were)" onClick={() => setSteps(null)}>
+            <X size={14} strokeWidth={2} />
+          </button>
+          {outline && (
+            <div className="step-list" role="listbox" aria-label="Parts of this board">
+              {steps.parts.map((p, i) => (
+                <button key={p.ids[0]} type="button" role="option" aria-selected={i === steps.at} className={cn('step-item', i === steps.at && 'is-now')} onClick={() => stepTo(i, steps.parts)}>
+                  {!steps.parts.some(q => q.number) && <span className="step-item-n">{i < 9 ? i + 1 : ''}</span>}
+                  <span className="truncate">{p.title}</span>
+                </button>
+              ))}
+              <p className="step-keys">Page Down next · {steps.parts.some(q => q.number) ? "a part's number" : '1 to 9'} jumps · Esc back</p>
+            </div>
+          )}
+        </div>
+      )}
       {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
     </>
   )
@@ -396,14 +533,7 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
   const [at, setAt] = useState(0)
   const all = useMemo(() => {
     const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
-    const name = (n: CardNode) => {
-      if (isSection(n)) return n.data.title || 'Group'
-      // the name agents know it by (its title, a note's first line, a shape's words), else what its header says
-      const agentName = document.querySelector(`[data-card="${CSS.escape(n.id)}"] > [aria-label]`)?.getAttribute('aria-label')
-      const head = document.querySelector(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .card-head .truncate, .react-flow__node[data-id="${CSS.escape(n.id)}"] .note-title`)?.textContent
-      return (agentName || head || n.type || 'Card').trim()
-    }
-    return readingOrder(nodes.map(n => ({ ...boxOfNode(n), name: name(n), section: isSection(n) })))
+    return readingOrder(nodes.map(n => ({ ...boxOfNode(n), name: nodeName(n), section: isSection(n) })))
   }, [rf])
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const list = all.filter(c => words.every(w => c.name.toLowerCase().includes(w))).slice(0, 12)

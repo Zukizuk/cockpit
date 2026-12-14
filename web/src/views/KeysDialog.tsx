@@ -75,7 +75,7 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['Ctrl', '→'], what: 'Nudge the selected cards (Shift: further)' },
       { keys: ['Alt', '←'], what: `Back to where you were looking (${shortcut('Alt →')}: forward)` },
       { keys: ['G'], what: 'Go to a card or group by name' },
-      { keys: ['PgDn', 'PgUp'], what: 'Group to group (Home: everything)' },
+      { keys: ['PgDn', 'PgUp'], what: 'Part to part, with a step bar (a number jumps; Home: everything)' },
       { keys: ['Alt', 'Drag'], what: 'Move a card by anywhere on it' },
       { keys: ['M'], what: 'A map of this board' },
     ],

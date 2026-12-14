@@ -36,6 +36,11 @@ test('tours: stops need cards and words; ids kept once; the rest dropped', () =>
     stops: [{ cards: ['a'], say: '' }, { cards: ['b'], say: 'Then this' }],
     by: 'you',
   })
+  // a stop that opens a document's walk-through keeps saying so (only a real true)
+  assert.deepEqual(tourOf({ stops: [{ cards: ['a'], say: 'Go through it.', walk: true }, { cards: ['b'], say: 'Then this', walk: 'yes' }] }).stops, [
+    { cards: ['a'], say: 'Go through it.', walk: true },
+    { cards: ['b'], say: 'Then this' },
+  ])
   const t = tourOf({
     by: ' Claude ',
     stops: [

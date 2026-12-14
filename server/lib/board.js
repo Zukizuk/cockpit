@@ -44,7 +44,8 @@ export function tourOf(t) {
     const point = tourPointOf(s.point)
     // (what the stop shows, named as it was when the tour was made: its cards' titles)
     const label = typeof s.label === 'string' ? s.label.replace(/\s+/g, ' ').trim().slice(0, 160) : ''
-    stops.push({ cards, say, ...(label ? { label } : {}), ...(point ? { point } : {}) })
+    // (walk: a marked document's walk-through opens at the stop; dropped here, a tour lost it at the next reload)
+    stops.push({ cards, say, ...(label ? { label } : {}), ...(point ? { point } : {}), ...(s.walk === true ? { walk: true } : {}) })
   }
   if (!stops.length) return null
   return { stops, ...(typeof t.by === 'string' && t.by.trim() ? { by: t.by.trim().slice(0, 40) } : {}) }

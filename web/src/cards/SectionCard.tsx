@@ -216,7 +216,6 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
       {([['top', Position.Top], ['right', Position.Right], ['bottom', Position.Bottom], ['left', Position.Left]] as const).map(([side, pos]) => (
         <Handle key={side} id={side} type="source" position={pos} className="link-handle is-quiet" isConnectable={false} />
       ))}
-      <BackTag nodeId={id} back={data.back} selected={selected} />
       {!locked && !folded && (
         <NodeResizer
           minWidth={240}
@@ -263,6 +262,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
                   {folded ? <ChevronRight className="size-3.5" strokeWidth={2} /> : <ChevronDown className="size-3.5" strokeWidth={2} />}
                 </button>
               )}
+              {!naming && <BackTag nodeId={id} back={data.back} selected={selected} inline />}
             </div>
           </ContextMenuTrigger>
           {menu}
