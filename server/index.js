@@ -313,7 +313,20 @@ function sendAnswers(q) {
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
 const pingWaiters = new Set()
 const listeningLabels = () => [...new Set([...pingWaiters].map(w => w.label))]
-const sayListening = () => broadcast('agent-listening', { listening: listeningLabels() })
+// (with each chat's id, so a window shows and tells only the chats working on the board it shows)
+const listenersNow = () => {
+  const seen = new Map()
+  for (const w of pingWaiters) seen.set(`${w.chat}|${w.label}`, { label: w.label, chat: w.chat || '' })
+  return [...seen.values()]
+}
+const sayListening = () => broadcast('agent-listening', { listening: listeningLabels(), listeners: listenersNow() })
+/** The listeners a window named (its board's chats), or all of them when it named none. */
+const waitersFor = to => {
+  const all = [...pingWaiters]
+  if (!Array.isArray(to)) return all
+  const want = to.map(t => ({ label: String(t?.label || ''), chat: String(t?.chat || '') }))
+  return all.filter(w => want.some(t => (t.chat ? t.chat === w.chat : t.label === w.label)))
+}
 function answerWaiter(w, payload) {
   if (!pingWaiters.delete(w)) return
   clearTimeout(w.timer)
@@ -345,7 +358,7 @@ const TURN_DONE_SHOWS = 60_000
 function turnsNow(now = Date.now()) {
   for (const [k, t] of chatTurns) if (now - t.at > (t.working ? TURN_QUIET : TURN_DONE_SHOWS)) chatTurns.delete(k)
   // only chats that used the board this turn: every Claude Code chat runs the hook, most never touch the board
-  return [...chatTurns.values()].filter(t => t.board).map(t => ({ label: t.label, working: t.working, at: t.at }))
+  return [...chatTurns.values()].filter(t => t.board).map(t => ({ label: t.label, chat: t.chat || '', working: t.working, at: t.at }))
 }
 const sayTurns = () => broadcast('agent-turns', { turns: turnsNow() })
 function setTurn(w, working, transcript) {
@@ -1053,7 +1066,7 @@ async function api(req, res, url) {
   if (area === 'agent' && a === 'listening' && method === 'GET') {
     const chat = String(url.searchParams.get('chat') || '')
     const label = String(url.searchParams.get('label') || '')
-    return json(res, 200, { listening: listeningLabels(), ...(chat || label ? { you: isListening({ chat, label }) || isCockpitChat(chat) } : {}) })
+    return json(res, 200, { listening: listeningLabels(), listeners: listenersNow(), ...(chat || label ? { you: isListening({ chat, label }) || isCockpitChat(chat) } : {}) })
   }
 
   // board tools (experimental): the MCP server's call, a window's answer, and which window was used last
@@ -1112,9 +1125,11 @@ async function api(req, res, url) {
     }
     // the user's Stop listening: every listening chat is let go, and told not to start again unasked
     if (a === 'stop-listening') {
-      const stopped = [...pingWaiters].map(w => w.label)
-      for (const w of pingWaiters) stoppedChats.add(w.chat || w.label)
-      for (const w of [...pingWaiters]) answerWaiter(w, { stopped: true })
+      // (the chats of the board the window shows, when it says which)
+      const which = waitersFor(body.to)
+      const stopped = which.map(w => w.label)
+      for (const w of which) stoppedChats.add(w.chat || w.label)
+      for (const w of which) answerWaiter(w, { stopped: true })
       logAgentCall({ agent: 'You', tool: 'ping', kind: 'stopped', to: stopped, what: `stopped ${stopped.join(', ') || 'no one'} listening` })
       return json(res, 200, { stopped })
     }
@@ -1123,7 +1138,11 @@ async function api(req, res, url) {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
       // (a comment on a card: to the chat that made it first)
-      const sent = body.card ? tellComment(String(body.card).slice(0, 500), ping) : sendPing({ ping })
+      const sent = body.card
+        ? tellComment(String(body.card).slice(0, 500), ping)
+        : Array.isArray(body.to)
+          ? waitersFor(body.to).map(w => (answerWaiter(w, { ping }), w.label))
+          : sendPing({ ping })
       logAgentCall({ agent: 'You', tool: 'ping', kind: 'told', subject: ping.text, to: sent, what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
       return json(res, 200, { told: sent })
     }

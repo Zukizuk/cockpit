@@ -4345,6 +4345,31 @@ test("on the board, a sticky's picture from the web is a link, and a link to a f
   assert.equal(await card.locator('.editor.is-rich').count(), 1)
 })
 
+test("the pill shows a listening chat only on its own board, and Stop listening there stops that chat", async () => {
+  await page.keyboard.press('Escape')
+  await spaceForTest('Pill home e2e')
+  // the chat makes a card here: this is its board
+  const made = await api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps: [{ ref: 'Board', action: 'addSticky', args: ['From the pill chat'] }] }, agent: 'claude-code', label: 'Claude · pill-chat', chat: 'pill-chat' }) })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await note('From the pill chat').waitFor()
+  const ac = new AbortController()
+  const heard = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · pill-chat')}&chat=pill-chat`, { headers: H, signal: ac.signal }).then(r => r.json(), () => null)
+  const tell = page.locator('.agent-pill .tell-btn', { hasText: 'Tell Claude' })
+  await tell.waitFor()
+  // on another board: not this board's chat, so no pill for it
+  await spaceForTest('Pill other e2e')
+  assert.ok(await until(async () => (await tell.count()) === 0), 'not shown on a board it does not work on')
+  // back on its board: there again, and Stop listening stops it
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Pill home e2e'] }] })
+  await tell.waitFor()
+  await page.locator('.agent-pill .tell-stop').click()
+  const got = await Promise.race([heard, new Promise(r => setTimeout(() => r('no answer'), 5000))])
+  assert.equal(got?.stopped, true, `the chat is stopped: ${JSON.stringify(got)}`)
+  ac.abort()
+  await dropTestSpace('Pill other e2e', [])
+  await dropTestSpace('Pill home e2e', [])
+})
+
 test('in Focus, an agent switching or making a space is told to bring everything back first; bringing back twice is fine', async () => {
   await clearSelection()
   // (a card of its own, in the space shown)

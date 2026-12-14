@@ -207,6 +207,40 @@ export const selectedTitles = (): string[] => {
   return Array.isArray(sel) ? sel.map(String) : []
 }
 
+// The board each chat works on (by the board's name), kept across a reload of the window: a chat goes on after
+// Cockpit updates. Set by the bridge after each call; the pill reads it to show only the chats of the board shown.
+const HOMES = 'cockpit.chat-homes'
+const homes = new Map<string, string>(
+  (() => {
+    try {
+      return Object.entries(JSON.parse(localStorage.getItem(HOMES) || '{}') as Record<string, string>)
+    } catch {
+      return []
+    }
+  })(),
+)
+const homeWatchers = new Set<() => void>()
+/** The board a chat works on (its name), if it has made cards anywhere yet. */
+export const homeOf = (chat: string) => (chat ? homes.get(chat) : undefined)
+/** Called whenever a chat's board changes; returns the way to stop. */
+export const onHomes = (fn: () => void) => {
+  homeWatchers.add(fn)
+  return () => void homeWatchers.delete(fn)
+}
+const setHome = (chat: string, space: string) => {
+  homes.delete(chat)
+  homes.set(chat, space)
+  while (homes.size > 50) homes.delete(homes.keys().next().value!)
+  try {
+    localStorage.setItem(HOMES, JSON.stringify(Object.fromEntries(homes)))
+  } catch {}
+  for (const f of homeWatchers) f()
+}
+const forgetHome = (chat: string) => {
+  homes.delete(chat)
+  for (const f of homeWatchers) f()
+}
+
 export function startAgentBridge(asker: Ask) {
   if (started) return
   started = true
@@ -468,25 +502,6 @@ export function startAgentBridge(asker: Ask) {
    * on Master Data put each card on Coupa, which he was reading, then moved it). A space named in the step wins, and a
    * switchSpace or newSpace in the call means the chat is choosing for itself. Not for the orb's chat (the space shown).
    */
-  // (kept across a reload of the window: a chat goes on after Cockpit updates)
-  const HOMES = 'cockpit.chat-homes'
-  const homes = new Map<string, string>(
-    (() => {
-      try {
-        return Object.entries(JSON.parse(localStorage.getItem(HOMES) || '{}') as Record<string, string>)
-      } catch {
-        return []
-      }
-    })(),
-  )
-  const setHome = (chat: string, space: string) => {
-    homes.delete(chat)
-    homes.set(chat, space)
-    while (homes.size > 50) homes.delete(homes.keys().next().value!)
-    try {
-      localStorage.setItem(HOMES, JSON.stringify(Object.fromEntries(homes)))
-    } catch {}
-  }
   // (a real chat id only: with none, the server sends the agent's name in its place, which every caller of that name shares)
   const chatOf = (c: Call) => (c.chat && !c.orb && c.chat !== c.agent ? c.chat : undefined)
   const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2, drawLayout: 2, drawDiagram: 2 }
@@ -500,7 +515,7 @@ export function startAgentBridge(asker: Ask) {
     if (!b?.space || b.space === home) return { input }
     // gone, renamed or no longer shared: the space shown, as before
     if (!(b.spaces ?? []).some(s => s.name === home)) {
-      homes.delete(chat!)
+      forgetHome(chat!)
       return { input }
     }
     let moved = false
@@ -597,7 +612,7 @@ export function startAgentBridge(asker: Ask) {
       waiting.splice(i--, 1)
       running.push(c)
       // the board says an agent is at work (agent/presence.tsx), until the last answer has gone back
-      if (running.length === 1) emit('agent-busy', { on: true, tool: c.tool, agent: c.agent || '' })
+      if (running.length === 1) emit('agent-busy', { on: true, tool: c.tool, agent: c.agent || '', chat: chatOf(c) || '' })
       // minimised or behind other windows: the call keeps its pace all the same (agent/awake.ts)
       void awake(() => answer(c)).finally(() => {
         cancelled.delete(c.id)

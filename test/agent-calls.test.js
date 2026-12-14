@@ -350,6 +350,32 @@ test('comments: one naming Claude starts the turn of the chat that made the card
   )
 })
 
+test("listeners: a window tells or stops only the chats it names (its board's), and sees each chat's id", async () => {
+  await withServer(async ({ post, get, base }) => {
+    const listen = chat => {
+      const ac = new AbortController()
+      const got = fetch(`${base}/api/agent/wait?label=${encodeURIComponent(`Claude · ${chat}`)}&chat=${chat}`, { headers: { 'X-Cockpit': '1' }, signal: ac.signal }).then(r => r.json(), () => null)
+      return { got, stop: () => ac.abort() }
+    }
+    const a = listen('run-a')
+    const b = listen('run-b')
+    let list = []
+    for (let i = 0; i < 40 && list.length < 2; i++) list = await new Promise(r => setTimeout(r, 100)).then(() => get('/api/agent/listening')).then(r => r.json()).then(r => r.listeners)
+    assert.deepEqual(list.map(l => l.chat).sort(), ['run-a', 'run-b'])
+    const told = await post('/api/agent/ping', { text: 'look at the chart', to: [{ label: 'Claude · run-a', chat: 'run-a' }] }).then(r => r.json())
+    assert.deepEqual(told.told, ['Claude · run-a'])
+    assert.equal((await a.got).ping.text, 'look at the chart', 'the named chat hears it')
+    const stopped = await post('/api/agent/stop-listening', { to: [{ label: 'Claude · run-b', chat: 'run-b' }] }).then(r => r.json())
+    assert.deepEqual(stopped.stopped, ['Claude · run-b'])
+    assert.equal((await b.got).stopped, true, 'and only the named one is stopped')
+    const c = listen('run-c')
+    for (let i = 0; i < 40 && !list.some(l => l.chat === 'run-c'); i++) list = await new Promise(r => setTimeout(r, 100)).then(() => get('/api/agent/listening')).then(r => r.json()).then(r => r.listeners)
+    const none = await post('/api/agent/ping', { text: 'hello?', to: [{ label: 'Claude · run-z', chat: 'run-z' }] }).then(r => r.json())
+    assert.deepEqual(none.told, [], 'a chat not listening: no one else is told')
+    c.stop()
+  })
+})
+
 test('board messages: the hook hands a chat what waits for it at its next prompt or turn end, once; asks it to listen when it left a question; the board sees its turn', async () => {
   await withServer(async ({ post, get, base }) => {
     const turns = () => get('/api/agent/turns').then(r => r.json()).then(r => r.turns)

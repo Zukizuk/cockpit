@@ -11,7 +11,8 @@ import { ArrowUp, X } from 'lucide-react'
 import { get, post } from '../api'
 import { emit, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
-import { CLEAR_OF_CONTROLS } from '../board'
+import { CLEAR_OF_CONTROLS, useBoardData } from '../board'
+import { homeOf, onHomes } from './bridge'
 
 export type Verb = 'reading' | 'writing' | 'commenting' | 'arranging' | 'made' | 'removing' | 'rewriting'
 const SAY: Record<Verb, string> = { reading: 'reading', writing: 'writing', commenting: 'commenting', arranging: 'arranging', made: 'made this', removing: 'wants to remove', rewriting: 'wants to rewrite' }
@@ -26,7 +27,7 @@ export const touchCard = (id: string | undefined, verb: Verb) => void (id && emi
 // the server names the agent as the log does: "Claude Code", or the chat's own label ("Claude · …"), or "An agent"
 const nameOf = (agent: string) => (/^claude/i.test(agent) ? 'Claude' : 'An agent')
 let who = 'Claude'
-type Busy = { on: boolean; tool?: string; agent?: string }
+type Busy = { on: boolean; tool?: string; agent?: string; chat?: string }
 
 /** The frames, drawn on the board itself (they move and zoom with it). Inside <ReactFlow>. */
 export function AgentFrames() {
@@ -163,14 +164,14 @@ const AFTER = 30_000
  * its board calls too, so a first card shown isn't taken for the whole answer), then "is done" for half a minute.
  */
 export function AgentPill() {
-  const [s, setS] = useState<{ phase: 'idle' | 'busy' | 'after'; name: string; acted: boolean; tool: string; at: number }>({ phase: 'idle', name: 'Claude', acted: false, tool: '', at: 0 })
+  const [s0, setS] = useState<{ phase: 'idle' | 'busy' | 'after'; name: string; acted: boolean; tool: string; at: number; chat: string }>({ phase: 'idle', name: 'Claude', acted: false, tool: '', at: 0, chat: '' })
   const [, tick] = useState(0)
   useEffect(
     () =>
       onEvent('agent-busy', (d: Busy) =>
         setS(prev => {
           const fresh = prev.phase === 'idle'
-          if (d.on) return { phase: 'busy', name: nameOf(d.agent || ''), acted: (fresh ? false : prev.acted) || d.tool === 'act', tool: d.tool || '', at: Date.now() }
+          if (d.on) return { phase: 'busy', name: nameOf(d.agent || ''), acted: (fresh ? false : prev.acted) || d.tool === 'act', tool: d.tool || '', at: Date.now(), chat: d.chat || '' }
           return { ...prev, phase: 'after', at: Date.now() }
         }),
       ),
@@ -178,15 +179,27 @@ export function AgentPill() {
   )
   // after: the time ago, a second at a time, and gone after half a minute
   useEffect(() => {
-    if (s.phase !== 'after') return
+    if (s0.phase !== 'after') return
     const t = setInterval(() => {
-      if (Date.now() - s.at >= AFTER) setS(prev => (prev.phase === 'after' ? { ...prev, phase: 'idle' } : prev))
+      if (Date.now() - s0.at >= AFTER) setS(prev => (prev.phase === 'after' ? { ...prev, phase: 'idle' } : prev))
       else tick(x => x + 1)
     }, 1000)
     return () => clearInterval(t)
-  }, [s.phase, s.at])
-  const listening = useListening()
-  const turns = useTurns()
+  }, [s0.phase, s0.at])
+  // only the chats working on the board shown (each keeps to its own board); one that hasn't made cards anywhere yet
+  // shows on every board
+  const shownName = useBoardData(d => d.spaces.find(x => x.id === d.space)?.name ?? 'Main')
+  const [, homesChanged] = useState(0)
+  useEffect(() => onHomes(() => homesChanged(x => x + 1)), [])
+  const here = (chat: string) => {
+    const home = homeOf(chat)
+    return !home || home === shownName
+  }
+  // (a call from a chat whose board is another: not shown here)
+  const s = s0.chat && !here(s0.chat) ? { ...s0, phase: 'idle' as const } : s0
+  const listeners = useListeners().filter(l => here(l.chat))
+  const listening = [...new Set(listeners.map(l => l.label))]
+  const turns = useTurns().filter(t => here(t.chat))
   const now = Date.now()
   const working = turns.filter(t => t.working)
   const done = working.length ? undefined : turns.filter(t => !t.working && now - t.at < AFTER).sort((a, b) => b.at - a.at)[0]
@@ -222,10 +235,10 @@ export function AgentPill() {
     >
       <span className="agent-pill-dot" aria-hidden />
       <span>{text}</span>
-      {listening.length > 0 && s.phase !== 'busy' && <TellClaude who={listening} />}
+      {listening.length > 0 && s.phase !== 'busy' && <TellClaude who={listening} to={listeners} />}
       {/* the chat stops listening (it's told not to start again unasked) */}
       {listening.length > 0 && s.phase !== 'busy' && (
-        <button type="button" className="tell-btn tell-stop" title={`${nameOf(listening[0])} stops listening for the board`} onClick={() => post('/api/agent/stop-listening').catch(() => {})}>
+        <button type="button" className="tell-btn tell-stop" title={`${nameOf(listening[0])} stops listening for the board`} onClick={() => post('/api/agent/stop-listening', { to: listeners }).catch(() => {})}>
           Stop listening
         </button>
       )}
@@ -233,7 +246,7 @@ export function AgentPill() {
   )
 }
 
-export type Turn = { label: string; working: boolean; at: number }
+export type Turn = { label: string; chat: string; working: boolean; at: number }
 /** The Claude Code chats at work now, or just done, from Cockpit's hooks there (GET /api/agent/turns). */
 export function useTurns() {
   const [turns, setTurns] = useState<Turn[]>([])
@@ -242,6 +255,17 @@ export function useTurns() {
     return onEvent('agent-turns', (d: { turns?: Turn[] }) => setTurns(d.turns || []))
   }, [])
   return turns
+}
+
+export type Listener = { label: string; chat: string }
+/** The chats listening for the user right now, with each one's id (which board it works on is the bridge's homeOf). */
+export function useListeners() {
+  const [list, setList] = useState<Listener[]>([])
+  useEffect(() => {
+    get<{ listeners?: Listener[] }>('/api/agent/listening').then(r => setList(r.listeners || []), () => {})
+    return onEvent('agent-listening', (d: { listeners?: Listener[] }) => setList(d.listeners || []))
+  }, [])
+  return list
 }
 
 /** The chats listening for the user right now (each running scripts/wait-ping.mjs), by name. */
@@ -255,14 +279,14 @@ export function useListening() {
 }
 
 /** Tells the listening chat something: a few words, or just that the user wants it to look. Enter sends, Esc closes. */
-export function TellClaude({ who, about, text: preset, label = 'Tell Claude' }: { who: string[]; about?: string; text?: string; label?: string }) {
+export function TellClaude({ who, about, text: preset, label = 'Tell Claude', to }: { who: string[]; about?: string; text?: string; label?: string; to?: Listener[] }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sent, setSent] = useState('')
   const name = who.length === 1 ? who[0] : `${who.length} chats`
   const send = async (words: string) => {
     try {
-      const r = await post<{ told: string[] }>('/api/agent/ping', { text: words, ...(about ? { about } : {}) })
+      const r = await post<{ told: string[] }>('/api/agent/ping', { text: words, ...(about ? { about } : {}), ...(to ? { to } : {}) })
       setSent(r.told.length ? 'Sent' : 'No one is listening now')
     } catch {
       setSent("Couldn't send it")
