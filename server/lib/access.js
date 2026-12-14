@@ -16,34 +16,69 @@ import { execFile } from 'node:child_process'
 import { DATA_DIR } from './config.js'
 
 export const KEY_HEADER = 'x-cockpit-key'
+/** Set by the Vite dev server's proxy on every request it passes on (web/vite.config.ts). */
+export const PROXY_HEADER = 'x-cockpit-proxy'
 const KEY_FILE = () => path.join(DATA_DIR, 'api.key')
 const isKey = k => /^[0-9a-f]{64}$/.test(k)
 
-let keyCache = null
+let keyCache = null // { key, mtimeMs }
 
-/** Cockpit's key, made the first time it's needed (by the server, or the MCP server if that starts first). */
-export function apiKey() {
-  if (keyCache) return keyCache
+const readKeyFile = () => {
   const file = KEY_FILE()
+  const k = fs.readFileSync(file, 'utf8').trim()
+  return isKey(k) ? { key: k, mtimeMs: fs.statSync(file).mtimeMs } : null
+}
+
+/** A file holding a new key, put in place only if there is none (link fails when the name is taken: no half-written file is ever seen). */
+function placeNewKey(replace) {
+  const file = KEY_FILE()
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+  const text = crypto.randomBytes(32).toString('hex') + '\n'
+  fs.writeFileSync(tmp, text, { mode: 0o600 })
   try {
-    const k = fs.readFileSync(file, 'utf8').trim()
-    if (isKey(k)) return (keyCache = k)
+    if (replace) fs.renameSync(tmp, file)
+    else fs.linkSync(tmp, file)
+  } catch (e) {
+    if (e.code === 'EEXIST') return
+    // a drive without hard links: made in place, if still nobody has
+    try {
+      fs.writeFileSync(file, text, { flag: 'wx', mode: 0o600 })
+    } catch (e2) {
+      if (e2.code !== 'EEXIST') throw e2
+    }
+  } finally {
+    fs.rmSync(tmp, { force: true })
+  }
+}
+
+/**
+ * Cockpit's key, made the first time it's needed (by the server, or the MCP server if that starts first). Read again
+ * whenever the file changes, so the server and Claude's tools always agree on it.
+ */
+export function apiKey() {
+  let st = null
+  try {
+    st = fs.statSync(KEY_FILE())
   } catch {
     // not made yet
   }
+  if (keyCache && st && st.mtimeMs === keyCache.mtimeMs) return keyCache.key
   fs.mkdirSync(DATA_DIR, { recursive: true })
-  const k = crypto.randomBytes(32).toString('hex')
-  try {
-    // wx: if another process has just made one, keep theirs
-    fs.writeFileSync(file, k + '\n', { flag: 'wx', mode: 0o600 })
-    return (keyCache = k)
-  } catch (e) {
-    if (e.code !== 'EEXIST') throw e
-    const there = fs.readFileSync(file, 'utf8').trim()
-    if (isKey(there)) return (keyCache = there)
-    // damaged: a new one (windows sign in again by themselves; programs read the file again)
-    fs.writeFileSync(file, k + '\n', { mode: 0o600 })
-    return (keyCache = k)
+  if (!st) placeNewKey(false)
+  for (let i = 0; ; i++) {
+    let got = null
+    try {
+      got = readKeyFile()
+    } catch {
+      // gone between the two looks: made again below
+    }
+    if (got) return (keyCache = got).key
+    if (i === 2) {
+      // damaged (or emptied): a new one, for everyone; windows sign in again by themselves
+      placeNewKey(true)
+      return (keyCache = readKeyFile()).key
+    }
+    if (i === 0 && !fs.existsSync(KEY_FILE())) placeNewKey(false)
   }
 }
 
@@ -176,6 +211,9 @@ export function sameAccount(socket, port, { lookup = peerIsMine } = {}) {
  */
 export async function admit(req, res, port, opts) {
   if (carriesKey(req, port)) return true
+  // through the page's dev server (npm run dev): the far end is that server, a program of yours, whoever sent it, so
+  // only the key counts (open the API's own port once and the browser has its cookie)
+  if (req.headers[PROXY_HEADER]) return false
   if (!(await sameAccount(req.socket, port, opts))) return false
   res.setHeader('Set-Cookie', keyCookie(port))
   return true

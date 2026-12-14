@@ -41,3 +41,4 @@ const stop = () => {
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 console.log(`Dev Cockpit: http://127.0.0.1:4791  (server on 4799, home ${home})`)
+console.log('First time in this browser: open http://127.0.0.1:4799 once, so it has the key the dev page needs')

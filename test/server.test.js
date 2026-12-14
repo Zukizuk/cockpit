@@ -7,7 +7,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-unit-'))
 process.env.COCKPIT_HOME = T
@@ -299,6 +299,25 @@ test('access: only programs running as you get in; a window gets its key as a co
   assert.equal(theirs.h['Set-Cookie'], undefined)
   assert.equal(await ac.admit(r({}), res(), 4790, { lookup: async () => { throw new Error('netstat failed') } }), false, "an owner that can't be told")
   assert.equal(await ac.admit(r({ 'x-cockpit-key': key }), res(), 4790, { lookup: async () => false }), true, 'the key needs no lookup')
+  assert.equal(await ac.admit(r({ 'x-cockpit-proxy': '1' }), res(), 4790, { lookup: async () => true }), false, 'through the dev proxy only the key counts')
+  assert.equal(await ac.admit(r({ 'x-cockpit-proxy': '1', cookie: `cockpit-key-4790=${key}` }), res(), 4790, { lookup: async () => false }), true)
+
+  // the file changed (made again by another process, or damaged): everyone reads the new one
+  const keyFile = path.join(process.env.COCKPIT_DATA, 'api.key')
+  const other = 'a'.repeat(64)
+  fs.writeFileSync(keyFile, other + '\n')
+  fs.utimesSync(keyFile, new Date(), new Date(Date.now() + 5000))
+  assert.equal(ac.apiKey(), other, 'a changed file is read again')
+  fs.writeFileSync(keyFile, '')
+  fs.utimesSync(keyFile, new Date(), new Date(Date.now() + 10000))
+  const fresh = ac.apiKey()
+  assert.match(fresh, /^[0-9a-f]{64}$/)
+  assert.notEqual(fresh, other, 'an emptied file gets a new key')
+  assert.equal(fs.readFileSync(keyFile, 'utf8').trim(), fresh)
+  assert.deepEqual(fs.readdirSync(process.env.COCKPIT_DATA).filter(n => n.endsWith('.tmp')), [], 'no file left behind')
+  fs.writeFileSync(keyFile, key + '\n')
+  fs.utimesSync(keyFile, new Date(), new Date(Date.now() + 15000))
+  assert.equal(ac.apiKey(), key)
 
   // how each system's answer is read
   const netstat = ['', 'Active Connections', '  Proto  Local Address          Foreign Address        State           PID',
@@ -315,6 +334,18 @@ test('access: only programs running as you get in; a window gets its key as a co
   assert.equal(ac.uidFromProcNet(proc, 0xcc39, 4790), 1001)
   assert.equal(ac.uidFromProcNet(proc, 0xcc3a, 4790), null)
   assert.deepEqual(ac.processesFromLsof('p900\nu501\nf12\np21392\nu502\nf30\n'), [{ pid: 900, uid: 501 }, { pid: 21392, uid: 502 }])
+
+  // several programs making the key at once (the server and Claude's tools on first start) all end up with the same one
+  const race = fs.mkdtempSync(path.join(T, 'race-'))
+  const mod = pathToFileURL(path.resolve('server/lib/access.js')).href
+  const keys = await Promise.all(Array.from({ length: 6 }, () => new Promise(done => {
+    const c = spawn(process.execPath, ['--input-type=module', '-e', `const a = await import(${JSON.stringify(mod)}); console.log(a.apiKey())`], { env: { ...process.env, COCKPIT_DATA: race }, windowsHide: true })
+    let o = ''
+    c.stdout.on('data', d => (o += d))
+    c.on('close', () => done(o.trim()))
+  })))
+  assert.equal(new Set(keys).size, 1, `one key for all: ${keys.join(' ')}`)
+  assert.equal(fs.readFileSync(path.join(race, 'api.key'), 'utf8').trim(), keys[0])
 
   // and for real on this system: another program of this account is let in, and given the cookie
   const srv = http.createServer(async (q, s) => s.end(String(await ac.admit(q, s, srv.address().port))))
