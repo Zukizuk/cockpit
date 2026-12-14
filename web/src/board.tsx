@@ -512,8 +512,12 @@ interface Ctx {
   setShape: (id: string, change: Partial<ShapeData>) => void
   /** A card's caption (words about it for people), or none (null); one Undo. */
   setCaption: (id: string, caption: Caption | null) => void
-  /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown, as one Undo. */
-  addDiagram: (cards: BoardCard[], links: BoardLink[]) => void
+  /** A whole diagram at once (sections, shapes and the arrows between them), in the space shown (or the space given, out
+   * of sight there), as one Undo. */
+  addDiagram: (cards: BoardCard[], links: BoardLink[], space?: string) => void
+  /** A section round cards in a space not shown (a chat working on its own board while the user reads another): they're
+   * laid out in rows inside it (a diagram kept as drawn), in open ground there, out of sight. Its id, or undefined. */
+  addSectionAway: (space: string, ids: string[], title?: string) => string | undefined
   /** A shape card made by hand, at a box on the board (or 200×100 round a spot), the same object an
    * agent makes. Opens ready to type when it has no words. `erase`: drawings it replaces, in the same Undo. */
   addShape: (box?: { x: number; y: number; w: number; h: number } | { at: { x: number; y: number } }, shape?: Partial<ShapeData>, erase?: string[]) => string
@@ -2004,14 +2008,96 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
   const addDiagram = useCallback(
-    (cards: BoardCard[], links: BoardLink[]) => {
+    (cards: BoardCard[], links: BoardLink[], space?: string) => {
       if (!cards.length) return
       remember()
-      const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
-      const made = cards.map(c => ({ ...toNode({ ...c, ...here }), selected: false, data: { ...toNode({ ...c, ...here }).data, born: Date.now() } }))
+      const to = space ?? spaceRef.current
+      const here = to === 'main' ? {} : { space: to }
+      const away = to !== spaceRef.current
+      const made = cards.map(c => ({ ...toNode({ ...c, ...here }), selected: false, ...(away ? { hidden: true } : {}), data: { ...toNode({ ...c, ...here }).data, born: Date.now() } }))
       rf.setNodes(ns => [...ns.map(n => (n.selected ? { ...n, selected: false } : n)), ...made])
       rf.setEdges(es => [...es, ...links.map(toEdge)])
       persist()
+    },
+    [rf, remember, persist],
+  )
+  const addSectionAway = useCallback(
+    (to: string, ids: string[], title?: string) => {
+      if (to === spaceRef.current) return undefined
+      const all = rf.getNodes() as CardNode[]
+      const there = (n: CardNode) => spaceOf(n) === to && !n.data.inside && !n.data.tucked
+      const named = all.filter(n => ids.includes(n.id) && there(n))
+      if (!named.length) return undefined
+      // the pieces: a diagram drawn at once goes whole, as drawn; any other card by itself
+      const tags = new Set(named.map(n => n.data.diagram).filter(Boolean))
+      const members = [...new Map([...named, ...all.filter(n => there(n) && n.data.diagram && tags.has(n.data.diagram))].map(n => [n.id, n])).values()]
+      const pieces: CardNode[][] = []
+      const byTag = new Map<string, CardNode[]>()
+      for (const n of members) {
+        const t = typeof n.data.diagram === 'string' ? n.data.diagram : ''
+        if (!t) pieces.push([n])
+        else if (byTag.has(t)) byTag.get(t)!.push(n)
+        else {
+          byTag.set(t, [n])
+          pieces.push(byTag.get(t)!)
+        }
+      }
+      const around = (p: CardNode[]) => {
+        const bs = p.map(boxOf)
+        const x = Math.min(...bs.map(r => r.x))
+        const y = Math.min(...bs.map(r => r.y))
+        return { x, y, w: Math.max(...bs.map(r => r.x + r.w)) - x, h: Math.max(...bs.map(r => r.y + r.h)) - y }
+      }
+      const box = new Map(pieces.map(p => [p, around(p)]))
+      // in the order they're read (rows, then left to right), packed in rows
+      pieces.sort((a, b) => {
+        const A = box.get(a)!
+        const B = box.get(b)!
+        return Math.abs(A.y - B.y) > Math.min(A.h, B.h) / 2 ? A.y - B.y : A.x - B.x
+      })
+      const PAD = 40
+      const GAP = 28
+      const rowW = Math.max(1400, ...pieces.map(p => box.get(p)!.w))
+      const at = new Map<CardNode[], { x: number; y: number }>()
+      let x = 0
+      let y = 0
+      let rowH = 0
+      let W = 0
+      for (const p of pieces) {
+        const b = box.get(p)!
+        if (x > 0 && x + b.w > rowW) {
+          x = 0
+          y += rowH + GAP
+          rowH = 0
+        }
+        at.set(p, { x, y })
+        W = Math.max(W, x + b.w)
+        x += b.w + GAP
+        rowH = Math.max(rowH, b.h)
+      }
+      const size = { w: W + PAD * 2, h: y + rowH + PAD * 2 }
+      const first = around(members)
+      const mine = new Set(members.map(n => n.id))
+      // (its title stands above it: room kept for that too)
+      const spot = freeSpot({ x: first.x - PAD, y: first.y - PAD - 40 }, { w: size.w, h: size.h + 40 }, all.filter(n => there(n) && !mine.has(n.id)))
+      const sx = Math.round(spot.x)
+      const sy = Math.round(spot.y + 40)
+      const moved = new Map<string, { x: number; y: number }>()
+      for (const p of pieces) {
+        const b = box.get(p)!
+        const o = at.get(p)!
+        for (const n of p) moved.set(n.id, { x: Math.round(sx + PAD + o.x + n.position.x - b.x), y: Math.round(sy + PAD + o.y + n.position.y - b.y) })
+      }
+      remember()
+      const id = `section-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const here = to === 'main' ? {} : { space: to }
+      const t = title?.trim()
+      rf.setNodes(ns => [
+        { id, type: 'section', position: { x: sx, y: sy }, width: Math.round(size.w), height: Math.round(size.h), zIndex: SECTION_Z, dragHandle: '.card-drag', hidden: true, data: { ref: id, born: Date.now(), ...(t ? { title: t } : {}), ...here } },
+        ...ns.map(n => (moved.has(n.id) ? { ...n, position: moved.get(n.id)! } : n)),
+      ])
+      persist()
+      return id
     },
     [rf, remember, persist],
   )
@@ -2939,7 +3025,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addShape,
+    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

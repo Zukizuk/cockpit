@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.82)
+
+**Improved**
+- Diagrams and groups now go to a chat's own board too while you read another. A diagram lands in open space there, and a group is laid out round its cards there, ready when you open that board. Your view stays put.
+
 ## 14 December 2026 (version 0.2.81)
 
 **Fixed**

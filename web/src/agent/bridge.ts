@@ -489,7 +489,7 @@ export function startAgentBridge(asker: Ask) {
   }
   // (a real chat id only: with none, the server sends the agent's name in its place, which every caller of that name shares)
   const chatOf = (c: Call) => (c.chat && !c.orb && c.chat !== c.agent ? c.chat : undefined)
-  const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2 }
+  const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2, drawLayout: 2, drawDiagram: 2 }
   type Step = { ref?: unknown; action?: unknown; args?: unknown[] }
   const toHome = (c: Call, input: unknown): { input: unknown; home?: string; shown?: string } => {
     const steps = (input as { steps?: Step[] } | null)?.steps

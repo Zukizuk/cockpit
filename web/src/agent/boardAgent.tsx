@@ -170,7 +170,7 @@ type BoardOptions = {
   onTuckSection?: (section: string, tuck: boolean) => void
   onDraw?: (spec: Record<string, unknown>) => string
   /** a whole diagram in the Claude whiteboard's format: sections, shapes, words and the arrows between them */
-  onDiagram?: (elements: unknown, at?: unknown, replaces?: unknown) => DiagramResult
+  onDiagram?: (elements: unknown, at?: unknown, replaces?: unknown, space?: string) => DiagramResult
   onEraseDrawing?: (ref: string) => void
   onDrawingToSection?: (ref: string, title: string) => void
   /** a tour of the board: the stops checked (their cards found, what they point at there), made into a tour card and played */
@@ -357,17 +357,18 @@ const boardPrimitive = definePrimitive({
       },
       // a diagram drawn as cards: the Claude whiteboard's elements (shape, container, text, arrow), placed in open
       // ground (or beside a card named in at), in one Undo; it says what overlaps, what's cut off and what an arrow crosses
-      drawDiagram: (elements: unknown, at?: unknown) => {
+      // (space: another board, where it goes out of sight; the user's view stays put)
+      drawDiagram: (elements: unknown, at?: unknown, s?: string) => {
         if (!elements || typeof elements !== 'object') throw new Error('Give the elements: an array of { type: "shape" | "container" | "text" | "arrow", … } as on the Claude whiteboard.')
         const replaces = !Array.isArray(elements) ? (elements as { replaces?: unknown }).replaces : undefined
-        return call('onDiagram')(elements, at, replaces)
+        return call('onDiagram')(elements, at, replaces, into(s))
       },
       // a diagram Cockpit lays out from its structure (a flow, a cycle, a tree, columns or lanes): every block sized to
       // its words and placed, then drawn as drawDiagram draws
-      drawLayout: (spec: unknown, at?: unknown) => {
+      drawLayout: (spec: unknown, at?: unknown, s?: string) => {
         const { kind, elements } = layoutDiagram(spec)
         const replaces = spec && typeof spec === 'object' ? (spec as { replaces?: unknown }).replaces : undefined
-        const { easier: _, ...drawn } = call('onDiagram')(elements, at, replaces) as DiagramResult
+        const { easier: _, ...drawn } = call('onDiagram')(elements, at, replaces, into(s)) as DiagramResult
         return { layout: kind, ...drawn }
       },
       // a drawing taken off (it waits for the user's Allow)
@@ -2275,7 +2276,7 @@ export function BoardAgent() {
    * the card named in at). One Undo. Then the view goes to it, and it says what overlaps, what's cut off and what an
    * arrow runs through, for the agent to fix.
    */
-  const diagram = (input: unknown, at?: unknown, replaces?: unknown): DiagramResult => {
+  const diagram = (input: unknown, at?: unknown, replaces?: unknown, space?: string): DiagramResult => {
     type El = Record<string, unknown> & { id: string }
     // (as the whiteboard's own call takes them: { title?, elements: [ … ] }, the title words above it)
     const wrapped = input && typeof input === 'object' && !Array.isArray(input) && Array.isArray((input as { elements?: unknown }).elements)
@@ -2327,18 +2328,24 @@ export function BoardAgent() {
     // cards, and only those, come off in the same go, no Allow (they're Claude's), and the new one goes where it was
     const old = replaces === undefined || replaces === null || replaces === false || replaces === '' ? null : oldDiagram(replaces)
     if (old) board.removeCards(old.ids)
-    // where it goes: beside a card named in at, else the middle of the view; then the nearest open ground
-    const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden && !old?.ids.includes(n.id))
+    // where it goes: beside a card named in at, else the middle of the view; then the nearest open ground. On another
+    // board (a chat's own, while the user reads this one): its open ground, round where it was last looked at
+    const to = space ? spaceId(space) : board.space
+    const away = to !== board.space
+    const nodes = (rf.getNodes() as CardNode[]).filter(n => (away ? spaceOf(n) === to && !n.data.inside && !n.data.tucked : !n.hidden) && !old?.ids.includes(n.id))
     let want: { x: number; y: number }
     const near = words(at) && visible.find(c => c.title.toLowerCase() === words(at).toLowerCase() || c.id === words(at))
-    const nearNode = near ? rf.getNode(near.id) : undefined
+    const nearNode = near && rf.getNode(near.id) && spaceOf(rf.getNode(near.id) as CardNode) === to ? rf.getNode(near.id) : undefined
     if (old) want = { x: old.box.x, y: old.box.y }
     else if (nearNode) {
       const b = boxOf(nearNode as CardNode)
       want = { x: b.x + b.w + 144, y: b.y }
-    } else if (lastDiagram.current && Date.now() - lastDiagram.current.at < 5 * 60_000 && (Date.now() - lastDiagram.current.at < 10_000 || nodes.some(n => n.id === lastDiagram.current?.card))) {
+    } else if (lastDiagram.current && Date.now() - lastDiagram.current.at < 5 * 60_000 && ((!away && Date.now() - lastDiagram.current.at < 10_000) || nodes.some(n => n.id === lastDiagram.current?.card))) {
       const l = lastDiagram.current
       want = { x: l.x, y: l.y + l.h + 120 }
+    } else if (away) {
+      const vp = board.spaces.find(x => x.id === to)?.viewport ?? { x: innerWidth / 2, y: innerHeight / 2, zoom: 1 }
+      want = { x: (innerWidth / 2 - vp.x) / vp.zoom - W / 2, y: (innerHeight / 2 - vp.y) / vp.zoom - H / 2 }
     } else {
       const c = rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
       want = { x: c.x - W / 2, y: c.y - H / 2 }
@@ -2406,15 +2413,16 @@ export function BoardAgent() {
         ...(color && color !== 'ink' ? { color } : {}),
       })
     }
-    board.addDiagram(cards, links)
+    board.addDiagram(cards, links, away ? to : undefined)
     said(`Claude drew a diagram: ${cards.length} pieces, ${links.length} arrows`)
     // once it's drawn: into view, then measured
     // once it's drawn, into view (the agent library doesn't wait for a promise: what it says comes back now)
     const made = cards.map(c => c.id)
     const fit = () => void rf.fitView({ nodes: made.map(id => ({ id })), duration: 380, padding: 0.12, maxZoom: 1 })
-    setTimeout(fit, 250)
+    // (not on another board: the user stays where they are)
+    if (!away) setTimeout(fit, 250)
     // (again once every card has its size: a fit before that misses some)
-    setTimeout(fit, 900)
+    if (!away) setTimeout(fit, 900)
     // what it touched, for the frames and the orb's Show me
     for (const id of made) touchCard(id, 'made')
     const name = (id: string) => {
@@ -2857,6 +2865,16 @@ export function BoardAgent() {
         onAddSection={(title, titles) => {
           const named = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
           const away = named.filter(c => c.spaceId !== board.space)
+          // all on one other board (a chat's own, while the user reads this one): the group is made there, out of sight
+          const elsewhere = new Set(named.map(c => c.spaceId))
+          if (away.length === named.length && elsewhere.size === 1) {
+            const id = board.addSectionAway(away[0].spaceId, named.map(c => c.id), title)
+            if (!id) throw new Error(`Could not make the group "${title}" on the other board.`)
+            touchCard(id, 'made')
+            setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
+            said(`Claude put ${named.length === 1 ? 'a card' : `${named.length} cards`} in the group "${title}" on another board`)
+            return
+          }
           if (away.length) throw new Error(`${away.map(c => `"${c.title}"`).join(', ')} ${away.length === 1 ? 'is' : 'are'} in another space. switchSpace there first, or moveToSpace them here.`)
           // a diagram goes in whole, however many of its blocks are named (its title alone puts all of it in)
           const ids = new Set(named.map(c => c.id))

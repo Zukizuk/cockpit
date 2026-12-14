@@ -4045,7 +4045,7 @@ test("a group left with nothing in it: Claude's is taken off, the user's stays a
   await dropTestSpace('Empty groups e2e', [])
 })
 
-test('a chat keeps to its own board: its new cards go there while the user reads another, and the view stays', async () => {
+test('a chat keeps to its own board: its new cards, diagrams and groups go there while the user reads another, and the view stays', async () => {
   const as = (chat, steps) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: `Claude · ${chat}`, chat }) })
   await page.keyboard.press('Escape')
   await spaceForTest('Home chat e2e')
@@ -4067,10 +4067,32 @@ test('a chat keeps to its own board: its new cards go there while the user reads
   assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'note' && c.space === home && c.ref && /Second from the home chat/.test(fs.readFileSync(path.join(notesDir, c.ref), 'utf8')))), 'the card is on its board')
   assert.equal(await shown(), reading, 'the user still sees the board they were reading')
   assert.equal(await page.locator('.react-flow__node-note', { hasText: 'Second from the home chat' }).count(), 0, 'and nothing arrived there')
+  // a diagram and a group go there too, laid out on that board, and the view stays
+  const drawn = await as('home-chat', [{ ref: 'Board', action: 'drawLayout', args: [{ kind: 'flow', title: 'Home flow', steps: ['Gather', 'Check', 'Send'] }] }])
+  assert.notEqual(drawn.output?.ok, false, JSON.stringify(drawn.output).slice(0, 400))
+  assert.equal(drawn.output.steps[0].result.drawn.shapes, 4, 'three blocks and the title')
+  const grouped = await as('home-chat', [{ ref: 'Board', action: 'addSection', args: ['Home group', ['First from the home chat', 'Second from the home chat']] }])
+  assert.notEqual(grouped.output?.ok, false, JSON.stringify(grouped.output).slice(0, 400))
+  const blocks = b => b.cards.filter(c => c.type === 'shape' && ['Gather', 'Check', 'Send'].some(w => (c.shape?.text || '').includes(w)))
+  let after
+  await until(async () => { after = await api('/api/board'); return blocks(after).length === 3 && after.cards.some(c => c.type === 'section' && c.title === 'Home group') })
+  const shapes = blocks(after)
+  assert.equal(shapes.length, 3, `the blocks are saved: ${JSON.stringify(after.cards.filter(c => c.type === 'shape').map(c => [c.space, c.shape])).slice(0, 600)} ${JSON.stringify(drawn.output).slice(0, 600)}`)
+  assert.ok(shapes.every(c => c.space === home), `the diagram is on the chat's board: ${JSON.stringify(shapes.map(c => c.space))}`)
+  const group = after.cards.find(c => c.type === 'section' && c.title === 'Home group')
+  assert.equal(group?.space, home, 'the group is on the chat\'s board')
+  const inGroup = after.cards.filter(c => c.type === 'note' && c.space === home && c.x >= group.x && c.y >= group.y && c.x + (c.w || 0) <= group.x + group.w && c.y + (c.h || 0) <= group.y + group.h)
+  assert.equal(inGroup.length, 2, 'both notes inside it')
+  assert.equal(await shown(), reading, 'the user still sees the board they were reading')
+  assert.equal(await page.locator('.react-flow__node', { hasText: 'Gather' }).count(), 0, 'and no diagram arrived there')
   // a board named in the step still wins
   const named = await as('home-chat', [{ ref: 'Board', action: 'addSticky', args: ['Put here on purpose', 'Reading e2e'] }])
   assert.equal(named.output.placed, undefined, 'no redirect when a board is named')
   await note('Put here on purpose').waitFor()
+  // and when the user goes there, it's all in place
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Home chat e2e'] }] })
+  await note('Second from the home chat').waitFor()
+  await page.locator('.react-flow__node', { hasText: 'Gather' }).first().waitFor()
   await dropTestSpace('Reading e2e', [])
   await dropTestSpace('Home chat e2e', [])
 })
