@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.84)
+
+**Improved**
+- The pill at the top right shows only the chats working on the board you're looking at. Tell Claude and Stop listening reach only those chats, so a chat on another board isn't told or stopped.
+- A Claude Code chat shows as working only once it uses the board. A chat busy with something else no longer shows up.
+
+**Fixed**
+- A chat stopped with Esc, or closed mid-answer, no longer shows as working for a quarter of an hour. It goes within seconds.
+
 ## 14 December 2026 (version 0.2.83)
 
 **Improved**
