@@ -362,6 +362,36 @@ test('access: only programs running as you get in; a window gets its key as a co
   }
 })
 
+test('a chat shown as working: over when it was stopped with Esc, closed, or finished with nothing since', async () => {
+  const tc = await import('../server/lib/turn-check.js')
+  const line = o => JSON.stringify(o)
+  const user = text => line({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
+  const reply = stop => line({ type: 'assistant', message: { role: 'assistant', stop_reason: stop, content: [{ type: 'text', text: 'Here it is.' }] } })
+  const now = Date.now()
+  assert.equal(tc.transcriptSays(['{"cut', user('do it'), reply('tool_use'), user('[Request interrupted by user for tool use]')].join('\n'), now, now), 'interrupted')
+  assert.equal(tc.transcriptSays([user('do it'), user('[Request interrupted by user]'), line({ type: 'system', subtype: 'x' })].join('\n'), now, now), 'interrupted', 'system lines after it are skipped')
+  assert.equal(tc.transcriptSays([user('do it'), reply('end_turn'), line({ type: 'system', subtype: 'stop_hook_summary' }), line({ type: 'last-prompt' })].join('\n'), now - 30_000, now), 'done', 'finished, quiet since')
+  assert.equal(tc.transcriptSays([user('do it'), reply('end_turn')].join('\n'), now - 2000, now), null, 'just finished: the end hook may still say more')
+  assert.equal(tc.transcriptSays([user('do it'), reply('tool_use')].join('\n'), now - 600_000, now), null, 'waiting on a tool or an Allow: still at work')
+  assert.equal(tc.transcriptSays([reply('end_turn'), user('Stop hook feedback: keep going')].join('\n'), now - 600_000, now), null, 'a Stop hook that keeps it going')
+  assert.equal(tc.isTranscript('C:\\Users\\x\\.claude\\projects\\p\\a.jsonl'), true)
+  assert.equal(tc.isTranscript('/home/x/.claude/projects/p/a.jsonl'), true)
+  assert.equal(tc.isTranscript('C:\\Windows\\win.ini'), false)
+  assert.equal(tc.isTranscript('relative/projects/a.jsonl'), false)
+
+  // for real: a transcript on disk, and a chat whose process is gone
+  const dir = path.join(T, 'projects', 'p')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 's.jsonl')
+  fs.writeFileSync(file, [user('do it'), reply('tool_use'), user('[Request interrupted by user]')].join('\n') + '\n')
+  assert.equal(tc.turnOver({ chat: `run-${process.pid}`, transcript: file }), 'interrupted')
+  fs.writeFileSync(file, [user('do it'), reply('tool_use')].join('\n') + '\n')
+  assert.equal(tc.turnOver({ chat: `run-${process.pid}`, transcript: file }), null, 'still at work')
+  const gone = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout.trim()
+  assert.equal(tc.turnOver({ chat: `run-${gone}`, transcript: file }), 'closed')
+  assert.equal(tc.turnOver({ chat: 'run-abc', transcript: 'C:\\nowhere\\projects\\x.jsonl' }), null, 'nothing to go on: left to the end hook')
+})
+
 test('files: kinds by extension, and by content when there is none', () => {
   const f = (name, body = 'x') => {
     const p = path.join(T, name)

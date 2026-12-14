@@ -79,7 +79,8 @@ async function main() {
   const label = `Claude · ${cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd}`
   const chat = process.env.CLAUDE_PID ? `run-${process.env.CLAUDE_PID}` : ''
   // (at a prompt the chat's turn starts: the board shows it working until its end)
-  const q = new URLSearchParams({ label, from: label, chat, ...(event === 'UserPromptSubmit' ? { turn: 'start' } : {}) })
+  // (and where its transcript is, so the board can tell the turn is over when no end hook runs: Esc, a closed chat)
+  const q = new URLSearchParams({ label, from: label, chat, ...(event === 'UserPromptSubmit' ? { turn: 'start', transcript: String(input.transcript_path || '') } : {}) })
   const r = await fetch(`http://127.0.0.1:${port}/api/agent/pending?${q}`, { headers: { 'X-Cockpit': '1', [KEY_HEADER]: readApiKey() }, signal: AbortSignal.timeout(3000) })
   if (!r.ok) return
   const out = answerFor(event, await r.json(), { label, chat, stopHookActive: !!input.stop_hook_active })

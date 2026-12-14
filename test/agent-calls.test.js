@@ -47,6 +47,10 @@ async function withServer(fn, env = {}) {
       await new Promise(r => setTimeout(r, 100))
       if (await fetch(`${base}/api/health`).then(r => r.ok, () => false)) break
     }
+    // the key Claude's tools send (server/lib/access.js), so calls don't wait on the account check
+    try {
+      H['X-Cockpit-Key'] = fs.readFileSync(path.join(T, `data-${port}`, 'api.key'), 'utf8').trim()
+    } catch {}
     await fn({ post, get, window, base })
   } finally {
     child.kill()
@@ -352,7 +356,7 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
     const port = new URL(base).port
     const hook = (event, extra = {}) =>
       new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [path.join(here, '..', 'server', 'claude', 'board-hook.js')], { env: { ...process.env, COCKPIT_PORT: port, CLAUDE_PID: '77', COCKPIT_CHAT: '' } })
+        const child = spawn(process.execPath, [path.join(here, '..', 'server', 'claude', 'board-hook.js')], { env: { ...process.env, COCKPIT_PORT: port, CLAUDE_PID: String(process.pid), COCKPIT_CHAT: '' } })
         let out = ''
         child.stdout.on('data', d => (out += d))
         child.on('error', reject)
@@ -360,12 +364,15 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
         child.stdin.end(JSON.stringify({ hook_event_name: event, cwd: path.join(T, 'demo'), ...extra }))
       })
     assert.deepEqual(await turns(), [], 'no turn heard of yet')
+    const boardCall = () => post('/api/agent/call', { tool: 'snapshot', input: {}, chat: `run-${process.pid}`, label: 'Claude · demo' }, AbortSignal.timeout(300)).catch(() => {})
     assert.equal(await hook('UserPromptSubmit'), null, 'nothing waiting: nothing said')
-    assert.deepEqual((await turns()).map(t => [t.label, t.working]), [['Claude · demo', true]], 'the prompt starts its turn')
-    const q = await post('/api/questions', { question: 'Which colour?', guess: 'green', label: 'Claude · demo', chat: 'run-77' }).then(r => r.json())
+    assert.deepEqual(await turns(), [], 'a chat at work that has not touched the board: not shown')
+    await boardCall()
+    assert.deepEqual((await turns()).map(t => [t.label, t.working]), [['Claude · demo', true]], 'once it uses the board, its turn shows as working')
+    const q = await post('/api/questions', { question: 'Which colour?', guess: 'green', label: 'Claude · demo', chat: `run-${process.pid}` }).then(r => r.json())
     const ask = await hook('Stop')
     assert.equal(ask.decision, 'block')
-    assert.match(ask.reason, /nothing is listening[\s\S]*wait-ping\.mjs" "Claude · demo" --chat run-77/)
+    assert.match(ask.reason, /nothing is listening[\s\S]*wait-ping\.mjs" "Claude · demo" --chat run-\d+/)
     assert.equal((await turns())[0].working, true, 'a turn end that keeps it going: still working')
     assert.equal(await hook('Stop', { stop_hook_active: true }), null, 'asked once a turn')
     assert.equal((await turns())[0].working, false, 'its turn end: done')
@@ -377,5 +384,19 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
     const s = await hook('Stop')
     assert.equal(s.decision, 'block', 'what came in while it worked keeps the turn going')
     assert.match(s.reason, /add a total row/)
+
+    // a turn stopped with Esc runs no end hook: its transcript says so, and the board lets it go within seconds
+    const transcript = path.join(T, 'projects', 'demo', 'chat.jsonl')
+    fs.mkdirSync(path.dirname(transcript), { recursive: true })
+    const entry = (type, content, stop) => JSON.stringify({ type, message: { role: type, content: [{ type: 'text', text: content }], ...(stop ? { stop_reason: stop } : {}) } })
+    fs.writeFileSync(transcript, entry('user', 'make a chart') + '\n')
+    await hook('Stop', { stop_hook_active: true })
+    await hook('UserPromptSubmit', { transcript_path: transcript })
+    await boardCall()
+    assert.equal((await turns())[0].working, true)
+    fs.appendFileSync(transcript, entry('assistant', 'On it.', 'tool_use') + '\n' + entry('user', '[Request interrupted by user for tool use]') + '\n')
+    let left = await turns()
+    for (let i = 0; i < 40 && left.some(t => t.working); i++) left = await new Promise(r => setTimeout(r, 250)).then(turns)
+    assert.deepEqual(left, [], 'stopped with Esc: no longer shown as working')
   })
 })

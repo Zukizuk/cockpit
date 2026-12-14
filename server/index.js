@@ -7,6 +7,7 @@ import { appPath } from './lib/app-root.js'
 import { AGENTS, DATA_DIR, HOST, PORT, VERSION, UserError, loadConfig, publicConfig, saveConfig, settleJournalExtra, within } from './lib/config.js'
 import { checkApiRequest, checkHost } from './lib/security.js'
 import { admit, apiKey } from './lib/access.js'
+import { isTranscript, turnOver } from './lib/turn-check.js'
 import { mimeOf, openOutside, openUrl } from './lib/files.js'
 import * as shown from './lib/shown.js'
 import * as notes from './lib/notes.js'
@@ -338,21 +339,49 @@ const stoppedChats = new Set()
 // the chat stop ends it (done). The board's pill says which, so a chat still at work between its board calls doesn't
 // look finished. A turn nothing is heard from for a while (stopped with Esc: no hook runs then) is let go quietly, and
 // done shows a minute at most. Keyed by the chat's id, else its label.
-const chatTurns = new Map() // key -> { label, working, at }
+const chatTurns = new Map() // key -> { label, working, at, chat, transcript }
 const TURN_QUIET = 15 * 60_000
 const TURN_DONE_SHOWS = 60_000
 function turnsNow(now = Date.now()) {
   for (const [k, t] of chatTurns) if (now - t.at > (t.working ? TURN_QUIET : TURN_DONE_SHOWS)) chatTurns.delete(k)
-  return [...chatTurns.values()].map(t => ({ label: t.label, working: t.working, at: t.at }))
+  // only chats that used the board this turn: every Claude Code chat runs the hook, most never touch the board
+  return [...chatTurns.values()].filter(t => t.board).map(t => ({ label: t.label, working: t.working, at: t.at }))
 }
 const sayTurns = () => broadcast('agent-turns', { turns: turnsNow() })
-function setTurn(w, working) {
+function setTurn(w, working, transcript) {
   const key = w.chat || w.label
   if (!key) return
   // (done only for a turn the board saw start: a chat with no hook at its prompt says nothing)
   if (!working && !chatTurns.get(key)?.working) return
-  chatTurns.set(key, { label: w.label || 'Claude', working, at: Date.now() })
+  const was = chatTurns.get(key)
+  // (a new turn starts off the board until it makes a board call; its end keeps what the turn did)
+  const board = working ? false : !!was?.board
+  chatTurns.set(key, { label: w.label || 'Claude', working, at: Date.now(), chat: w.chat || '', transcript: isTranscript(transcript) ? transcript : was?.transcript || '', board })
   sayTurns()
+  if (working) watchTurns()
+}
+// A turn whose end hook never comes (Esc, a closed chat): the chat itself says it's over (turn-check.js)
+let turnWatch = null
+function watchTurns() {
+  if (turnWatch) return
+  turnWatch = setInterval(() => {
+    let changed = false
+    for (const [k, t] of chatTurns) {
+      if (!t.working) continue
+      const over = turnOver(t)
+      if (!over) continue
+      changed = true
+      // finished: "is done" for a moment, as from the end hook; stopped with Esc or closed: just gone
+      if (over === 'done') Object.assign(t, { working: false, at: Date.now() })
+      else chatTurns.delete(k)
+    }
+    if (changed) sayTurns()
+    if (![...chatTurns.values()].some(t => t.working)) {
+      clearInterval(turnWatch)
+      turnWatch = null
+    }
+  }, 5000)
+  turnWatch.unref?.()
 }
 // Whom a ping is for: a chat's label ("Claude · cockpit") and, when known, the chat itself (its id: a Cockpit chat's
 // own, or run-<pid> of the agent that started the board tools). Two chats in one folder share a label: the id tells
@@ -999,7 +1028,7 @@ async function api(req, res, url) {
     const w = { label: String(url.searchParams.get('label') || '').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80) }
     if (!w.label && !w.chat) return json(res, 400, { error: 'Say which chat (label or chat)' })
     // (the hook at a prompt: the chat's turn starts)
-    if (url.searchParams.get('turn') === 'start') setTurn(w, true)
+    if (url.searchParams.get('turn') === 'start') setTurn(w, true, String(url.searchParams.get('transcript') || ''))
     const messages = []
     for (let p, n = 0; n < 10 && (p = takeQueued(w)); n++) {
       if (!p.ping?.text) continue
@@ -1032,7 +1061,13 @@ async function api(req, res, url) {
     const body = await readBody(req)
     if (a === 'call' && body.chat) lastBoardChat = { chat: String(body.chat).slice(0, 60), label: String(body.label || ''), at: Date.now() }
     // (a board call from a chat at work: its turn is still going)
-    if (a === 'call' && chatTurns.get(String(body.chat || '') || String(body.label || ''))?.working) chatTurns.get(String(body.chat || '') || String(body.label || '')).at = Date.now()
+    // (and from then on the pill shows it: a chat at work on something else isn't working on the board)
+    const turn = a === 'call' && chatTurns.get(String(body.chat || '') || String(body.label || ''))
+    if (turn?.working) {
+      const first = !turn.board
+      Object.assign(turn, { at: Date.now(), board: true })
+      if (first) sayTurns()
+    }
     // the hook at a turn's end that lets the chat stop: done
     if (a === 'turn') {
       setTurn({ label: String(body.label || '').slice(0, 120), chat: String(body.chat || '').slice(0, 80) }, body.working === true)
