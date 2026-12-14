@@ -374,7 +374,7 @@ test('a chat shown as working: over when it was stopped with Esc, closed, or fin
   assert.equal(tc.transcriptSays([user('do it'), reply('end_turn')].join('\n'), now - 2000, now), null, 'just finished: the end hook may still say more')
   assert.equal(tc.transcriptSays([user('do it'), reply('tool_use')].join('\n'), now - 600_000, now), null, 'waiting on a tool or an Allow: still at work')
   assert.equal(tc.transcriptSays([reply('end_turn'), user('Stop hook feedback: keep going')].join('\n'), now - 600_000, now), null, 'a Stop hook that keeps it going')
-  assert.equal(tc.isTranscript('C:\\Users\\x\\.claude\\projects\\p\\a.jsonl'), true)
+  assert.equal(tc.isTranscript(path.resolve('/Users/x/.claude/projects/p/a.jsonl')), true)
   assert.equal(tc.isTranscript('/home/x/.claude/projects/p/a.jsonl'), true)
   assert.equal(tc.isTranscript('C:\\Windows\\win.ini'), false)
   assert.equal(tc.isTranscript('relative/projects/a.jsonl'), false)
