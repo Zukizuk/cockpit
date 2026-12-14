@@ -2,6 +2,30 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.78)
+
+**New**
+- What you say or answer on the board now reaches a Claude Code chat even when it isn't listening. It comes with your next prompt, or before the chat ends the turn it is on. A chat that leaves you a question with nobody listening is asked to start listening. Turn it on with Connect in Settings > Agents (Board messages).
+- A tour Claude makes now waits for you. You see Start the tour? with Start and Not now, and nothing moves or speaks until you press Start.
+- A tour stop can open a document's walk-through. The tour goes on to its next stop when the walk-through ends.
+- Claude can put what it makes on another board without taking you there, when the work plainly belongs to that board's topic. It tells you where it went.
+
+**Improved**
+- The walk-through bar stays in one place at the bottom of the screen and takes the same keys as a tour. Use the arrow keys, Space, Page Up and Page Down, Home and End, or type a number and press Enter.
+- Tours and walk-throughs move without animation when your computer is set to reduce motion.
+- Claude explains a new topic more like a teacher. It asks your level once, starts with a short numbered document, and offers the next step.
+- Plainer placeholders and empty states. A caption box says Add a caption, a comment box says Write a comment, an empty group says Empty. Drag cards here, and an untitled journal page shows its day.
+- Claude Code reads less to work on the board. The board tools fit in what Claude Code shows of them, and a look at the board is about half as long as before.
+
+**Fixed**
+- Highlights work on a card a chat has just shown.
+- Cards no longer land on top of each other when Claude pins a caption, puts a group round a diagram or tidies.
+- Quiz cards keep their explanations, and one message lists every card that needs fixing.
+- Jot says where the text went, a journal page or the journal's card.
+- Finding a card by name works with the words in any order.
+- Bring back says so when nothing was put away.
+- The orb no longer turns grey while Cockpit is running.
+
 ## 13 December 2026 (version 0.2.77)
 
 **Improved**
