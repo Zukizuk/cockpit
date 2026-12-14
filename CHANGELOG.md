@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.83)
+
+**Improved**
+- Only your own account can use Cockpit. Before, another person signed in to the same computer could reach your board through Cockpit's local server. Now Claude's tools carry a key that only your account can read. A Cockpit window gets the key by itself the first time it opens, after Cockpit checks that the window is running under your account. Nothing changes for you.
+- A secret in Snippets whose time runs out is now written over before it's deleted, the same as one you delete yourself.
+
 ## 14 December 2026 (version 0.2.82)
 
 **Improved**
