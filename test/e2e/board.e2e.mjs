@@ -3933,8 +3933,7 @@ test('getting around: Tab and arrows go card to card, Z zooms and Esc comes back
 
 test('step through: Page Down goes part by part by their numbers, a heading brings the groups under it, a number jumps, the list picks one, Esc comes back; the map names the parts', async () => {
   await page.keyboard.press('Escape')
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Steps test'] }] })
-  await page.waitForTimeout(400)
+  await spaceForTest('Steps e2e')
   const els = [
     { id: 'h2', type: 'shape', kind: 'rounded', x: 0, y: 0, w: 300, h: 60, text: '2. How it works' },
     { id: 'l1', type: 'container', x: 0, y: 120, w: 260, h: 150, text: 'Lane one' },
@@ -3995,12 +3994,13 @@ test('step through: Page Down goes part by part by their numbers, a heading brin
   await page.getByRole('button', { name: 'Close the step bar' }).click()
   assert.ok(await until(async () => (await bar()) === ''), 'its × closed the bar')
   await page.getByRole('button', { name: 'Close the map' }).click()
+  // (its cards off the board: the snapshot lists the first 100 cards, and later tests look for theirs in it)
+  await dropTestSpace('Steps e2e', [])
 })
 
 test("a group left with nothing in it: Claude's is taken off, the user's stays and Claude is told", async () => {
   await page.keyboard.press('Escape')
-  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Empty test'] }] })
-  await page.waitForTimeout(400)
+  await spaceForTest('Empty groups e2e')
   const act = async steps => {
     const r = await agent('act', { steps })
     assert.notEqual(r.output.ok, false, JSON.stringify(r.output))
@@ -4042,6 +4042,7 @@ test("a group left with nothing in it: Claude's is taken off, the user's stays a
   assert.match(out.layout?.emptyNow ?? '', /"Mine" has nothing left/, `Claude is told: ${JSON.stringify(out.layout)}`)
   await page.waitForTimeout(600)
   assert.ok((await sections()).includes('Mine'), "the user's group stays")
+  await dropTestSpace('Empty groups e2e', [])
 })
 
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
