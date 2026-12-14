@@ -981,8 +981,23 @@ test('snippets: copy text back, secrets encrypted and hidden, expiry, instant de
   await sn.updateSnippet(code.id, { secret: false }, now)
   assert.equal(sn.listSnippets(now).find(s => s.id === code.id).preview, 'Get-Process node | Stop-Process')
 
-  sn.removeSnippet(secret.id)
-  assert.ok(!fs.existsSync(path.join(sn.snippetsDir(), `${secret.id}.json`)))
+  // a delete and a snippet whose time is up are both written over before the file goes
+  const lastLook = []
+  const rm = fs.rmSync
+  fs.rmSync = (f, o) => {
+    if (String(f).startsWith(sn.snippetsDir()) && fs.existsSync(f)) lastLook.push(fs.readFileSync(f, 'utf8'))
+    return rm(f, o)
+  }
+  try {
+    const brief = await sn.addSnippet({ text: 'sk-short-lived-1234567890', secret: true, keep: 'day' }, now)
+    assert.equal(sn.sweep(now + 2 * 86_400_000) >= 1, true)
+    assert.ok(!fs.existsSync(path.join(sn.snippetsDir(), `${brief.id}.json`)), 'expired: gone')
+    sn.removeSnippet(secret.id)
+    assert.ok(!fs.existsSync(path.join(sn.snippetsDir(), `${secret.id}.json`)))
+  } finally {
+    fs.rmSync = rm
+  }
+  assert.ok(lastLook.length >= 2 && lastLook.every(t => /^0+$/.test(t)), 'only zeros were left to delete')
   await assert.rejects(sn.snippetText(secret.id), /gone/)
 })
 

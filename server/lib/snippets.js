@@ -198,6 +198,23 @@ function open(k, enc) {
 // ---- snippets -------------------------------------------------------------------------------------------------
 
 const fileOf = id => path.join(snippetsDir(), `${id}.json`)
+
+/** Writes zeros over the file, to the disk, then deletes it: the same for a delete you make and a snippet whose time is up. */
+function wipe(file) {
+  try {
+    const size = Math.max(64, fs.statSync(file).size)
+    const fd = fs.openSync(file, 'r+')
+    try {
+      fs.writeSync(fd, Buffer.alloc(size, 0x30), 0, size, 0)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    // deleting is what matters
+  }
+  fs.rmSync(file, { force: true })
+}
 const validId = id => typeof id === 'string' && /^s[0-9a-z]{6,24}$/.test(id)
 const newId = () => `s${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
 
@@ -304,7 +321,7 @@ export function sweep(now = Date.now()) {
     try {
       const s = JSON.parse(fs.readFileSync(path.join(snippetsDir(), n), 'utf8'))
       if (s.expiresAt && s.expiresAt <= now) {
-        fs.rmSync(path.join(snippetsDir(), n), { force: true })
+        wipe(path.join(snippetsDir(), n))
         gone++
       }
     } catch {
@@ -337,7 +354,7 @@ export function listSnippets(now = Date.now()) {
 export async function snippetText(id) {
   const s = readOne(id)
   if (s.expiresAt && s.expiresAt <= Date.now()) {
-    fs.rmSync(fileOf(id), { force: true })
+    wipe(fileOf(id))
     throw new UserError('That snippet is gone', 404)
   }
   if (!s.secret) return s.text
@@ -394,13 +411,7 @@ export async function updateSnippet(id, { title, keep, secret } = {}, now = Date
 
 /** Gone at once: the file is overwritten, then deleted. */
 export function removeSnippet(id) {
-  const s = readOne(id)
-  const file = fileOf(id)
-  try {
-    fs.writeFileSync(file, '0'.repeat(Math.max(64, JSON.stringify(s).length)))
-  } catch {
-    // deleting is what matters
-  }
-  fs.rmSync(file, { force: true })
+  readOne(id)
+  wipe(fileOf(id))
   return { removed: id }
 }
