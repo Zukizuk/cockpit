@@ -7,7 +7,20 @@
 //
 // The name says which chat is listening. It asks again every few minutes (the server answers "again"), keeps trying
 // while Cockpit is closed, and stops after 8 hours. Nothing leaves this PC: it talks to Cockpit on 127.0.0.1 only.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 const port = Number(process.env.COCKPIT_PORT) || 4790
+// Cockpit's key, which only your account can read (server/lib/access.js; this file ships on its own, so read here)
+const key = () => {
+  try {
+    const dir = process.env.COCKPIT_DATA || path.join(process.env.COCKPIT_HOME || os.homedir(), '.cockpit')
+    return fs.readFileSync(path.join(dir, 'api.key'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
 const label = ((process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '') || (process.env.CLAUDECODE ? 'Claude' : 'An agent')).slice(0, 120)
 // How the board's tools name this chat (Claude · <folder>): a question it asked is answered to that name, whatever the
 // listener was called
@@ -47,7 +60,7 @@ for (;;) {
     process.exit(0)
   }
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(from)}&chat=${encodeURIComponent(chat)}`, { headers: { 'X-Cockpit': '1' } })
+    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(from)}&chat=${encodeURIComponent(chat)}`, { headers: { 'X-Cockpit': '1', 'X-Cockpit-Key': key() } })
     const j = await r.json()
     if (j?.stopped) {
       console.log("The user pressed Stop listening on the Cockpit board. Don't start listening again unless they ask you to.")

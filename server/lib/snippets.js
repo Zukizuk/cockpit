@@ -6,8 +6,9 @@
 // One file per snippet in ~/.cockpit/snippets, so the app and the MCP server never write over each other.
 // A secret's text is encrypted (AES-256-GCM). Its key sits in ~/.cockpit/snippets.key, itself locked with Windows'
 // per-user protection (DPAPI); on macOS the key is in the login Keychain instead and the file only says so. Either
-// way the folder copied elsewhere, or read by another account, gives nothing away. Anything running as you can still
-// unlock it; this is a place to copy from, not a password manager.
+// way the folder copied elsewhere, or read by another account, gives nothing away, and the server only answers your
+// own programs (access.js). Anything running as you can still unlock it; this is a place to copy from, not a password
+// manager.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

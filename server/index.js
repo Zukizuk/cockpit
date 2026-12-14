@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appPath } from './lib/app-root.js'
 import { AGENTS, DATA_DIR, HOST, PORT, VERSION, UserError, loadConfig, publicConfig, saveConfig, settleJournalExtra, within } from './lib/config.js'
 import { checkApiRequest, checkHost } from './lib/security.js'
+import { admit, apiKey } from './lib/access.js'
 import { mimeOf, openOutside, openUrl } from './lib/files.js'
 import * as shown from './lib/shown.js'
 import * as notes from './lib/notes.js'
@@ -923,6 +924,10 @@ async function api(req, res, url) {
   // windows: how many Cockpit pages are open (Send to brings one forward rather than opening another)
   if (area === 'health') return json(res, 200, { ok: true, app: 'cockpit', version: VERSION, pid: process.pid, startedAt, windows: clients.size })
 
+  // everything else only for programs running as you (access.js); a shown page's own files are reached from its
+  // sandboxed frame, which sends no cookie, and stay behind their unguessable ids as before
+  if (!looseRead && !(await admit(req, res, PORT))) return json(res, 401, { error: "This Cockpit belongs to another account on this computer" })
+
   // the + box's "Choose files…": the system Open dialog, for files with their real paths
   // files copied in Explorer or Finder: where they are (the page pasting them only gets their names)
   if (area === 'clipboard' && a === 'files' && method === 'GET') return json(res, 200, { paths: await clipboardFiles() })
@@ -1797,7 +1802,10 @@ async function api(req, res, url) {
 const NOT_BUILT = `<!doctype html><meta charset="utf-8"><title>Cockpit</title><body style="font:16px system-ui;padding:40px">
 <h1>Cockpit isn't built yet</h1><p>Run <code>npm run build</code> in the cockpit folder, then reload.</p></body>`
 
-function serveStatic(req, res, url) {
+const OTHER_ACCOUNT = `<!doctype html><meta charset="utf-8"><title>Cockpit</title><body style="font:16px system-ui;padding:40px">
+<h1>This Cockpit belongs to another account</h1><p>Each account on this computer has its own Cockpit, with its own boards. Open Cockpit while signed in to your own account.</p></body>`
+
+async function serveStatic(req, res, url) {
   if (!checkHost(req, PORT)) return send(res, 421, 'Misdirected request', { 'Content-Type': 'text/plain' })
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, '')
   if (!fs.existsSync(path.join(DIST, 'index.html'))) return send(res, 503, NOT_BUILT, { 'Content-Type': 'text/html; charset=utf-8' })
@@ -1820,6 +1828,8 @@ function serveStatic(req, res, url) {
     file = path.join(DIST, 'index.html')
   }
   const name = path.basename(file)
+  // the board's page is where a window signs in: it gets its cookie here, before it asks the API anything
+  if (name.endsWith('.html') && !(await admit(req, res, PORT))) return send(res, 403, OTHER_ACCOUNT, { 'Content-Type': 'text/html; charset=utf-8' })
   const headers = {
     'Cache-Control': p.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     ...(name.endsWith('.html') ? { 'Content-Security-Policy': APP_CSP } : {}),
@@ -1832,7 +1842,7 @@ async function handle(req, res) {
   const url = new URL(req.url || '/', `http://${HOST}:${PORT}`)
   try {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await api(req, res, url)
-    return serveStatic(req, res, url)
+    return await serveStatic(req, res, url)
   } catch (err) {
     const status = err?.status || 500
     if (status >= 500) {
@@ -1881,6 +1891,8 @@ export function start() {
   startImageTidy()
   // secrets: unlock their key in the background now, so the first copy is instant; drop expired ones hourly
   snippets.warmKey().catch(e => log(`snippets: ${e.message}`))
+  // the API's key, for Claude's tools and hooks to read (access.js)
+  apiKey()
   setInterval(() => {
     if (snippets.sweep()) broadcast('snippets', { added: [] })
   }, 3600_000).unref()

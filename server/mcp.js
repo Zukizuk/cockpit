@@ -12,6 +12,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { HOST, PORT, VERSION } from './lib/config.js'
+import { KEY_HEADER, apiKey } from './lib/access.js'
 import { FORMATS, addCompare, addLink, addShown, updateShown } from './lib/shown.js'
 import { addSnippetSync } from './lib/snippets.js'
 import * as telemetry from './lib/telemetry.js'
@@ -587,7 +588,7 @@ function postJson(p, body, signal) {
   const data = JSON.stringify(body)
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: HOST, port: PORT, path: p, method: 'POST', timeout: 120_000, signal, headers: { host: `${HOST}:${PORT}`, 'content-type': 'application/json', 'x-cockpit': '1', 'content-length': Buffer.byteLength(data) } },
+      { host: HOST, port: PORT, path: p, method: 'POST', timeout: 120_000, signal, headers: { host: `${HOST}:${PORT}`, 'content-type': 'application/json', 'x-cockpit': '1', [KEY_HEADER]: apiKey(), 'content-length': Buffer.byteLength(data) } },
       res => {
         let s = ''
         res.setEncoding('utf8')
@@ -610,7 +611,7 @@ function postJson(p, body, signal) {
 /** A GET of Cockpit's own API: its JSON, or null when it fails or takes longer than `timeout` ms. */
 function getJson(p, timeout) {
   return new Promise(resolve => {
-    const req = http.get({ host: HOST, port: PORT, path: p, timeout, headers: { host: `${HOST}:${PORT}`, 'x-cockpit': '1' } }, res => {
+    const req = http.get({ host: HOST, port: PORT, path: p, timeout, headers: { host: `${HOST}:${PORT}`, 'x-cockpit': '1', [KEY_HEADER]: apiKey() } }, res => {
       let s = ''
       res.setEncoding('utf8')
       res.on('data', c => (s += c))

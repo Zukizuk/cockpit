@@ -246,6 +246,12 @@ Notes are plain Markdown files, so any editor (and any agent) can read them.
 
 - The server listens on `127.0.0.1` only and refuses other hosts, other sites' origins and cross-site requests.
   Every change needs a custom header that a web page can't send.
+- Only your own account can use it. Other people signed in to the same computer share `127.0.0.1`, so every request
+  needs Cockpit's key: Claude's tools read it from `.cockpit\api.key` (only your account can read that file), and a
+  window gets it as a cookie its scripts can't read, after the server checks that the window's program runs as you.
+- Secrets you keep in Snippets are encrypted with a key locked to your account (Windows' DPAPI, the macOS Keychain),
+  and written over before they're deleted, whether you delete them or their time runs out. A program running as you
+  could still unlock them: Snippets is a place to copy from, not a password manager.
 - Nothing else is sent anywhere unless you ask for it: a link you save is fetched to read it, your Todoist token goes
   only to `api.todoist.com`, and the daily update check asks GitHub for the latest release (nothing about you goes
   with it; turn it off in Settings).

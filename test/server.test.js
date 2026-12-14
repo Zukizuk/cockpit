@@ -275,6 +275,62 @@ test('security: only Cockpit itself may read or change anything', () => {
   assert.equal(checkApiRequest(req({ host: 'evil.example:4790' }), 4790, { looseRead: true }), 'host')
 })
 
+test('access: only programs running as you get in; a window gets its key as a cookie once', async () => {
+  const ac = await import('../server/lib/access.js')
+  const key = ac.apiKey()
+  assert.match(key, /^[0-9a-f]{64}$/)
+  assert.equal(ac.apiKey(), key, 'the same key every time')
+  assert.equal(fs.readFileSync(path.join(process.env.COCKPIT_DATA, 'api.key'), 'utf8').trim(), key, 'in the file Claude\'s tools read')
+  assert.equal(ac.readApiKey(), key)
+  const r = headers => ({ headers, socket: { remotePort: 50000 } })
+  assert.equal(ac.carriesKey(r({ 'x-cockpit-key': key }), 4790), true, 'the header')
+  assert.equal(ac.carriesKey(r({ cookie: `a=b; cockpit-key-4790=${key}` }), 4790), true, 'the cookie')
+  assert.equal(ac.carriesKey(r({ cookie: `cockpit-key-4797=${key}` }), 4790), false, "another port's cookie")
+  assert.equal(ac.carriesKey(r({ 'x-cockpit-key': 'f'.repeat(64) }), 4790), false, 'a wrong key')
+  assert.equal(ac.carriesKey(r({}), 4790), false)
+
+  // no key: in only when the program on the other end runs as you, and then the answer gives the window its cookie
+  const res = () => ({ h: {}, setHeader(k, v) { this.h[k] = v } })
+  const mine = res()
+  assert.equal(await ac.admit(r({}), mine, 4790, { lookup: async () => true }), true)
+  assert.match(mine.h['Set-Cookie'], new RegExp(`^cockpit-key-4790=${key}; Path=/; HttpOnly; SameSite=Strict`))
+  const theirs = res()
+  assert.equal(await ac.admit(r({}), theirs, 4790, { lookup: async () => false }), false, "another account's program")
+  assert.equal(theirs.h['Set-Cookie'], undefined)
+  assert.equal(await ac.admit(r({}), res(), 4790, { lookup: async () => { throw new Error('netstat failed') } }), false, "an owner that can't be told")
+  assert.equal(await ac.admit(r({ 'x-cockpit-key': key }), res(), 4790, { lookup: async () => false }), true, 'the key needs no lookup')
+
+  // how each system's answer is read
+  const netstat = ['', 'Active Connections', '  Proto  Local Address          Foreign Address        State           PID',
+    '  TCP    127.0.0.1:4790         127.0.0.1:52345        ESTABLISHED     900',
+    '  TCP    127.0.0.1:52345        127.0.0.1:4790         HERGESTELLT     21392'].join('\r\n')
+  assert.equal(ac.pidFromNetstat(netstat, 52345, 4790), 21392, 'the far end, whatever the language')
+  assert.equal(ac.pidFromNetstat(netstat, 52346, 4790), null)
+  assert.equal(ac.userFromTasklist('"msedge.exe","21392","Console","2","62,780 K","Running","AzureAD\\Sam","0:00:01","Cockpit"'), 'AzureAD\\Sam')
+  assert.equal(ac.userFromTasklist('"svc.exe","400","Services","0","1,000 K","Unknown","N/A","0:00:00","N/A"'), null, "another account's process")
+  assert.equal(ac.userFromTasklist('INFO: No tasks are running which match the specified criteria.'), null)
+  const proc = ['  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+    '   0: 0100007F:12B6 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1',
+    '   1: 0100007F:CC39 0100007F:12B6 01 00000000:00000000 00:00000000 00000000  1001        0 2 1'].join('\n')
+  assert.equal(ac.uidFromProcNet(proc, 0xcc39, 4790), 1001)
+  assert.equal(ac.uidFromProcNet(proc, 0xcc3a, 4790), null)
+  assert.deepEqual(ac.processesFromLsof('p900\nu501\nf12\np21392\nu502\nf30\n'), [{ pid: 900, uid: 501 }, { pid: 21392, uid: 502 }])
+
+  // and for real on this system: another program of this account is let in, and given the cookie
+  const srv = http.createServer(async (q, s) => s.end(String(await ac.admit(q, s, srv.address().port))))
+  await new Promise(done => srv.listen(0, '127.0.0.1', done))
+  try {
+    const script = `fetch('http://127.0.0.1:${srv.address().port}/').then(async r => console.log(await r.text(), r.headers.get('set-cookie') ? 'cookie' : 'none'))`
+    const child = spawn(process.execPath, ['-e', script], { windowsHide: true })
+    let out = ''
+    child.stdout.on('data', d => (out += d))
+    await new Promise(done => child.on('close', done))
+    assert.equal(out.trim(), 'true cookie', 'a program of yours')
+  } finally {
+    srv.close()
+  }
+})
+
 test('files: kinds by extension, and by content when there is none', () => {
   const f = (name, body = 'x') => {
     const p = path.join(T, name)
