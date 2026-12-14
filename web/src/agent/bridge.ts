@@ -487,17 +487,20 @@ export function startAgentBridge(asker: Ask) {
       localStorage.setItem(HOMES, JSON.stringify(Object.fromEntries(homes)))
     } catch {}
   }
+  // (a real chat id only: with none, the server sends the agent's name in its place, which every caller of that name shares)
+  const chatOf = (c: Call) => (c.chat && !c.orb && c.chat !== c.agent ? c.chat : undefined)
   const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2 }
   type Step = { ref?: unknown; action?: unknown; args?: unknown[] }
   const toHome = (c: Call, input: unknown): { input: unknown; home?: string; shown?: string } => {
     const steps = (input as { steps?: Step[] } | null)?.steps
-    const home = c.chat && !c.orb ? homes.get(c.chat) : undefined
+    const chat = chatOf(c)
+    const home = chat ? homes.get(chat) : undefined
     if (!home || !Array.isArray(steps) || steps.some(s => s?.action === 'switchSpace' || s?.action === 'newSpace')) return { input }
     const b = boardOf()
     if (!b?.space || b.space === home) return { input }
     // gone, renamed or no longer shared: the space shown, as before
     if (!(b.spaces ?? []).some(s => s.name === home)) {
-      homes.delete(c.chat!)
+      homes.delete(chat!)
       return { input }
     }
     let moved = false
@@ -517,17 +520,18 @@ export function startAgentBridge(asker: Ask) {
    * one board), else the one it switched to.
    */
   const noteHome = (c: Call, steps: unknown, out: unknown) => {
-    if (!c.chat || c.orb || (out as { ok?: boolean } | null)?.ok === false) return
+    const chat = chatOf(c)
+    if (!chat || (out as { ok?: boolean } | null)?.ok === false) return
     const list = Array.isArray(steps) ? (steps as Step[]) : []
     const names = new Set((boardOf()?.spaces ?? []).map(s => s.name))
     const movedTo = list.filter(s => s?.action === 'moveToSpace').map(s => String(s.args?.[0] ?? '').trim()).filter(n => names.has(n)).pop()
-    if (movedTo) return setHome(c.chat, movedTo)
+    if (movedTo) return setHome(chat, movedTo)
     const made = ((out as { appeared?: { component?: string; space?: string }[] } | null)?.appeared ?? []).filter(a => a.component === 'card' && a.space)
     const spaces = new Set(made.map(a => a.space!))
-    if (spaces.size === 1) return setHome(c.chat, [...spaces][0])
+    if (spaces.size === 1) return setHome(chat, [...spaces][0])
     if (list.some(s => s?.action === 'switchSpace' || s?.action === 'newSpace')) {
       const now = boardOf()?.space
-      if (now) setHome(c.chat, now)
+      if (now) setHome(chat, now)
     }
   }
 

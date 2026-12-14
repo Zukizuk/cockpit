@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.81)
+
+**Fixed**
+- Agents that don't name their chat (scripts, other tools) no longer share one board between them: only a Claude Code chat keeps to its own board.
+
 ## 14 December 2026 (version 0.2.80)
 
 **Improved**
