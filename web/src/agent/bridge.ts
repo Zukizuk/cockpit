@@ -40,7 +40,7 @@ let ownSection: (name: string) => boolean = () => false
 export const onOwnSection = (f: (name: string) => boolean) => void (ownSection = f)
 /** What the Allow checks need of a card, by its name, from the board itself: the snapshot lists only the first 100
  *  components, so on a full board the newest cards aren't in it (undefined: no one card by that name). */
-export type CardFacts = { madeBy?: string; caption?: string; captionBy?: string; space?: string }
+export type CardFacts = { madeBy?: string; caption?: string; captionBy?: string; space?: string; kind?: string; section?: string }
 let cardFacts: (name: string) => CardFacts | undefined = () => undefined
 export const onCardFacts = (f: (name: string) => CardFacts | undefined) => void (cardFacts = f)
 
@@ -335,7 +335,7 @@ export function startAgentBridge(asker: Ask) {
    */
   // (setCaption: a pinned caption takes room above its card; makeChart: a chart card comes beside its table)
   const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows', 'setCaption', 'makeChart'])
-  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[] } }
+  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[]; space?: string; spaces?: { name: string }[] } }
   const boardOf = () => (agent.snapshot() as Comp[]).find(c => c.component === 'board')?.value
   /**
    * Cards on top of each other inside a group this change touched (a table that grew with addRows over the card under
@@ -361,7 +361,8 @@ export function startAgentBridge(asker: Ask) {
     for (const pair of overlapping) {
       const m = /^"(.*)" and "(.*)"$/.exec(pair)
       if (!m) continue
-      const [a, b] = [sectionOf.get(m[1]), sectionOf.get(m[2])]
+      // (a card past the snapshot's first 100 components: its section from the board itself)
+      const [a, b] = [sectionOf.get(m[1]) ?? cardFacts(m[1])?.section, sectionOf.get(m[2]) ?? cardFacts(m[2])?.section]
       if (a && a === b && (touched.has(a) || touched.has(m[1]) || touched.has(m[2]))) groups.add(a)
     }
     const done: string[] = []
@@ -448,14 +449,85 @@ export function startAgentBridge(asker: Ask) {
       const page = agent.snapshot() as { ref?: string; component?: string; label?: string; value?: { kind?: string; space?: string; section?: string } }[]
       const shown = (page.find(c => c.component === 'board')?.value as { space?: string } | undefined)?.space
       const appeared = o.appeared!.map(a => {
-        const c = a.component === 'card' ? page.find(x => x.ref === a.ref) : undefined
-        if (!c?.value) return a
-        const v = c.value
-        return { ref: a.ref, component: a.component, label: c.label ?? a.label, kind: v.kind, space: v.space, ...(v.section ? { section: v.section } : {}), spaceShown: !!shown && v.space === shown }
+        if (a.component !== 'card') return a
+        const c = page.find(x => x.ref === a.ref)
+        // (past the snapshot's first 100 components on a full board: from the board itself, by its name)
+        const v = c?.value ?? cardFacts(String(a.label ?? ''))
+        if (!v?.space) return a
+        return { ref: a.ref, component: a.component, label: c?.label ?? a.label, kind: v.kind, space: v.space, ...(v.section ? { section: v.section } : {}), spaceShown: !!shown && v.space === shown }
       })
       return { ...o, appeared }
     } catch {
       return out
+    }
+  }
+
+  /**
+   * The board each chat works on: where its last new cards went, or the board it switched to. A chat's new cards go
+   * there even when the user has gone to read another board, and the user's view stays put (14 Dec 2026: a chat working
+   * on Master Data put each card on Coupa, which he was reading, then moved it). A space named in the step wins, and a
+   * switchSpace or newSpace in the call means the chat is choosing for itself. Not for the orb's chat (the space shown).
+   */
+  // (kept across a reload of the window: a chat goes on after Cockpit updates)
+  const HOMES = 'cockpit.chat-homes'
+  const homes = new Map<string, string>(
+    (() => {
+      try {
+        return Object.entries(JSON.parse(localStorage.getItem(HOMES) || '{}') as Record<string, string>)
+      } catch {
+        return []
+      }
+    })(),
+  )
+  const setHome = (chat: string, space: string) => {
+    homes.delete(chat)
+    homes.set(chat, space)
+    while (homes.size > 50) homes.delete(homes.keys().next().value!)
+    try {
+      localStorage.setItem(HOMES, JSON.stringify(Object.fromEntries(homes)))
+    } catch {}
+  }
+  const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2 }
+  type Step = { ref?: unknown; action?: unknown; args?: unknown[] }
+  const toHome = (c: Call, input: unknown): { input: unknown; home?: string; shown?: string } => {
+    const steps = (input as { steps?: Step[] } | null)?.steps
+    const home = c.chat && !c.orb ? homes.get(c.chat) : undefined
+    if (!home || !Array.isArray(steps) || steps.some(s => s?.action === 'switchSpace' || s?.action === 'newSpace')) return { input }
+    const b = boardOf()
+    if (!b?.space || b.space === home) return { input }
+    // gone, renamed or no longer shared: the space shown, as before
+    if (!(b.spaces ?? []).some(s => s.name === home)) {
+      homes.delete(c.chat!)
+      return { input }
+    }
+    let moved = false
+    const next = steps.map(s => {
+      const at = SPACE_ARG[String(s?.action ?? '')]
+      if (at === undefined || (Array.isArray(s.args) && s.args.length > at && s.args[at] != null && String(s.args[at]).trim())) return s
+      moved = true
+      const args = Array.isArray(s.args) ? [...s.args] : []
+      while (args.length < at) args.push(undefined)
+      args[at] = home
+      return { ...s, args }
+    })
+    return moved ? { input: { ...(input as object), steps: next }, home, shown: b.space } : { input }
+  }
+  /**
+   * After a call: the chat's board is the one it moved cards to (moveToSpace), else where its new cards went (all on
+   * one board), else the one it switched to.
+   */
+  const noteHome = (c: Call, steps: unknown, out: unknown) => {
+    if (!c.chat || c.orb || (out as { ok?: boolean } | null)?.ok === false) return
+    const list = Array.isArray(steps) ? (steps as Step[]) : []
+    const names = new Set((boardOf()?.spaces ?? []).map(s => s.name))
+    const movedTo = list.filter(s => s?.action === 'moveToSpace').map(s => String(s.args?.[0] ?? '').trim()).filter(n => names.has(n)).pop()
+    if (movedTo) return setHome(c.chat, movedTo)
+    const made = ((out as { appeared?: { component?: string; space?: string }[] } | null)?.appeared ?? []).filter(a => a.component === 'card' && a.space)
+    const spaces = new Set(made.map(a => a.space!))
+    if (spaces.size === 1) return setHome(c.chat, [...spaces][0])
+    if (list.some(s => s?.action === 'switchSpace' || s?.action === 'newSpace')) {
+      const now = boardOf()?.space
+      if (now) setHome(c.chat, now)
     }
   }
 
@@ -585,7 +657,11 @@ export function startAgentBridge(asker: Ask) {
           try {
             later = {}
             const filled = filledNow()
-            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(withTitles(c.input)) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps, filled))
+            const homed = toHome(c, withTitles(c.input))
+            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps, filled))
+            if (homed.home && output && typeof output === 'object')
+              output = { ...(output as object), placed: `New cards went to "${homed.home}", the board this chat works on; the user is looking at "${homed.shown}" and stays there. Name a board in the step to put one elsewhere.` }
+            noteHome(c, steps, output)
           } finally {
             stops.delete(c.id)
           }

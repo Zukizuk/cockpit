@@ -4045,6 +4045,36 @@ test("a group left with nothing in it: Claude's is taken off, the user's stays a
   await dropTestSpace('Empty groups e2e', [])
 })
 
+test('a chat keeps to its own board: its new cards go there while the user reads another, and the view stays', async () => {
+  const as = (chat, steps) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: `Claude · ${chat}`, chat }) })
+  await page.keyboard.press('Escape')
+  await spaceForTest('Home chat e2e')
+  // the chat makes a card on the board shown: that is its board now
+  const first = await as('home-chat', [{ ref: 'Board', action: 'addSticky', args: ['First from the home chat'] }])
+  assert.notEqual(first.output?.ok, false, JSON.stringify(first.output).slice(0, 300))
+  await note('First from the home chat').waitFor()
+  // the user goes to read another board
+  await spaceForTest('Reading e2e')
+  const shown = async () => (await api('/api/board')).space
+  let reading
+  assert.ok(await until(async () => { const b = await api('/api/board'); reading = b.spaces.find(s => s.name === 'Reading e2e')?.id; return !!reading && b.space === reading }), 'the board shows Reading e2e')
+  // the chat goes on: its card goes to its own board, and the user stays where they are reading
+  const next = await as('home-chat', [{ ref: 'Board', action: 'addSticky', args: ['Second from the home chat'] }])
+  assert.notEqual(next.output?.ok, false, JSON.stringify(next.output).slice(0, 300))
+  assert.match(next.output.placed ?? '', /"Home chat e2e", the board this chat works on/, `the answer says where: ${JSON.stringify(next.output).slice(0, 400)}`)
+  const b = await api('/api/board')
+  const home = b.spaces.find(s => s.name === 'Home chat e2e').id
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'note' && c.space === home && c.ref && /Second from the home chat/.test(fs.readFileSync(path.join(notesDir, c.ref), 'utf8')))), 'the card is on its board')
+  assert.equal(await shown(), reading, 'the user still sees the board they were reading')
+  assert.equal(await page.locator('.react-flow__node-note', { hasText: 'Second from the home chat' }).count(), 0, 'and nothing arrived there')
+  // a board named in the step still wins
+  const named = await as('home-chat', [{ ref: 'Board', action: 'addSticky', args: ['Put here on purpose', 'Reading e2e'] }])
+  assert.equal(named.output.placed, undefined, 'no redirect when a board is named')
+  await note('Put here on purpose').waitFor()
+  await dropTestSpace('Reading e2e', [])
+  await dropTestSpace('Home chat e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null
@@ -4070,6 +4100,8 @@ test('a comment wakes a listening Claude only when it says @Claude, and brings t
 
 test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card goes folded to the side column', async () => {
   await page.keyboard.press('Escape')
+  // (its own board: Focus lays out what is on the board shown, and Main is full by now)
+  await spaceForTest('Working card e2e')
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Working card test', '<p>Fill me in</p><input id="a1">'] }, { ref: 'Working card test', action: 'focus' }] })
   assert.equal(made.output.ok, true, `named from the start, so the next step finds it by name: ${JSON.stringify(made.output).slice(0, 300)}`)
   const card = page.locator('.react-flow__node-item', { hasText: 'Working card test' }).first()

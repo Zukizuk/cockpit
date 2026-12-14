@@ -1483,14 +1483,15 @@ export function BoardAgent() {
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
-  // what the Allow checks need of a card (who made it, whose caption is on it, its space), from every card the agent
+  // what the Allow checks and an answer's receipt need of a card (who made it, whose caption is on it, its space, kind and
+  // section), from every card the agent
   // may see: the snapshot they used lists only the first 100, so on a full board the newest weren't in it
   useEffect(() =>
     onCardFacts(name => {
       const same = visibleRef.current.filter(c => c.title === name)
       if (same.length !== 1) return undefined
       const v = same[0].value
-      return { madeBy: v.madeBy, caption: v.caption, captionBy: v.captionBy, space: v.space }
+      return { madeBy: v.madeBy, caption: v.caption, captionBy: v.captionBy, space: v.space, kind: v.kind, section: v.section }
     }),
   )
   // a section Claude made with only its own cards in it is Claude's to take off without an Allow (a diagram redrawn)

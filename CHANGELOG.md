@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 14 December 2026 (version 0.2.80)
+
+**Improved**
+- You can read one board while a Claude Code chat works on another. The chat's new cards go to the board it is working on, not the one you have open, and your view stays put. The chat is told where they went, and can still name a board to put one elsewhere.
+
+**Fixed**
+- On a board with more than 100 cards, Claude is told again which board and group each new card went to.
+
 ## 14 December 2026 (version 0.2.79)
 
 **New**
