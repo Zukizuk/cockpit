@@ -1569,6 +1569,8 @@ test('put away on the shelf: until when, off the board and the tray, listed with
 
 test('the wheel moves the board across cards: a scroll from the board carries on over them, and a card with nothing to scroll moves the board', async () => {
   await clearSelection()
+  // (a space of its own: the cards it makes would crowd Main for the tests after it)
+  await spaceForTest('Wheel e2e')
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Wheel page', '<p>Short page, nothing to scroll.</p>'] }] })
   assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
   const card = page.locator('.react-flow__node-item', { hasText: 'Wheel page' })
@@ -1600,10 +1602,12 @@ test('the wheel moves the board across cards: a scroll from the board carries on
   await page.mouse.move(b2.x + b2.width / 2, b2.y + Math.min(40, b2.height / 2))
   await page.mouse.wheel(0, 100)
   assert.ok(await until(async () => (await y()) < y2, 3000), `a page with nothing to scroll moves the board (${y2} → ${await y()})`)
+  await dropTestSpace('Wheel e2e', [])
 })
 
 test('a page filled in full screen shows the same on its card, and the other way round', async () => {
   await clearSelection()
+  await spaceForTest('Fill e2e')
   const html = `<label>Name <input id="who"></label><label><input id="ok" type="checkbox"> OK</label>`
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Fill both ways', html] }] })
   assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
@@ -1612,13 +1616,18 @@ test('a page filled in full screen shows the same on its card, and the other way
   await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Fill both ways']] }] })
   await page.waitForTimeout(600)
   const inCard = card.frameLocator('iframe')
+  // (a page takes what it keeps once it has loaded: typed before that, the kept values come in over it)
+  const loaded = f => f.locator('body').evaluate(() => new Promise(r => window.cockpit.onReady(r)))
   await inCard.locator('#who').waitFor()
+  await loaded(inCard)
   // typed in full screen: there on the card after closing it
   await card.hover()
   await card.getByRole('button', { name: 'Open full screen' }).click()
   const bar = page.locator('.reader .reader-bar')
   await bar.waitFor()
   const big = page.locator('.reader').frameLocator('iframe')
+  await big.locator('#who').waitFor()
+  await loaded(big)
   await big.locator('#who').fill('Ada')
   await big.locator('#ok').check()
   // (the keys go to the page while it's being typed in: out of it first, then Esc)
@@ -1633,11 +1642,14 @@ test('a page filled in full screen shows the same on its card, and the other way
   await card.hover()
   await card.getByRole('button', { name: 'Open full screen' }).click()
   await bar.waitFor()
+  await big.locator('#who').waitFor()
+  await loaded(big)
   assert.ok(await until(async () => (await big.locator('#who').inputValue().catch(() => '')) === 'Grace', 3000), 'full screen shows what was typed on the card')
   assert.ok(!(await big.locator('#ok').isChecked()), 'and the untick')
   await page.evaluate(() => document.activeElement?.blur())
   await page.keyboard.press('Escape')
   await bar.waitFor({ state: 'hidden' })
+  await dropTestSpace('Fill e2e', [])
 })
 
 test('a page Claude makes keeps what is typed and ticked in it, after the board reloads; Claude reads it back', async () => {
