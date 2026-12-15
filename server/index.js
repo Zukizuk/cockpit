@@ -13,6 +13,7 @@ import * as shown from './lib/shown.js'
 import * as notes from './lib/notes.js'
 import * as journalSync from './lib/journal-sync.js'
 import * as pinned from './lib/pinned.js'
+import * as removed from './lib/removed.js'
 import * as usage from './lib/usage.js'
 import * as snippets from './lib/snippets.js'
 import { readTrackers } from './lib/tracker.js'
@@ -1336,6 +1337,15 @@ async function api(req, res, url) {
     }
     if (a && !b && method === 'POST') return done(pinned.updatePin(a, await readBody(req)))
     if (a && b === 'remove' && method === 'POST') return done(pinned.removePin(a))
+  }
+
+  // Recently removed: what was taken off the board, 30 days, to put back as it was (Ctrl+K)
+  if (area === 'removed') {
+    const done = r => (broadcast('removed'), json(res, 200, r))
+    if (!a && method === 'GET') return json(res, 200, removed.listRemoved(cfg))
+    if (!a && method === 'POST') return done(removed.addRemoved(await readBody(req)))
+    if (a && !b && method === 'GET') return json(res, 200, removed.getRemoved(cfg, a))
+    if (a && b === 'drop' && method === 'POST') return done(removed.dropRemoved(a))
   }
 
   // Snippets: short things to copy; a secret's text only ever leaves through /text, on request

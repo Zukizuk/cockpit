@@ -53,6 +53,8 @@ function idsInUse() {
   idsIn(path.join(DATA_DIR, 'board.json'), used)
   idsIn(path.join(DATA_DIR, 'pinned.json'), used)
   idsIn(path.join(DATA_DIR, 'comments.json'), used)
+  // (a card in Recently removed comes back to what it showed)
+  idsIn(path.join(DATA_DIR, 'removed.json'), used)
   const cloud = path.join(DATA_DIR, 'cloud')
   idsIn(path.join(cloud, 'state.json'), used)
   try {

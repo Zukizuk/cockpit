@@ -38,6 +38,7 @@ import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
 import { touchCard } from './presence'
+import { agentSeen } from './seen'
 import { layoutDiagram } from '../diagramLayout'
 import { boardPicture } from '../lib/boardPicture'
 import { cellsText, findSpots, ringAround, shownRect, spotsInside, unionRect } from '../spots'
@@ -161,7 +162,8 @@ type BoardOptions = {
   onTurnOn?: (extra: string) => Promise<string>
   onShelveSection?: (section: string, days?: number) => void
   onFocusOn?: (cards: string[]) => void
-  onBringBack?: () => string | void
+  /** Focus ended; or, named, a removal brought back from Recently removed: what came of it */
+  onBringBack?: (name?: string) => string | void | Promise<string | void>
   onCompare?: (cards: string[]) => void
   onAddSection?: (title: string, cards: string[]) => void | Promise<void>
   onFitSection?: (section: string) => void
@@ -328,7 +330,7 @@ const boardPrimitive = definePrimitive({
         if (!list.length) throw new Error('Name the card or cards to focus on.')
         call('onFocusOn')(list)
       },
-      bringBack: () => call('onBringBack')(),
+      bringBack: (name?: unknown) => call('onBringBack')(words(name)),
       compare: (a: unknown, b: unknown) => {
         const list = [a, b].flat().map(words).filter(Boolean)
         if (list.length !== 2) throw new Error('Name the two cards to compare.')
@@ -1167,6 +1169,8 @@ export function BoardAgent() {
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
+  // (what Recently removed keeps notes, so Claude brings back only what it could see)
+  agentSeen.ids = visibleIds
   // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
   // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
   // (not the welcome notes a new board starts with: they're Cockpit's, nothing of the user's for Claude to ask about)
@@ -2855,7 +2859,17 @@ export function BoardAgent() {
           said(ids.length > 1 ? `Claude put ${ids.length} cards in focus` : 'Claude put a card in focus')
         }}
         // (with Focus off nothing comes back, and it says so: 5 Dec 2026, bringBack after a removal said done)
-        onBringBack={() => (board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed card only with the user's Undo (Ctrl+Z).")}
+        onBringBack={async name => {
+          if (!name) return board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed one with bringBack(\"<what it was called>\") (Recently removed, 30 days)."
+          // only a removal of cards Claude could see when they went: one with a private card in it is the user's (Ctrl+K)
+          const list = (await get<{ id: string; label: string; titles: string[]; seen?: boolean }[]>('/api/removed')).filter(r => r.seen)
+          const want = name.toLowerCase()
+          const found = list.find(r => r.label.toLowerCase() === want) ?? list.find(r => r.titles.some(t => t.toLowerCase() === want)) ?? list.find(r => `${r.label} ${r.titles.join(' ')}`.toLowerCase().includes(want))
+          if (!found) throw new Error(`Nothing called "${name}" in Recently removed that you could see. ${list.length ? `There: ${list.slice(0, 8).map(r => `"${r.label}"`).join(', ')}.` : 'Nothing there you can bring back.'} The user can bring back anything removed in the last 30 days: Ctrl+K, Recently removed.`)
+          const said = await board.restoreRemoved(found.id)
+          if (!said.startsWith('Brought back') && !said.startsWith('Already')) throw new Error(said)
+          return said
+        }}
         onCompare={titles => {
           // full screen, side by side, in the order named (the first on the left)
           const [a, b] = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)

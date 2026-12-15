@@ -1,7 +1,7 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
-import { Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { ArchiveRestore, Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
@@ -17,6 +17,9 @@ import { shortcut } from '../platform'
 import { readRecent } from '../recent'
 import { useReactFlow } from '@xyflow/react'
 import type { CardType } from '../api'
+
+/** One removal kept in Recently removed (server/lib/removed.js), as listed. */
+type Removed = { id: string; at: number; label: string; titles: string[]; space: string; spaceName: string; count: number; groups: number }
 
 // How many kept things, notes and tables show at a time: a few recent ones when nothing is typed, more when searching,
 // and "Show more" for the rest. Searching looks through all of them, not only the ones shown, so the list stays short
@@ -83,8 +86,8 @@ function PaletteBody() {
   const allNotes = useMemo(() => (board.notes?.notes || []).filter(n => n.excerpt), [board.notes])
 
   // how far each group is opened up; back to a few each time the box opens or the words change
-  const [limits, setLimits] = useState({ items: 0, notes: 0, tables: 0, recent: 0 })
-  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0, recent: 0 }), [value])
+  const [limits, setLimits] = useState({ items: 0, notes: 0, tables: 0, recent: 0, removed: 0 })
+  useEffect(() => setLimits({ items: 0, notes: 0, tables: 0, recent: 0, removed: 0 }), [value])
   const words = kind === 'text' ? value.toLowerCase().split(/\s+/).filter(Boolean) : []
   const base = words.length ? SEARCHED : FEW
   const more = (g: keyof typeof limits) => {
@@ -137,6 +140,10 @@ function PaletteBody() {
     return f ? { title: f[0], Icon: f[1] } : null
   }
   const recentList = capped(recent, r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
+
+  // Recently removed (30 days): what was taken off, a group with its cards; a click puts it back as it was
+  const removed = useData(() => get<Removed[]>('/api/removed'), [], { refreshOn: ['removed'] })
+  const removedList = capped(removed.data || [], r => `${r.label} ${r.titles.join(' ')} ${r.spaceName}`, words, (words.length ? SEARCHED : 3) + limits.removed)
 
   const journal = async () => {
     close()
@@ -274,6 +281,24 @@ function PaletteBody() {
                     </CommandItem>
                   ))}
                   <ShowMore group="recent" more={recentList.more} onMore={() => more('recent')} />
+                </CommandGroup>
+                <CommandSeparator />
+              </>
+            )}
+            {removedList.shown.length > 0 && (
+              <>
+                <CommandGroup heading="Recently removed">
+                  {removedList.shown.map(r => (
+                    <CommandItem key={r.id} value={`removed ${r.id} ${r.label} ${r.titles.join(' ')}`} onSelect={() => (close(), void board.restoreRemoved(r.id))}>
+                      <ArchiveRestore strokeWidth={1.5} />
+                      <span className="truncate">{r.label}</span>
+                      <CommandShortcut>
+                        {r.space !== board.space && r.spaceName ? `${r.spaceName} · ` : ''}
+                        {ago(r.at)}
+                      </CommandShortcut>
+                    </CommandItem>
+                  ))}
+                  <ShowMore group="removed" more={removedList.more} onMore={() => more('removed')} />
                 </CommandGroup>
                 <CommandSeparator />
               </>

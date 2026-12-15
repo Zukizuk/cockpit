@@ -291,6 +291,10 @@ export function saveBoard(body) {
         ? { shelf: { at: Math.round(c.shelf.at), ...(Number.isFinite(c.shelf.until) ? { until: Math.round(c.shelf.until) } : {}) } }
         : {}),
       ...(c.veiled === true ? { veiled: true } : {}),
+      // a group put away: when, and the card in it last worked on (said when it comes back: "where you left off")
+      ...(c.type === 'section' && c.tucked === true && c.left && Number.isFinite(c.left.at)
+        ? { left: { at: Math.round(c.left.at), ...(typeof c.left.card === 'string' && c.left.card ? { card: c.left.card.slice(0, 80) } : {}) } }
+        : {}),
       // back from the shelf on its day: tagged on the board until the user touches it
       ...(Number.isFinite(c.back) && c.back > 0 ? { back: Math.round(c.back) } : {}),
       // shared with agents, or private (agents never see it)

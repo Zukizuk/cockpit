@@ -10,7 +10,8 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
+import { agentSeen } from './agent/seen'
+import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
@@ -20,7 +21,7 @@ export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', 
 
 export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
-import { emit, useData, useEvent } from './lib'
+import { ago, emit, useData, useEvent } from './lib'
 import { noteFirstLine } from './components/NotePane'
 
 export const SIZES: Record<CardType, { w: number; h: number }> = {
@@ -76,7 +77,7 @@ export const SECTION_FOLDED_H = 44
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData; caption?: Caption; /** the room a pinned caption takes above the card (and left of it, when wider), as drawn: not saved */ captionRoom?: CaptionRoom }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; left?: LeftOff; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData; caption?: Caption; /** the room a pinned caption takes above the card (and left of it, when wider), as drawn: not saved */ captionRoom?: CaptionRoom }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -94,7 +95,7 @@ export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}), ...(c.caption ? { caption: c.caption } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.tucked && c.left ? { left: c.left } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}), ...(c.caption ? { caption: c.caption } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -119,6 +120,7 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.tucked && n.data.shelf ? { shelf: n.data.shelf } : {}),
   ...(n.data.veiled ? { veiled: true } : {}),
   ...(n.data.back ? { back: n.data.back } : {}),
+  ...(n.data.tucked && n.data.left ? { left: n.data.left } : {}),
   ...(n.data.agents ? { agents: n.data.agents } : {}),
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
   ...((n.type === 'section' || n.type === 'tour') && n.data.title ? { title: n.data.title } : {}),
@@ -249,6 +251,11 @@ const unsettledNow = memoNodes<null, boolean>(ns => unsettled(ns))
 
 /** The space a card is in. */
 export const spaceOf = (n: { data: CardData }) => n.data.space || 'main'
+
+/** When each card was last worked on (a click, a key, typing in it), this run: what "where you left off" names. */
+export const touchedAt = new Map<string, number>()
+/** Of these, the card last worked on, if any was. */
+export const lastTouched = (ids: string[]) => ids.reduce<string | undefined>((best, id) => ((touchedAt.get(id) ?? 0) > (touchedAt.get(best ?? '') ?? 0) ? id : best), undefined)
 
 /** The same card folded to its header, or opened back to its height. */
 export function foldNode(n: CardNode, fold: boolean): CardNode {
@@ -526,6 +533,8 @@ interface Ctx {
   removeLink: (id: string) => void
   /** Takes several cards off the board at once (locked ones stay); one Undo brings them back. */
   removeCards: (ids: string[]) => void
+  /** Puts a removal from Recently removed back as it was (its id there); says what happened. */
+  restoreRemoved: (id: string) => Promise<string>
   /** A new section around these cards, or at a spot, or in the middle of the screen; returns its id. */
   addSection: (opts?: { around?: string[]; at?: { x: number; y: number }; title?: string }) => string
   setSectionTitle: (id: string, title: string) => void
@@ -665,7 +674,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (the server says when it changes: the check every five minutes is only a safety net)
   const outputs = useData(() => get<OutputGroup[]>('/api/outputs'), [], { refreshEvery: 300_000 })
   const items = useData(() => get<ShownEntry[]>('/api/shown'), [], { refreshOn: ['shown'] })
+  const itemsRef = useRef<ShownEntry[]>(NO_LIST)
+  itemsRef.current = items.data || NO_LIST
   const notes = useData(() => get<NotesList>('/api/notes'), [], { refreshOn: ['notes'] })
+  const notesRef = useRef(notes.data)
+  notesRef.current = notes.data
   const trackers = useData(() => get<Tracker[]>('/api/trackers'), [], { refreshEvery: 300_000, refreshOn: ['trackers'] })
   const pinned = useData(() => get<PinnedList>('/api/pinned'), [], { refreshOn: ['pinned'] })
   const config = useData(() => get<Config>('/api/config'), [])
@@ -1172,13 +1185,18 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           }
       }
       if (!set.size && !made.length) return
+      // a group put away: when, and which of its cards was last worked on, to say so when it comes back
+      const leftOff = (sec: CardNode): LeftOff => {
+        const card = lastTouched(contentsOf(sec, here).filter(c => !isSection(c)).map(c => c.id))
+        return { at: Date.now(), ...(card ? { card } : {}) }
+      }
       remember()
       rf.setNodes(ns =>
         [...made, ...ns].map(n =>
           made.includes(n)
             ? n
             : set.has(n.id)
-            ? { ...n, hidden: true, selected: false, data: { ...n.data, tucked: true, ...(shelved ? { shelf: shelved } : {}) } }
+            ? { ...n, hidden: true, selected: false, data: { ...n.data, tucked: true, ...(shelved ? { shelf: shelved } : {}), ...(isSection(n) ? { left: leftOff(n) } : {}) } }
             : held.has(n.id)
             ? { ...n, hidden: true, selected: false, data: { ...n.data, inside: held.get(n.id) } }
             : n,
@@ -1222,6 +1240,26 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, remember, persist],
   )
+  // which card was last worked on (a click, a key, typing in it): what "where you left off" names
+  useEffect(() => {
+    const mark = (e: Event) => {
+      const id = (e.target as HTMLElement | null)?.closest?.('.react-flow__node')?.getAttribute('data-id')
+      if (id) touchedAt.set(id, Date.now())
+    }
+    addEventListener('pointerdown', mark, true)
+    addEventListener('input', mark, true)
+    return () => {
+      removeEventListener('pointerdown', mark, true)
+      removeEventListener('input', mark, true)
+    }
+  }, [])
+  /** A group back from the top or the shelf: when it was put away, and the card in it last worked on, one click away. */
+  const sayLeftOff = (left: LeftOff) => {
+    const card = left.card ? rf.getNode(left.card) : undefined
+    const when = `Back as you left it ${ago(left.at)}`
+    if (!card) return toast(when)
+    toast(`${when}. You were last on "${cardName(card).slice(0, 60)}"`, { label: 'Go there', run: () => setTimeout(() => focus(card.id), 50) })
+  }
   const untuck = useCallback(
     (id: string, opts: { quiet?: boolean; at?: XYPosition } = {}) => {
       const n = rf.getNode(id)
@@ -1234,7 +1272,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         x = rf.getNode(x.data.inside)
         if (x) out.add(x.id)
       }
-      const { tucked: _t, shelf: _sh, ...data } = n.data
+      const { tucked: _t, shelf: _sh, left: _lf, ...data } = n.data
       // what comes back onto the board: the card, or the outermost section holding it, with all that section holds
       const all = rf.getNodes()
       const lead = [...out].map(o => all.find(x => x.id === o)).filter((x): x is CardNode => !!x).pop() ?? n
@@ -1276,13 +1314,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           ns.map(x => {
             if (x.id === id) return { ...x, ...moved(x), hidden: false, selected: !quiet, data: quiet ? { ...data, pulse: Date.now() } : (({ back: _b, ...d }) => ({ ...d, pulse: Date.now() }))(data) }
             if (!out.has(x.id)) return quiet ? { ...x, ...moved(x) } : { ...x, ...moved(x), selected: false }
-            const { tucked: _xt, ...d } = foldNode(x, false).data
+            const { tucked: _xt, left: _xl, ...d } = foldNode(x, false).data
             return { ...foldNode(x, false), ...moved(x), hidden: offBoard({ ...d }, spaceRef.current), selected: quiet ? x.selected : false, data: d }
           }),
           spaceRef.current,
         ),
       )
       persist()
+      if (!quiet && isSection(lead) && lead.data.left) sayLeftOff(lead.data.left)
       if (lead.hidden) {
         // no room in view (zoomed in on a full board): it went to the nearest free spot, and the view moves only as far
         // as it takes to show it, no further
@@ -1454,6 +1493,34 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   const toggleFocusRef = useRef<(id?: string) => void>(() => {})
 
+  /** Keeps what is taken off in Recently removed (30 days, after a reload too): the cards as they were, where they
+   * were, with their arrows (to each other, and to cards that stay), named as a person would name it. */
+  const keepRemoved = (nodes: CardNode[], spaceName?: string) => {
+    if (!nodes.length) return
+    const ids = new Set(nodes.map(n => n.id))
+    const sections = nodes.filter(isSection)
+    // the outermost groups name it: a group taken with what is in it is "Budget and its 4 cards"
+    const outer = sections.filter(s => !sections.some(o => o.id !== s.id && contentsOf(o, nodes).some(c => c.id === s.id)))
+    const cards = nodes.filter(n => !isSection(n))
+    const named = (n: CardNode) => (isSection(n) ? String(n.data.title || 'A group') : cardName(n)).slice(0, 80)
+    const label =
+      outer.length === 1
+        ? `${named(outer[0])}${cards.length ? ` and its ${cards.length === 1 ? 'card' : `${cards.length} cards`}` : ' (the group only)'}`
+        : nodes.length === 1
+          ? named(nodes[0])
+          : `${named(outer[0] ?? cards[0])} and ${nodes.length - 1} more`
+    const space = spaceOf(nodes[0])
+    post('/api/removed', {
+      cards: nodes.map(fromNode),
+      links: rf.getEdges().filter(e => ids.has(e.source) || ids.has(e.target)).map(fromEdge),
+      space,
+      spaceName: spaceName ?? spacesRef.current.find(x => x.id === space)?.name ?? 'Main',
+      label,
+      titles: nodes.map(named),
+      seen: nodes.every(n => agentSeen.ids.has(n.id)),
+    }).catch(() => {})
+  }
+
   const removing = useCallback(
     (nodes: CardNode[]) => {
       if (!nodes.length) return
@@ -1461,6 +1528,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (focusSavedRef.current && nodes.some(n => inFocus(n.id))) toggleFocusRef.current()
       for (const n of nodes) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
       for (const n of nodes) noteRecent(String(n.type), n.data.ref, true)
+      keepRemoved(nodes)
       toast(nodes.length === 1 ? 'Taken off the board' : `${nodes.length} cards taken off the board`, { label: 'Undo', run: undoThis() })
     },
     [remember, discardIfEmpty, toast],
@@ -1746,6 +1814,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist],
   )
 
+  /** What a card is called, as a person would name it (a tour's stop, a removal in Recently removed). */
+  const cardName = (n: CardNode): string =>
+    n.data.title ||
+    (n.type === 'item' ? itemsRef.current.find(e => e.id === n.data.ref)?.title : undefined) ||
+    (n.type === 'note' ? (noteFirstLine(String(n.data.ref)) || notesRef.current?.notes.find(x => x.path === n.data.ref)?.title)?.slice(0, 80) : undefined) ||
+    n.data.shape?.text.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*[-•]\s+/, '').trim()).find(Boolean) ||
+    // (a file named by when it was made, like a new note's, says nothing: what kind of card it is, then)
+    String(n.data.ref).split(/[\\/]/).pop()!.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/^\d{4}-\d{2}-\d{2}[-\d]*$/, '') ||
+    (n.type === 'note' ? (isSticky('note', String(n.data.ref)) ? 'A sticky note' : 'A note') : 'A card')
   const makeTour = useCallback(
     (ids?: string[]) => {
       const here = rf.getNodes().filter(n => !n.hidden && spaceOf(n) === spaceRef.current && n.type !== 'tour')
@@ -1764,13 +1841,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // reading order: rows top to bottom (cards whose tops are close count as one row), left to right in a row
       const box = (n: CardNode) => boxOf(n)
       picked.sort((a, b) => (Math.abs(box(a).y - box(b).y) < 80 ? box(a).x - box(b).x : box(a).y - box(b).y))
-      const nameOf = (n: CardNode) =>
-        n.data.title ||
-        (n.type === 'note' ? noteFirstLine(String(n.data.ref))?.slice(0, 80) : undefined) ||
-        n.data.shape?.text.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*[-•]\s+/, '').trim()).find(Boolean) ||
-        // (a file named by when it was made, like a new note's, says nothing: what kind of card it is, then)
-        String(n.data.ref).split(/[\\/]/).pop()!.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/^\d{4}-\d{2}-\d{2}[-\d]*$/, '') ||
-        (n.type === 'note' ? (isSticky('note', String(n.data.ref)) ? 'A sticky note' : 'A note') : 'A card')
+      const nameOf = cardName
       // a diagram's pieces (not in a group taken) are one stop together, named as its first piece (its title, at the top)
       const units: CardNode[][] = []
       const diagrams = new Map<string, CardNode[]>()
@@ -2579,6 +2650,82 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, persist, toast],
   )
 
+  /** Puts a removal back from Recently removed: on its board where it was (beside what is there now if its place has
+   * been taken), as it was. One Undo takes it off again. Says what happened (for Claude's bringBack too). */
+  const restoreRemoved = useCallback(
+    async (id: string): Promise<string> => {
+      if (focusSavedRef.current) {
+        toast('Bring everything back first (Esc, or Bring back at the top)')
+        return 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.'
+      }
+      let e: { label: string; at: number; space: string; cards: BoardCard[]; links: BoardLink[] }
+      try {
+        e = await get(`/api/removed/${encodeURIComponent(id)}`)
+      } catch (err) {
+        toast((err as Error).message)
+        return (err as Error).message
+      }
+      const there = new Set(rf.getNodes().map(n => n.id))
+      let cards = e.cards.filter(c => !there.has(c.id))
+      if (!cards.length) {
+        post(`/api/removed/${encodeURIComponent(id)}/drop`, {}).catch(() => {})
+        toast('Already back on the board')
+        return 'Already back on the board.'
+      }
+      // its board, if that is still there; else the one shown
+      const to = spacesRef.current.some(x => x.id === e.space) ? e.space : spaceRef.current
+      if (to !== spaceRef.current && !switchSpace(to)) return 'Could not open its board.'
+      // (a card held by a folded or put-away group coming back with it stays held; held by one that isn't, let go)
+      const coming = new Set(cards.map(c => c.id))
+      cards = cards.map(c => {
+        const { space: _s, inside, ...rest } = c
+        return { ...rest, ...(to !== 'main' ? { space: to } : {}), ...(inside && coming.has(inside) ? { inside } : {}) }
+      })
+      // where it was, unless that place has been taken since: then beside what is there now, the same shape
+      const box = (c: { x: number; y: number; w: number; h: number }) => ({ x: c.x, y: c.y, w: c.w, h: c.h })
+      const span = (list: { x: number; y: number; w: number; h: number }[]) => {
+        const x = Math.min(...list.map(b => b.x))
+        const y = Math.min(...list.map(b => b.y))
+        return { x, y, w: Math.max(...list.map(b => b.x + b.w)) - x, h: Math.max(...list.map(b => b.y + b.h)) - y }
+      }
+      const mine = span(cards.map(box))
+      const others = rf.getNodes().filter(n => spaceOf(n) === to && !n.hidden).map(n => ({ x: n.position.x, ...sizeOf(n), y: n.position.y }))
+      const hits = (a: typeof mine, b: typeof mine) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+      let dx = 0
+      let dy = 0
+      if (e.space !== to) {
+        // (its board is gone: into the middle of the one shown)
+        const v = rf.getViewport()
+        const el = document.querySelector('.react-flow')
+        const mid = { x: ((el?.clientWidth ?? 1200) / 2 - v.x) / v.zoom, y: ((el?.clientHeight ?? 800) / 2 - v.y) / v.zoom }
+        dx = Math.round(mid.x - (mine.x + mine.w / 2))
+        dy = Math.round(mid.y - (mine.y + mine.h / 2))
+      }
+      const moved = { ...mine, x: mine.x + dx, y: mine.y + dy }
+      if (others.some(o => hits(moved, o))) {
+        const all = span(others)
+        dx = Math.round(all.x + all.w + 80 - mine.x)
+        dy = Math.round(all.y - mine.y)
+      }
+      cards = cards.map(c => ({ ...c, x: c.x + dx, y: c.y + dy }))
+      remember()
+      const back = new Set([...there, ...cards.map(c => c.id)])
+      const edgeIds = new Set(rf.getEdges().map(x => x.id))
+      const links = e.links.filter(l => back.has(l.from) && back.has(l.to) && !edgeIds.has(l.id))
+      rf.setNodes(ns => [...ns.map(n => (n.selected ? { ...n, selected: false } : n)), ...cards.map(c => ({ ...toNode(c), hidden: offBoard(c, to) }))])
+      if (links.length) rf.setEdges(es => [...es, ...links.map(toEdge)])
+      persist()
+      post(`/api/removed/${encodeURIComponent(id)}/drop`, {}).catch(() => {})
+      const shown = cards.filter(c => !offBoard(c, to)).map(c => ({ id: c.id }))
+      if (shown.length) setTimeout(() => rf.fitView({ nodes: shown, duration: 320, padding: 0.2, maxZoom: 1, minZoom: Math.min(rf.getZoom(), 1) }), 60)
+      const when = ago(e.at)
+      toast(`Back as it was: ${e.label} (removed ${when})`, { label: 'Undo', run: undoThis() })
+      return `Brought back ${e.label}, as it was (removed ${when}).`
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, remember, toast, switchSpace],
+  )
+
   const newSpace = useCallback(
     (name?: string, opts: { cloud?: boolean } = {}) => {
       const list = spacesRef.current
@@ -2720,6 +2867,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         const cards = rf.getNodes().filter(n => spaceOf(n) === id)
         for (const n of cards) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
         for (const n of cards) noteRecent(String(n.type), n.data.ref, true)
+        keepRemoved(cards, gone.name)
         const out = new Set(cards.map(n => n.id))
         rf.setNodes(ns => ns.filter(n => !out.has(n.id)))
         persist()
@@ -3018,7 +3166,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
-    addCard, makeTour, removeCard, removeCards, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
     setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,

@@ -608,6 +608,9 @@ export interface FolderList {
   more: number
 }
 
+/** Where a group was left off: put away at `at`, `card` the one in it last worked on. */
+export type LeftOff = { at: number; card?: string }
+
 /** On the shelf since `at`; back in the tray on `until` (ms), if set. */
 export type Shelf = { at: number; until?: number }
 
@@ -649,6 +652,8 @@ export interface BoardCard {
   veiled?: boolean
   /** back from the shelf on its day (when): tagged on the board until the user touches it */
   back?: number
+  /** A group put away (tucked or on the shelf): when, and the card in it last worked on, said when it comes back. */
+  left?: LeftOff
   /** Shared with agents, or private (agents never see it); left out: as its space and Settings say. */
   agents?: AgentMark
   /** Made by an agent: its name ("Claude"), so a later chat knows which cards are its own. */

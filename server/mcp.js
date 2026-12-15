@@ -103,7 +103,9 @@ const BOARD_FULL =
   "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
   "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
   "in focus, every other card folded into a column on the left, and bringBack() puts everything back where it was " +
-  "(the board's focus lists the cards in focus); compare(cardA, cardB) opens two files, pages or notes full screen " +
+  "(the board's focus lists the cards in focus); bringBack(name) brings back something removed in the last 30 days " +
+  "as it was (a group with its cards, arrows and captions, where it was), named as it was called; only what you could " +
+  "see when it went (else the user's Ctrl+K, Recently removed); compare(cardA, cardB) opens two files, pages or notes full screen " +
   "side by side (cardA on the left) for the user to read and compare, notes still editable; addSection(title, cards) " +
   'puts a section (a titled area, which the cards in it move with) around the cards named, an array of titles in the ' +
   'space shown, and lays them out in rows inside it; fitSection(section) makes a section just big enough for what is in it; foldSection(section, fold?) ' +
