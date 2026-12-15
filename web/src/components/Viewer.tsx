@@ -493,6 +493,27 @@ async function sentWords(r: PageSent): Promise<string> {
   return `Saved. ${who} isn't listening right now: it gets this the next time it looks at the board. ${tell}`
 }
 
+/** What each page last said, whichever of its frames said it (the card's, full screen's), so a frame opened later starts from it. */
+const latestPage = new Map<string, Record<string, unknown>>()
+/** Which page each frame's window holds. A page's last save comes as its frame goes (full screen closed just after
+ * typing): by then that frame's own listener is gone, so saves are taken here, by one listener that stays. */
+const pageWindows = new WeakMap<object, string>()
+/** The pages shown here so far: a frame already gone has no window to know it by, so its last save names its page. */
+const pageIds = new Set<string>()
+let takingSaves = false
+function takeSaves() {
+  if (takingSaves) return
+  takingSaves = true
+  addEventListener('message', (m: MessageEvent) => {
+    const id = m.source ? pageWindows.get(m.source) : typeof m.data?.id === 'string' && pageIds.has(m.data.id) ? m.data.id : undefined
+    if (!id || !m.data || m.data.cockpitPage !== 'save' || !m.data.state || typeof m.data.state !== 'object') return
+    latestPage.set(id, m.data.state)
+    post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
+    // the same page open in its other frame (the card and full screen): it shows what was just typed there
+    dispatchEvent(new CustomEvent('cockpit:page-sync', { detail: { id, state: m.data.state, from: m.source } }))
+  })
+}
+
 /**
  * A page on the board that keeps what's typed in it. The page runs sealed off (no origin of its own); the server puts
  * a small script in it (server/lib/pages.js) that says hello when it's loaded, gets back what was kept, and tells this
@@ -500,8 +521,8 @@ async function sentWords(r: PageSent): Promise<string> {
  */
 function PageFrame({ id, src, title, state }: { id: string; src: string; title: string; state?: Record<string, unknown> }) {
   const frame = useRef<HTMLIFrameElement>(null)
-  // the latest: what the page last said, else what the entry came with
-  const kept = useRef(state || {})
+  // the latest: what the page last said (here or in its other frame), else what the entry came with
+  const kept = useRef(latestPage.get(id) || state || {})
   const saved = useRef(false)
   // until the page says hello (or its load ends), the frame says it's loading: a page waiting on the web looks blank
   const [loading, setLoading] = useState(true)
@@ -509,24 +530,24 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   // another page in the same frame starts clean: the last page's kept fields never go to this one
   useEffect(() => {
     saved.current = false
-    kept.current = state || {}
+    kept.current = latestPage.get(id) || state || {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
   useEffect(() => {
-    if (!saved.current) kept.current = state || {}
-  }, [state])
+    if (!saved.current) kept.current = latestPage.get(id) || state || {}
+  }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const on = (m: MessageEvent) => {
       const win = frame.current?.contentWindow
       if (!win || m.source !== win || !m.data || typeof m.data !== 'object') return
       if (m.data.cockpitPage === 'hello') {
         setLoading(false)
-        win.postMessage({ cockpitPage: 'state', state: kept.current }, '*')
+        win.postMessage({ cockpitPage: 'state', state: kept.current, id }, '*')
       }
       else if (m.data.cockpitPage === 'save' && m.data.state && typeof m.data.state === 'object') {
         kept.current = m.data.state
         saved.current = true
-        post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
+        // (kept, sent to the server and shown in its other frame by takeSaves)
       }
       // Send on the page: what's in it goes back to the chat that made it; the page says how that went
       else if (m.data.cockpitPage === 'send') {
@@ -544,6 +565,11 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         const r = frame.current?.getBoundingClientRect()
         const file = m.data.file instanceof File ? m.data.file : new File([m.data.file], 'Pasted picture.png', { type: m.data.file.type || 'image/png' })
         dispatchEvent(new CustomEvent('cockpit:paste-image', { detail: { file, x: r ? r.right + 40 : innerWidth / 2, y: r ? r.top : innerHeight / 2 } }))
+      }
+      // a wheel the page couldn't use (pages.js): it moves the board, as over any card (App.tsx)
+      else if (m.data.cockpitPage === 'pan') {
+        if (!frame.current?.closest('.react-flow__node')) return
+        dispatchEvent(new CustomEvent('cockpit:frame-pan', { detail: { dx: Number(m.data.dx) || 0, dy: Number(m.data.dy) || 0 } }))
       }
       // a zoom over the page (which can't reach the board's own handlers): the board zooms, round the page's middle
       else if (m.data.cockpitPage === 'zoom') {
@@ -564,9 +590,22 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
       frame.current?.contentWindow?.postMessage({ cockpitPage: 'fill', fields: d.fields }, '*')
     }
     addEventListener('cockpit:page-fill', fill)
+    const sync = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; state: Record<string, unknown>; from: Window }>).detail
+      const win = frame.current?.contentWindow
+      if (d?.id !== id || !win || d.from === win) return
+      kept.current = d.state
+      saved.current = true
+      win.postMessage({ cockpitPage: 'sync', state: d.state }, '*')
+    }
+    addEventListener('cockpit:page-sync', sync)
+    takeSaves()
+    pageIds.add(id)
+    if (frame.current?.contentWindow) pageWindows.set(frame.current.contentWindow, id)
     return () => {
       removeEventListener('message', on)
       removeEventListener('cockpit:page-fill', fill)
+      removeEventListener('cockpit:page-sync', sync)
     }
   }, [id])
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />

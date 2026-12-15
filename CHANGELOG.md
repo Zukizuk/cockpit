@@ -2,6 +2,16 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 15 December 2026 (version 0.2.85)
+
+**Improved**
+- Moving round a busy board with the mouse wheel no longer stops at every card. A scroll that starts on the board carries on over cards and pages until you stop. A card's own text still scrolls when you start scrolling on it, and a card with nothing to scroll moves the board.
+- The walk-through's panel is smaller and sits in the margin beside the passage, level with it, instead of over the text at the bottom. It stays in the same place at every step. With no margin (a narrow window) it goes to the bottom centre.
+- Side by side and full screen scroll more smoothly. The orb's slow idle swirl redrew the screen every frame, and under full screen's frosted glass that meant redrawing the whole blur. It now changes a few times a second at rest and stops while full screen is open.
+
+**Fixed**
+- What you type in a page full screen now shows on its card when you close full screen, and the other way round.
+
 ## 14 December 2026 (version 0.2.84)
 
 **Improved**

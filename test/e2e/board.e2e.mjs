@@ -1567,6 +1567,79 @@ test('put away on the shelf: until when, off the board and the tray, listed with
   assert.ok(await until(async () => await card.isVisible()), 'and brought back')
 })
 
+test('the wheel moves the board across cards: a scroll from the board carries on over them, and a card with nothing to scroll moves the board', async () => {
+  await clearSelection()
+  const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Wheel page', '<p>Short page, nothing to scroll.</p>'] }] })
+  assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Wheel page' })
+  assert.ok(await until(async () => (await card.count()) === 1, 10000), 'the page is on the board')
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Wheel page']] }] })
+  await page.waitForTimeout(600)
+  await card.frameLocator('iframe').locator('p').waitFor()
+  const y = () => page.evaluate(() => Number(/translate\([-\d.]+px, ?([-\d.]+)px\)/.exec(document.querySelector('.react-flow__viewport').style.transform)[1]))
+  const box = await card.locator('iframe').boundingBox()
+  // an empty spot of board beside it
+  const empty = await page.evaluate(({ x, y, h }) => {
+    for (let dx = 60; dx < 600; dx += 20) for (const yy of [y, y + h / 2, y + h]) if (document.elementFromPoint(x - dx, yy)?.classList.contains('react-flow__pane')) return { x: x - dx, y: yy }
+    return null
+  }, { x: box.x, y: box.y, h: box.height })
+  assert.ok(empty, 'an empty spot beside the card')
+  // a scroll started on the board, then over the page: the board keeps moving
+  await page.mouse.move(empty.x, empty.y)
+  const y0 = await y()
+  await page.mouse.wheel(0, 100)
+  assert.ok(await until(async () => (await y()) < y0, 2000), 'the board moved')
+  const y1 = await y()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 100)
+  assert.ok(await until(async () => (await y()) < y1, 2000), `still moving over the page (${y1} → ${await y()})`)
+  // a scroll that starts on the page, which has nothing to scroll: the board moves too
+  await page.waitForTimeout(700)
+  const y2 = await y()
+  const b2 = await card.locator('iframe').boundingBox()
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + Math.min(40, b2.height / 2))
+  await page.mouse.wheel(0, 100)
+  assert.ok(await until(async () => (await y()) < y2, 3000), `a page with nothing to scroll moves the board (${y2} → ${await y()})`)
+})
+
+test('a page filled in full screen shows the same on its card, and the other way round', async () => {
+  await clearSelection()
+  const html = `<label>Name <input id="who"></label><label><input id="ok" type="checkbox"> OK</label>`
+  const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Fill both ways', html] }] })
+  assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Fill both ways' })
+  assert.ok(await until(async () => (await card.count()) === 1, 10000), 'the page is on the board')
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Fill both ways']] }] })
+  await page.waitForTimeout(600)
+  const inCard = card.frameLocator('iframe')
+  await inCard.locator('#who').waitFor()
+  // typed in full screen: there on the card after closing it
+  await card.hover()
+  await card.getByRole('button', { name: 'Open full screen' }).click()
+  const bar = page.locator('.reader .reader-bar')
+  await bar.waitFor()
+  const big = page.locator('.reader').frameLocator('iframe')
+  await big.locator('#who').fill('Ada')
+  await big.locator('#ok').check()
+  // (the keys go to the page while it's being typed in: out of it first, then Esc)
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('Escape')
+  await bar.waitFor({ state: 'hidden' })
+  assert.ok(await until(async () => (await inCard.locator('#who').inputValue()) === 'Ada', 3000), `the card shows what was typed in full screen (${await inCard.locator('#who').inputValue()})`)
+  assert.ok(await inCard.locator('#ok').isChecked(), 'and the tick')
+  // typed on the card: there in full screen
+  await inCard.locator('#who').fill('Grace')
+  await inCard.locator('#ok').uncheck()
+  await card.hover()
+  await card.getByRole('button', { name: 'Open full screen' }).click()
+  await bar.waitFor()
+  assert.ok(await until(async () => (await big.locator('#who').inputValue().catch(() => '')) === 'Grace', 3000), 'full screen shows what was typed on the card')
+  assert.ok(!(await big.locator('#ok').isChecked()), 'and the untick')
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.keyboard.press('Escape')
+  await bar.waitFor({ state: 'hidden' })
+})
+
 test('a page Claude makes keeps what is typed and ticked in it, after the board reloads; Claude reads it back', async () => {
   await clearSelection()
   const html = `<style>body{font:16px sans-serif;padding:12px}</style>
@@ -3260,11 +3333,16 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   // takes the person back to the board
   const walked = await agent('act', { steps: [{ ref: 'Contract.docx', action: 'markText', args: [[{ text: 'invoices are PAID   within 30 days', note: 'When you get paid' }], true] }] })
   assert.notEqual(walked.output?.ok, false, `case and spaces needn't match: ${JSON.stringify(walked.output).slice(0, 300)}`)
-  // (its bar stays at the bottom centre at every passage: it used to sit beside each one and move, 13 Dec)
+  // (its panel stays in one place at every passage, it used to sit beside each one and move, 13 Dec: in the margin
+  // right of the page, clear of the words, or at the bottom centre when there's no margin, 15 Dec)
   const guide = page.locator('.doc-guide.is-bar')
   assert.ok(await until(async () => /1 of 1[\s\S]*When you get paid/.test(await guide.innerText().catch(() => ''))), `full screen, with the note: ${await guide.innerText().catch(() => '')}`)
-  const bar = await guide.evaluate(el => { const r = el.getBoundingClientRect(); return { below: innerHeight - r.bottom, off: Math.abs(r.left + r.width / 2 - innerWidth / 2), fixed: getComputedStyle(el).position } })
-  assert.ok(bar.fixed === 'fixed' && bar.below >= 0 && bar.below < 60 && bar.off < 4, `the bar at the bottom centre: ${JSON.stringify(bar)}`)
+  const where = () => guide.evaluate(el => { const r = el.getBoundingClientRect(); const p = document.querySelector('.reader .reader-page').getBoundingClientRect(); return { docked: el.classList.contains('is-docked'), clear: r.left >= p.right, below: innerHeight - r.bottom, off: Math.abs(r.left + r.width / 2 - innerWidth / 2), fixed: getComputedStyle(el).position } })
+  const docked = await where()
+  assert.ok(docked.fixed === 'fixed' && docked.docked && docked.clear, `in the margin, clear of the page: ${JSON.stringify(docked)}`)
+  await page.setViewportSize({ width: 700, height: 900 })
+  assert.ok(await until(async () => { const b = await where(); return !b.docked && b.below >= 0 && b.below < 60 && b.off < 4 }), `no margin: at the bottom centre: ${JSON.stringify(await where())}`)
+  await page.setViewportSize({ width: 1400, height: 900 })
   // (the card under full screen keeps it lit too: the one asked about is in full screen)
   assert.ok(await page.evaluate(() => [...(CSS.highlights?.get('cockpit-mark-now') || [])].some(r => r.startContainer.parentElement?.closest('.reader'))), 'the passage shown now, lit up more')
   await guide.getByRole('button', { name: 'Done' }).click()

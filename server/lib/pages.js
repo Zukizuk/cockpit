@@ -131,7 +131,8 @@ const KEEPER = `(function () {
     try { state.answers = answers() } catch (err) {}
     // the page as the user sees it (one drawn by a script reads, from its file, as little more than its heading)
     try { state.shown = (document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) } catch (err) {}
-    parent.postMessage({ cockpitPage: 'save', state: state }, '*')
+    // (its page named: a last save sent as the frame goes arrives with no frame to know it by)
+    parent.postMessage({ cockpitPage: 'save', state: state, id: myId }, '*')
   }
   // Send: what's in the page goes now to the chat that made it; the board answers how that went, said under the button
   document.addEventListener('click', function (e) {
@@ -149,7 +150,10 @@ const KEEPER = `(function () {
     if (btn) btn.disabled = false
     if (say) say.textContent = String(e.data.text || '')
   })
+  var quiet = false
+  var myId = ''
   function save() {
+    if (quiet) return
     clearTimeout(timer)
     timer = setTimeout(flush, 300)
   }
@@ -167,8 +171,17 @@ const KEEPER = `(function () {
     apply(e.data.fields)
     if (ready) flush()
   })
+  // what was typed in this page's other frame (its card, or full screen): shown here, not saved again
+  addEventListener('message', function (e) {
+    var s = e.data && e.data.state
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'sync' || !s || typeof s !== 'object' || !ready) return
+    state = s
+    quiet = true
+    try { apply(s.fields || {}) } finally { quiet = false }
+  })
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.cockpitPage !== 'state' || ready) return
+    if (typeof e.data.id === 'string') myId = e.data.id
     state = e.data.state && typeof e.data.state === 'object' ? e.data.state : {}
     if (state.fields) {
       for (var k in state.fields) pending[k] = state.fields[k]
@@ -189,8 +202,31 @@ const KEEPER = `(function () {
   document.addEventListener('change', save, true)
   // a pinch or Ctrl+wheel, or Ctrl + / Ctrl − / Ctrl 0, over the page would zoom the whole window (Edge remembers it,
   // pushing the tray and the pill off screen): it zooms the board instead, as everywhere else on it
+  // a plain wheel the page can't use (nothing in it scrolls further that way) moves the board, so a scroll across the
+  // board doesn't stop dead on a page; one the page can use scrolls it, till that scroll stops
+  var ownUntil = 0
+  var canScroll = function (from, dx, dy) {
+    for (var p = from; p && p.nodeType === 1; p = p.parentElement) {
+      var cs = getComputedStyle(p)
+      var root = p === document.scrollingElement
+      if (dy && (root || /auto|scroll/.test(cs.overflowY)) && (dy > 0 ? p.scrollTop + p.clientHeight < p.scrollHeight - 1 : p.scrollTop > 0)) return true
+      if (dx && (root || /auto|scroll/.test(cs.overflowX)) && (dx > 0 ? p.scrollLeft + p.clientWidth < p.scrollWidth - 1 : p.scrollLeft > 0)) return true
+    }
+    return false
+  }
   addEventListener('wheel', function (e) {
-    if (!e.ctrlKey && !e.metaKey) return
+    if (!e.ctrlKey && !e.metaKey) {
+      if (parent === window) return
+      var k = e.deltaMode === 1 ? 20 : 1
+      var side = e.shiftKey && !/Mac/.test(navigator.platform)
+      var dx = side ? e.deltaY * k : e.deltaX * k
+      var dy = side ? 0 : e.deltaY * k
+      var now = Date.now()
+      if (now < ownUntil || canScroll(e.target, dx, dy)) return void (ownUntil = now + 300)
+      e.preventDefault()
+      parent.postMessage({ cockpitPage: 'pan', dx: dx, dy: dy }, '*')
+      return
+    }
     e.preventDefault()
     parent.postMessage({ cockpitPage: 'zoom', deltaY: e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY }, '*')
   }, { passive: false })

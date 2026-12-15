@@ -364,9 +364,59 @@ function Canvas({ initial }: { initial: Board }) {
       rf.setViewport({ x: px - ((px - x) * next) / zoom, y: py - ((py - y) * next) / zoom, zoom: next })
       board.persist()
     }
+    // Moving round a full board with the wheel: a scroll that started on the board keeps moving the board while it goes
+    // on, over cards too (a card's body takes the wheel for its own scrolling, and a page's frame takes it all, so a
+    // scroll stopped dead at every card it passed). A card's own text scrolls when a scroll starts on it and it has
+    // further to go that way; one that can't scroll, or is at its end, moves the board.
+    const SPEED = 0.5 // React Flow's panOnScrollSpeed, so both move the board alike
+    let panUntil = 0
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const latch = () => {
+      panUntil = performance.now() + 300
+      el.classList.add('is-wheel-panning')
+      clearTimeout(settle)
+      settle = setTimeout(() => {
+        el.classList.remove('is-wheel-panning')
+        board.persist()
+      }, 300)
+    }
+    const panBy = (dx: number, dy: number) => {
+      const { x, y, zoom } = rf.getViewport()
+      rf.setViewport({ x: x - dx * SPEED, y: y - dy * SPEED, zoom })
+      latch()
+    }
+    const deltas = (w: WheelEvent) => {
+      const k = w.deltaMode === 1 ? 20 : 1
+      // (Shift turns the wheel sideways on Windows and Linux, as React Flow does)
+      return w.shiftKey && !/Mac/.test(navigator.platform) ? [w.deltaY * k, 0] : [w.deltaX * k, w.deltaY * k]
+    }
+    /** Something between the pointer and the card's body that can still scroll the way the wheel goes. */
+    const canScroll = (from: HTMLElement, stop: HTMLElement, dx: number, dy: number) => {
+      for (let p: HTMLElement | null = from; p; p = p.parentElement) {
+        const cs = getComputedStyle(p)
+        if (dy && /auto|scroll/.test(cs.overflowY) && (dy > 0 ? p.scrollTop + p.clientHeight < p.scrollHeight - 1 : p.scrollTop > 0)) return true
+        if (dx && /auto|scroll/.test(cs.overflowX) && (dx > 0 ? p.scrollLeft + p.clientWidth < p.scrollWidth - 1 : p.scrollLeft > 0)) return true
+        if (p === stop) break
+      }
+      return false
+    }
+    // a scroll that started in a card's text stays there till it stops (reaching the end doesn't move the board)
+    let cardUntil = 0
     const onWheel = (e: Event) => {
       const w = e as WheelEvent
-      if (!w.ctrlKey && !w.metaKey) return
+      if (!w.ctrlKey && !w.metaKey) {
+        const t = w.target as HTMLElement | null
+        const card = t?.closest<HTMLElement>('.react-flow__node .nowheel')
+        // on the board itself: React Flow moves it; the gesture now carries on over cards
+        if (!card) return void (t?.closest('.react-flow__pane, .react-flow__node') && latch())
+        if (t?.closest('[role="dialog"], [role="menu"]')) return
+        const [dx, dy] = deltas(w)
+        const now = performance.now()
+        if (now > panUntil && (now < cardUntil || canScroll(t!, card, dx, dy))) return void (cardUntil = now + 300)
+        w.preventDefault()
+        w.stopPropagation()
+        return panBy(dx, dy)
+      }
       if ((w.target as HTMLElement | null)?.closest('[role="dialog"]')) return
       w.preventDefault()
       w.stopPropagation() // React Flow would otherwise pan with the same scroll
@@ -383,6 +433,12 @@ function Canvas({ initial }: { initial: Board }) {
       board.persist()
     }
     addEventListener('cockpit:frame-zoom', onFrameZoom)
+    // a page's frame: a wheel it can't use itself (pages.js) moves the board
+    const onFramePan = (e: Event) => {
+      const d = (e as CustomEvent<{ dx: number; dy: number }>).detail
+      panBy(d.dx, d.dy)
+    }
+    addEventListener('cockpit:frame-pan', onFramePan)
     // A window zoomed already (Edge keeps a zoom from before, or one from a place still out of reach, such as a PDF):
     // say so once per zoom, and Ctrl 0 (see the keys below) puts it back
     let toldAt = 1
@@ -415,6 +471,9 @@ function Canvas({ initial }: { initial: Board }) {
       removeEventListener('wheel', noPageZoom)
       removeEventListener('keydown', noPageZoomKeys)
       removeEventListener('cockpit:frame-zoom', onFrameZoom)
+      removeEventListener('cockpit:frame-pan', onFramePan)
+      clearTimeout(settle)
+      el.classList.remove('is-wheel-panning')
       removeEventListener('resize', checkWindowZoom)
       clearTimeout(zoomCheck)
     }

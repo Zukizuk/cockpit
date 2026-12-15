@@ -5532,7 +5532,12 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 .orb { position: fixed; left: 16px; top: 62px; z-index: 35; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; }
 .orb:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .orb-glow { position: absolute; inset: -7px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklch, var(--agent) 55%, transparent), transparent); filter: blur(5px); opacity: 0.55; animation: holo-breathe 4.5s ease-in-out infinite; transition: opacity 400ms; }
-.orb-body { position: absolute; inset: 4px; border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; background: conic-gradient(from var(--holo-a), var(--agent), var(--agent-2), var(--agent-3), var(--agent)); box-shadow: inset 0 0 6px oklch(1 0 0 / 0.4), 0 0 10px color-mix(in oklch, var(--agent) 40%, transparent); animation: orb-morph 8s ease-in-out infinite, holo-spin 16s linear infinite; transition: filter 400ms; }
+.orb-body { position: absolute; inset: 4px; border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; background: conic-gradient(from var(--holo-a), var(--agent), var(--agent-2), var(--agent-3), var(--agent)); box-shadow: inset 0 0 6px oklch(1 0 0 / 0.4), 0 0 10px color-mix(in oklch, var(--agent) 40%, transparent); animation: orb-morph 8s steps(40) infinite, holo-spin 16s steps(48) infinite; transition: filter 400ms; }
+/* (at rest it changes a few times a second, not every frame: its shape and colours are painted, not moved, so a smooth
+   one repainted 60 times a second, and with it every frosted panel over the board; the busy states stay smooth) */
+/* covered by full screen or side by side, it stops: a repaint under full screen's blur meant blurring the whole
+   screen again, and scrolling there went sluggish */
+body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-state: paused; }
 @keyframes orb-morph { 0%, 100% { border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; scale: 1; } 33% { border-radius: 55% 45% 47% 53% / 46% 55% 45% 54%; scale: 1.04; } 66% { border-radius: 49% 51% 56% 44% / 54% 48% 52% 46%; scale: 0.97; } }
 .orb-eyes { position: relative; display: flex; gap: 5px; translate: var(--look-x, 0) var(--look-y, 0); transition: translate 450ms cubic-bezier(0.3, 0.7, 0.3, 1); }
 .orb-eyes i { display: block; width: 4px; height: 7px; border-radius: 3px; background: #fff; box-shadow: 0 0 3px oklch(0 0 0 / 0.35); animation: orb-blink 5.5s infinite; transition: height 300ms; }
@@ -5812,27 +5817,41 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 .doc-marks-start button:hover { box-shadow: 0 0 0 1px oklch(0.76 0.15 80 / 0.7), var(--lift); }
 .doc-marks-start button:active { scale: 0.97; }
 .doc-marks-start button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
-.doc-guide { position: absolute; z-index: 3; padding: 10px 12px 9px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1.5px oklch(0.76 0.15 80 / 0.85), var(--lift); font-size: 14px; color: var(--foreground); transition: top 220ms var(--ease-out), left 220ms var(--ease-out); }
-.doc-guide.is-side::before { content: ''; position: absolute; right: 100%; top: 17px; width: 20px; border-top: 1.5px dashed oklch(0.76 0.15 80 / 0.85); }
-.doc-guide-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.doc-guide-top button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; }
-.doc-guide-top button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
-.doc-guide-note { margin: 4px 0 10px; line-height: 1.5; text-wrap: pretty; }
-.doc-guide-dots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.doc-guide-dots button { width: 8px; height: 8px; padding: 0; border-radius: 50%; background: oklch(var(--contrast) / 0.2); }
-.doc-guide-dots button.is-on { background: oklch(0.76 0.15 80); }
-.doc-guide-nav { display: flex; gap: 6px; }
-.doc-guide-nav button { flex: 1; height: 32px; border-radius: 9px; background: oklch(var(--contrast) / 0.06); font-size: 13px; font-weight: 500; transition: background-color 150ms ease-out, scale 150ms ease-out; }
-.doc-guide-nav button:hover:not(:disabled) { background: oklch(var(--contrast) / 0.12); }
-.doc-guide-nav button:active:not(:disabled) { scale: 0.97; }
-.doc-guide-nav button:disabled { opacity: 0.4; }
-.doc-guide-nav button.is-main { background: var(--foreground); color: var(--background); }
-.doc-guide-nav button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
-.doc-guide-keys { margin: 7px 0 0; font-size: 11.5px; color: var(--muted-foreground); }
-/* the walk-through's one bar: bottom centre over full screen, in the same place at every passage */
-.doc-guide.is-bar { position: fixed; z-index: 45; left: 50%; bottom: 20px; translate: -50% 0; width: min(560px, calc(100vw - 32px)); transition: none; }
-@media (prefers-reduced-motion: no-preference) { .doc-guide.is-bar { animation: reader-in 180ms var(--ease-out); } }
-.doc-guide.is-bar .doc-guide-note { max-height: 30vh; overflow-y: auto; }
+/* the walk-through's panel over full screen: in the margin right of the page (is-docked, placed by Marked.tsx), else
+   bottom centre; in the same place at every passage. Glass, an amber edge on the left like the passage's highlight */
+.doc-guide { --amber: oklch(0.78 0.15 78); position: fixed; z-index: 45; left: 50%; bottom: 20px; translate: -50% 0; width: min(440px, calc(100vw - 32px)); padding: 12px 12px 10px 16px; border-radius: 16px; background: color-mix(in oklch, var(--card) 82%, transparent); backdrop-filter: blur(18px) saturate(150%); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.09), 0 1px 0 0 oklch(1 0 0 / 0.04) inset, 0 18px 48px -12px oklch(0 0 0 / 0.55), 0 0 0 1px oklch(0 0 0 / 0.25); font-size: 14px; color: var(--foreground); overflow: hidden; }
+.doc-guide::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--amber); box-shadow: 0 0 12px 0 oklch(0.78 0.15 78 / 0.6); }
+.doc-guide.is-docked { left: auto; bottom: auto; translate: none; }
+@media (prefers-reduced-motion: no-preference) { .doc-guide { animation: doc-guide-in 260ms var(--ease-out); } .doc-guide.is-docked { animation-name: doc-guide-in-side; } }
+@keyframes doc-guide-in { from { opacity: 0; translate: -50% 10px; } }
+@keyframes doc-guide-in-side { from { opacity: 0; transform: translateX(12px); } }
+.doc-guide-top { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.doc-guide-count { display: inline-flex; align-items: center; gap: 6px; flex: none; font-weight: 500; letter-spacing: 0.01em; }
+.doc-guide-count svg { color: var(--amber); }
+.doc-guide-progress { position: relative; display: flex; flex: 1; gap: 3px; height: 4px; border-radius: 2px; }
+.doc-guide-progress button { flex: 1; height: 4px; padding: 0; border-radius: 2px; background: oklch(var(--contrast) / 0.14); transition: background-color 200ms ease-out; }
+.doc-guide-progress button::after { content: ''; position: absolute; inset: -8px 0; }
+.doc-guide-progress button { position: relative; }
+.doc-guide-progress button.is-past { background: oklch(0.78 0.15 78 / 0.45); }
+.doc-guide-progress button.is-on { background: var(--amber); box-shadow: 0 0 8px 0 oklch(0.78 0.15 78 / 0.55); }
+.doc-guide-progress button:hover:not(.is-on) { background: oklch(var(--contrast) / 0.3); }
+.doc-guide-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--amber); transition: width 220ms var(--ease-out); }
+.doc-guide-progress:has(.doc-guide-fill) { background: oklch(var(--contrast) / 0.14); }
+.doc-guide-close { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -4px -4px -4px auto; border-radius: 8px; color: var(--muted-foreground); transition: background-color 150ms ease-out, color 150ms ease-out; }
+.doc-guide-close:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.doc-guide-note { margin: 9px 0 12px; max-height: 30vh; overflow-y: auto; font-size: 15px; line-height: 1.55; text-wrap: pretty; scrollbar-width: thin; }
+.doc-guide-nav { display: flex; align-items: center; gap: 8px; }
+.doc-guide-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 999px; font-size: 13px; font-weight: 600; transition: background-color 150ms ease-out, scale 150ms ease-out, opacity 150ms ease-out; }
+.doc-guide-nav button.is-back { width: 32px; background: oklch(var(--contrast) / 0.07); }
+.doc-guide-nav button.is-back:hover:not(:disabled) { background: oklch(var(--contrast) / 0.13); }
+.doc-guide-nav button.is-main { margin-left: auto; padding: 0 12px 0 16px; background: var(--amber); color: oklch(0.2 0.03 70); box-shadow: 0 4px 14px -4px oklch(0.78 0.15 78 / 0.6); }
+.doc-guide-nav button.is-main:hover { background: oklch(0.82 0.15 80); }
+.doc-guide-nav button:active:not(:disabled) { scale: 0.96; }
+.doc-guide-nav button:disabled { opacity: 0.3; }
+.doc-guide-nav button:focus-visible { outline: none; box-shadow: 0 0 0 3px oklch(0.78 0.15 78 / 0.35); }
+.doc-guide-keys { display: inline-flex; gap: 4px; }
+.doc-guide-keys kbd { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: oklch(var(--contrast) / 0.06); box-shadow: inset 0 -1px 0 oklch(var(--contrast) / 0.1); font: 500 10.5px/1 var(--font-sans, inherit); color: var(--muted-foreground); }
+@media (max-width: 420px) { .doc-guide-keys { display: none; } }
 
 /* ---- study card: flashcards and quiz questions (cards/StudyCard.tsx) --------------------------------------- */
 
@@ -6669,3 +6688,6 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 .tour-offer-buttons button:active { scale: 0.97; }
 .tour-offer-buttons button.is-main { background: var(--foreground); color: var(--background); }
 .tour-offer-buttons button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+
+/* the wheel moving the board (App.tsx): a page's frame under the pointer doesn't take the scroll mid-way */
+.board.is-wheel-panning iframe { pointer-events: none; }

@@ -1,12 +1,13 @@
 // A document with passages Claude marked: lit up where they are, and a walk-through that goes from one to the next.
 // The walk-through is full screen: it opens the document there (closed again at Done if it opened it), with the note
-// of the passage being shown in one bar that stays put at the bottom (as a tour's panel does: it used to sit beside
-// each passage and move at every step), Back and Next, and the tour's keys: → Space PageDown on, ← PageUp back, Home
+// of the passage being shown in one small panel that stays put (it used to sit beside each passage and move at every
+// step): in the margin right of the page, level with where each passage is brought to, or at the bottom centre when
+// there's no margin (a narrow window, side by side). Back and Next, and the tour's keys: → Space PageDown on, ← PageUp back, Home
 // and End, a number then Enter to go to that passage, Esc to close. A click on a marked passage goes to its note. On the board the card only has
 // its marks and a small "Walk through" to start. Claude can start it; the person can too. See marks.ts.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Highlighter, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronLeft, Highlighter, X } from 'lucide-react'
 import { findPassages, lightUp, openedForWalk, reportFound, useWalk, walkOf, walkTo, type Mark } from '../marks'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   const view = useId()
   const at = useWalk(id)
   const [ranges, setRanges] = useState<(Range | null)[]>([])
+  // where the walk-through's panel sits: in the margin right of the page when there's room, else at the bottom
+  const [dock, setDock] = useState<{ right: number; top: number; width: number } | null>(null)
   // a passage's number typed, then Enter: that passage
   const typed = useRef({ n: '', at: 0 })
   const list = marks ?? []
@@ -106,6 +109,25 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     // (a third of the way down: the bar at the bottom never covers it)
     scroller.scrollBy({ top: r.top - s.top - s.height / 3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [ranges, step, view, compact])
+
+  // the panel in the margin, its top level with the passage (brought a third of the way down), when the page leaves
+  // room on its right; one page full screen only (side by side, the margin is the other page)
+  useEffect(() => {
+    if (!guiding) return setDock(null)
+    const place = () => {
+      const el = frame.current
+      const page = el?.closest('.reader-page')
+      const scroller = scrollerOf(box.current)
+      if (!el || !page || el.closest('.is-split')) return setDock(null)
+      const room = innerWidth - page.getBoundingClientRect().right
+      if (room < 260) return setDock(null)
+      const s = scroller?.getBoundingClientRect() ?? { top: 0, height: innerHeight }
+      setDock({ right: 20, width: Math.min(340, room - 40), top: Math.max(76, Math.round(s.top + s.height / 3 - 22)) })
+    }
+    place()
+    addEventListener('resize', place)
+    return () => removeEventListener('resize', place)
+  }, [guiding])
 
   // the keys, full screen while it's being walked through, as in a tour: → Space PageDown on, ← PageUp back, Home and
   // End, a number then Enter (Esc closes full screen)
@@ -189,38 +211,49 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
         </div>
       )}
       {guiding && step !== undefined && createPortal(
-        <div className="doc-guide is-bar nokey nodrag" role="group" aria-label="Walk-through" data-no-marks>
+        <div className={cn('doc-guide is-bar nokey nodrag', dock && 'is-docked')} style={dock ?? undefined} role="group" aria-label="Walk-through" data-no-marks>
           <div className="doc-guide-top">
-            <span>
-              {step + 1} of {n}
+            <span className="doc-guide-count">
+              <Highlighter size={13} strokeWidth={2.2} aria-hidden="true" />
+              <span>
+                {step + 1} of {n}
+              </span>
             </span>
-            <button type="button" aria-label="End the walk-through" title="End the walk-through (Esc closes full screen)" onClick={() => endWalk(opener, id)}>
+            {n > 1 && (
+              <div className="doc-guide-progress" aria-hidden="true">
+                {n <= 14 ? (
+                  list.map((_, i) => <button key={i} type="button" tabIndex={-1} className={cn(i < step && 'is-past', i === step && 'is-on')} onClick={() => walkTo(id, i)} />)
+                ) : (
+                  <span className="doc-guide-fill" style={{ width: `${((step + 1) / n) * 100}%` }} />
+                )}
+              </div>
+            )}
+            <button type="button" className="doc-guide-close" aria-label="End the walk-through" title="End the walk-through (Esc)" onClick={() => endWalk(opener, id)}>
               <X size={14} />
             </button>
           </div>
           <p className="doc-guide-note">{mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}</p>
-          {n > 1 && n <= 14 && (
-            <div className="doc-guide-dots" aria-hidden="true">
-              {list.map((_, i) => (
-                <button key={i} type="button" tabIndex={-1} className={cn(i === step && 'is-on')} onClick={() => walkTo(id, i)} />
-              ))}
-            </div>
-          )}
           <div className="doc-guide-nav">
-            <button type="button" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
-              Back
+            <button type="button" className="is-back" aria-label="Back" title="Back (←)" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
+              <ChevronLeft size={16} />
             </button>
+            <span className="doc-guide-keys" aria-hidden="true">
+              <kbd>←</kbd>
+              <kbd>→</kbd>
+              <kbd>Esc</kbd>
+            </span>
             {step < n - 1 ? (
-              <button type="button" className="is-main" onClick={() => walkTo(id, step + 1)} aria-keyshortcuts="ArrowRight Space" autoFocus>
+              <button type="button" className="is-main" title="Next (→ or Space)" onClick={() => walkTo(id, step + 1)} aria-keyshortcuts="ArrowRight Space" autoFocus>
                 Next
+                <ArrowRight size={15} />
               </button>
             ) : (
               <button type="button" className="is-main" onClick={() => endWalk(opener, id)}>
                 Done
+                <Check size={15} />
               </button>
             )}
           </div>
-          <p className="doc-guide-keys">← → or Space · a number, then Enter · Esc closes</p>
         </div>,
         document.body,
       )}
