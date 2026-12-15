@@ -2,6 +2,16 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 15 December 2026 (version 0.2.86)
+
+**New**
+- Recently removed: whatever you take off the board waits there for 30 days, after a reload too. Press Ctrl+K and click it to put it back as it was: a group with its cards in their places and the arrows between them. If its spot has been taken since, it goes beside what's there now. Claude can bring back something it could see by its name.
+- A group you put away (tucked or on the shelf) says where you left off when it comes back: when you put it away, and the card you were last on, with Go there.
+- Presenting your own tour: H hides the words, L turns on a laser dot, and D a pen whose ink fades after a few seconds.
+
+**Fixed**
+- A dash in a PDF that came back as a "�" when Claude read the PDF is put back as a dash. The same goes for an apostrophe or quote that came back that way.
+
 ## 15 December 2026 (version 0.2.85)
 
 **New**

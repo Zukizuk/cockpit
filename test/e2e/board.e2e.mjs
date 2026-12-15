@@ -5881,7 +5881,87 @@ test('your own tour: Make a tour of the selected cards (a diagram is one stop), 
   await page.keyboard.press('Space')
   assert.ok(await until(async () => /2 of 2/.test(await panel.locator('.tour-count').innerText())), 'Space goes on')
   assert.match(await panel.locator('.tour-say').innerText(), /Then we ship it\./)
+  // the presenter's keys: H hides the words and shows them again, L is the laser dot, D the pen; Esc ends all three
+  await page.keyboard.press('h')
+  assert.ok(await until(async () => !(await panel.isVisible())), 'H hides the words')
+  await page.keyboard.press('h')
+  assert.ok(await until(async () => await panel.isVisible()), 'H shows them again')
+  await page.keyboard.press('l')
+  await page.locator('.present-laser-dot').waitFor({ state: 'attached' })
+  await page.keyboard.press('d')
+  await page.locator('.present-pen').waitFor({ state: 'attached' })
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.present-laser-dot, .present-pen').count(), 0, 'leaving the tour turns the laser and the pen off')
   await dropTestSpace('Own tour e2e', [])
+})
+
+test('Recently removed: a group taken off comes back whole from Ctrl+K after a reload, where it was, its arrow too; Claude brings one back by name; a group put away says where you left off', async () => {
+  await spaceForTest('Removed e2e')
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addSticky', args: ['Pack list\n\nsocks, charger'] },
+      { ref: 'Board', action: 'addSticky', args: ['Tickets\n\ntrain at 9'] },
+      { ref: 'Board', action: 'addSection', args: ['Trip kit', ['Pack list', 'Tickets']] },
+      { ref: 'Pack list', action: 'connectTo', args: ['Tickets'] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
+  const cardsNow = async () => (await api('/api/board')).cards
+  const kit = async () => (await cardsNow()).find(c => c.type === 'section' && c.title === 'Trip kit')
+  assert.ok(await until(kit), 'the group is there')
+  await note('Tickets').waitFor()
+  const ids = async () => {
+    const s = await kit()
+    if (!s) return []
+    const inIt = (await cardsNow()).filter(c => c.space === s.space && c.type === 'note' && c.x + c.w / 2 > s.x && c.x + c.w / 2 < s.x + s.w && c.y + c.h / 2 > s.y && c.y + c.h / 2 < s.y + s.h)
+    return [s, ...inIt]
+  }
+  assert.ok(await until(async () => (await ids()).length === 3), 'both notes in the group')
+
+  // put away and back: where you left off, the card last worked on one click away
+  await note('Tickets').click({ position: { x: 60, y: 12 } })
+  await agent('act', { steps: [{ ref: 'Board', action: 'tuckSection', args: ['Trip kit'] }] })
+  assert.ok(await until(async () => (await kit()).tucked), 'tucked away')
+  assert.ok(await until(async () => (await kit()).left?.card), 'it keeps which card was last worked on')
+  await page.locator('.tuck-tab', { hasText: 'Trip kit' }).click()
+  const said = page.getByText(/Back as you left it .*You were last on "Tickets"/)
+  assert.ok(await until(async () => (await said.count()) > 0), `says where you left off: ${await page.locator('.toast').innerText()}`)
+  assert.ok(await until(async () => !(await kit()).tucked && !(await kit()).left), 'back, and the left-off mark goes')
+
+  const before = Object.fromEntries((await ids()).map(c => [c.id, { x: c.x, y: c.y }]))
+  // taken off with what is in it (Claude, with the Allow)
+  const off = agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Trip kit', true] }] })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  await Promise.race([off, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+  assert.notEqual((await off).output?.ok, false)
+  assert.ok(await until(async () => !(await kit()) && (await note('Tickets').count()) === 0), 'taken off')
+  assert.ok(await until(async () => (await api('/api/removed')).some(r => r.label === 'Trip kit and its 2 cards')), 'kept in Recently removed')
+
+  // after a reload Undo is gone; Ctrl+K still has it
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: Removed e2e/ }).waitFor()
+  await page.keyboard.press('Control+k')
+  const row = page.locator('[cmdk-item][data-value^="removed"]', { hasText: 'Trip kit and its 2 cards' })
+  await row.waitFor()
+  await row.click()
+  assert.ok(await until(async () => (await ids()).length === 3), 'the group and its cards are back')
+  const after = Object.fromEntries((await ids()).map(c => [c.id, { x: c.x, y: c.y }]))
+  assert.deepEqual(after, before, 'each where it was')
+  const b = await api('/api/board')
+  assert.ok(b.links.some(l => Object.keys(before).includes(l.from) && Object.keys(before).includes(l.to)), 'the arrow came back')
+  assert.equal((await api('/api/removed')).some(r => r.label === 'Trip kit and its 2 cards'), false, 'gone from the list once back')
+
+  // Claude: one it could see, by its name
+  const off2 = agent('act', { steps: [{ ref: 'Tickets', action: 'remove' }] })
+  await Promise.race([off2, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+  assert.ok(await until(async () => (await note('Tickets').count()) === 0), 'Tickets taken off')
+  assert.ok(await until(async () => (await api('/api/removed')).some(r => r.label === 'Tickets')))
+  const back = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack', args: ['Tickets'] }] })
+  assert.notEqual(back.output?.ok, false, JSON.stringify(back.output).slice(0, 400))
+  assert.ok(await until(async () => (await note('Tickets').count()) > 0), 'Claude brought it back')
+  const none = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack', args: ['No such thing'] }] })
+  assert.match(none.output?.error?.message ?? "", /Nothing called "No such thing"/)
+  await page.keyboard.press('Escape')
+  await dropTestSpace('Removed e2e', [])
 })
