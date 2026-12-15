@@ -110,6 +110,8 @@ export const KEY_GROUPS: { title: string; keys: Key[] }[] = [
       { keys: ['2', 'Enter'], what: "A stop's number, then Enter: that stop" },
       { keys: ['B'], what: 'Black screen (W: white; any key: back)' },
       { keys: ['P'], what: 'Play or pause (M: voice on or off)' },
+      { keys: ['H'], what: 'Hide or show the words' },
+      { keys: ['L'], what: 'Laser dot that follows the mouse (D: a pen, its strokes fade)' },
       { keys: ['Esc'], what: 'End the tour' },
     ],
   },

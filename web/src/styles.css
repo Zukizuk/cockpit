@@ -6691,3 +6691,18 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 
 /* the wheel moving the board (App.tsx): a page's frame under the pointer doesn't take the scroll mid-way */
 .board.is-wheel-panning iframe { pointer-events: none; }
+
+/* present mode: laser and pen */
+.tour-panel.is-hidden { display: none; }
+body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none !important; }
+.present-laser-dot {
+  position: fixed; left: -7px; top: -7px; z-index: 5500; width: 14px; height: 14px; border-radius: 50%;
+  background: #ff2b2b; box-shadow: 0 0 6px 2px rgb(255 43 43 / 0.85), 0 0 18px 6px rgb(255 43 43 / 0.45);
+  pointer-events: none; opacity: 0;
+}
+.present-pen { position: fixed; inset: 0; z-index: 55; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
+.present-pen polyline {
+  fill: none; stroke: #f59e0b; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgb(245 158 11 / 0.5)); opacity: 1; transition: opacity 700ms ease-out;
+}
+.present-pen polyline.is-fading { opacity: 0; }

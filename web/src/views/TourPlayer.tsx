@@ -16,6 +16,7 @@ import { findPassages } from '../marks'
 import { findSpots, unionRect, type Spot } from '../spots'
 import { emit } from '../lib'
 import { hasKeys } from '../layers'
+import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -207,6 +208,17 @@ function Playing({ run }: { run: TourRun }) {
   useSurface('tour', true, { layer: 'panel', keys: aside ? false : 'bare', esc: aside ? undefined : endTour, el: () => document.querySelector('.tour-panel') })
   // the screen blanked (B black, W white, as in PowerPoint and Keynote): any key or a click brings it back
   const [blank, setBlank] = useState<'black' | 'white' | null>(null)
+  // the presenter's tools: H hides the words, L is a laser dot, D a pen whose strokes fade; all off when the tour ends
+  const [hidden, setHidden] = useState(false)
+  const [laser, setLaser] = useState(false)
+  const [pen, setPen] = useState(false)
+  const toured = !!tour
+  useEffect(() => {
+    if (toured) return
+    setHidden(false)
+    setLaser(false)
+    setPen(false)
+  }, [toured])
   // a stop's number typed, then Enter: that stop (as a slide's number in PowerPoint)
   const typed = useRef({ n: '', at: 0 })
   useEffect(() => {
@@ -509,6 +521,9 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
         }
         setBlank(k === 'w' || k === 'W' || k === ',' ? 'white' : 'black')
       }
+      else if (k === 'h' || k === 'H') setHidden(v => !v)
+      else if (k === 'l' || k === 'L') setLaser(v => !v)
+      else if (k === 'd' || k === 'D') setPen(v => !v)
       else if (!manual && (k === 'p' || k === 'P' || k === 'k' || k === 'K')) toggle()
       else if (!manual && (k === 'm' || k === 'M')) setVoicePrefs({ on: !prefs.on })
       else return
@@ -581,8 +596,10 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
           <div className={cn('tour-blank', `is-${blank}`)} role="button" tabIndex={-1} aria-label="The screen is blank: press any key to bring it back" onClick={() => setBlank(null)} />,
           document.body,
         )}
+      {laser && <Laser />}
+      {pen && <Pen />}
       {createPortal(
-        <aside className={cn('tour-panel', aside && 'is-aside')} aria-hidden={aside || undefined} role="region" aria-label={`Tour: ${title}`} aria-roledescription="tour">
+        <aside className={cn('tour-panel', aside && 'is-aside', hidden && 'is-hidden')} aria-hidden={aside || undefined} role="region" aria-label={`Tour: ${title}`} aria-roledescription="tour">
           <header className="tour-top">
             <span className="tour-eyebrow">
               <Route className="size-3.5" strokeWidth={1.75} />
@@ -687,7 +704,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             </DropdownMenu>
             )}
           </footer>
-          <p className="tour-keys">{manual ? '← → move · Space next · Esc end' : `← → move · Space next · P pause · Esc end · about ${minutes} min`}</p>
+          <p className="tour-keys">{manual ? '← → move · Space next · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · Esc end · about ${minutes} min`}</p>
         </aside>,
         document.body,
       )}
