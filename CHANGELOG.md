@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## 15 December 2026 (version 0.2.85)
 
+**New**
+- Cockpit now says it's in beta (in Settings, the README and the website): it works day to day, and it's still changing fast.
+
 **Improved**
 - Moving round a busy board with the mouse wheel no longer stops at every card. A scroll that starts on the board carries on over cards and pages until you stop. A card's own text still scrolls when you start scrolling on it, and a card with nothing to scroll moves the board.
 - The walk-through's panel is smaller and sits in the margin beside the passage, level with it, instead of over the text at the bottom. It stays in the same place at every step. With no margin (a narrow window) it goes to the bottom centre.

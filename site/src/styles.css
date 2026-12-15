@@ -436,3 +436,7 @@ html.still{scroll-behavior:auto}
 .k16 path{stroke:var(--a3)}
 .k15{left:150px;top:136px}
 @keyframes ringin{0%,12%{opacity:0}24%,100%{opacity:1}}
+
+/* in beta: a small tag above the headline */
+.beta-tag{display:inline-flex;align-items:center;gap:9px;margin:0 0 18px;font-size:14px;color:var(--muted)}
+.beta-tag span{padding:3px 9px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}

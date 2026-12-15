@@ -1,5 +1,8 @@
 # Cockpit
 
+> **Beta.** Cockpit works day to day, and it's still changing fast. Things may move between versions; your
+> notes and files stay yours. Problems and ideas: [open an issue](https://github.com/Zukizuk/cockpit/issues).
+
 A board your AI works on. Claude (or Codex, Gemini CLI, Cursor and other agents) puts its work next to your chat as
 pages, tables and diagrams; you change what's wrong in a click and hit Send. Your links to read later, files, sticky
 notes and snippets sit on the same board. Paste a link or a file path anywhere and it becomes a card you can read,

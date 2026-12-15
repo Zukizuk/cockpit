@@ -177,7 +177,10 @@ export function SettingsDialog() {
               </button>
             ))}
             <span className="flex-1" />
-            <p className="px-3 text-[11.5px] text-muted-foreground">Cockpit {cfg?.version}</p>
+            <p className="flex items-center gap-1.5 px-3 text-[11.5px] text-muted-foreground">
+              Cockpit {cfg?.version}
+              <span className="rounded-full bg-amber-400/20 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300" title="Cockpit is in beta: it works day to day, and it's still changing fast">Beta</span>
+            </p>
           </nav>
           <div className="relative flex min-w-0 flex-1 flex-col">
             <button

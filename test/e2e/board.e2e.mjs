@@ -1602,7 +1602,9 @@ test('the wheel moves the board across cards: a scroll from the board carries on
   await page.mouse.move(b2.x + b2.width / 2, b2.y + Math.min(40, b2.height / 2))
   await page.mouse.wheel(0, 100)
   assert.ok(await until(async () => (await y()) < y2, 3000), `a page with nothing to scroll moves the board (${y2} → ${await y()})`)
-  await dropTestSpace('Wheel e2e', [])
+  // (back to Main, shown, before the next test makes its cards; the space stays, spaceForTest clears old ones)
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.getByRole('button', { name: /^Board: Wheel e2e/ }).waitFor({ state: 'hidden' })
 })
 
 test('a page filled in full screen shows the same on its card, and the other way round', async () => {
@@ -1649,7 +1651,9 @@ test('a page filled in full screen shows the same on its card, and the other way
   await page.evaluate(() => document.activeElement?.blur())
   await page.keyboard.press('Escape')
   await bar.waitFor({ state: 'hidden' })
-  await dropTestSpace('Fill e2e', [])
+  // (back to Main, shown, before the next test makes its cards; the space stays, spaceForTest clears old ones)
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.getByRole('button', { name: /^Board: Fill e2e/ }).waitFor({ state: 'hidden' })
 })
 
 test('a page Claude makes keeps what is typed and ticked in it, after the board reloads; Claude reads it back', async () => {
