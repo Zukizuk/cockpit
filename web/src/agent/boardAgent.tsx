@@ -330,7 +330,8 @@ const boardPrimitive = definePrimitive({
         if (!list.length) throw new Error('Name the card or cards to focus on.')
         call('onFocusOn')(list)
       },
-      bringBack: (name?: unknown) => call('onBringBack')(words(name)),
+      // (named: a removal from Recently removed, which takes a moment; its words come back as the step's result)
+      bringBack: (name?: unknown) => (words(name) ? track(Promise.resolve(call('onBringBack')(words(name))).then(r => (resultLater('bringBack', r), r))) : call('onBringBack')()),
       compare: (a: unknown, b: unknown) => {
         const list = [a, b].flat().map(words).filter(Boolean)
         if (list.length !== 2) throw new Error('Name the two cards to compare.')
@@ -1158,6 +1159,17 @@ export function BoardAgent() {
   // space, never. The rest are drawn inside data-agent-hidden: not listed, not found, not used.
   // The orb's chat (one Cockpit runs itself) sees the space shown only: it works where the user is looking, and never
   // takes things from a space they aren't in (to work on another, it switches the board there, in plain sight).
+  /** Claude's Board.bringBack(name): a removal from Recently removed, only one of cards it could see when they went (one
+   * with a private card in it is the user's, from Ctrl+K). */
+  const bringBackRemoved = async (name: string) => {
+    const list = (await get<{ id: string; label: string; titles: string[]; seen?: boolean }[]>('/api/removed')).filter(r => r.seen)
+    const want = name.toLowerCase()
+    const found = list.find(r => r.label.toLowerCase() === want) ?? list.find(r => r.titles.some(t => t.toLowerCase() === want)) ?? list.find(r => `${r.label} ${r.titles.join(' ')}`.toLowerCase().includes(want))
+    if (!found) throw new Error(`Nothing called "${name}" in Recently removed that you could see. ${list.length ? `There: ${list.slice(0, 8).map(r => `"${r.label}"`).join(', ')}.` : 'Nothing there you can bring back.'} The user can bring back anything removed in the last 30 days: Ctrl+K, Recently removed.`)
+    const said = await board.restoreRemoved(found.id)
+    if (!said.startsWith('Brought back') && !said.startsWith('Already')) throw new Error(said)
+    return said
+  }
   const { access, shownOnly } = useAgentView()
   const markOf = (spaceIdOf: string) => board.spaces.find(s => s.id === spaceIdOf)?.agents
   const mayEverSee = (c: Built) => {
@@ -2859,17 +2871,7 @@ export function BoardAgent() {
           said(ids.length > 1 ? `Claude put ${ids.length} cards in focus` : 'Claude put a card in focus')
         }}
         // (with Focus off nothing comes back, and it says so: 5 Dec 2026, bringBack after a removal said done)
-        onBringBack={async name => {
-          if (!name) return board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed one with bringBack(\"<what it was called>\") (Recently removed, 30 days)."
-          // only a removal of cards Claude could see when they went: one with a private card in it is the user's (Ctrl+K)
-          const list = (await get<{ id: string; label: string; titles: string[]; seen?: boolean }[]>('/api/removed')).filter(r => r.seen)
-          const want = name.toLowerCase()
-          const found = list.find(r => r.label.toLowerCase() === want) ?? list.find(r => r.titles.some(t => t.toLowerCase() === want)) ?? list.find(r => `${r.label} ${r.titles.join(' ')}`.toLowerCase().includes(want))
-          if (!found) throw new Error(`Nothing called "${name}" in Recently removed that you could see. ${list.length ? `There: ${list.slice(0, 8).map(r => `"${r.label}"`).join(', ')}.` : 'Nothing there you can bring back.'} The user can bring back anything removed in the last 30 days: Ctrl+K, Recently removed.`)
-          const said = await board.restoreRemoved(found.id)
-          if (!said.startsWith('Brought back') && !said.startsWith('Already')) throw new Error(said)
-          return said
-        }}
+        onBringBack={name => (name ? bringBackRemoved(name) : board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed one with bringBack(\"<what it was called>\") (Recently removed, 30 days).")}
         onCompare={titles => {
           // full screen, side by side, in the order named (the first on the left)
           const [a, b] = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)

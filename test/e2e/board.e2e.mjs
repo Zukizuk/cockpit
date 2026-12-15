@@ -4639,7 +4639,7 @@ test('board_query finds a card by its words in any run; bringBack says when noth
   // on a card in sight, and with Focus off, nothing comes back, and Claude hears so (5 Dec: "done" after a removal)
   const none = await agent('act', { steps: [{ ref: title, action: 'bringBack' }, { ref: 'Board', action: 'bringBack' }] })
   assert.match(String(none.output?.steps?.[0]?.result), /^Nothing to bring back: it is on the board, not tucked away/, JSON.stringify(none).slice(0, 400))
-  assert.match(String(none.output?.steps?.[1]?.result), /^Nothing to bring back: Focus isn't on\. .*Undo \(Ctrl\+Z\)/)
+  assert.match(String(none.output?.steps?.[1]?.result), /^Nothing to bring back: Focus isn't on\. .*bringBack\("<what it was called>"\) \(Recently removed/, JSON.stringify(none).slice(0, 600))
   // a card tucked away comes back as before
   const back = await agent('act', { steps: [{ ref: title, action: 'tuck' }, { ref: title, action: 'bringBack' }] })
   assert.equal(back.output?.ok, true, JSON.stringify(back).slice(0, 400))
