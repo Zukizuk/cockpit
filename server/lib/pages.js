@@ -205,11 +205,15 @@ const KEEPER = `(function () {
     if (state.fields) {
       for (var t in touched) delete state.fields[t]
       for (var k in state.fields) pending[k] = state.fields[k]
-      apply(state.fields)
+      // (putting back what was kept isn't a change: it saves nothing, so it can't pass for newer than a change made in
+      // the page's other frame meanwhile)
+      quiet = true
+      try { apply(state.fields) } finally { quiet = false }
       if (window.MutationObserver) {
         var seen = new MutationObserver(function () {
           if (!Object.keys(pending).length) return seen.disconnect()
-          apply(pending)
+          quiet = true
+          try { apply(pending) } finally { quiet = false }
         })
         seen.observe(document.documentElement, { childList: true, subtree: true })
       }
