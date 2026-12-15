@@ -132,7 +132,7 @@ const KEEPER = `(function () {
     // the page as the user sees it (one drawn by a script reads, from its file, as little more than its heading)
     try { state.shown = (document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) } catch (err) {}
     // (its page named: a last save sent as the frame goes arrives with no frame to know it by)
-    parent.postMessage({ cockpitPage: 'save', state: state, id: myId }, '*')
+    parent.postMessage({ cockpitPage: 'save', state: state, id: myId, at: editedAt }, '*')
   }
   // Send: what's in the page goes now to the chat that made it; the board answers how that went, said under the button
   document.addEventListener('click', function (e) {
@@ -152,8 +152,16 @@ const KEEPER = `(function () {
   })
   var quiet = false
   var myId = ''
-  function save() {
+  // when this frame was last changed (typed in, ticked, set, filled): a save says it, so one from the page's other
+  // frame that's older than a change here never undoes it (full screen's last save arriving after a tick on the card)
+  var editedAt = 0
+  // fields changed before what was kept came in: what was kept doesn't overwrite them
+  var touched = {}
+  function save(e) {
     if (quiet) return
+    editedAt = Date.now()
+    var t = e && e.target
+    if (!ready && t && t.nodeType === 1) { var i = fields().indexOf(t); if (i >= 0) touched[key(t, i)] = true }
     clearTimeout(timer)
     timer = setTimeout(flush, 300)
   }
@@ -168,22 +176,34 @@ const KEEPER = `(function () {
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.cockpitPage !== 'fill' || !e.data.fields || typeof e.data.fields !== 'object') return
     for (var k in e.data.fields) pending[k] = e.data.fields[k]
-    apply(e.data.fields)
+    editedAt = Date.now()
+    quiet = true
+    try { apply(e.data.fields) } finally { quiet = false }
     if (ready) flush()
   })
   // what was typed in this page's other frame (its card, or full screen): shown here, not saved again
   addEventListener('message', function (e) {
     var s = e.data && e.data.state
-    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'sync' || !s || typeof s !== 'object' || !ready) return
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'sync' || !s || typeof s !== 'object') return
+    var at = Number(e.data.at) || 0
+    // (come before what was kept: put in once that has, unless it's older)
+    if (!ready) { if (!early || at >= early.at) early = { state: s, at: at }; return }
+    takeSync(s, at)
+  })
+  var early = null
+  function takeSync(s, at) {
+    if (at < editedAt) return
+    editedAt = at
     state = s
     quiet = true
     try { apply(s.fields || {}) } finally { quiet = false }
-  })
+  }
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.cockpitPage !== 'state' || ready) return
     if (typeof e.data.id === 'string') myId = e.data.id
     state = e.data.state && typeof e.data.state === 'object' ? e.data.state : {}
     if (state.fields) {
+      for (var t in touched) delete state.fields[t]
       for (var k in state.fields) pending[k] = state.fields[k]
       apply(state.fields)
       if (window.MutationObserver) {
@@ -195,6 +215,7 @@ const KEEPER = `(function () {
       }
     }
     ready = true
+    if (early) { takeSync(early.state, early.at); early = null }
     readyFns.splice(0).forEach(function (fn) { try { fn() } catch (err) {} })
     dispatchEvent(new Event('cockpit-ready'))
   })

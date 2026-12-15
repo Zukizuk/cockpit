@@ -500,6 +500,8 @@ const latestPage = new Map<string, Record<string, unknown>>()
 const pageWindows = new WeakMap<object, string>()
 /** The pages shown here so far: a frame already gone has no window to know it by, so its last save names its page. */
 const pageIds = new Set<string>()
+/** When each page's latest save was last changed in its frame: an older one coming in late is not kept. */
+const latestAt = new Map<string, number>()
 let takingSaves = false
 function takeSaves() {
   if (takingSaves) return
@@ -507,10 +509,13 @@ function takeSaves() {
   addEventListener('message', (m: MessageEvent) => {
     const id = m.source ? pageWindows.get(m.source) : typeof m.data?.id === 'string' && pageIds.has(m.data.id) ? m.data.id : undefined
     if (!id || !m.data || m.data.cockpitPage !== 'save' || !m.data.state || typeof m.data.state !== 'object') return
+    const at = Number(m.data.at) || 0
+    if (at < (latestAt.get(id) ?? 0)) return
+    latestAt.set(id, at)
     latestPage.set(id, m.data.state)
     post(`/api/shown/${id}`, { pageState: m.data.state }).catch(() => {})
     // the same page open in its other frame (the card and full screen): it shows what was just typed there
-    dispatchEvent(new CustomEvent('cockpit:page-sync', { detail: { id, state: m.data.state, from: m.source } }))
+    dispatchEvent(new CustomEvent('cockpit:page-sync', { detail: { id, state: m.data.state, at, from: m.source } }))
   })
 }
 
@@ -591,12 +596,12 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
     }
     addEventListener('cockpit:page-fill', fill)
     const sync = (e: Event) => {
-      const d = (e as CustomEvent<{ id: string; state: Record<string, unknown>; from: Window }>).detail
+      const d = (e as CustomEvent<{ id: string; state: Record<string, unknown>; at: number; from: Window }>).detail
       const win = frame.current?.contentWindow
       if (d?.id !== id || !win || d.from === win) return
       kept.current = d.state
       saved.current = true
-      win.postMessage({ cockpitPage: 'sync', state: d.state }, '*')
+      win.postMessage({ cockpitPage: 'sync', state: d.state, at: d.at }, '*')
     }
     addEventListener('cockpit:page-sync', sync)
     takeSaves()
