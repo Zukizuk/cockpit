@@ -1567,10 +1567,17 @@ test('put away on the shelf: until when, off the board and the tray, listed with
   assert.ok(await until(async () => await card.isVisible()), 'and brought back')
 })
 
+/** A card taken off the board by the agent, with the person's Allow if it asks for one. */
+async function takeOffCard(title) {
+  const gone = agent('act', { steps: [{ ref: title, action: 'remove' }] })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  await Promise.race([gone, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+  assert.notEqual((await gone).output?.ok, false, `${title} taken off`)
+  assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: title }).count()) === 0), `${title} gone from the board`)
+}
+
 test('the wheel moves the board across cards: a scroll from the board carries on over them, and a card with nothing to scroll moves the board', async () => {
   await clearSelection()
-  // (a space of its own: the cards it makes would crowd Main for the tests after it)
-  await spaceForTest('Wheel e2e')
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Wheel page', '<p>Short page, nothing to scroll.</p>'] }] })
   assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
   const card = page.locator('.react-flow__node-item', { hasText: 'Wheel page' })
@@ -1602,14 +1609,13 @@ test('the wheel moves the board across cards: a scroll from the board carries on
   await page.mouse.move(b2.x + b2.width / 2, b2.y + Math.min(40, b2.height / 2))
   await page.mouse.wheel(0, 100)
   assert.ok(await until(async () => (await y()) < y2, 3000), `a page with nothing to scroll moves the board (${y2} → ${await y()})`)
-  // (back to Main, shown, before the next test makes its cards; the space stays, spaceForTest clears old ones)
-  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.getByRole('button', { name: /^Board: Wheel e2e/ }).waitFor({ state: 'hidden' })
+  // (out of Focus and its card taken off: the tests after it find Main as they expect)
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  await takeOffCard('Wheel page')
 })
 
 test('a page filled in full screen shows the same on its card, and the other way round', async () => {
   await clearSelection()
-  await spaceForTest('Fill e2e')
   const html = `<label>Name <input id="who"></label><label><input id="ok" type="checkbox"> OK</label>`
   const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Fill both ways', html] }] })
   assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
@@ -1651,9 +1657,9 @@ test('a page filled in full screen shows the same on its card, and the other way
   await page.evaluate(() => document.activeElement?.blur())
   await page.keyboard.press('Escape')
   await bar.waitFor({ state: 'hidden' })
-  // (back to Main, shown, before the next test makes its cards; the space stays, spaceForTest clears old ones)
-  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.getByRole('button', { name: /^Board: Fill e2e/ }).waitFor({ state: 'hidden' })
+  // (out of Focus and its card taken off: the tests after it find Main as they expect)
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  await takeOffCard('Fill both ways')
 })
 
 test('a page Claude makes keeps what is typed and ticked in it, after the board reloads; Claude reads it back', async () => {
