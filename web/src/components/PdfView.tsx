@@ -4,6 +4,7 @@
 // pdf.js is loaded only when a PDF is drawn this way, or read for Claude (pdfText).
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import { cleanPdfText } from '../lib/pdfClean'
 
 type PdfJs = typeof import('pdfjs-dist')
 let lib: Promise<PdfJs> | null = null
@@ -46,14 +47,18 @@ export async function pdfText(url: string, max = 20_000): Promise<{ text: string
       }
     }
     if (line) lines.push(line)
-    const words = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
+    // (a glyph pdf.js can't map, a dash most often, comes as U+FFFD: put back from its neighbours)
+    const words = cleanPdfText(lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'))
     if (!words) continue
     const part = `## Page ${p}\n${words}`
     parts.push(part)
     size += part.length
   }
   const text = parts.join('\n\n')
-  return text.length > max ? { text: `${text.slice(0, max)}…`, truncated: true } : { text, truncated: false }
+  if (text.length <= max) return { text, truncated: false }
+  // (not through the middle of a surrogate pair, which would be sent on as U+FFFD)
+  const cut = /[\uD800-\uDBFF]/.test(text[max - 1] ?? '') ? max - 1 : max
+  return { text: `${text.slice(0, cut)}…`, truncated: true }
 }
 
 /** At most this many pages get their words laid out (a passage is found only on a page whose words are there). */
