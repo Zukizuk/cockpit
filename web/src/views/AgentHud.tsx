@@ -35,6 +35,7 @@ import { useSurface } from '../useSurface'
 import { orbPlain } from '../lib/orbAnswer'
 import { OrbAnswer } from './OrbAnswer'
 import { quickStarts, type StartKind } from '../lib/quickStarts'
+import { CORNERS, cornerOf, isDrag, nearestCorner, type Corner } from '../lib/orbCorner'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -60,11 +61,12 @@ type AgentInfo = { id: AgentId; name: string; found: boolean; signedIn: boolean;
 type Mood = 'idle' | 'listening' | 'waking' | 'thinking' | 'working' | 'speaking' | 'attention' | 'off'
 
 const NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
+const CORNER_NAMES: Record<Corner, string> = { 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right' }
 const ORDER: AgentId[] = ['claude', 'codex']
 /** How long a step's words stay beside the orb before "thinking" comes back. */
 const STEP_STAYS = 4_000
 const KEY = 'cockpit.hud'
-const remembered = (): { open?: string; draft?: string } => {
+const remembered = (): { open?: string; draft?: string; corner?: string } => {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}')
   } catch {
@@ -251,6 +253,49 @@ export function AgentHud() {
     )
     return () => void (gone = true)
   }, [board.space])
+
+  // where the orb sits: a corner, dragged there or picked in its menu (kept, so it's there after a reload)
+  const [corner, setCorner] = useState<Corner>(() => cornerOf(remembered().corner))
+  const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null)
+  const press = useRef<{ x: number; y: number; id: number; dragging: boolean } | null>(null)
+  const justDragged = useRef(false)
+  const orbEl = useRef<HTMLButtonElement>(null)
+  /** Puts the orb in a corner; from (where it was let go) it glides there, unless motion is turned down. */
+  const moveTo = (c: Corner, from?: DOMRect) => {
+    setCorner(c)
+    remember({ corner: c })
+    if (!from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    requestAnimationFrame(() => {
+      const to = orbEl.current?.getBoundingClientRect()
+      if (to) orbEl.current?.animate([{ translate: `${from.left - to.left}px ${from.top - to.top}px` }, { translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+    })
+  }
+  const endDrag = (e: React.PointerEvent | null, drop: boolean) => {
+    const p = press.current
+    press.current = null
+    if (!p?.dragging) return
+    justDragged.current = true
+    const from = orbEl.current?.getBoundingClientRect()
+    setDragAt(null)
+    if (drop && e) moveTo(nearestCorner(e.clientX, e.clientY, innerWidth, innerHeight), from)
+  }
+  // while dragging, pages on cards (frames) let the pointer through: Chrome gives a frame under the pointer its release
+  // even though the orb holds the pointer, and the drag never ended
+  useEffect(() => {
+    document.body.classList.toggle('orb-dragging', !!dragAt)
+    return () => document.body.classList.remove('orb-dragging')
+  }, [!!dragAt])
+  // Esc while dragging: it goes back where it was
+  useEffect(() => {
+    if (!dragAt) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      endDrag(null, false)
+    }
+    addEventListener('keydown', key, true)
+    return () => removeEventListener('keydown', key, true)
+  }, [!!dragAt])
 
   const show = () => {
     // cards selected on the board: the message is about them
@@ -576,11 +621,38 @@ export function AgentHud() {
       <ContextMenu onOpenChange={o => o && loadPast()}>
         <ContextMenuTrigger asChild>
           <button
+            ref={orbEl}
             type="button"
-            className={cn('orb', `is-${mood}`, `is-${face}`, open && 'is-open')}
+            className={cn('orb', `is-${mood}`, `is-${face}`, `at-${corner}`, open && 'is-open', dragAt && 'is-dragging')}
+            style={dragAt ? { left: dragAt.x - 18, top: dragAt.y - 18, right: 'auto', bottom: 'auto' } : undefined}
             aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : ''}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
-            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter)`}
-            onClick={() => (open ? fold() : show())}
+            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag to move it to another corner`}
+            onPointerDown={e => {
+              if (e.button !== 0) return
+              press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false }
+              // held from the press: a quick drag leaves the small orb before it counts as one, and its moves must still come here
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={e => {
+              const p = press.current
+              if (!p || p.id !== e.pointerId) return
+              // the button let go without a pointerup (another button still down: the browser sends a move instead)
+              if (!(e.buttons & 1)) return endDrag(e, true)
+              if (!p.dragging) {
+                if (!isDrag(p.x, p.y, e.clientX, e.clientY)) return
+                p.dragging = true
+                if (open) fold()
+              }
+              setDragAt({ x: e.clientX, y: e.clientY })
+            }}
+            onPointerUp={e => endDrag(e, true)}
+            onPointerCancel={e => endDrag(e, false)}
+            onClick={() => {
+              // the click that ends a drag isn't a click on the orb
+              if (justDragged.current) return void (justDragged.current = false)
+              if (open) fold()
+              else show()
+            }}
           >
             <span className="orb-glow" />
             <span className="orb-body" />
@@ -624,6 +696,22 @@ export function AgentHud() {
           <ContextMenuItem onSelect={() => void chooseFolder()}>Choose a folder…</ContextMenuItem>
           {!!settings?.cwd && <ContextMenuItem onSelect={() => void useFolder('')}>Back to the Cockpit folder</ContextMenuItem>}
           <ContextMenuSeparator />
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              Move to
+              <span className="ml-auto pl-3 text-xs text-muted-foreground">{CORNER_NAMES[corner]}</span>
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuRadioGroup value={corner} onValueChange={v => moveTo(cornerOf(v))}>
+                {CORNERS.map(c => (
+                  <ContextMenuRadioItem key={c} value={c}>
+                    {CORNER_NAMES[c]}
+                  </ContextMenuRadioItem>
+                ))}
+              </ContextMenuRadioGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
           <ContextMenuItem disabled={!chat} onSelect={newChat}>
             New chat
           </ContextMenuItem>
@@ -654,9 +742,9 @@ export function AgentHud() {
         </ContextMenuContent>
       </ContextMenu>
 
-      {!open && (asking || doing || showAnswer || showError) && (
+      {!open && !dragAt && (asking || doing || showAnswer || showError) && (
         <div
-          className={cn('orb-whisper', `is-${face}`)}
+          className={cn('orb-whisper', `is-${face}`, `at-${corner}`)}
           onClick={show}
           onMouseEnter={() => setHoldUntil(Date.now() + 30_000)}
           onMouseLeave={() => setHoldUntil(Date.now() + 2500)}
@@ -716,7 +804,7 @@ export function AgentHud() {
 
       {open && (
         <div
-          className={cn('orb-panel', `is-${agent}`)}
+          className={cn('orb-panel', `is-${agent}`, `at-${corner}`)}
           onMouseEnter={() => (setHover(true), touch())}
           onMouseLeave={() => (setHover(false), touch())}
           onMouseUp={e => {

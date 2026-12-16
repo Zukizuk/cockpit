@@ -3667,6 +3667,57 @@ test('quick starts under the orb\'s line: an empty board offers ways to begin, a
   await orbAside(true)
 })
 
+test('the orb can be dragged to any corner: it goes to the nearest one and stays there after a reload, its conversation opening from there; Move to in its menu does it without a drag; a click is still a click', async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  const orb = page.locator('button.orb')
+  const panel = page.locator('.orb-panel')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const vp = page.viewportSize()
+  const centre = async () => {
+    const b = await orb.boundingBox()
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+  }
+  // dragged most of the way to the bottom right, and let go (over a page card, if an earlier test left one there): it goes into that corner
+  const at = await centre()
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 40, at.y + 40, { steps: 4 })
+  await page.mouse.move(vp.width * 0.7, vp.height * 0.7, { steps: 8 })
+  await page.mouse.up()
+  assert.ok(await until(async () => (await orb.getAttribute('class')).includes('at-bottom-right')), 'in the bottom-right corner')
+  await page.waitForTimeout(400)
+  let c = await centre()
+  assert.ok(c.x > vp.width - 60 && c.y > vp.height - 140, `near the corner (at ${Math.round(c.x)}, ${Math.round(c.y)})`)
+  assert.equal(await panel.count(), 0, 'letting go of a drag opens nothing')
+  // after a reload, still there
+  await page.reload()
+  await until(async () => (await page.locator('.react-flow__node').count()) >= 1, 15000)
+  await orb.waitFor()
+  assert.match(await orb.getAttribute('class'), /at-bottom-right/, 'kept after a reload')
+  // a click opens the conversation, on that side, with the line to type in nearest the orb
+  await orb.click()
+  await box.waitFor()
+  assert.match(await panel.getAttribute('class'), /at-bottom-right/)
+  const p = await panel.boundingBox()
+  assert.ok(p.x + p.width > vp.width - 4, 'the conversation is on the right')
+  const line = await box.boundingBox()
+  assert.ok(line.y > vp.height / 2, 'the line to type in is at the bottom, near the orb')
+  await page.keyboard.press('Escape')
+  // Move to, in its menu: no drag needed
+  await orb.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Move to/ }).hover()
+  await page.getByRole('menuitemradio', { name: 'Top right' }).click()
+  assert.ok(await until(async () => (await orb.getAttribute('class')).includes('at-top-right')), 'moved to the top right')
+  await orb.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Move to/ }).hover()
+  await page.getByRole('menuitemradio', { name: 'Top left' }).click()
+  assert.ok(await until(async () => (await orb.getAttribute('class')).includes('at-top-left')), 'and back to where it was')
+  c = await centre()
+  assert.ok(c.x < 60 && c.y < 120, 'top left again')
+  await orbAside(true)
+})
+
 test('Settings > Storage: a picture no card uses (and days old) is offered, and archived on a press, never deleted', async () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
   const e = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data: png, type: 'image/png', name: 'Old screenshot' }) })
