@@ -3629,6 +3629,37 @@ test("the orb's answers keep their shape: a table shows as one in the conversati
   await orbAside(true)
 })
 
+test('quick starts under the orb\'s line: an empty board offers ways to begin, a click puts the message in the line, a selected sticky note gets its own', async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const starts = page.getByRole('group', { name: 'Quick starts' })
+  const go = async name => {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [name] }] })
+    if (r.output?.ok === false) await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+    await page.waitForTimeout(400)
+  }
+  await go('Quick starts')
+  await orb.click()
+  await box.fill('')
+  assert.deepEqual(await starts.getByRole('button').allInnerTexts(), ['Plan something', 'Draw a diagram', 'Make a table'])
+  await starts.getByRole('button', { name: 'Draw a diagram' }).click()
+  assert.equal(await box.inputValue(), 'Draw a diagram of ', 'the message is in the line, to finish')
+  assert.ok(await until(() => box.evaluate(el => el === document.activeElement), 2000), 'and the cursor is in the line')
+  assert.equal(await starts.count(), 0, 'with words in the line, the starts step aside')
+  await box.fill('')
+  await page.keyboard.press('Escape')
+  // a sticky note selected: starts for a note
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Errands\n\nmilk, stamps'] }] })
+  await note('Errands').click()
+  await orb.click()
+  await starts.getByRole('button', { name: 'Make a checklist' }).waitFor()
+  await page.keyboard.press('Escape')
+  await go('Main')
+  await orbAside(true)
+})
+
 test('Settings > Storage: a picture no card uses (and days old) is offered, and archived on a press, never deleted', async () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
   const e = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data: png, type: 'image/png', name: 'Old screenshot' }) })

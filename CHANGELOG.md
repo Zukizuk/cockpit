@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- Quick starts under the orb's line: a few one-click starts picked from the board. An empty board offers Plan something, Draw a diagram and Make a table. A selected table offers Chart this, a note Make a checklist, several cards Compare these. A click puts the message in the line, to send with Enter or finish first. Nothing is asked of Claude to pick them.
+
 **Improved**
 - The orb's answers keep their shape: in the conversation, a table, a list or code shows formatted. Under each answer, Copy puts it on the clipboard and Put on the board makes it a sticky note. Beside the orb, a table reads as its cells instead of | marks.
 

@@ -34,6 +34,7 @@ import { boardHasKeys } from '../layers'
 import { useSurface } from '../useSurface'
 import { orbPlain } from '../lib/orbAnswer'
 import { OrbAnswer } from './OrbAnswer'
+import { quickStarts, type StartKind } from '../lib/quickStarts'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -163,6 +164,13 @@ export function AgentHud() {
   const rf = useReactFlow()
   // the cards a message is about: the ones selected when the line opened (× drops them)
   const [about, setAbout] = useState<string[]>([])
+  // what the quick starts are picked from, read as the line opens: the kinds of the cards selected, how many are shown
+  const [startsFor, setStartsFor] = useState<{ selected: StartKind[]; cards: number }>({ selected: [], cards: 0 })
+  const startsContext = () => {
+    const shown = rf.getNodes().filter(n => !n.hidden && n.type !== 'section' && n.type !== 'tour')
+    const kind = (t?: string): StartKind => (t === 'table' ? 'table' : t === 'note' ? 'note' : t === 'chart' ? 'chart' : t === 'item' ? 'file' : 'other')
+    return { selected: shown.filter(n => n.selected).map(n => kind(n.type)), cards: shown.length }
+  }
   // the pointer on the whisper holds it until this time (a timestamp, never forever: the whisper can vanish under the pointer)
   const [holdUntil, setHoldUntil] = useState(0)
   const [pastChats, setPastChats] = useState<ChatSummary[] | null>(null)
@@ -246,7 +254,10 @@ export function AgentHud() {
 
   const show = () => {
     // cards selected on the board: the message is about them
-    if (!open) setAbout(anySelected ? selectedTitles() : [])
+    if (!open) {
+      setAbout(anySelected ? selectedTitles() : [])
+      setStartsFor(startsContext())
+    }
     setHover(false)
     setHoldUntil(0)
     setOpen(true)
@@ -775,6 +786,30 @@ export function AgentHud() {
                   </button>
                 </span>
               )}
+            </div>
+          )}
+          {!text.trim() && !working && !asking && (turns.length === 0 || startsFor.selected.length > 0) && (
+            <div className="orb-starts" role="group" aria-label="Quick starts">
+              {quickStarts(startsFor).map(q => (
+                <button
+                  key={q.label}
+                  type="button"
+                  title={q.prompt.trim()}
+                  onClick={() => {
+                    // into the line, to send as it is (Enter) or finish first
+                    setText(q.prompt)
+                    remember({ draft: q.prompt })
+                    touch()
+                    requestAnimationFrame(() => {
+                      const el = box.current
+                      el?.focus()
+                      el?.setSelectionRange(q.prompt.length, q.prompt.length)
+                    })
+                  }}
+                >
+                  {q.label}
+                </button>
+              ))}
             </div>
           )}
           {err && <p className="orb-err">{err}</p>}
