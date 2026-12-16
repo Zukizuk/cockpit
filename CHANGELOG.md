@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.91)
+
+**Improved**
+- A group's menu lists your other boards in one "Move to another board" side menu (starred or last used first, and a new board), like a card's menu. It had one line a board and ran off the screen.
+
+**Fixed**
+- "Pick a day…" after putting something on the shelf keeps it on the shelf and only sets when it comes back. It used to come back onto the board until you picked a day.
+
 ## 16 December 2026 (version 0.2.90)
 
 **Improved**
