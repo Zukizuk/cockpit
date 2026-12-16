@@ -21,6 +21,7 @@ import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
 import { useSurface } from '../useSurface'
+import { useReadingPlace } from '../lib/readingPlace'
 
 /** What this page is to the full screen around it: one of two sides, or the only one. */
 type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void }
@@ -526,6 +527,9 @@ function ItemPage({ id }: { id: string }) {
   // Find in the page (Ctrl+F): only where the text is Cockpit's own (a web page, PDF or video in a frame finds its own)
   const page = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  // a long document or article opens where you stopped reading it (not a PDF, page or deck: they scroll inside a frame)
+  const placeable = !!read && !['pdf', 'html', 'slides', 'image', 'video'].includes(read.entry.format)
+  useReadingPlace(`item:${id}`, read?.mtime, page, placeable, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
   const [finding, setFinding] = useState(0) // 0 closed; each Ctrl+F counts up, to put the cursor back in the box
   const findable = !!read && !['pdf', 'html', 'video', 'audio', 'image', 'link'].includes(read.entry.format)
   const find = useCallback(() => {
@@ -620,6 +624,9 @@ function NotePage({ path }: { path: string }) {
   const walking = useWalk(path) !== undefined
   const title = board.notes?.notes.find(n => n.path === path)?.given || noteTitle(note.text, path)
   const cardId = useCardId({ type: 'note', ref: path })
+  // a long note opens where you stopped reading it
+  const notePage = useRef<HTMLDivElement>(null)
+  useReadingPlace(`note:${path}`, undefined, notePage, note.text != null, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
   const archive = async () => {
     try {
       await note.settle()
@@ -647,7 +654,7 @@ function NotePage({ path }: { path: string }) {
     [{ label: 'Archive note', icon: Archive, danger: true, run: archive }],
   )
   return (
-    <div className={cn('reader-page', mode === 'split' && 'wide')}>
+    <div ref={notePage} className={cn('reader-page', mode === 'split' && 'wide')}>
       <Bar kicker={[noteKind(path), note.statusText, journal.text].filter(Boolean).join(' · ')} title={title} menu={menu}>
         {journal.enabled && (
           <IconButton icon={RefreshCw} label="Sync with Kokoro now" onClick={() => note.save().then(journal.syncNow).then(board.toast)} active={journal.sync?.syncing} />

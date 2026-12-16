@@ -212,6 +212,27 @@ export const keepRead = (id: string, r: ShownRead) => {
 }
 export const lastRead = (id: string) => lastReads.get(id) ?? null
 
+/**
+ * Read ahead what is about to be opened (as instant.page and Rauch's "predict behaviour" do): a row hovered or
+ * highlighted for a moment is read now, so its full screen or card opens already drawn. A read changes nothing; one at
+ * a time, and never one already read.
+ */
+let warming = ''
+export const warmRead = (id: string) => {
+  if (!id || lastReads.has(id) || warming) return
+  warming = id
+  get<ShownRead>(`/api/shown/${id}`)
+    .then(r => keepRead(id, r), () => {})
+    .finally(() => (warming = ''))
+}
+/** Pointer handlers for a row: read ahead after 200 ms on it (passing over on the way somewhere else reads nothing). */
+export const warmOnHover = (id: string | undefined) => {
+  let t = 0
+  return id
+    ? { onPointerEnter: () => void (t = window.setTimeout(() => warmRead(id), 200)), onPointerLeave: () => clearTimeout(t) }
+    : {}
+}
+
 export interface ShownRead extends FileState {
   entry: ShownEntry
   text?: string

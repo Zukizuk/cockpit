@@ -2,7 +2,7 @@
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState } from 'react'
 import { ArchiveRestore, Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
-import { get, post } from '../api'
+import { get, post, warmRead } from '../api'
 import { ago, useData } from '../lib'
 import { useBoard, useBoardActions, useBoardData } from '../board'
 import { summary } from '../cards/OutputsCard'
@@ -100,6 +100,22 @@ function PaletteBody() {
   const kept = capped(board.items, e => [e.title, e.path, e.url, e.siteName, ...(e.tags || [])].join(' '), words, base + limits.items)
   const notes = capped(allNotes, n => `${n.title} ${n.path} ${n.excerpt}`, words, base + limits.notes)
   const tableList = capped(tables.data || [], t => `${t.title} ${t.columns.join(' ')}`, words, base + limits.tables)
+
+  // the row highlighted (by the mouse or the arrow keys) for a moment is read ahead, so choosing it draws its card at once
+  useEffect(() => {
+    const list = document.querySelector('[cmdk-list]')
+    if (!list) return
+    let t = 0
+    const look = () => {
+      clearTimeout(t)
+      const v = list.querySelector('[cmdk-item][data-selected="true"]')?.getAttribute('data-value') || ''
+      const id = /^(?:recent )?item (\S+)/.exec(v)?.[1]
+      if (id) t = window.setTimeout(() => warmRead(id), 200)
+    }
+    const watch = new MutationObserver(look)
+    watch.observe(list, { subtree: true, attributes: true, attributeFilter: ['data-selected'] })
+    return () => (watch.disconnect(), clearTimeout(t))
+  }, [])
 
   // Recent: cards opened or taken off lately, newest first; a click goes back to one, or puts it back on the board
   const rf = useReactFlow()

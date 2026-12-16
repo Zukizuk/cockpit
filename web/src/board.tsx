@@ -10,6 +10,7 @@ import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@
 import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
+import { pendingCard } from './views/PendingCards'
 import { agentSeen } from './agent/seen'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
@@ -318,7 +319,7 @@ export type Shown = { type: 'item' | 'note'; ref: string }
 export type Expanded = (Shown & { beside?: Shown }) | null
 /** Where a new card goes: beside another card (near), at a point on the board (at, where something was dropped), or else the middle. */
 /** quiet: made by an agent, so the view stays where the person is (it glides to the card only if that's out of sight). */
-export type PlaceOpts = { near?: string; at?: { x: number; y: number }; size?: { w: number; h: number }; quiet?: boolean; /** came in by itself (the cloud space's sync): not selected, no cursor in it, so a key pressed meanwhile can't type into it */ background?: boolean }
+export type PlaceOpts = { near?: string; /** a sticky note's colour (the next one in a chain keeps the last one's) */ color?: StickyColor; at?: { x: number; y: number }; size?: { w: number; h: number }; quiet?: boolean; /** came in by itself (the cloud space's sync): not selected, no cursor in it, so a key pressed meanwhile can't type into it */ background?: boolean }
 /** Something from Quick access: a pin or an often-opened thing. */
 export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; title: string }
 /** A button in the toast: Undo, mostly. */
@@ -627,7 +628,22 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     spaceRef.current = id
     setSpaceState(id)
   }
-  const [expanded, setExpanded] = useState<Expanded>(null)
+  // what was open full screen comes back after a reload in the same window (an update or a restart reloads the page)
+  const [expanded, setExpanded] = useState<Expanded>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('cockpit.expanded') || 'null')
+    } catch {
+      return null
+    }
+  })
+  useEffect(() => {
+    try {
+      if (expanded) sessionStorage.setItem('cockpit.expanded', JSON.stringify(expanded))
+      else sessionStorage.removeItem('cockpit.expanded')
+    } catch {
+      // only for as long as the page is open
+    }
+  }, [expanded])
   const [toastState, setToastState] = useState<{ text: string; action: ToastAction | null }>({ text: '', action: null })
   const [palette, setPaletteOpen] = useState(false)
   const [paletteSeed, setPaletteSeed] = useState('')
@@ -1505,7 +1521,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       } else
         rf.setNodes(ns => [
           ...(opts.background ? ns : ns.map(n => ({ ...n, selected: false }))),
-          { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: !opts.background, dragHandle: '.card-drag' },
+          { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...(opts.color ? { color: opts.color } : {}), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: !opts.background, dragHandle: '.card-drag' },
         ])
       // In Focus, a new card (a paste, a drop, one an agent makes) doesn't land on the cards in focus: it joins the
       // others folded in the column at the side, at its foot, and opens where it was meant to go when everything comes back
@@ -2266,24 +2282,33 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, remember, persist, toast],
   )
 
+  /** Where a card put at `at` will go (its top-left, as addCard places it), for a placeholder shown meanwhile. */
+  const pendingAt = (opts: PlaceOpts, kind: 'link' | 'picture', label = '') => {
+    const at = opts.at ?? (opts.near ? undefined : rf.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 }))
+    if (!at) return () => {}
+    const w = SIZES.item.w
+    return pendingCard({ x: at.x - w / 2, y: at.y - 20, w, label, kind })
+  }
+
   const showItem = useCallback(
     async (body: Record<string, unknown>, opts: PlaceOpts = {}) => {
-      if (body.url) toast('Reading the page…')
+      // a link takes a moment to read: a card that's still filling in shows where it lands meanwhile
+      const done = body.url ? pendingAt(opts, 'link', String(body.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)) : () => {}
       try {
-        const e = await post<ShownEntry & { folder?: string }>('/api/shown', body)
+        const e = await post<ShownEntry & { folder?: string }>('/api/shown', body).finally(done)
         if (e.folder) return addCard('folder', e.folder, opts)
         // the list first, so the card has its name from the start (an agent naming it in its next step, a working
         // page's title, isn't told "File")
         await items.reload()
         const id = addCard('item', e.id, opts)
         if (e.readError) toast("Couldn't read that page here. It opens in the browser from its card")
-        else if (body.url) clearToast()
         return id
       } catch (err: any) {
         toast(err.message)
         return undefined
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [addCard, items, toast, clearToast],
   )
 
@@ -2297,7 +2322,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           r.readAsDataURL(file)
         })
         const name = file.name && !/^image\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name) ? file.name.replace(/\.[a-z0-9]+$/i, '') : undefined
-        const e = await post<ShownEntry>('/api/shown/image', { data, type: file.type, name })
+        const done = pendingAt(opts, 'picture')
+        const e = await post<ShownEntry>('/api/shown/image', { data, type: file.type, name }).finally(done)
         const id = addCard('item', e.id, opts)
         items.reload()
         return id
@@ -2313,12 +2339,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     async (text = '', opts: PlaceOpts = {}) => {
       try {
         const r = await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })
+        // (one made with words, a paste, is known by them at once: Claude can name it straight away)
+        if (text) void notes.reload()
         return addCard('note', r.path, opts)
       } catch (err: any) {
         toast(err.message)
       }
     },
-    [addCard, toast],
+    [addCard, toast, notes.reload],
   )
 
   const saveLater = useCallback(

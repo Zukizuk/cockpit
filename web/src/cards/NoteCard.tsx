@@ -37,6 +37,21 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const title = own || noteTitle(note.text, data.ref)
   const [naming, setNaming] = useState(false)
   const expand = () => board.expand({ type: 'note', ref: data.ref })
+  // writing in a sticky note, Ctrl+Enter makes the next one beside it, in the same colour, with the cursor in it (as
+  // FigJam's Tab does): a row of notes without leaving the keys
+  useEffect(() => {
+    if (!sticky) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+      if (!(e.target as HTMLElement | null)?.closest(`.react-flow__node[data-id="${id}"] .cm-editor`)) return
+      e.preventDefault()
+      e.stopPropagation()
+      void note.settle().then(() => board.newSticky('', { near: id, ...(data.color ? { color: data.color } : {}) }))
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sticky, id, data.color])
 
   // a journal day: always today unless you step back; an earlier day is read-only until unlocked
   const day = dayOf(data.ref)

@@ -2,6 +2,29 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.87)
+
+Fewer steps: things Cockpit used to ask or make you do, it now does or remembers.
+
+**New**
+- N makes a sticky note where the pointer is, and the view stays put. Pasting plain text on the board makes a sticky with it straight away, with Undo and "Put on Later instead".
+- Ctrl+Enter in a sticky note starts the next one beside it, in the same colour.
+- A link or picture you add shows a placeholder card where it will land while it's being read.
+- Claude sees which cards you have selected and which one is open full screen, so "this card" in your chat means the one you're looking at.
+- If Claude Code, Codex or another agent is on your PC and not connected yet, Cockpit offers once to connect it.
+
+**Improved**
+- Undo while in Focus ends Focus. Tidy, Line up, switching boards and the like step out of Focus first instead of telling you to.
+- A new board opens with its name ready to type.
+- Ctrl+K then Enter takes you back to what you had open before: Recent leaves out the card you're on and includes what you read full screen.
+- A page, file or note you were partway through opens where you left off, with "Start from the top". Full screen stays open after a reload.
+- Cards open faster: a file is read ahead while you hover over it in Later or move to it in Ctrl+K.
+- When Claude rewrites a note, a table or a page, the change happens at once with Undo, instead of asking you to Allow it first.
+- A request from Claude that nobody allowed in time waits in Questions with Do it and Don't, instead of being lost. "Go ahead" for a chat now lasts 8 hours and survives a reload.
+- After an update, a quiet "Updated to Cockpit …" with What's new, once.
+- While Cockpit is still starting, the window waits for it instead of showing an error. A brief network hiccup when reading is tried again.
+- Cockpit keeps Claude Code's board hooks current by itself each time it starts.
+
 ## 15 December 2026 (version 0.2.86)
 
 **New**

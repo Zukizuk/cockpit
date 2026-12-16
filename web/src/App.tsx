@@ -16,6 +16,7 @@ import { Navigator, viewJump } from './views/Navigator'
 import { OffView } from './views/OffView'
 import { Tips } from './views/Tips'
 import { AgentOffer } from './views/AgentOffer'
+import { PendingCards } from './views/PendingCards'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -1255,6 +1256,7 @@ function Canvas({ initial }: { initial: Board }) {
         <Navigator />
         <OffView />
         <TourPlayer />
+        <PendingCards />
       </ReactFlow>
       {emptySpace && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">

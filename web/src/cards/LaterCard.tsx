@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { BookOpen, Bookmark, Check, Copy, ExternalLink, Globe, LayoutGrid, MoreHorizontal, Pencil, Pin, RotateCcw, Star, StickyNote, X, type LucideIcon } from 'lucide-react'
-import { get, openOutside, type LaterState, type ShownEntry, type ShownRead } from '../api'
+import { get, openOutside, warmOnHover, type LaterState, type ShownEntry, type ShownRead } from '../api'
 import { iconFor, placeOf } from '../components/Viewer'
 import { ago } from '../lib'
 import { useBoardActions, useBoardData, type CardNode } from '../board'
@@ -215,7 +215,7 @@ function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
   const open = () => (isLink ? board.openLink(e.url || '') : note ? setMode('editing') : read())
 
   const row = (
-        <div className={cn('later-row', menuOpen && 'is-menu')} onDoubleClick={() => !note && readable && read()} {...dragToBoard({ kind: 'item', target: e.id, title: e.title })}>
+        <div className={cn('later-row', menuOpen && 'is-menu')} onDoubleClick={() => !note && readable && read()} {...dragToBoard({ kind: 'item', target: e.id, title: e.title })} {...(!note && readable ? warmOnHover(e.id) : {})}>
           <Icon className="later-icon" strokeWidth={1.5} />
           {mode === 'naming' ? (
               <Input

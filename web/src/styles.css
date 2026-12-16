@@ -6706,3 +6706,27 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
   filter: drop-shadow(0 0 2px rgb(245 158 11 / 0.5)); opacity: 1; transition: opacity 700ms ease-out;
 }
 .present-pen polyline.is-fading { opacity: 0; }
+
+/* a pasted link or picture, on the board at once while it's read (views/PendingCards.tsx) */
+.pending-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 120px;
+  padding: 0 20px;
+  border-radius: 18px;
+  font-size: 15px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  animation: pending-breathe 1.4s ease-in-out infinite alternate;
+}
+@keyframes pending-breathe {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pending-card { animation: none; }
+}
