@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 16 December 2026 (version 0.2.95)
 
 A big board stays usable: one that froze for half a minute or more after Claude made a lot on it.
 
