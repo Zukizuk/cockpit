@@ -20,6 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useCommitOnce } from '../lib/useCommitOnce'
+import { openedOutside, readHere, readsHere } from '../lib/usualWay'
 
 type Tab = LaterState | 'fav'
 const TABS: { value: Tab; label: string }[] = [
@@ -158,8 +159,10 @@ function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
   const state = laterState(e)
   const read = () => {
     board.expand({ type: 'item', ref: e.id })
+    readHere('later')
     if (state === 'todo') board.setLater(e.id, 'reading')
   }
+  const inBrowser = () => (openedOutside('later'), board.openLink(e.url || ''))
   const openFile = () => openOutside({ kind: 'shown', id: e.id }).catch(err => board.toast(err.message))
   const copyIt = async () => {
     if (isLink) return board.copy(e.url || '', 'Link copied')
@@ -179,7 +182,7 @@ function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
   const readable = !isLink || e.format !== 'link'
 
   const actions: RowAction[] = [
-    { label: 'Open in the browser', icon: ExternalLink, run: () => board.openLink(e.url || ''), hidden: !isLink },
+    { label: 'Open in the browser', icon: ExternalLink, run: inBrowser, hidden: !isLink },
     { label: 'Open in its own program', icon: ExternalLink, run: openFile, hidden: !isFile },
     { label: 'Read here', icon: BookOpen, run: read, hidden: note || !readable },
     { label: note ? 'Copy the note' : isLink ? 'Copy link' : 'Copy path', icon: Copy, run: copyIt, hidden: !note && !isLink && !isFile },
@@ -212,7 +215,13 @@ function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
   const status = isLink && e.format === 'link' ? (stillReading(e) ? 'Getting the page…' : e.readError ? 'Browser only' : '') : ''
   const when = tab === 'fav' ? `starred ${ago(e.starredAt || e.createdAt)}` : state === 'done' ? `done ${ago(e.doneAt)}` : ago(e.laterAt || e.createdAt)
   const old = state === 'todo' && Date.now() - Date.parse(e.laterAt || e.createdAt) > 3 * 86_400_000
-  const open = () => (isLink ? board.openLink(e.url || '') : note ? setMode('editing') : read())
+  // a link opens in the browser, unless you've been reading them here: then here, and the toast offers the browser
+  const open = () => {
+    if (!isLink) return note ? setMode('editing') : read()
+    if (!readable || !readsHere('later')) return board.openLink(e.url || '')
+    read()
+    board.toast('Reading it here, as you have been', { label: 'Open in the browser', run: () => (board.expand(null), inBrowser()) })
+  }
 
   const row = (
         <div className={cn('later-row', menuOpen && 'is-menu')} onDoubleClick={() => !note && readable && read()} {...dragToBoard({ kind: 'item', target: e.id, title: e.title })} {...(!note && readable ? warmOnHover(e.id) : {})}>

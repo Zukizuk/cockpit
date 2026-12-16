@@ -43,6 +43,7 @@ import { fileManager } from '../platform'
 import { KeyCaps } from '../components/KeyCaps'
 import { useCommitOnce } from '../lib/useCommitOnce'
 import { boardHasKeys } from '../layers'
+import { openedOutside, readsHere } from '../lib/usualWay'
 
 function iconOf(p: Pin): LucideIcon {
   if (p.kind === 'link') return Globe
@@ -188,8 +189,15 @@ function PinRow({ p, n }: { p: Pin; n?: number }) {
   }
 
   const outside = p.kind !== 'note'
+  const openOutside = () => (openedOutside('pins'), board.openPin(p))
+  // a click opens it in its own program or the browser, unless you've been reading pins in Cockpit: then there
+  const click = () => {
+    if (!outside || !p.viewable || !readsHere('pins')) return board.openPin(p)
+    // (said once it's open: reading a page clears its own "Reading the page…" when done)
+    void board.readPin(p).then(() => board.toast('Reading it here, as you have been', { label: openLabel(p.kind), run: () => (board.expand(null), openOutside()) }))
+  }
   const actions: RowAction[] = [
-    ...(outside ? [{ label: openLabel(p.kind), icon: ExternalLink, run: () => board.openPin(p), primary: true }] : []),
+    ...(outside ? [{ label: openLabel(p.kind), icon: ExternalLink, run: openOutside, primary: true }] : []),
     ...(p.viewable ? [{ label: p.kind === 'note' ? 'Open in Cockpit' : 'Read in Cockpit', icon: BookOpen, run: () => board.readPin(p), primary: true }] : []),
     ...(p.kind === 'file' || p.kind === 'folder' ? [{ label: `Show in ${fileManager}`, icon: FolderOpen, run: () => board.openPin(p, 'reveal') }] : []),
     { label: 'Put on the board', icon: LayoutGrid, run: () => board.putOnBoard(p) },
@@ -210,7 +218,7 @@ function PinRow({ p, n }: { p: Pin; n?: number }) {
       }
       faded={p.missing}
       n={n}
-      onOpen={() => board.openPin(p)}
+      onOpen={click}
       actions={actions}
     />
   )

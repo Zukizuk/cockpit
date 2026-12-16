@@ -205,7 +205,7 @@ export function SettingsDialog() {
               ) : section === 'extras' ? (
                 <ExtrasSection cfg={cfg} save={save} />
               ) : section === 'storage' ? (
-                <StorageSection setMsg={setMsg} />
+                <StorageSection setMsg={setMsg} cfg={cfg} save={save} />
               ) : section === 'updates' ? (
                 <Updates st={upd} setSt={setUpd} />
               ) : (
@@ -1067,7 +1067,7 @@ interface StorageInfo {
 }
 
 /** Storage: files no card uses any more, archived on one press (moved to a folder you can open and empty). */
-function StorageSection({ setMsg }: { setMsg: SetMsg }) {
+function StorageSection({ setMsg, cfg, save }: { setMsg: SetMsg; cfg: Config; save: (patch: Record<string, unknown>, done: string) => Promise<void> | void }) {
   const [info, setInfo] = useState<StorageInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState('')
@@ -1122,6 +1122,9 @@ function StorageSection({ setMsg }: { setMsg: SetMsg }) {
         </div>
       )}
       {done && <p className="text-[12.5px]">{done}</p>}
+      <Row name="Put away by itself" hint="Daily, files no card has used for 30 days go to the archive, with Restore">
+        <OnOff on={cfg.tidyStorage !== false} onChange={on => save({ tidyStorage: on }, on ? 'Unused files are put away by themselves.' : 'Unused files stay until you archive them.')} />
+      </Row>
       <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
         Archive folder: {bytes(info.archive.bytes)}
         <Button variant="ghost" size="sm" className="px-2" onClick={() => post('/api/storage/open-archive').catch(e => setMsg({ t: e.message, bad: true }))}>

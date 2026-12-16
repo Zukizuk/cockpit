@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { escFree } from '../layers'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
-import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
+import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, guessColumns, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
 import { newChart, newGroupChart } from './ChartCard'
@@ -599,10 +599,12 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del' },
   ]
 
+  // a column with no type set: what its cells most likely are (numbers to the right, TRUE / FALSE as boxes)
+  const guessed = useMemo(() => guessColumns(rows), [rows])
   /** One cell: as its column's type has it (a box to tick, a dropdown, a number to the right), tinted by its rules. */
   const cell = (r: number, c: number, v: string) => {
     const key = `${r}:${c}`
-    const setting = r > 0 ? settingOf(meta, c) : null
+    const setting = r > 0 ? (settingOf(meta, c) ?? guessed[c] ?? null) : null
     // a total row (=SUM over the column) is plain text: no box to tick, no dropdown
     const type = r > 0 && isTotalRow(rows[r]) && (setting?.type === 'checkbox' || setting?.type === 'choice') ? 'text' : (setting?.type ?? 'text')
     const value = values ? values[r][c].value : v

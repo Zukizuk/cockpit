@@ -1,6 +1,6 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { ArchiveRestore, Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post, warmRead } from '../api'
 import { ago, useData } from '../lib'
@@ -15,6 +15,7 @@ import { newDraft } from '../cards/DraftCard'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { shortcut } from '../platform'
 import { readRecent } from '../recent'
+import { openAt } from '../lib/openAt'
 import { useReactFlow } from '@xyflow/react'
 import type { CardType } from '../api'
 
@@ -40,6 +41,15 @@ const matches = (words: string[], hay: string) => {
 function capped<T>(list: T[], hay: (t: T) => string, words: string[], limit: number) {
   const found = words.length ? list.filter(t => matches(words, hay(t))) : list
   return { shown: found.slice(0, limit), more: Math.max(0, found.length - limit) }
+}
+
+/** This board's first, the rest after in the order they came: Ctrl+K searches every board, but leads with the one
+ * you're on (as typing ranks by match, this settles the ties and the order before anything is typed). */
+function hereFirst<T>(list: T[], here: (t: T) => boolean) {
+  const mine: T[] = []
+  const rest: T[] = []
+  for (const t of list) (here(t) ? mine : rest).push(t)
+  return rest.length && mine.length ? [...mine, ...rest] : list
 }
 
 /** The "Show more" row under a group, kept whatever is typed. */
@@ -97,9 +107,39 @@ function PaletteBody() {
     requestAnimationFrame(back)
     setTimeout(back, 80)
   }
-  const kept = capped(board.items, e => [e.title, e.path, e.url, e.siteName, ...(e.tags || [])].join(' '), words, base + limits.items)
-  const notes = capped(allNotes, n => `${n.title} ${n.path} ${n.excerpt}`, words, base + limits.notes)
+  const rf = useReactFlow()
+  // cards on the board shown now, by kind and ref: what's here comes first in each group
+  const hereRefs = useMemo(
+    () => new Set(rf.getNodes().filter(n => ((n.data as { space?: string }).space || 'main') === board.space).map(n => `${n.type} ${(n.data as { ref?: string }).ref}`)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [board.space, board.items, board.notes],
+  )
+  const kept = capped(hereFirst(board.items, e => hereRefs.has(`item ${e.id}`)), e => [e.title, e.path, e.url, e.siteName, ...(e.tags || [])].join(' '), words, base + limits.items)
+  const notes = capped(hereFirst(allNotes, n => hereRefs.has(`note ${n.path}`)), n => `${n.title} ${n.path} ${n.excerpt}`, words, base + limits.notes)
   const tableList = capped(tables.data || [], t => `${t.title} ${t.columns.join(' ')}`, words, base + limits.tables)
+
+  // words inside notes and kept files (not only titles), each with the line they're in: asked a moment after typing
+  // stops, the answer for the words still there kept
+  const [inside, setInside] = useState<{ q: string; hits: { type: 'item' | 'note'; ref: string; title: string; snippet: string }[] }>({ q: '', hits: [] })
+  useEffect(() => {
+    const want = kind === 'text' ? value : ''
+    if (want.replace(/\s/g, '').length < 3) return setInside({ q: '', hits: [] })
+    const t = setTimeout(() => {
+      get<{ type: 'item' | 'note'; ref: string; title: string; snippet: string }[]>(`/api/search?q=${encodeURIComponent(want)}`).then(
+        hits => setInside(cur => (cur.q === want && cur.hits.length === hits.length ? cur : { q: want, hits })),
+        () => {},
+      )
+    }, 250)
+    return () => clearTimeout(t)
+  }, [kind, value])
+  // (what's found by its title already is listed above: only the rest here)
+  const titled = new Set([...kept.shown.map(e => `item ${e.id}`), ...notes.shown.map(n => `note ${n.path}`)])
+  const insideHits = inside.q === value ? inside.hits.filter(h => !titled.has(`${h.type} ${h.ref}`)).slice(0, 8) : []
+  const openInside = (h: { type: 'item' | 'note'; ref: string }) => {
+    close()
+    openAt(`${h.type}:${h.ref}`, value)
+    board.expand({ type: h.type, ref: h.ref })
+  }
 
   // the row highlighted (by the mouse or the arrow keys) for a moment is read ahead, so choosing it draws its card at once
   useEffect(() => {
@@ -118,7 +158,6 @@ function PaletteBody() {
   }, [])
 
   // Recent: cards opened or taken off lately, newest first; a click goes back to one, or puts it back on the board
-  const rf = useReactFlow()
   const recent = useMemo(() => {
     const onBoard = new Map(rf.getNodes().map(n => [`${n.type} ${(n.data as { ref?: string }).ref}`, n]))
     const spaceName = (id: string) => board.spaces.find(x => x.id === id)?.name || 'Main'
@@ -136,7 +175,9 @@ function PaletteBody() {
       const titled = titleOf(r.type, r.ref)
       if (!titled) return []
       // a note or kept thing that's gone (an empty sticky thrown away, say) isn't offered
-      return [{ ...r, ...titled, on: !!here, elsewhere: here && space !== board.space ? spaceName(space) : '' }]
+      // closed on another board (still there to say): which, so you know where it was
+      const from = !here && r.space && r.space !== board.space && board.spaces.some(x => x.id === r.space) ? spaceName(r.space) : ''
+      return [{ ...r, ...titled, on: !!here, elsewhere: here && space !== board.space ? spaceName(space) : '', from, mine: here ? space === board.space : !r.space || r.space === board.space }]
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.items, board.notes, board.outputs, board.spaces, board.space, board.expanded])
@@ -163,11 +204,43 @@ function PaletteBody() {
     const f = fixed[type]
     return f ? { title: f[0], Icon: f[1] } : null
   }
-  const recentList = capped(recent, r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
+  const recentList = capped(hereFirst(recent, r => r.mine), r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
 
   // Recently removed (30 days): what was taken off, a group with its cards; a click puts it back as it was
   const removed = useData(() => get<Removed[]>('/api/removed'), [], { refreshOn: ['removed'] })
-  const removedList = capped(removed.data || [], r => `${r.label} ${r.titles.join(' ')} ${r.spaceName}`, words, (words.length ? SEARCHED : 3) + limits.removed)
+  const removedList = capped(hereFirst(removed.data || [], r => r.space === board.space), r => `${r.label} ${r.titles.join(' ')} ${r.spaceName}`, words, (words.length ? SEARCHED : 3) + limits.removed)
+
+  // a task from the words typed: to Todoist when it's connected (it reads a date in them: "call Sam friday"), else to
+  // the Today card's own list; the Today card comes on the board if it isn't there
+  const addTask = async (text: string) => {
+    try {
+      const todo = await get<{ configured?: boolean }>('/api/todoist').catch(() => ({ configured: false }))
+      if (todo.configured) {
+        const r = await post<{ task: { content: string; due?: { string?: string; date?: string } | null } | null }>('/api/todoist/add', { text })
+        const due = r.task?.due?.string || r.task?.due?.date
+        board.toast(due ? `Added to Today's tasks, for ${due}` : "Added to Today's tasks")
+      } else {
+        await post('/api/tasks', { id: crypto.randomUUID(), content: text })
+        board.toast("Added to Today's tasks")
+      }
+      if (!rf.getNodes().some(n => n.type === 'tasks')) board.addCard('tasks', 'today', { quiet: true })
+    } catch (e: any) {
+      board.toast(e.message)
+    }
+  }
+
+  // Shift+Enter on a file, page or note reads it full screen at once, without putting a card on the board
+  const readNow = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+    const v = (document.querySelector('[cmdk-item][data-selected="true"]')?.getAttribute('data-value') || '').replace(/^(recent|inside) /, '')
+    // (a note's path can have spaces in it: matched against the notes there are, the longest first)
+    const ref = v.startsWith('item ') ? v.split(' ')[1] : v.startsWith('note ') ? (board.notes?.notes || []).map(n => n.path).sort((a, b) => b.length - a.length).find(p => v === `note ${p}` || v.startsWith(`note ${p} `)) : ''
+    if (!ref) return
+    e.preventDefault()
+    e.stopPropagation()
+    close()
+    board.expand({ type: v.startsWith('item ') ? 'item' : 'note', ref })
+  }
 
   const journal = async () => {
     close()
@@ -259,6 +332,12 @@ function PaletteBody() {
               </CommandItem>
             )}
             {kind === 'text' && (
+              <CommandItem forceMount value={`__task ${value}`} onSelect={() => (close(), void addTask(value))}>
+                <ListTodo strokeWidth={1.5} />
+                Add to Today's tasks
+              </CommandItem>
+            )}
+            {kind === 'text' && (
               <CommandItem forceMount value={`__later ${value}`} onSelect={() => (close(), board.saveLater({ text: value }))}>
                 <Bookmark strokeWidth={1.5} />
                 Keep on Later, to check
@@ -285,7 +364,7 @@ function PaletteBody() {
 
   return (
     <>
-      <CommandInput value={q} onValueChange={setQ} placeholder="Search, paste a link, or jot a thought" />
+      <CommandInput value={q} onValueChange={setQ} onKeyDown={readNow} placeholder="Search, paste a link, or jot a thought" />
       <CommandList>
         {/* with a link, a path or words typed there's always something to do with them: no "nothing matches" */}
         {!kind && <CommandEmpty>Nothing kept matches.</CommandEmpty>}
@@ -300,7 +379,7 @@ function PaletteBody() {
                       <r.Icon strokeWidth={1.5} />
                       <span className="truncate">{r.title}</span>
                       <CommandShortcut>
-                        {r.on ? (r.elsewhere ? `In ${r.elsewhere}` : 'Open') : 'Closed'} · {ago(r.at)}
+                        {r.on ? (r.elsewhere ? `In ${r.elsewhere}` : 'Open') : r.from ? `Closed, ${r.from}` : 'Closed'} · {ago(r.at)}
                       </CommandShortcut>
                     </CommandItem>
                   ))}
@@ -483,6 +562,22 @@ function PaletteBody() {
                     )
                   })}
                   <ShowMore group="items" more={kept.more} onMore={() => more('items')} />
+                </CommandGroup>
+              </>
+            )}
+            {insideHits.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Inside">
+                  {insideHits.map(h => (
+                    <CommandItem key={`in ${h.type} ${h.ref}`} value={`inside ${h.type} ${h.ref}`} keywords={[value]} onSelect={() => openInside(h)}>
+                      {h.type === 'note' ? <NotebookPen strokeWidth={1.5} /> : <FileText strokeWidth={1.5} />}
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate">{h.title}</span>
+                        <span className="truncate text-[12px] text-muted-foreground">{h.snippet}</span>
+                      </span>
+                    </CommandItem>
+                  ))}
                 </CommandGroup>
               </>
             )}

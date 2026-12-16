@@ -5,6 +5,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DATA_DIR, VERSION } from './config.js'
 
+const newer = (a, b) => {
+  const x = String(a).split('.').map(Number)
+  const y = String(b).split('.').map(Number)
+  if (x.length !== 3 || x.some(Number.isNaN)) return false
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0)
+  return false
+}
+
 /** Update downloads: once this version runs, the downloads of the others are spent. This version's download goes too,
  * but its install.log stays (it's what says how the update went). Returns the bytes freed. */
 export function tidyUpdates({ dir = path.join(DATA_DIR, 'updates'), version = VERSION, busy = false } = {}) {
@@ -18,6 +26,8 @@ export function tidyUpdates({ dir = path.join(DATA_DIR, 'updates'), version = VE
   }
   for (const name of names) {
     const p = path.join(dir, name)
+    // a newer version downloaded ahead (updates.prefetch), waiting for Restart to update: kept
+    if (newer(name, version)) continue
     if (name === version) {
       for (const big of ['cockpit.zip', 'Cockpit']) {
         const q = path.join(p, big)

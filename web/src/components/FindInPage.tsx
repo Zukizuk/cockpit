@@ -62,8 +62,8 @@ export function findRanges(root: HTMLElement, query: string, max = 2000): Range[
   return out
 }
 
-export function FindInPage({ root, onClose, wake }: { root: RefObject<HTMLElement | null>; onClose: () => void; wake: number }) {
-  const [query, setQuery] = useState('')
+export function FindInPage({ root, onClose, wake, initial = '' }: { root: RefObject<HTMLElement | null>; onClose: () => void; wake: number; /** words to find straight away (opened from Ctrl+K's Inside) */ initial?: string }) {
+  const [query, setQuery] = useState(initial)
   const [ranges, setRanges] = useState<Range[]>([])
   const [now, setNow] = useState(0)
   const box = useRef<HTMLInputElement>(null)

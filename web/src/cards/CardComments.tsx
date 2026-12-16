@@ -58,10 +58,13 @@ export function CardComments({ nodeId }: { nodeId: string }) {
   const openedAt = useRef(0)
   useEffect(
     () =>
-      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean }) => {
+      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean }) => {
         if (d.id !== nodeId) return
         openedAt.current = Date.now()
+        peeking.current = false
         setOpen(true)
+        // C on the selected card: the box ready to type in
+        if (d.focus) setTimeout(() => input.current?.focus(), 80)
         // opened to ask Claude (a tour's Ask Claude): the switch on, the box ready to type in
         if (d.ask) {
           setToClaude(true)
@@ -90,6 +93,36 @@ export function CardComments({ nodeId }: { nodeId: string }) {
     [],
   )
   const justOpened = (e: Event) => Date.now() - openedAt.current < 600 && e.preventDefault()
+
+  // The pointer resting on the bubble shows the thread (a peek): no click to read it. Leaving it and the thread closes
+  // a peek again; a click on the bubble, or typing in the box, keeps it open as if clicked.
+  const peeking = useRef(false)
+  const peekTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const peekIn = () => {
+    clearTimeout(peekTimer.current)
+    if (!open && list.length) peekTimer.current = setTimeout(() => ((peeking.current = true), setOpen(true)), 350)
+  }
+  const peekOut = () => {
+    clearTimeout(peekTimer.current)
+    if (peeking.current) peekTimer.current = setTimeout(() => peeking.current && !text.trim() && (setOpen(false), (peeking.current = false)), 350)
+  }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
+
+  // Claude answered while the thread is closed: its words beside the bubble for a few seconds, a click opens it
+  const [preview, setPreview] = useState<{ id: string; text: string } | null>(null)
+  const seen = useRef(list.length)
+  useEffect(() => {
+    const last = list.at(-1)
+    const grew = list.length > seen.current
+    seen.current = list.length
+    if (!grew || open || last?.by !== 'Claude') return
+    setPreview({ id: last.id, text: last.text })
+    const t = setTimeout(() => setPreview(p => (p?.id === last.id ? null : p)), 7000)
+    return () => clearTimeout(t)
+  }, [list, open])
+  useEffect(() => {
+    if (open) setPreview(null)
+  }, [open])
   useEffect(() => {
     if (open) requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }))
   }, [open, list.length])
@@ -110,6 +143,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
       onOpenChange={o => {
         setOpen(o)
         if (!o) setToClaude(null)
+        if (!o) peeking.current = false
       }}
     >
       <PopoverTrigger asChild>
@@ -117,12 +151,45 @@ export function CardComments({ nodeId }: { nodeId: string }) {
           type="button"
           className={cn('comment-bubble nodrag nopan', !list.length && 'is-empty', lastByClaude && 'is-claude', open && 'is-open')}
           aria-label={list.length ? `${list.length} comment${list.length === 1 ? '' : 's'}${lastByClaude ? ', the last from Claude' : ''}` : 'Add a comment'}
-          title={list.length ? 'Comments' : 'Add a comment'}
+          title={list.length ? undefined : 'Add a comment'}
+          onPointerEnter={peekIn}
+          onPointerLeave={peekOut}
+          // a click on a peek keeps it open (instead of closing what the pointer opened)
+          onClick={e => {
+            if (!peeking.current) return
+            e.preventDefault()
+            peeking.current = false
+            clearTimeout(peekTimer.current)
+          }}
         >
           {list.length ? <span>{list.length}</span> : <Plus className="size-[11px]" strokeWidth={2.25} />}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="right" className="comment-pop" onOpenAutoFocus={e => e.preventDefault()} onFocusOutside={justOpened} onInteractOutside={justOpened}>
+      {preview && (
+        <button
+          type="button"
+          className="comment-preview nodrag nopan"
+          onClick={() => {
+            setPreview(null)
+            openedAt.current = Date.now()
+            setOpen(true)
+          }}
+        >
+          <Sparkles className="size-[12px] shrink-0" strokeWidth={1.75} />
+          <span>{preview.text.length > 140 ? `${preview.text.slice(0, 139)}…` : preview.text}</span>
+        </button>
+      )}
+      <PopoverContent
+        align="start"
+        side="right"
+        className="comment-pop"
+        onOpenAutoFocus={e => e.preventDefault()}
+        onFocusOutside={justOpened}
+        onInteractOutside={justOpened}
+        onPointerEnter={() => clearTimeout(peekTimer.current)}
+        onPointerLeave={peekOut}
+        onFocus={() => ((peeking.current = false), clearTimeout(peekTimer.current))}
+      >
         <div className="comment-list">
           {!list.length && <p className="px-3 py-3 text-[13px] text-muted-foreground">No comments yet. Leave a note for yourself, or ask Claude about this card.</p>}
           {list.map(c => (

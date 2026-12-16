@@ -101,7 +101,7 @@ function shownCandidates(cfg, now, used, outFiles) {
   for (const e of all) for (const f of [e.path, e.original?.path]) if (f) byFile.set(keyOf(f), (byFile.get(keyOf(f)) || 0) + 1)
   for (const e of all) {
     try {
-      if (used.has(e.id) || e.later || e.pinned) continue
+      if (used.has(e.id) || e.later || e.pinned || e.starred) continue
       const entryFile = path.join(shownDir(), `${e.id}.json`)
       const files = []
       for (const f of [e.path, e.original?.path]) {
@@ -191,18 +191,23 @@ function moveTo(file, dir) {
   return target
 }
 
-/** Moves the files of what is unused (of these kinds, or all) into the archive, and hides their entries. */
-export function archiveUnused(cfg, kinds, now = Date.now()) {
+/** Moves the files of what is unused (of these kinds, or all) into the archive, and hides their entries. With
+ * olderThan (ms), only what hasn't changed for that long. Each run's moves are listed in its folder (moved.json), so
+ * restoreArchived can put them back. */
+export function archiveUnused(cfg, kinds, now = Date.now(), { olderThan = 0 } = {}) {
   // (shown items, links and articles mostly, go only when asked by name: someone may still look for one in Shown)
   const want = Array.isArray(kinds) && kinds.length ? new Set(kinds.filter(k => KINDS.includes(k))) : new Set(KINDS.filter(k => k !== 'shown'))
   const day = new Date(now).toISOString().slice(0, 10)
   const moved = []
   let bytes = 0
+  const log = []
   for (const item of scan(cfg, now)) {
     if (!want.has(item.kind)) continue
+    if (olderThan && now - Date.parse(item.at) < olderThan) continue
     try {
       const dir = path.join(archiveDir(), day, item.kind)
       const to = item.files.map(f => moveTo(f, dir))
+      log.push({ files: item.files.map((f, i) => [f, to[i]]), ...(item.entry ? { id: item.entry.id } : {}) })
       if (item.entry) {
         const e = { ...item.entry, hidden: true, archivedAt: new Date(now).toISOString(), ...(to.length ? { archivedTo: to[0] } : {}) }
         writeFileAtomic(path.join(shownDir(), `${e.id}.json`), JSON.stringify(e, null, 2) + '\n')
@@ -216,6 +221,70 @@ export function archiveUnused(cfg, kinds, now = Date.now()) {
   if (moved.length) {
     shownChanged()
     outputsChanged()
+    const list = path.join(archiveDir(), day, 'moved.json')
+    const before = readJson(list)
+    writeFileAtomic(list, JSON.stringify([...(Array.isArray(before) ? before : []), ...log], null, 2))
   }
   return { moved, count: moved.length, files: moved.reduce((n, m) => n + m.files, 0), bytes, archive: { dir: archiveDir(), bytes: sizeOf(archiveDir()) } }
+}
+
+/** Puts back what was archived on `day` (2026-12-16): each file to where it was, its entry shown again. A file whose
+ * place has been taken since stays in the archive. Returns how many were put back. */
+export function restoreArchived(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day))) return { count: 0 }
+  const list = path.join(archiveDir(), day, 'moved.json')
+  const log = readJson(list)
+  if (!Array.isArray(log)) return { count: 0 }
+  let count = 0
+  const left = []
+  for (const m of log) {
+    let ok = true
+    for (const [from, to] of m.files || []) {
+      try {
+        if (!fs.existsSync(to) || fs.existsSync(from)) throw new Error('taken')
+        fs.mkdirSync(path.dirname(from), { recursive: true })
+        fs.renameSync(to, from)
+      } catch {
+        ok = false
+      }
+    }
+    if (m.id) {
+      const f = path.join(shownDir(), `${m.id}.json`)
+      const e = readJson(f)
+      if (e) {
+        const { hidden: _h, archivedAt: _a, archivedTo: _t, ...rest } = e
+        writeFileAtomic(f, JSON.stringify(rest, null, 2) + '\n')
+      }
+    }
+    if (ok) count++
+    else left.push(m)
+  }
+  writeFileAtomic(list, JSON.stringify(left, null, 2))
+  shownChanged()
+  outputsChanged()
+  return { count }
+}
+
+const AUTO = () => path.join(archiveDir(), 'last-auto.json')
+const MONTH = 30 * DAY
+/** The daily put-away: files no card has used for 30 days (pages, pictures, drawings, old Outputs; not shown links and
+ * articles, which someone may still look for in Ctrl+K) go to the archive, noted for the window to say once, with
+ * Restore. */
+export function autoArchive(cfg, now = Date.now()) {
+  if (cfg.tidyStorage === false) return null
+  const r = archiveUnused(cfg, undefined, now, { olderThan: MONTH })
+  if (!r.count) return null
+  const day = new Date(now).toISOString().slice(0, 10)
+  const before = readJson(AUTO())
+  const same = before && before.day === day && !before.seen
+  const note = { day, count: r.count + (same ? before.count : 0), bytes: r.bytes + (same ? before.bytes : 0), seen: false }
+  writeFileAtomic(AUTO(), JSON.stringify(note))
+  return note
+}
+/** The last daily put-away not yet said in a window (and, with seen, marks it said). */
+export function lastAuto({ seen = false } = {}) {
+  const note = readJson(AUTO())
+  if (!note || note.seen) return null
+  if (seen) writeFileAtomic(AUTO(), JSON.stringify({ ...note, seen: true }))
+  return note
 }

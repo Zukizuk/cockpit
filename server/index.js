@@ -11,6 +11,7 @@ import { isTranscript, turnOver } from './lib/turn-check.js'
 import { mimeOf, openOutside, openUrl } from './lib/files.js'
 import * as shown from './lib/shown.js'
 import * as notes from './lib/notes.js'
+import { searchInside } from './lib/search.js'
 import * as journalSync from './lib/journal-sync.js'
 import * as pinned from './lib/pinned.js'
 import * as removed from './lib/removed.js'
@@ -162,6 +163,25 @@ function savePasted({ data, type }) {
   for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `Pasted ${stamp} (${i}).${ext}`)
   fs.writeFileSync(file, bytes)
   return file
+}
+
+// a file dropped on the board from Explorer or another app: the browser hands over its contents, not where it is, so a
+// copy is kept in ~/.cockpit/dropped under its own name. Programs and scripts aren't kept (one would run on Open).
+const NOT_KEPT = /\.(exe|msi|bat|cmd|com|scr|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|lnk|url|reg|hta|cpl|dll|jar|app|sh|command)$/i
+function saveDropped({ data, name }) {
+  const clean = path.basename(String(name || '')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/^\.+/, '').trim().slice(0, 120) || 'Dropped file'
+  if (NOT_KEPT.test(clean)) throw new UserError(`${clean} is a program or script: Cockpit doesn't keep those`)
+  const bytes = Buffer.from(String(data || ''), 'base64')
+  if (!bytes.length) throw new UserError('That file was empty')
+  if (bytes.length > 25 * 1024 * 1024) throw new UserError('That file is over 25 MB: add it with Send to or its path instead')
+  const dir = path.join(DATA_DIR, 'dropped')
+  fs.mkdirSync(dir, { recursive: true })
+  const dot = clean.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, '']
+  let file = path.join(dir, clean)
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${stem} (${i})${ext}`)
+  fs.writeFileSync(file, bytes)
+  return { file, title: clean }
 }
 
 let looksMade = 0
@@ -874,7 +894,12 @@ const counted = name => {
 /** Anonymous usage counts (see telemetry.js): finished days go out about once an hour, once the notice is answered. */
 /** An installed copy looks for a newer release about once a day (updates.js keeps it to that). */
 function startUpdateChecks() {
-  const tick = () => updates.check(loadConfig()).catch(() => {})
+  // (a newer release found is downloaded ahead, quietly: Restart to update then installs at once)
+  const tick = () =>
+    updates
+      .check(loadConfig())
+      .then(() => updates.prefetch(loadConfig()))
+      .catch(() => {})
   setTimeout(tick, 90_000).unref()
   setInterval(tick, 60 * 60_000).unref()
 }
@@ -886,6 +911,8 @@ function startImageTidy() {
     try {
       const n = shown.tidyOriginals()
       if (n) log(`images: removed ${n} original(s) 30 days after their edit`)
+      const put = storage.autoArchive(loadConfig())
+      if (put) log(`storage: put away ${put.count} unused file(s) after 30 days`)
       const freed = tidyUpdates({ busy: !!updates.status(loadConfig()).busy })
       if (freed) log(`updates: removed spent downloads (${Math.round(freed / 1048576)} MB)`)
       trimLog(path.join(DATA_DIR, 'chats', 'timings.jsonl'))
@@ -1217,6 +1244,14 @@ async function api(req, res, url) {
       const body = await readBody(req)
       return json(res, 200, storage.archiveUnused(cfg, body?.kinds))
     }
+    // the daily put-away: said once in a window, with Restore
+    if (a === 'auto' && method === 'GET') return json(res, 200, { note: storage.lastAuto() })
+    if (a === 'auto' && method === 'POST') return json(res, 200, { note: storage.lastAuto({ seen: true }) })
+    if (a === 'restore' && method === 'POST') {
+      const r = storage.restoreArchived((await readBody(req)).day)
+      broadcast('shown')
+      return json(res, 200, r)
+    }
     if (a === 'open-archive' && method === 'POST') {
       fs.mkdirSync(storage.archiveDir(), { recursive: true })
       openOutside(storage.archiveDir(), 'default')
@@ -1233,6 +1268,10 @@ async function api(req, res, url) {
 
   if (area === 'shown') {
     // a pasted or dropped image (the browser has its bytes, not a path): kept as a file, shown as a card
+    if (a === 'file' && !b && method === 'POST') {
+      const { file, title } = saveDropped(await readBody(req, 40 * 1024 * 1024))
+      return json(res, 200, shown.addShown({ path: file, title, from: 'you' }))
+    }
     if (a === 'image' && !b && method === 'POST') {
       const body = await readBody(req, 40 * 1024 * 1024)
       return json(res, 200, shown.addShown({ path: savePasted(body), title: typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : 'Pasted image', from: 'you' }))
@@ -1468,12 +1507,16 @@ async function api(req, res, url) {
 
   if (area === 'board') {
     if (method === 'GET') {
-      telemetry.count('app.open')
+      // (a window catching up with another's change isn't Cockpit being opened)
+      if (url.searchParams.get('sync') !== '1') telemetry.count('app.open')
       return json(res, 200, hasBoard() ? readBoard() : welcomeBoard(cfg))
     }
     if (method === 'PUT') {
       const r = saveBoard(await readBody(req))
-      return r.conflict ? json(res, 409, { error: 'The board was changed in another window', board: r.board }) : json(res, 200, r)
+      if (r.conflict) return json(res, 409, { error: 'The board was changed in another window', board: r.board })
+      // other windows take it up at once (the one that saved knows its own rev)
+      broadcast('board', { rev: r.rev })
+      return json(res, 200, r)
     }
   }
 
@@ -1570,7 +1613,11 @@ async function api(req, res, url) {
       await todoist.closeTask(cfg.todoistToken, (await readBody(req)).id)
       return json(res, 200, { ok: true })
     }
-    if (a === 'add' && method === 'POST') return json(res, 200, { ok: true, task: await todoist.quickAdd(cfg.todoistToken, (await readBody(req)).text) })
+    if (a === 'add' && method === 'POST') {
+      const task = await todoist.quickAdd(cfg.todoistToken, (await readBody(req)).text)
+      broadcast('tasks')
+      return json(res, 200, { ok: true, task })
+    }
     if (a === 'rename' && method === 'POST') {
       const body = await readBody(req)
       await todoist.renameTask(cfg.todoistToken, body.id, body.content)
@@ -1866,13 +1913,19 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, tasks.listTasks())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      return json(res, 200, tasks.addTask(body.content, body.id))
+      const t = tasks.addTask(body.content, body.id)
+      // (a Today card open in another place, or added to from Ctrl+K, shows it at once)
+      broadcast('tasks')
+      return json(res, 200, t)
     }
     if (a && !b && method === 'POST') return json(res, 200, tasks.updateTask(a, await readBody(req)))
     if (a && b === 'remove' && method === 'POST') return json(res, 200, tasks.removeTask(a))
   }
 
   if (area === 'folder' && method === 'GET') return json(res, 200, folders.listFolder(url.searchParams.get('path')))
+
+  // Ctrl+K: words inside notes and kept files, each with the line they're in
+  if (area === 'search' && !a && method === 'GET') return json(res, 200, searchInside(cfg, url.searchParams.get('q')))
 
   return json(res, 404, { error: 'No such API' })
 }

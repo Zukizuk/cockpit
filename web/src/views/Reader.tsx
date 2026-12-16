@@ -13,9 +13,10 @@ import { agentAndSpaceActions, IconButton, inGroups, type CardAction } from '../
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { NotePane, noteKind, noteTitle, useNote, type NoteMode } from '../components/NotePane'
 import { dayOf, todayPage, useJournalSync } from '../journal'
-import { Viewer, iconFor, kindLabel, placeOf } from '../components/Viewer'
+import { Viewer, basename, iconFor, kindLabel, placeOf } from '../components/Viewer'
 import { CompareView } from '../components/Compare'
 import { FindInPage } from '../components/FindInPage'
+import { takeOpenAt } from '../lib/openAt'
 import { useWalk } from '../marks'
 import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
@@ -27,6 +28,20 @@ import { useReadingPlace } from '../lib/readingPlace'
 type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void }
 const SideContext = createContext<SideCtl | null>(null)
 const same = (a: Shown, b: Shown) => a.type === b.type && a.ref === b.ref
+
+// a version picked in Compare with… opens straight on its differences (read once, by the side by side it opens)
+let diffNext = false
+const takeDiffNext = () => {
+  const was = diffNext
+  diffNext = false
+  return was
+}
+/** A name without what tells its versions apart (report_v2 final.docx, report (1).docx: "report"). */
+export function versionStem(name: string) {
+  let s = name.toLowerCase().replace(/\.[a-z0-9]{1,5}$/, '').trim()
+  for (let i = 0; i < 4; i++) s = s.replace(/[\s._-]*(\(\d+\)|copy|final|draft|old|new|latest|edited|v\s?\d+(\.\d+)*|rev\s?\d+|\d{4}[-_.]?\d{2}[-_.]?\d{2}|\d+)$/, '').trim()
+  return s.replace(/[^a-z0-9]+/g, '')
+}
 
 export function Reader() {
   const board = useBoard()
@@ -77,7 +92,7 @@ function Split({ left, right }: { left: Shown; right: Shown }) {
       return false
     }
   })
-  const [diff, setDiff] = useState(false)
+  const [diff, setDiff] = useState(takeDiffNext)
   const [picking, setPicking] = useState<'left' | 'right' | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const L = useRef<HTMLDivElement>(null)
@@ -295,6 +310,20 @@ function ComparePicker({ open, onClose, exclude, onPick, replacing }: { open: bo
     }
   }
   const notes = (board.notes?.notes || []).filter(n => !(exclude.type === 'note' && exclude.ref === n.path)).slice(0, 60)
+  // the other versions of this one (report_v1 for report_v2), first, and they open on the differences
+  const nameOf = (t: Shown) => {
+    if (t.type === 'note') return titleOf(t)
+    const e = board.items.find(x => x.id === t.ref)
+    return e?.kind === 'file' && e.path ? basename(e.path) : e?.title || ''
+  }
+  const versions = useMemo(() => {
+    if (!open) return []
+    const mine = versionStem(nameOf(exclude))
+    if (mine.length < 3) return []
+    const all: Shown[] = [...board.items.map(e => ({ type: 'item' as const, ref: e.id })), ...(board.notes?.notes || []).map(n => ({ type: 'note' as const, ref: n.path }))]
+    return all.filter(t => !same(t, exclude) && versionStem(nameOf(t)) === mine).slice(0, 4)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, exclude, board.items, board.notes])
   return (
     <CommandDialog open={open} onOpenChange={o => !o && onClose()} title={replacing ? 'Put something else on this side' : 'Compare with…'} description="A card on this board, anything kept, a note, or a path or link to paste" className="palette" showCloseButton={false}>
       <CommandInput value={q} onValueChange={setQ} placeholder={replacing ? 'Put something else on this side…' : 'Compare with a card, note, path or link'} />
@@ -306,6 +335,17 @@ function ComparePicker({ open, onClose, exclude, onPick, replacing }: { open: bo
               <SquareSplitHorizontal strokeWidth={1.5} />
               <span className="truncate">{value}</span>
             </CommandItem>
+          </CommandGroup>
+        )}
+        {versions.length > 0 && !replacing && (
+          <CommandGroup heading="Other versions">
+            {versions.map(t => (
+              <CommandItem key={`v${t.type}${t.ref}`} value={`version ${t.type} ${t.ref} ${nameOf(t)}`} onSelect={() => ((diffNext = true), pick(t))}>
+                <Diff strokeWidth={1.5} />
+                <span className="truncate">{nameOf(t)}</span>
+                <CommandShortcut>Opens on the differences</CommandShortcut>
+              </CommandItem>
+            ))}
           </CommandGroup>
         )}
         {onBoard.length > 0 && (
@@ -529,8 +569,36 @@ function ItemPage({ id }: { id: string }) {
   const body = useRef<HTMLDivElement>(null)
   // a long document or article opens where you stopped reading it (not a PDF, page or deck: they scroll inside a frame)
   const placeable = !!read && !['pdf', 'html', 'slides', 'image', 'video'].includes(read.entry.format)
-  useReadingPlace(`item:${id}`, read?.mtime, page, placeable, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
+  // opened from Ctrl+K's Inside: it opens on the words searched for (found, as Ctrl+F would), not where you stopped
+  const [seek] = useState(() => takeOpenAt(`item:${id}`))
+  useReadingPlace(`item:${id}`, read?.mtime, page, placeable && !seek, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
+  // something on Later read to the end: closing it asks "Done?" (Done hides in menus otherwise), Pocket-style
+  const toEnd = useRef(false)
+  const latest = useRef({ read, board })
+  latest.current = { read, board }
+  useEffect(() => {
+    const el = page.current?.closest<HTMLElement>('.reader-side, .reader')
+    if (!placeable || !el) return
+    const look = () => {
+      const max = el.scrollHeight - el.clientHeight
+      if (max > el.clientHeight * 0.5 && el.scrollTop / max > 0.92) toEnd.current = true
+    }
+    el.addEventListener('scroll', look, { passive: true })
+    return () => el.removeEventListener('scroll', look)
+  }, [placeable])
+  useEffect(
+    () => () => {
+      const { read: r, board: b } = latest.current
+      const later = r?.entry.later
+      if (!toEnd.current || (later !== 'todo' && later !== 'reading')) return
+      b.toast(`Done with ${r!.entry.title}?`, { label: 'Done', ms: 10_000, run: () => (b.setLater(id, 'done'), b.toast('Marked done')), second: { label: 'Keep', run: () => b.toast('Kept on Later') } })
+    },
+    [id],
+  )
   const [finding, setFinding] = useState(0) // 0 closed; each Ctrl+F counts up, to put the cursor back in the box
+  useEffect(() => {
+    if (seek && read && !['pdf', 'html', 'video', 'audio', 'image', 'link'].includes(read.entry.format)) setFinding(f => f || 1)
+  }, [seek, read])
   const findable = !!read && !['pdf', 'html', 'video', 'audio', 'image', 'link'].includes(read.entry.format)
   const find = useCallback(() => {
     if (!finding) track('reader.find')
@@ -598,7 +666,7 @@ function ItemPage({ id }: { id: string }) {
           <IconButton key={a.label} icon={a.icon} label={a.label} onClick={a.run} />
         ))}
       </Bar>
-      {finding > 0 && findable && <FindInPage root={body} wake={finding} onClose={() => setFinding(0)} />}
+      {finding > 0 && findable && <FindInPage root={body} wake={finding} initial={seek} onClose={() => setFinding(0)} />}
       <div ref={body} className={cn('reader-body', ['pdf', 'html', 'slides'].includes(e.format) && 'tall')}>
         {e.kind === 'link' && e.format === 'article' && (
           <>
@@ -626,7 +694,20 @@ function NotePage({ path }: { path: string }) {
   const cardId = useCardId({ type: 'note', ref: path })
   // a long note opens where you stopped reading it
   const notePage = useRef<HTMLDivElement>(null)
-  useReadingPlace(`note:${path}`, undefined, notePage, note.text != null, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
+  // opened from Ctrl+K's Inside: the words searched for are found and shown, not where you stopped
+  const [seek] = useState(() => takeOpenAt(`note:${path}`))
+  useReadingPlace(`note:${path}`, undefined, notePage, note.text != null && !seek, (text, top) => board.toast(text, { label: 'Start from the top', run: top, ms: 6000 }))
+  const ready = note.text != null
+  useEffect(() => {
+    if (!seek || !ready) return
+    // (the browser's own find selects the words in the note and scrolls them into view; the first of them is enough
+    // when they're apart)
+    const t = setTimeout(() => {
+      const w = window as unknown as { find?: (s: string, cs?: boolean, back?: boolean, wrap?: boolean) => boolean }
+      if (!w.find?.(seek, false, false, true)) w.find?.(seek.split(/\s+/)[0], false, false, true)
+    }, 350)
+    return () => clearTimeout(t)
+  }, [seek, ready])
   const archive = async () => {
     try {
       await note.settle()

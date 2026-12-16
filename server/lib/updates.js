@@ -137,6 +137,8 @@ export function status(cfg) {
     available: !!latest && compareVersions(latest.version, VERSION) > 0,
     checkedAt: s.checkedAt || 0,
     busy,
+    // downloaded ahead and checked: Restart to update installs it straight away
+    ready: !!latest && compareVersions(latest.version, VERSION) > 0 && readyZip(latest) !== '',
     ...(busy === 'installing' ? { step } : {}),
     ...(busy === 'downloading' && progress ? { progress } : {}),
     error: lastError || failure,
@@ -161,6 +163,50 @@ export async function check(cfg, { force = false, get = fetch } = {}) {
     lastError = `Couldn't check for updates (${e.message})`
   }
   return status(cfg)
+}
+
+/** The zip of `latest` downloaded ahead and checked against the release, or '' (none, or not that one). */
+function readyZip(latest) {
+  try {
+    const dir = path.join(DATA_DIR, 'updates', latest.version)
+    const mark = JSON.parse(fs.readFileSync(path.join(dir, 'ready.json'), 'utf8'))
+    const zip = path.join(dir, 'cockpit.zip')
+    if (mark.version !== latest.version || (latest.sha256 && mark.sha256 !== latest.sha256.toLowerCase())) return ''
+    return fs.statSync(zip).size === mark.size ? zip : ''
+  } catch {
+    return ''
+  }
+}
+
+let prefetching = null
+/**
+ * Downloads a newer release ahead, quietly (an installed Windows copy, with updates on): checked against the release's
+ * SHA-256 and kept, so "Restart to update" installs at once instead of waiting on the download. Nothing is installed.
+ */
+export function prefetch(cfg, { get = fetch } = {}) {
+  const st = status(cfg)
+  if (!st.installed || !st.enabled || !st.available || busy || prefetching || readyZip(st.latest)) return prefetching || Promise.resolve(false)
+  const { latest } = st
+  const dir = path.join(DATA_DIR, 'updates', latest.version)
+  prefetching = (async () => {
+    try {
+      const buf = await download(latest, { get, tries: 3 })
+      const sum = crypto.createHash('sha256').update(buf).digest('hex')
+      if (latest.sha256 && sum !== latest.sha256.toLowerCase()) return false
+      fs.rmSync(dir, { recursive: true, force: true })
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'cockpit.zip'), buf)
+      writeFileAtomic(path.join(dir, 'ready.json'), JSON.stringify({ version: latest.version, sha256: sum, size: buf.length }))
+      return true
+    } catch {
+      // a quiet try: Update now downloads it again, and says why if that fails
+      return false
+    } finally {
+      progress = null
+      prefetching = null
+    }
+  })()
+  return prefetching
 }
 
 /** Runs a program and gives its output; one that runs past timeout is stopped, and says so. */
@@ -344,13 +390,23 @@ export async function apply(cfg, { log = () => {}, onInstall = () => {} } = {}) 
     try {
       // an earlier try's task goes first: a run Windows held back must never start later on files being replaced
       await removeUpdateTask()
-      fs.rmSync(dir, { recursive: true, force: true })
-      fs.mkdirSync(dir, { recursive: true })
-      const buf = await download(latest)
-      const sum = crypto.createHash('sha256').update(buf).digest('hex')
-      if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum); try again")
+      // (a quiet download ahead still running finishes first; one that's done is used as it is)
+      if (prefetching) await prefetching
+      const ahead = readyZip(latest)
       const zip = path.join(dir, 'cockpit.zip')
-      fs.writeFileSync(zip, buf)
+      let sum
+      if (ahead) {
+        const buf = fs.readFileSync(ahead)
+        sum = crypto.createHash('sha256').update(buf).digest('hex')
+        for (const old of fs.readdirSync(dir)) if (old !== 'cockpit.zip' && old !== 'ready.json') fs.rmSync(path.join(dir, old), { recursive: true, force: true })
+      } else {
+        fs.rmSync(dir, { recursive: true, force: true })
+        fs.mkdirSync(dir, { recursive: true })
+        const buf = await download(latest)
+        sum = crypto.createHash('sha256').update(buf).digest('hex')
+        if (latest.sha256 && sum !== latest.sha256.toLowerCase()) throw new Error("the download doesn't match the release (checksum); try again")
+        fs.writeFileSync(zip, buf)
+      }
       setStep('unzip')
       setBusy('installing')
       // .NET's own unzip: Expand-Archive takes many minutes over node_modules' thousands of small files

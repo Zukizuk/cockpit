@@ -76,6 +76,8 @@ export function defaults() {
     singleKeys: true,
     /** Now and then a short tip in the top right (a few, each once); off: none. */
     tips: true,
+    /** Files Cockpit keeps that no card has used for 30 days are put away in the archive by themselves, daily. */
+    tidyStorage: true,
     /** Space Tidy leaves between cards. */
     tidyGap: 24,
     /** The program "Open in editor" uses (Notepad is on every Windows machine). */
@@ -148,6 +150,7 @@ export function loadConfig() {
   if (CAPTION_COLORS.includes(raw.captionColor)) cfg.captionColor = raw.captionColor
   if (typeof raw.singleKeys === 'boolean') cfg.singleKeys = raw.singleKeys
   if (typeof raw.tips === 'boolean') cfg.tips = raw.tips
+  if (typeof raw.tidyStorage === 'boolean') cfg.tidyStorage = raw.tidyStorage
   if (TIDY_GAPS.includes(raw.tidyGap)) cfg.tidyGap = raw.tidyGap
   if (EDITORS.includes(raw.editor)) cfg.editor = raw.editor
   if (THEMES.includes(raw.theme)) cfg.theme = raw.theme
@@ -212,6 +215,10 @@ export function saveConfig(patch) {
   if (patch.captionColor !== undefined) {
     if (!CAPTION_COLORS.includes(patch.captionColor)) throw new UserError(`captionColor is one of ${CAPTION_COLORS.join(', ')}`)
     raw.captionColor = patch.captionColor
+  }
+  if (patch.tidyStorage !== undefined) {
+    if (typeof patch.tidyStorage !== 'boolean') throw new UserError('tidyStorage is true or false')
+    raw.tidyStorage = patch.tidyStorage
   }
   if (patch.singleKeys !== undefined) {
     if (typeof patch.singleKeys !== 'boolean') throw new UserError('singleKeys is true or false')

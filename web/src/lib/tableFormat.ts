@@ -7,7 +7,7 @@ export type When = 'above' | 'below' | 'equals' | 'contains' | 'empty' | 'overdu
 export type Shade = 'red' | 'orange' | 'yellow' | 'green' | 'blue'
 /** row: the whole row takes the colour when this column's cell meets the rule (not only the cell) */
 export type Rule = { when: When; value?: string; color: Shade; row?: boolean }
-export type ColumnSetting = { type?: ColumnType; symbol?: string; options?: string[]; rules?: Rule[] }
+export type ColumnSetting = { type?: ColumnType; symbol?: string; options?: string[]; rules?: Rule[]; /** worked out from the cells, not set: numbers sit to the right as written */ guessed?: boolean }
 export type TableMeta = { columns: (ColumnSetting | null)[] }
 
 export const TYPES: { type: ColumnType; label: string }[] = [
@@ -113,6 +113,7 @@ export function display(value: string, set: ColumnSetting | null | undefined): {
   if (type === 'number' || type === 'currency') {
     const n = numberIn(v)
     if (n === null) return { text: v }
+    if (set?.guessed) return { text: v, right: true }
     if (type === 'number') return { text: grouped(n), right: true }
     const sym = set?.symbol || '€'
     return { text: `${n < 0 ? '-' : ''}${sym}${sym.length > 1 ? ' ' : ''}${grouped(Math.abs(n), 2)}`, right: true }
@@ -208,4 +209,21 @@ export function typeFrom(word: string): ColumnType | null {
   if (/^(choice|choices|dropdown|drop-down|list|select|options?|status)$/.test(w)) return 'choice'
   if (/^(checkbox|check box|tick|tick box|tickbox|boolean|done|yes\/no)$/.test(w)) return 'checkbox'
   return null
+}
+
+/**
+ * What a column with no type set most likely holds, from its cells (a total row, =SUM…, left out): numbers (to the
+ * right, as written), money when every one carries the same symbol, or TRUE / FALSE as boxes to tick. Two filled cells
+ * at least; a number with a leading zero (an id, a phone number) stays text.
+ */
+export function guessColumns(rows: string[][]): (ColumnSetting | null)[] {
+  const width = Math.max(0, ...rows.map(r => r.length))
+  return Array.from({ length: width }, (_, c) => {
+    const vals = rows.slice(1).map(r => String(r[c] ?? '').trim()).filter(v => v && !v.startsWith('='))
+    if (vals.length < 2) return null
+    if (vals.every(v => /^(true|false)$/i.test(v))) return { type: 'checkbox', guessed: true }
+    if (!vals.every(v => numberIn(v) !== null && !/^[-+]?0\d/.test(v.replace(/[^\d+-]/g, '')) && !dateIn(v))) return null
+    const sym = SYMBOLS.find(x => vals.every(v => v.includes(x)))
+    return sym ? { type: 'currency', symbol: sym, guessed: true } : { type: 'number', guessed: true }
+  })
 }

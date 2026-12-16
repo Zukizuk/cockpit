@@ -355,7 +355,7 @@ test("a card's menu: everything it does, with only what its strip has too under 
   const at = l => labels.findIndex(x => x.startsWith(l))
   // what the strip has too (full screen, roll up, hide) are under More, but Tuck away, which people come here for; the rest, sharing and spaces
   // included (even once shared), is in the menu itself
-  const order = ['Focus on this card', 'Tuck away', 'Put on the shelf…', 'Lock in place', 'Stop letting agents see this', 'More', 'Remove from board']
+  const order = ['Focus on this card', 'Tuck away', 'Put on the shelf', 'Lock in place', 'Stop letting agents see this', 'More', 'Remove from board']
   // Comment is the bubble on the card's corner; Compare is for several cards; Fit and the editor are under More
   for (const l of ['Comment', 'Compare side by side', 'Bring everything back', 'Open in Notepad', 'Open in VS Code', 'Open in its own program']) assert.ok(at(l) < 0, `${l} is not in the menu itself`)
   for (const l of ['Open full screen', 'Roll up into its strip', 'Hide its contents']) assert.ok(at(l) < 0, `${l} is under More`)
@@ -1515,7 +1515,10 @@ test('put away on the shelf: until when, off the board and the tray, listed with
     await page.waitForTimeout(400)
   }
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
-  await page.getByRole('menuitem', { name: 'Put on the shelf…' }).click()
+  // put away at once (no question first); the toast's "Pick a day…" asks until when
+  await page.getByRole('menuitem', { name: 'Put on the shelf' }).click()
+  assert.ok(await until(async () => (await card.isHidden())), 'off the board at once')
+  await page.getByRole('button', { name: 'Pick a day…' }).click()
   await page.getByRole('button', { name: /^In two weeks/ }).click()
   assert.ok(await until(async () => (await card.isHidden())), 'off the board')
   const shelfTab = page.locator('.shelf-corner')
@@ -1549,9 +1552,9 @@ test('put away on the shelf: until when, off the board and the tray, listed with
 
   // put away with no day, and brought back from the shelf's list
   await card.click({ button: 'right', position: { x: 60, y: 14 } })
-  await page.getByRole('menuitem', { name: 'Put on the shelf…' }).click()
-  await page.getByRole('button', { name: 'Until I bring it back' }).click()
+  await page.getByRole('menuitem', { name: 'Put on the shelf' }).click()
   await until(async () => (await shelfTab.count()) === 1)
+  assert.equal(await page.getByRole('button', { name: 'Until I bring it back' }).count(), 0, 'no question asked')
   await shelfTab.click()
   await page.locator('.shelf-row', { hasText: 'Team call notes' }).click()
   assert.ok(await until(async () => (await card.isVisible())), 'brought back by hand')
@@ -2454,7 +2457,7 @@ test('while Focus is on: no Focus, Lock, Tuck or Shelf in a card menu, no Tidy o
   await page.mouse.click(now.strip.x, now.strip.y, { button: 'right' })
   await page.locator('[role=menu]').last().waitFor()
   const l = await items()
-  for (const x of ['Focus on this card', 'Bring everything back', 'Lock in place', 'Unlock', 'Tuck away', 'Put on the shelf…']) assert.ok(!l.includes(x), `${x} is not in a card's menu while Focus is on`)
+  for (const x of ['Focus on this card', 'Bring everything back', 'Lock in place', 'Unlock', 'Tuck away', 'Put on the shelf']) assert.ok(!l.includes(x), `${x} is not in a card's menu while Focus is on`)
   assert.ok(l.includes('Remove from board') && (l.includes('Let agents see this') || l.includes('Stop letting agents see this')), `the rest is: ${l}`)
   await page.keyboard.press('Escape')
 
@@ -4286,7 +4289,7 @@ test('two windows: a save from a board another window has changed since is merge
     await two.goto(base + '/')
     await until(async () => (await two.locator('.react-flow__node').count()) >= 4, 15000)
     await two.waitForTimeout(800)
-    // window one makes a sticky; window two, still on the board from before it, makes another
+    // window one makes a sticky; window two makes another
     const before = new Set((await api('/api/board')).cards.map(c => c.id))
     // (each window in front and clicked on empty board before its N, as a person would)
     await page.bringToFront()
@@ -4296,8 +4299,13 @@ test('two windows: a save from a board another window has changed since is merge
     assert.ok(one, "window one's sticky is saved")
     await page.keyboard.press('Escape')
     await two.bringToFront()
-    await two.mouse.click(EMPTY.x, EMPTY.y)
-    await two.keyboard.press('n')
+    // window two shows window one's sticky by now, and N there would open that empty one: it makes its own from words
+    await two.mouse.move(EMPTY.x + 400, EMPTY.y)
+    await two.evaluate(() => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', 'Window two e2e')
+      document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+    })
     const both = await until(async () => {
       const cards = (await api('/api/board')).cards
       const mine = cards.find(c => c.type === 'note' && !before.has(c.id) && c.id !== one.id)
@@ -4305,6 +4313,12 @@ test('two windows: a save from a board another window has changed since is merge
     }, 10000)
     assert.ok(both, "both stickies are on the board: window two's save didn't write over window one's")
     assert.ok(await until(async () => (await two.locator(`.react-flow__node[data-id="${one.id}"]`).count()) === 1), "and window two shows window one's")
+    assert.ok(await until(async () => (await page.locator(`.react-flow__node[data-id="${both.id}"]`).count()) === 1), "window one shows window two's, no reload")
+    // and then they're still: neither saves back what it just read from the other
+    await page.waitForTimeout(1500)
+    const rev = (await api('/api/board')).rev
+    await page.waitForTimeout(2500)
+    assert.equal((await api('/api/board')).rev, rev, 'no saving back and forth')
     await two.keyboard.press('Escape')
   } finally {
     await two.close()
@@ -6086,4 +6100,174 @@ test('fewer steps: N and pasted text make a sticky at the pointer (the view stay
   await api(`/api/questions/${plan.id}/remove`, { method: 'POST' })
   await page.keyboard.press('Escape')
   await dropTestSpace('Fewer e2e', [{ ref: 'Chain one e2e', action: 'remove' }, { ref: 'Chain two e2e', action: 'remove' }])
+})
+
+test("fewer steps, part two: Ctrl+K adds a task, finds words inside a note, Shift+Enter reads one full screen; Ctrl+D duplicates a sticky; dropped words make one; a table's numbers and TRUE/FALSE are guessed", async () => {
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Batch two e2e'] }, { ref: 'Board', action: 'switchSpace', args: ['Batch two e2e'] }] })
+  await clearSelection()
+  const notes = () => page.locator('.react-flow__node-note')
+  const box = await page.locator('.react-flow__pane').boundingBox()
+  const paste = t =>
+    page.evaluate(t => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', t)
+      document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+    }, t)
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.35)
+  // (the words well past the start: a note's first lines are matched by Ctrl+K's own list already)
+  await paste(`Pantry e2e\n\n${'flour, sugar, eggs and butter. '.repeat(12)}\n\nquokka marmalade zanzibar`)
+  const pantry = notes().filter({ hasText: 'Pantry e2e' })
+  assert.ok(await until(async () => (await pantry.count()) === 1), 'a sticky')
+  await clearSelection()
+
+  // Ctrl+K: a task straight into Today's tasks
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Buy oat milk e2e')
+  await page.locator('[cmdk-item][data-value^="__task"]').click()
+  const listed = async () => {
+    const l = await api('/api/tasks')
+    return (Array.isArray(l) ? l : l.tasks || []).find(t => t.content === 'Buy oat milk e2e')
+  }
+  const task = await until(listed)
+  assert.ok(task, "in Today's tasks")
+  await api(`/api/tasks/${task.id}/remove`, { method: 'POST' })
+
+  // Ctrl+K: words inside a note, not in its title
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('marmalade zanzibar')
+  const inside = page.locator('[cmdk-item][data-value^="inside"]', { hasText: 'Pantry e2e' })
+  await inside.waitFor({ timeout: 8000 })
+  assert.match(await inside.innerText(), /quokka marmalade zanzibar/, 'with the words around them')
+  await page.keyboard.press('Escape')
+
+  // Shift+Enter: full screen, no card put down
+  const cards = await page.locator('.react-flow__node').count()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Pantry e2e')
+  const row = page.locator('[cmdk-item][data-value^="note "], [cmdk-item][data-value^="item "]', { hasText: 'Pantry e2e' }).first()
+  await row.waitFor()
+  await row.hover()
+  assert.ok(await until(async () => (await row.getAttribute('data-selected')) === 'true'), 'the row is the chosen one')
+  await page.locator('[cmdk-input]').press('Shift+Enter')
+  await page.locator('.reader .reader-bar').waitFor()
+  assert.equal(await page.locator('[cmdk-input]').count(), 0, 'Ctrl+K closed')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.reader').count()) === 0), 'full screen closed')
+  assert.equal(await page.locator('.react-flow__node').count(), cards, 'no card added')
+
+  // Ctrl+D: a copy to the right, Undo offered
+  await clearSelection()
+  await pantry.first().locator('.card-drag').first().click()
+  await page.keyboard.press('Control+d')
+  assert.ok(await until(async () => (await pantry.count()) === 2), 'a copy')
+  const [a, b] = await Promise.all([pantry.nth(0).boundingBox(), pantry.nth(1).boundingBox()])
+  assert.ok(Math.abs(a.x - b.x) > 100, 'beside it, not on top of it')
+  await clearSelection()
+
+  // words dropped on the board: a sticky where they fell
+  await page.evaluate(([x, y]) => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', 'Dropped words e2e')
+    const pane = document.querySelector('.react-flow__pane')
+    for (const type of ['dragover', 'drop']) pane.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }))
+  }, [box.x + box.width * 0.7, box.y + box.height * 0.6])
+  assert.ok(await until(async () => (await notes().filter({ hasText: 'Dropped words e2e' }).count()) === 1), 'a sticky from the dropped words')
+
+  // a table: numbers to the right as written, TRUE/FALSE as boxes, nothing set by hand
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Guess e2e', [['Item', 'Cost', 'Paid', 'Code'], ['Tea', '12', 'TRUE', '007'], ['Rice', '7.50', 'FALSE', '010']]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const cost = page.locator('[aria-label="Cost, row 2"]')
+  await cost.waitFor()
+  assert.match((await cost.getAttribute('class')) || '', /is-number/, 'a number, to the right')
+  assert.match(await cost.evaluate(el => el.value ?? el.textContent), /7\.50/, 'as written')
+  const paid = page.locator('[aria-label="Paid, row 1"]')
+  assert.equal(await paid.getAttribute('type'), 'checkbox', 'a box to tick')
+  assert.equal(await paid.isChecked(), true)
+  assert.doesNotMatch((await page.locator('[aria-label="Code, row 1"]').getAttribute('class')) || '', /is-number/, 'leading zeros stay text')
+
+  await page.keyboard.press('Escape')
+  await dropTestSpace('Batch two e2e', [])
+})
+
+test("comments: the + waits while the pointer heads for it and stays on a selected card; C opens the thread to type; Claude's reply shows beside the card; resting on the bubble reads the thread. Ctrl+K leads with this board", async () => {
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Comments e2e'] }, { ref: 'Board', action: 'switchSpace', args: ['Comments e2e'] }] })
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Rank here e2e\n\nthe one on this board'] }, { ref: 'Board', action: 'addSticky', args: ['Rank away e2e\n\nthe one on another board'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = note('Rank here e2e')
+  await card.waitFor()
+  const bubble = card.locator('.comment-bubble')
+  const shown = () => bubble.evaluate(el => getComputedStyle(el).visibility === 'visible')
+
+  // the pointer leaves the card for the + (outside its corner): the + is still there a moment later, then goes
+  const b = await card.boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  assert.ok(await until(shown), 'the + shows on hover')
+  await page.mouse.move(b.x + b.width + 30, b.y - 40)
+  await page.waitForTimeout(200)
+  assert.equal(await shown(), true, 'still there on the way')
+  assert.ok(await until(async () => !(await shown()), 2000), 'gone once the pointer is clearly elsewhere')
+  // selected: it stays without the pointer
+  const { strip } = await where(card)
+  await page.mouse.click(strip.x, strip.y)
+  // (a click on a sticky puts the cursor in it: out of the text, the card stays selected)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => document.activeElement?.blur?.())
+  assert.ok(await until(async () => /\bselected\b/.test((await card.getAttribute('class')) || '')), 'selected')
+  await page.mouse.move(b.x + b.width + 200, b.y + b.height + 100)
+  await page.waitForTimeout(700)
+  assert.equal(await shown(), true, 'on a selected card it stays')
+
+  await page.keyboard.press('Escape')
+  await clearSelection()
+
+  // C on a selected card (a note takes what's typed, so a table here): the thread, cursor in the box
+  const tabled = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Comment table e2e', [['A', 'B'], ['1', '2']]] }] })
+  assert.notEqual(tabled.output?.ok, false, JSON.stringify(tabled.output).slice(0, 300))
+  const table = page.locator('.react-flow__node-table', { hasText: 'Comment table e2e' })
+  await table.waitFor()
+  // (on the header, away from the title: a click on the title names it)
+  await table.locator('.card-head').click({ position: { x: 6, y: 6 } })
+  assert.ok(await until(async () => /\bselected\b/.test((await table.getAttribute('class')) || '')), 'the table is selected')
+  await page.evaluate(() => document.activeElement?.blur?.())
+  await page.keyboard.press('c')
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  assert.ok(await until(async () => (await box.count()) === 1 && (await box.evaluate(el => el === document.activeElement))), 'ready to type')
+  assert.equal(await page.locator('.react-flow__node-snippets').count(), 0, 'not Snippets')
+  await page.keyboard.type('a first comment e2e')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => (await page.locator('.comment-text', { hasText: 'a first comment e2e' }).count()) === 1))
+  await page.keyboard.press('Escape')
+  await clearSelection()
+
+  // Claude answers while the thread is closed: its words beside the card, no click needed
+  await agent('act', { steps: [{ ref: 'Rank here e2e', action: 'comment', args: ['A reply from Claude e2e'] }] })
+  const preview = card.locator('.comment-preview')
+  await preview.waitFor()
+  assert.match(await preview.innerText(), /A reply from Claude e2e/)
+  await preview.click()
+  assert.ok(await until(async () => (await page.locator('.comment-pop').count()) === 1), 'a click on it opens the thread')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.comment-pop').count()) === 0))
+
+  // resting on the bubble: the thread to read; away again: it closes
+  await bubble.hover()
+  assert.ok(await until(async () => (await page.locator('.comment-pop .comment-text', { hasText: 'A reply from Claude e2e' }).count()) === 1, 3000), 'the thread, no click')
+  await page.mouse.move(b.x - 200, b.y + b.height + 150)
+  assert.ok(await until(async () => (await page.locator('.comment-pop').count()) === 0, 3000), 'and it closes')
+
+  // Ctrl+K: the note on this board before the one on another
+  const moved = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Away e2e'] }, { ref: 'Rank away e2e', action: 'moveToSpace', args: ['Away e2e'] }, { ref: 'Board', action: 'switchSpace', args: ['Comments e2e'] }] })
+  assert.notEqual(moved.output?.ok, false, JSON.stringify(moved.output).slice(0, 300))
+  await clearSelection()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Rank e2e')
+  const rows = page.locator('[cmdk-item][data-value^="note "]')
+  assert.ok(await until(async () => (await rows.count()) >= 2), 'both notes found')
+  const texts = await rows.allInnerTexts()
+  assert.ok(texts.findIndex(t => /Rank here e2e/.test(t)) < texts.findIndex(t => /Rank away e2e/.test(t)), `this board's first: ${texts.join(' | ')}`)
+  await page.keyboard.press('Escape')
+  await dropTestSpace('Away e2e', [])
+  await dropTestSpace('Comments e2e', [])
 })

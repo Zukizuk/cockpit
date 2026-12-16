@@ -3436,20 +3436,75 @@ table.data tbody tr:hover td {
   box-shadow: 0 0 0 1.5px var(--card);
 }
 
-/* no comments yet: a faint bubble while the card is hovered, so a first one is one click away */
+/* no comments yet: a faint bubble while the card is hovered or selected, so a first one is one click away. The
+   pointer heading for it leaves the card on the way (it sits outside the corner): it waits half a second before
+   going, as a menu waits for the pointer crossing to its submenu, and it is easier to land on */
 .comment-bubble.is-empty {
   opacity: 0;
   scale: 0.7;
-  pointer-events: none;
+  visibility: hidden;
   color: var(--muted-foreground);
+  transition-property: scale, opacity, color, box-shadow, visibility;
+  transition-delay: 450ms;
 }
 
 .react-flow__node:hover .comment-bubble.is-empty,
+.react-flow__node.selected .comment-bubble.is-empty,
 .comment-bubble.is-empty.is-open,
 .comment-bubble.is-empty:focus-visible {
   opacity: 1;
   scale: 1;
-  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0ms;
+}
+
+/* the landing area: wider than the bubble up and to the right, never further into the card (its own buttons are
+   there) */
+.comment-bubble::before {
+  content: '';
+  position: absolute;
+  inset: -8px -8px 0 0;
+}
+
+/* Claude answered while the thread was closed: its words beside the bubble for a few seconds */
+.comment-preview {
+  position: absolute;
+  left: calc(100% + 22px);
+  bottom: calc(100% - 7px);
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 10px 10px 10px 3px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--primary) 45%, transparent),
+    0 6px 16px oklch(0 0 0 / 0.28);
+  transform: scale(calc(1 / clamp(0.35, var(--board-zoom, 1), 1.6)));
+  transform-origin: 0% 100%;
+  animation: comment-preview-in 220ms var(--ease-out);
+}
+.comment-preview svg {
+  margin-top: 2px;
+  color: var(--primary);
+}
+@keyframes comment-preview-in {
+  from {
+    opacity: 0;
+    translate: -6px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .comment-preview {
+    animation: none;
+  }
 }
 
 /* ---- a card's caption: its first line on a tab on the top edge; a click opens all of it above the card ---------- */
@@ -6730,3 +6785,19 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
 @media (prefers-reduced-motion: reduce) {
   .pending-card { animation: none; }
 }
+
+/* Restart to update: a newer Cockpit downloaded ahead (in the dock, before Settings) */
+.dock-update {
+  height: 28px;
+  padding: 0 10px;
+  margin: 0 2px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--primary-foreground, #fff);
+  background: var(--primary, #d97757);
+  white-space: nowrap;
+  transition: filter 150ms ease, scale 150ms ease;
+}
+.dock-update:hover { filter: brightness(1.08); }
+.dock-update:active { scale: 0.96; }

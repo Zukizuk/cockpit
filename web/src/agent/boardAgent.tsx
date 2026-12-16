@@ -1226,21 +1226,44 @@ export function BoardAgent() {
   seenNow.current = visible
   const threads = useRef(board.comments)
   threads.current = board.comments
+  const forComments = useRef({ board, access })
+  forComments.current = { board, access }
   useEffect(
     () =>
       onEvent('comments', (d: { card?: string; by?: string; text?: string; to?: string }) => {
         if (d.by !== 'you' || !d.card || !d.text || !(d.to === 'Claude' || mentionsAgent(d.text))) return
         const c = seenNow.current.find(x => x.id === d.card)
-        if (!c) return
-        const thread = threads.current[d.card] ?? []
-        const lastAgent = thread.map(m => m.by).lastIndexOf('Claude')
-        const since = thread.slice(lastAgent + 1).filter(m => m.by === 'you').map(m => m.text)
-        const said = since.length > 1 && since[since.length - 1] === d.text ? since : [...since.filter(t => t !== d.text), d.text]
-        const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}": ${d.text}`
-        void post('/api/agent/ping', { text, about: c.title, card: c.ref }).catch(() => {})
+        if (c) return send(c, d.card, d.text)
+        // a card Claude may not see: said, not dropped, with the way to let it see the card and send it there and then
+        const { board: b, access: acc } = forComments.current
+        if (acc === 'off') return b.toast("Claude can't see your board, so it didn't get that (Settings > Agents)")
+        const card = d.card
+        const text = d.text
+        b.toast("Claude can't see this card, so it didn't get that", {
+          label: 'Let Claude see it and send',
+          ms: 12_000,
+          run: async () => {
+            b.setCardAgents([card], 'shared')
+            for (let t = 0; t < 40; t++) {
+              const now = seenNow.current.find(x => x.id === card)
+              if (now) return (send(now, card, text), b.toast('Sent to Claude'))
+              await new Promise(r => setTimeout(r, 100))
+            }
+            b.toast("Claude still can't see it: its board is kept private from agents")
+          },
+        })
       }),
     [],
   )
+  /** A comment to Claude goes to a chat listening, with the user's other comments on the card since Claude last spoke. */
+  function send(c: { title: string; ref: string }, card: string, last: string) {
+    const thread = threads.current[card] ?? []
+    const lastAgent = thread.map(m => m.by).lastIndexOf('Claude')
+    const since = thread.slice(lastAgent + 1).filter(m => m.by === 'you').map(m => m.text)
+    const said = since.length > 1 && since[since.length - 1] === last ? since : [...since.filter(t => t !== last), last]
+    const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}": ${last}`
+    void post('/api/agent/ping', { text, about: c.title, card: c.ref }).catch(() => {})
+  }
   // the spaces it may name: not private; with "what I share", a shared one or one with a card it can see
   const openSpaces = useMemo(
     () => board.spaces.filter(s => s.agents !== 'private' && (access === 'all' || s.agents === 'shared' || visible.some(c => c.spaceId === s.id))),

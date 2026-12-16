@@ -90,7 +90,7 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
       </Item>
       <Item onSelect={() => askPutAway([id])}>
         <Package strokeWidth={1.75} />
-        Put on the shelf…
+        Put on the shelf
       </Item>
       <Separator />
       {/* what's in it laid out in rows, nothing on top of anything, the section fitted round it (Undo puts it back) */}

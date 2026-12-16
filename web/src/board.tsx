@@ -11,10 +11,19 @@ import { useTheme, type Theme } from './theme'
 import { TEXT_MAX, cardsInside, movedBy } from './drawGeo'
 import { noteRecent } from './recent'
 import { pendingCard } from './views/PendingCards'
+import { readHere } from './lib/usualWay'
+import { did } from './lib/did'
 import { agentSeen } from './agent/seen'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { pack } from './layout'
 import { mergeBoards } from './boardMerge'
+
+/** Keys sorted, so two boards with the same contents read the same whatever order their fields came in. */
+const canon = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x))
+/** What every window shares (cards, arrows, drawings, boards) and what is this window's own (where its views are). */
+const sharedPart = (b: Board) => canon({ cards: b.cards, links: b.links ?? [], drawings: b.drawings ?? [], spaces: (b.spaces ?? []).map(({ viewport: _v, ...x }) => x) })
+const ownPart = (b: Board) => canon({ viewport: b.viewport, space: b.space, views: (b.spaces ?? []).map(x => [x.id, x.viewport ?? null]) })
 
 /** Room round what a view is fitted to, so no card ends up under the controls: the space's name and Claude's face at
  * the top left, the dock at the bottom, the zoom at the bottom right (found by the eval of 2 Dec 2026). */
@@ -22,7 +31,7 @@ export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', 
 
 export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
-import { ago, emit, useData, useEvent } from './lib'
+import { ago, emit, onEvent, useData, useEvent } from './lib'
 import { noteFirstLine } from './components/NotePane'
 
 export const SIZES: Record<CardType, { w: number; h: number }> = {
@@ -484,6 +493,9 @@ interface Ctx {
   setDrawingText: (id: string, text: string) => void
   /** Copies drawings 24 px down and right, picks the copies; returns their ids (one Undo). */
   duplicateDrawings: (ids: string[]) => string[]
+  /** Copies of these cards (a sticky note, table, flashcards, shape: their contents copied too) beside them, or, with
+   * inPlace, where they are (Alt+drag: the copy stays behind). Files and pages show once: not copied. */
+  duplicateCards: (ids: string[], opts?: { inPlace?: boolean }) => Promise<string[]>
   /** The cards a closed shape holds: the visible cards of this space whose middle is in it, not sections and not cards
    * already in one. `zoom`: how a loop is judged closed (24 screen pixels). */
   cardsIn: (d: Pick<Drawing, 'kind' | 'points' | 'rect'>, zoom?: number) => string[]
@@ -498,7 +510,7 @@ interface Ctx {
   removeComment: (id: string) => Promise<void>
   /** Tucks cards away: tabs at the top edge of the screen, off the board, until brought back. */
   /** Tucks cards away at the top; with `shelf`, puts them away on the shelf instead (until a day, if given). */
-  tuck: (ids: string[], shelf?: { until?: number }) => void
+  tuck: (ids: string[], shelf?: { until?: number; /** put away at once: the toast offers "Pick a day…", which undoes it and calls this */ pick?: () => void }) => void
   /** Takes cards off the shelf into the tray at the top (their day came, or asked for). */
   unshelf: (ids: string[], why?: 'due') => void
   /** Brings a tucked card back to where it was. */
@@ -907,7 +919,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const saving = useRef(false)
   const saveAgain = useRef(false)
   const saveFailed = useRef(false)
-  const adoptRef = useRef<(b: Board) => void>(() => {})
+  const adoptRef = useRef<(b: Board, quiet?: boolean) => void>(() => {})
+  const lastOwn = useRef('')
   const bodyNow = useCallback((): Board => {
     const viewport = rf.getViewport()
     // each space keeps where its view was
@@ -931,8 +944,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       saveAgain.current = true
       return
     }
-    saving.current = true
     const body = bodyNow()
+    // nothing changed since the board was last read or saved, and this window's views are where they were: nothing to
+    // send (a board taken up from another window is measured again, which would save it back, and that window would
+    // read it again: the two would go on saving to each other)
+    if (savedBoard.current && sharedPart(body) === sharedPart(savedBoard.current) && ownPart(body) === lastOwn.current) return
+    saving.current = true
     saveLog.current.startedAt = Date.now()
     saveLog.current.sent++
     try {
@@ -945,6 +962,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
       savedBoard.current = body
+      lastOwn.current = ownPart(body)
       saveLog.current.okAt = Date.now()
       saveLog.current.ok++
       if (saveFailed.current) toast('The board is saved again')
@@ -979,6 +997,38 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   }, [bodyNow, toast])
   const saveRef = useRef(save)
   saveRef.current = save
+  // Another Cockpit window saved the board: this one takes it up straight away (the server says so) and again when
+  // you come back to it, merged with anything changed here, instead of showing the old board until the next edit.
+  // Not while a save of this window's is out or waiting: that save meets theirs and merges then.
+  useEffect(() => {
+    let busy = false
+    const look = async () => {
+      // (nor in the middle of a drag here: what's let go saves, and merges then)
+      if (busy || saving.current || saveTimer.current || !savedBoard.current || rf.getNodes().some(n => n.dragging)) return
+      busy = true
+      try {
+        const theirs = await get<Board>('/api/board?sync=1')
+        if (!theirs.rev || theirs.rev <= savedRev.current || saving.current || saveTimer.current || rf.getNodes().some(n => n.dragging)) return
+        const merged = mergeBoards(savedBoard.current, bodyNow(), theirs)
+        savedRev.current = theirs.rev
+        savedBoard.current = theirs
+        adoptRef.current(merged, true)
+      } catch {
+        // offline for a moment: the next look, or this window's next save, catches up
+      } finally {
+        busy = false
+      }
+    }
+    const visible = () => document.visibilityState === 'visible' && void look()
+    const off = onEvent('board', (d: { rev?: number }) => (d?.rev ?? 0) > savedRev.current && void look())
+    addEventListener('focus', look)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      off()
+      removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [bodyNow, rf])
   const persist = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
@@ -1069,7 +1119,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   /** The number of the last step kept (0: none). */
   const lastStep = () => past.current[past.current.length - 1]?.n ?? 0
   const apply = useCallback(
-    (layout: Layout) => {
+    // (quiet: what's shown is what was just read from the server, so nothing to save back: saving it would wake the
+    // other window to read it again, and the two would go on saving to each other)
+    (layout: Layout, quiet = false) => {
       // a space taken off (or made) since comes back (or goes); each keeps where its view is now
       if (layout.spaces && JSON.stringify(layout.spaces) !== JSON.stringify(withoutViews(spacesRef.current))) {
         const views = new Map(spacesRef.current.map(x => [x.id, x.viewport]))
@@ -1094,14 +1146,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       rf.setNodes(layout.cards.map(keepPrivate).map(c => ({ ...toNode(c), hidden: offBoard(c, spaceRef.current), selected: picked.has(c.id) })))
       rf.setEdges(layout.links.map(toEdge))
       setDrawings(layout.drawings)
-      persist()
+      if (!quiet) persist()
     },
     [rf, glide, persist, discardIfEmpty, setDrawings],
   )
   // a board merged after a refused save (see saving): shown, spaces and all
-  adoptRef.current = (b: Board) => {
+  adoptRef.current = (b: Board, quiet = false) => {
     if (b.spaces?.length && JSON.stringify(b.spaces) !== JSON.stringify(spacesRef.current)) setSpaces(b.spaces)
-    apply({ cards: b.cards, links: b.links ?? [], drawings: b.drawings ?? [] })
+    apply({ cards: b.cards, links: b.links ?? [], drawings: b.drawings ?? [] }, quiet)
   }
   const focusSavedRef = useRef<{ focus: string | string[] } | null>(null)
   /** The cards in focus (one, or several side by side). */
@@ -1172,7 +1224,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // ---- tucked away, contents hidden ---------------------------------------------------------------------------
   const tuck = useCallback(
-    (ids: string[], shelf?: { until?: number }) => {
+    (ids: string[], shelf?: { until?: number; pick?: () => void }) => {
       const set = new Set(ids)
       if (!set.size) return
       // a card in Focus going away would leave Focus on with nothing in it: everything comes back first
@@ -1278,7 +1330,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           : `${set.size} tucked away at the top`
       const until = shelved?.until ? new Date(shelved.until).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : ''
       const shelfWords = set.size === 1 ? `Put away on the shelf${until ? ` until ${until}` : ''}` : `${set.size} put away on the shelf${until ? ` until ${until}` : ''}`
-      toast(shelved ? shelfWords : words, { label: 'Undo', run: undoThis() })
+      const back = undoThis()
+      const pick = shelf?.pick
+      toast(shelved ? shelfWords : words, { label: 'Undo', run: back, ...(pick ? { ms: 10_000, second: { label: 'Pick a day…', run: () => (back(), requestAnimationFrame(pick)) } } : {}) })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, remember, persist, toast],
@@ -1486,7 +1540,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const addCard = useCallback(
     (type: CardType, ref: string, opts: PlaceOpts = {}) => {
       track(`card.${type}`)
-      noteRecent(type, ref)
+      noteRecent(type, ref, false, spaceRef.current)
       const existing = rf.getNodes().find(n => n.type === type && n.data.ref === ref)
       // already here: shown; in another space: it comes to this one, to a free spot
       const moving = existing && spaceOf(existing) !== spaceRef.current ? existing : null
@@ -1588,7 +1642,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       remember()
       if (focusSavedRef.current && nodes.some(n => inFocus(n.id))) toggleFocusRef.current()
       for (const n of nodes) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
-      for (const n of nodes) noteRecent(String(n.type), n.data.ref, true)
+      for (const n of nodes) noteRecent(String(n.type), n.data.ref, true, spaceOf(n))
       keepRemoved(nodes)
       toast(nodes.length === 1 ? 'Taken off the board' : `${nodes.length} cards taken off the board`, { label: 'Undo', run: undoThis() })
     },
@@ -2292,6 +2346,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   const showItem = useCallback(
     async (body: Record<string, unknown>, opts: PlaceOpts = {}) => {
+      did('paste')
       // a link takes a moment to read: a card that's still filling in shows where it lands meanwhile
       const done = body.url ? pendingAt(opts, 'link', String(body.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)) : () => {}
       try {
@@ -2314,6 +2369,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   const showImage = useCallback(
     async (file: File, opts: PlaceOpts = {}) => {
+      did('paste')
       try {
         const data = await new Promise<string>((resolve, reject) => {
           const r = new FileReader()
@@ -2339,6 +2395,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     async (text = '', opts: PlaceOpts = {}) => {
       try {
         const r = await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })
+        did(text ? 'paste' : 'sticky')
         // (one made with words, a paste, is known by them at once: Claude can name it straight away)
         if (text) void notes.reload()
         return addCard('note', r.path, opts)
@@ -2845,6 +2902,56 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // A copy of a space, to start the next one from: its stickies, tables, study decks and charts are copied (files of
   // their own, so changing the copy leaves the first as it was), with its sections, shapes, arrows and drawings, in
   // the same places. A card showing a file, a note, a folder or a link stays where it is: a thing shows once on the board.
+  const duplicateCards = useCallback(
+    async (ids: string[], opts: { inPlace?: boolean } = {}) => {
+      const cards = ids.map(id => rf.getNode(id) as CardNode | undefined).filter((n): n is CardNode => !!n && !n.hidden && !isSection(n))
+      const stamp = Date.now().toString(36)
+      const made: CardNode[] = []
+      let skipped = 0
+      try {
+        const titles = cards.some(n => n.type === 'note') ? new Map((await get<NotesList>('/api/notes')).notes.map(x => [x.path, x.given] as const)) : new Map<string, string>()
+        for (const [i, n] of cards.entries()) {
+          const id = `${n.type}-${stamp}-${i}${Math.random().toString(36).slice(2, 5)}`
+          let ref = ''
+          if (n.data.ref === n.id) ref = id // a shape: the card is all there is
+          else if (n.type === 'note' && n.data.ref.startsWith('stickies/')) {
+            const { text } = await get<{ text: string }>(`/api/notes/file?p=${encodeURIComponent(n.data.ref)}`)
+            ref = (await post<{ path: string }>('/api/notes/new', { kind: 'sticky', text })).path
+            if (titles.get(n.data.ref)) await post('/api/notes/title', { path: ref, title: `${titles.get(n.data.ref)} copy` })
+          } else if (n.type === 'table') {
+            const t = await get<{ title: string; rows: string[][]; meta?: unknown }>(`/api/tables?p=${encodeURIComponent(n.data.ref)}`)
+            ref = (await post<{ path: string }>('/api/tables/new', { title: `${t.title} copy`, rows: t.rows })).path
+            if (t.meta) await put('/api/tables', { path: ref, rows: t.rows, meta: t.meta })
+          } else if (n.type === 'study') {
+            const d = await get<{ title: string; cards: unknown[] }>(`/api/study?p=${encodeURIComponent(n.data.ref)}`)
+            ref = (await post<{ path: string }>('/api/study/new', { title: `${d.title} copy`, cards: d.cards })).path
+          } else {
+            skipped++
+            continue
+          }
+          const w = n.measured?.width ?? n.width ?? SIZES.item.w
+          const { pulse: _p, born: _b, inside: _i, madeBy: _m, agents: _a, tour: _t, diagram: _d, ...data } = n.data
+          made.push({ ...n, id, selected: !opts.inPlace, dragging: false, position: opts.inPlace ? n.position : { x: n.position.x + w + 24, y: n.position.y }, data: { ...data, ref, born: Date.now() } })
+        }
+      } catch (err: any) {
+        toast(err?.message || "Couldn't copy it")
+        return []
+      }
+      if (!made.length) {
+        toast(skipped ? 'A file, page or note shows once on the board: nothing to copy' : 'Select a card to copy')
+        return []
+      }
+      remember()
+      rf.setNodes(ns => [...(opts.inPlace ? ns : ns.map(n => (n.selected ? { ...n, selected: false } : n))), ...made])
+      persist()
+      if (!opts.inPlace) toast(made.length === 1 ? 'Copied beside it' : `${made.length} copied beside them`, { label: 'Undo', run: undoThis() })
+      if (skipped) toast(`${made.length} copied; a file, page or note shows once, so ${skipped === 1 ? "it wasn't" : "those weren't"}`)
+      return made.map(n => n.id)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, remember, persist, toast],
+  )
+
   const duplicateSpace = useCallback(
     async (id: string) => {
       const from = spacesRef.current.find(x => x.id === id)
@@ -2941,7 +3048,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         // taken off as "Remove from board" does (locked ones too: the board they were locked on is going); files stay
         const cards = rf.getNodes().filter(n => spaceOf(n) === id)
         for (const n of cards) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
-        for (const n of cards) noteRecent(String(n.type), n.data.ref, true)
+        for (const n of cards) noteRecent(String(n.type), n.data.ref, true, spaceOf(n))
         keepRemoved(cards, gone.name)
         const out = new Set(cards.map(n => n.id))
         rf.setNodes(ns => ns.filter(n => !out.has(n.id)))
@@ -3043,7 +3150,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   }, [])
 
   const setPalette = useCallback((open: boolean, seed = '') => {
-    if (open) track('palette.open')
+    if (open) (track('palette.open'), did('find'))
     setPaletteSeed(seed)
     setPaletteOpen(open)
   }, [])
@@ -3160,8 +3267,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const expand = useCallback((e: Expanded) => {
     setExpanded(e)
     // read full screen counts as Recent too (Ctrl+K then Enter goes back to it), not only putting a card on the board
-    if (e) for (const x of [e, e.beside]) if (x) noteRecent(x.type, x.ref)
+    if (e) for (const x of [e, e.beside]) if (x) noteRecent(x.type, x.ref, false, spaceRef.current)
     if (e) track(e.beside ? 'item.compare' : 'item.fullscreen')
+    if (e) did('read')
     if (e) post('/api/usage', e.type === 'note' ? { note: e.ref } : { id: e.ref }).catch(() => {})
   }, [])
 
@@ -3183,6 +3291,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     async (p: QuickThing) => {
       setPinnedOpen(false, true)
       if (p.kind === 'note') return expand({ type: 'note', ref: p.target })
+      readHere('pins')
       if (p.kind === 'link') toast('Reading the page…')
       try {
         const e = await post<ShownEntry>('/api/shown', p.kind === 'link' ? { url: p.target, title: p.title } : { path: p.target, title: p.title })
@@ -3249,7 +3358,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
     addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)

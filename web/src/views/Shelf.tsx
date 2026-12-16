@@ -2,7 +2,7 @@
 // (until you bring it back, or a day); it leaves the board and the tray at the top, and waits on the shelf, a button
 // in the bottom-left corner that lists what's on it, newest first, with when it was put away and when it comes back. On
 // its day it comes back into the tray at the top, with a word that it's back. Only this space's.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { CalendarDays, Package, SquareDashed } from 'lucide-react'
 import { useBoard, spaceOf, type CardNode } from '../board'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { tuckedTitle } from './TuckedTray'
 
-/** Asks until when, then puts these cards away on the shelf. */
+/** Puts these cards away on the shelf at once (until brought back); the toast's "Pick a day…" asks until when. */
 export const askPutAway = (ids: string[]) => ids.length && emit('shelf-ask', { ids })
 
 const DAY = 86_400_000
@@ -40,7 +40,10 @@ export function PutAwayDialog() {
   const board = useBoard()
   const [ids, setIds] = useState<string[]>([])
   const [date, setDate] = useState('')
-  useEffect(() => onEvent('shelf-ask', (d: { ids: string[] }) => (setIds(d.ids), setDate(''))), [])
+  // put away straight off, no question first: a day, if one is wanted, is one click on the toast
+  const boardRef = useRef(board)
+  boardRef.current = board
+  useEffect(() => onEvent('shelf-ask', (d: { ids: string[] }) => boardRef.current.tuck(d.ids, { pick: () => (setIds(d.ids), setDate('')) })), [])
   const put = (until?: number) => {
     board.tuck(ids, { until })
     setIds([])
@@ -55,7 +58,7 @@ export function PutAwayDialog() {
     <Dialog open={n > 0} onOpenChange={o => !o && setIds([])}>
       <DialogContent className="put-away sm:max-w-sm" onKeyDown={e => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>{n > 1 ? `Put these ${n} away` : 'Put it away'}</DialogTitle>
+          <DialogTitle>{n > 1 ? `Put these ${n} away until…` : 'Put it away until…'}</DialogTitle>
           <DialogDescription>Off the board and out of the tray, kept on the shelf at the top until you want it back.</DialogDescription>
         </DialogHeader>
         <div className="put-away-choices">

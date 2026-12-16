@@ -3,7 +3,7 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen, Plus } from 'lucide-react'
+import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen, Plus, Copy } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
 import { canCaption, foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
@@ -260,7 +260,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
           keys: 'F',
         },
         { label: `Tuck these ${n} away`, icon: ArrowUpToLine, run: () => board.tuck(pickedIds()), hidden: focusing },
-        { label: `Put these ${n} on the shelf…`, icon: Package, run: () => askPutAway(pickedIds()), hidden: focusing },
+        { label: `Put these ${n} on the shelf`, icon: Package, run: () => askPutAway(pickedIds()), hidden: focusing },
       ],
       [
         { label: allLocked ? `Unlock these ${n}` : `Lock these ${n} in place`, icon: allLocked ? LockOpen : Lock, run: () => board.setLocked(pickedIds(), !allLocked), keys: 'Ctrl+Shift+L', hidden: focusing },
@@ -301,7 +301,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       // (while Focus is on, its bar at the bottom brings everything back; the rest would only break it)
       { label: 'Focus on this card', icon: Focus, run: () => board.toggleFocus(nodeId ? [nodeId] : undefined), hidden: focusing },
       { label: 'Tuck away', icon: ArrowUpToLine, run: () => nodeId && board.tuck([nodeId]), hidden: focusing },
-      { label: 'Put on the shelf…', icon: Package, run: () => nodeId && askPutAway([nodeId]), hidden: focusing },
+      { label: 'Put on the shelf', icon: Package, run: () => nodeId && askPutAway([nodeId]), hidden: focusing },
       {
         label: 'Fit to contents',
         icon: Shrink,
@@ -317,6 +317,8 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     [
       { label: locked ? 'Unlock' : 'Lock in place', icon: locked ? LockOpen : Lock, run: toggleLock, keys: 'Ctrl+Shift+L', hidden: focusing },
       { label: veiled ? 'Show its contents' : 'Hide its contents', icon: veiled ? Eye : EyeOff, run: toggleVeil, keys: 'H', more: !veiled },
+      // a copy beside it, contents and all (a sticky, a table, flashcards, a shape): files and pages show once
+      { label: 'Duplicate', icon: Copy, run: () => nodeId && void board.duplicateCards([nodeId]), keys: 'Ctrl+D', more: true, hidden: !(sticky || (nodeId && ['table', 'study', 'shape'].includes(rf.getNode(nodeId)?.type || ''))) },
     ],
     // sharing with agents and moving to another space: in the menu itself
     ...agentAndSpaceActions(board, markIds, nodeId, mark),

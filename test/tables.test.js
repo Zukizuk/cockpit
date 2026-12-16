@@ -76,3 +76,16 @@ test('a whole-row rule colours the row its cell is in; a cell rule only the cell
   assert.equal(f.rowShadeFor({ columns: [null, { rules: [{ when: 'equals', value: 'Picked', color: 'yellow' }] }] }, c => rows[1][c], today), undefined, 'a cell rule leaves the row')
   assert.equal(f.ruleText(meta.columns[1].rules[0]), 'is Picked (whole row)'.replace('is Picked', f.ruleText({ when: 'equals', value: 'Picked', color: 'yellow' })))
 })
+
+test('tables: a column with no type set is guessed from its cells', () => {
+  const rows = [['Item', 'Qty', 'Price', 'Paid', 'Phone', 'Note'], ['Pens', '3', '€2.50', 'TRUE', '0244123456', 'blue'], ['Paper', '1,200', '€10', 'false', '0201234567', '4'], ['Total', '=SUM(B2:B3)', '', '', '', '']]
+  const g = f.guessColumns(rows)
+  assert.equal(g[0], null, 'words stay text')
+  assert.deepEqual(g[1], { type: 'number', guessed: true })
+  assert.deepEqual(g[2], { type: 'currency', symbol: '€', guessed: true }, 'the same symbol on each: money')
+  assert.deepEqual(g[3], { type: 'checkbox', guessed: true })
+  assert.equal(g[4], null, 'a leading zero: an id or phone number, text')
+  assert.equal(g[5], null, 'mixed: text')
+  assert.deepEqual(f.display('1,200', g[1]), { text: '1,200', right: true }, 'guessed numbers show as written, to the right')
+  assert.equal(f.guessColumns([['A'], ['5']])[0], null, 'one cell is too few to tell')
+})

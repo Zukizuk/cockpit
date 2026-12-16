@@ -114,7 +114,7 @@ export function startEvents() {
   watchConnection()
   source = new EventSource('/api/events')
   source.addEventListener('beat', () => void (heardAt = Date.now()))
-  for (const name of ['shown', 'page-rewritten', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'removed', 'snippets', 'hello', 'agent-call', 'agent-call-cancel', 'comments', 'tables', 'study', 'drafts', 'questions', 'agent-listening', 'agent-turns', 'chat']) {
+  for (const name of ['shown', 'page-rewritten', 'notes', 'opened', 'notice', 'outputs', 'journal', 'pinned', 'removed', 'snippets', 'hello', 'agent-call', 'agent-call-cancel', 'comments', 'tables', 'study', 'drafts', 'questions', 'agent-listening', 'agent-turns', 'chat', 'board', 'tasks']) {
     source.addEventListener(name, e => {
       heardAt = Date.now()
       let data = {}

@@ -403,6 +403,8 @@ export interface Config {
   /** Single-letter shortcuts on the board. */
   singleKeys: boolean
   tips?: boolean
+  /** files no card has used for 30 days put away by themselves, daily */
+  tidyStorage?: boolean
   inView?: InView
   /** Space Tidy leaves between cards. */
   tidyGap: number
@@ -450,6 +452,8 @@ export interface UpdateStatus {
   current: string
   latest: { version: string; page: string; zip: string; size: number; sha256: string } | null
   available: boolean
+  /** downloaded ahead and checked: Restart to update installs it at once */
+  ready?: boolean
   checkedAt: number
   busy: '' | 'downloading' | 'installing'
   /** while installing: unzipping, waiting for Windows to start the installer, or the installer running */

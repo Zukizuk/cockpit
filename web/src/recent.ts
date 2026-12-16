@@ -2,7 +2,8 @@
 // Kept in this window's storage (it's this PC's board), newest first, one entry a card.
 import type { CardType } from './api'
 
-export type Recent = { type: CardType; ref: string; at: number; closed?: boolean }
+/** space: the board it was opened or closed on (Ctrl+K puts this board's first) */
+export type Recent = { type: CardType; ref: string; at: number; closed?: boolean; space?: string }
 
 const KEY = 'cockpit.recent'
 const KEEP = 40
@@ -19,9 +20,9 @@ export function readRecent(): Recent[] {
 }
 
 /** A card was put on the board (closed: taken off it). */
-export function noteRecent(type: string, ref: string | undefined, closed = false) {
+export function noteRecent(type: string, ref: string | undefined, closed = false, space?: string) {
   if (!ref || !BACK.has(type)) return
-  const list = [{ type: type as CardType, ref, at: Date.now(), ...(closed ? { closed: true } : {}) }, ...readRecent().filter(r => !(r.type === type && r.ref === ref))]
+  const list = [{ type: type as CardType, ref, at: Date.now(), ...(closed ? { closed: true } : {}), ...(space ? { space } : {}) }, ...readRecent().filter(r => !(r.type === type && r.ref === ref))]
   try {
     localStorage.setItem(KEY, JSON.stringify(list.slice(0, KEEP)))
   } catch {

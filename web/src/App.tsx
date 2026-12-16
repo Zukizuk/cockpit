@@ -16,6 +16,8 @@ import { Navigator, viewJump } from './views/Navigator'
 import { OffView } from './views/OffView'
 import { Tips } from './views/Tips'
 import { AgentOffer } from './views/AgentOffer'
+import { WelcomeKeeper } from './views/WelcomeKeeper'
+import { StorageNotice } from './views/StorageNotice'
 import { PendingCards } from './views/PendingCards'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
@@ -179,6 +181,8 @@ export function App() {
           <SelectionBar />
           <Tips />
           <AgentOffer />
+          <WelcomeKeeper />
+          <StorageNotice />
           <UsageAsk />
           <CornerTools />
           <DrawPick />
@@ -645,6 +649,22 @@ function Canvas({ initial }: { initial: Board }) {
     }
   }, [board, rf])
 
+  // Ctrl+D with the cursor in a sticky note (a click on one puts it there): the sticky is copied beside it, before the
+  // editor takes the key for itself
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || letterOf(e) !== 'd') return
+      const node = (e.target as HTMLElement | null)?.closest<HTMLElement>('.react-flow__node-note[data-id]')
+      if (!node || !(e.target as HTMLElement).closest('.cm-editor') || !boardHasKeys(true)) return
+      e.preventDefault()
+      e.stopPropagation()
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      void board.duplicateCards([node.dataset.id!])
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [board])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"], .cm-editor')
@@ -750,6 +770,12 @@ function Canvas({ initial }: { initial: Board }) {
         )
         return
       }
+      // Duplicate, as Figma and Miro: Ctrl+D copies the selected cards beside them (a sticky's contents, a table's rows…)
+      if (ctrl && !alt && !e.shiftKey && key === 'd' && picked.length) {
+        e.preventDefault()
+        void board.duplicateCards(picked.map(n => n.id))
+        return
+      }
       if (e.key === 'Escape' && picked.length) rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
       // Enter on a button that has the focus (a tour card's Play, reached with Tab) presses that button, even with a
       // note selected
@@ -807,7 +833,9 @@ function Canvas({ initial }: { initial: Board }) {
           return board.newSticky('', at ? { at } : {})
         },
         l: () => board.addCard('later', 'later'),
-        c: () => board.addCard('snippets', 'snippets'),
+        // one card selected: its comments, ready to type; none: Snippets
+        // (a selected note takes what's typed, above: C there is a c in the note)
+        c: () => (one && !isSection(one) ? emit('comments-open', { id: one.id, focus: true }) : board.addCard('snippets', 'snippets')),
         o: () => board.prefs.extras.outputs && board.setOutputsOpen(true),
         p: () => board.setPinnedOpen(!board.pinnedOpen),
         q: () => board.setPinnedOpen(!board.pinnedOpen),
@@ -874,11 +902,20 @@ function Canvas({ initial }: { initial: Board }) {
     return () => removeEventListener('keydown', onKey)
   }, [board, rf])
 
+  // a file's contents sent to be kept (a copy, under its own name)
+  const dropFile = (f: File) =>
+    new Promise<string>((ok, fail) => {
+      if (f.size > 25 * 1024 * 1024) return fail(new Error(`${f.name} is over 25 MB: add it with Send to or its path instead`))
+      const r = new FileReader()
+      r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''))
+      r.onerror = () => fail(new Error(`Couldn't read ${f.name}`))
+      r.readAsDataURL(f)
+    }).then(data => post<ShownEntry>('/api/shown/file', { data, name: f.name }))
   // Something dragged out of a list (Quick access, Later, Outputs, a folder card) becomes a card where it's dropped;
   // so does a link dragged in from the browser
   const outside = (e: React.DragEvent) => e.dataTransfer.types.includes('text/uri-list') && !e.dataTransfer.types.includes('Files')
   const onDragOver = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes(QUICK_DRAG) && !outside(e) && !e.dataTransfer.types.includes('Files')) return
+    if (!e.dataTransfer.types.includes(QUICK_DRAG) && !outside(e) && !e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes('text/plain')) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
   }
@@ -889,10 +926,27 @@ function Canvas({ initial }: { initial: Board }) {
     const files = [...e.dataTransfer.files]
     if (files.length) {
       e.preventDefault()
-      const images = files.filter(f => f.type.startsWith('image/'))
-      if (!images.length)
-        return board.toast(mac ? 'Only images can be dropped here. For other files, choose files in the + box or paste their path' : `Only images can be dropped here. For other files, use Send to, then Cockpit in ${fileManager}, or choose files in the + box`)
-      images.slice(0, 12).forEach((f, i) => board.showImage(f, { at: { x: at.x + i * 40, y: at.y + i * 40 } }))
+      // other files: a copy kept by Cockpit (the browser gives their contents, not where they are), each a card
+      files.slice(0, 12).forEach((f, i) => {
+        const spot = { at: { x: at.x + i * 40, y: at.y + i * 40 } }
+        if (f.type.startsWith('image/')) return void board.showImage(f, spot)
+        void dropFile(f).then(
+          entry => {
+            board.addCard('item', entry.id, spot)
+            if (i === 0) board.toast(`Kept a copy of ${f.name}`, { label: 'Why a copy?', run: () => board.toast(`A dropped file comes without where it lives. To keep it linked to the original, use Send to, then Cockpit in ${fileManager}, or paste its path`) })
+          },
+          (err: Error) => board.toast(err.message),
+        )
+      })
+      return
+    }
+    // words dragged in (from a page, a document, another app): a sticky note with them where they're let go
+    const words = e.dataTransfer.types.includes('text/uri-list') ? '' : e.dataTransfer.getData('text/plain').trim()
+    // (not words moved inside a note or a box, which take them themselves)
+    const intoText = e.defaultPrevented || (e.target as HTMLElement).closest?.('.cm-editor, input, textarea, [contenteditable="true"]')
+    if (words && !intoText && !e.dataTransfer.types.includes(QUICK_DRAG)) {
+      e.preventDefault()
+      void board.newSticky(words.slice(0, 20_000), { at })
       return
     }
     const raw = e.dataTransfer.getData(QUICK_DRAG)
@@ -1174,7 +1228,9 @@ function Canvas({ initial }: { initial: Board }) {
         // a Mac's delete key is Backspace (its Delete is fn+delete)
         deleteKeyCode={mac ? ['Delete', 'Backspace'] : ['Delete']}
         onMoveEnd={() => board.persist()}
-        onNodeDragStart={(_e, node, dragged) => {
+        onNodeDragStart={(e, node, dragged) => {
+          // Alt+drag, as Figma: a copy stays where it was, and what's dragged moves on
+          if (e.altKey && !('getModifierState' in e && e.getModifierState('AltGraph'))) void board.duplicateCards(dragged.map(n => n.id), { inPlace: true })
           board.remember()
           startCarrying(dragged)
           dropping.current = { from: isSection(node) ? undefined : sectionOf(node, rf.getNodes())?.id, over: undefined }
@@ -1359,14 +1415,35 @@ function DrawingMenu() {
 
 /** A dock button; `hint`, a plain sentence under the name, says what a place to keep things is for (five of them,
  * Quick access, Later, Snippets, Outputs and the + box, read alike by name alone). */
+/** The third time a dock button is clicked with the mouse, once: "Next time, press N" (a key saves the trip). */
+const HINT_KEY = 'cockpit.keyHints'
+function hintKey(label: string, key: string, say: (t: string) => void) {
+  // (quiet in the browser tests, whose clicks would trip it, unless a test asks for it)
+  if (navigator.webdriver && !(window as { __keyHints?: boolean }).__keyHints) return
+  try {
+    const seen = JSON.parse(localStorage.getItem(HINT_KEY) || '{}') as Record<string, number>
+    if (seen[label] === -1) return
+    const n = (seen[label] || 0) + 1
+    seen[label] = n >= 3 ? -1 : n
+    localStorage.setItem(HINT_KEY, JSON.stringify(seen))
+    if (n >= 3) setTimeout(() => say(`Next time, press ${key} for ${label.split(':')[0].toLowerCase()}`), 600)
+  } catch {}
+}
+
 function DockButton({ label, shortcut, hint, onClick, children, active }: { label: string; shortcut?: string; hint?: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
+  const board = useBoardActions()
+  const singleKeys = useBoardData(d => d.prefs.singleKeys)
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
           type="button"
           aria-label={label}
-          onClick={onClick}
+          onClick={e => {
+            onClick()
+            // (a mouse click, not Enter on the button; a single letter only while those keys are on)
+            if (shortcut && e.detail > 0 && (singleKeys || shortcut.length > 1)) hintKey(label, shortcut, t => board.toast(t))
+          }}
           className={cn(
             'relative grid size-9 place-items-center rounded-[10px] text-foreground/75 outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) hover:bg-ink/[0.08] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96]',
             active && 'bg-ink/[0.1] text-foreground',
@@ -1470,6 +1547,22 @@ function Dock() {
       <DockButton label="Bring cards together" onClick={() => board.bringTogether()}>
         <Shrink className="size-[16px]" strokeWidth={1.75} />
       </DockButton>
+      {/* a newer Cockpit downloaded ahead, quietly: one click restarts into it (as VS Code's and Chrome's) */}
+      {update.data?.ready && !update.data.busy && (
+        <button
+          type="button"
+          className="dock-update"
+          title={`Cockpit ${update.data.latest?.version} is downloaded. It restarts in about a minute, and your board stays as it is`}
+          onClick={() =>
+            post('/api/update/apply').then(
+              () => (dispatchEvent(new CustomEvent('cockpit:update-started')), board.toast(`Updating to Cockpit ${update.data?.latest?.version}: back in about a minute`)),
+              (e: Error) => board.toast(e.message),
+            )
+          }
+        >
+          Restart to update
+        </button>
+      )}
       <DockButton label={update.data?.available ? `Settings: Cockpit ${update.data.latest?.version} is available` : 'Settings'} shortcut="," onClick={() => board.setSettingsOpen(true)}>
         <Settings2 className="size-[16px]" strokeWidth={1.75} />
         {update.data?.available && <span className="dock-dot is-plain" />}

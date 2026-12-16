@@ -113,8 +113,8 @@ export function TasksCard({ id, data, selected }: NodeProps<CardNode>) {
   // (a forced look, from Refresh or after a failure, goes through the same guarded reload as every other load,
   // so a slow older answer can never land on top of a newer one)
   const force = useRef(false)
-  const todo = useData(() => get<TodoState>(force.current ? '/api/todoist?force=1' : '/api/todoist'), [], { refreshEvery: 120_000 })
-  const local = useData(() => get<LocalTask[]>('/api/tasks'), [])
+  const todo = useData(() => get<TodoState>(force.current ? '/api/todoist?force=1' : '/api/todoist'), [], { refreshEvery: 120_000, refreshOn: ['tasks'] })
+  const local = useData(() => get<LocalTask[]>('/api/tasks'), [], { refreshOn: ['tasks'] })
   const [text, setText] = useState('')
   const s = todo.data
   const todoist = !!s?.configured
