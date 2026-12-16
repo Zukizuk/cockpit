@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { computer, linux, mac, mod, shortcut, system } from '../platform'
+import { InViewList } from './InView'
 
 const THEMES = [
   { value: 'system', label: `Like ${system}` },
@@ -369,8 +370,8 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     id: 'inView',
     name: 'Always in view',
     icon: Quote,
-    about: 'One quiet line at the top of every board that goes round the thoughts you want to keep seeing and your open tasks, one at a time. It holds still while you point at it, type or drag, and stays out of the way in Focus and full screen.',
-    how: 'Write your thoughts with the pencil on the line, or right-click a sticky note: Keep in view. Done on a task ticks it off; the eye hides the line for an hour.',
+    about: 'A small card in the top right of every board that goes round the thoughts you want to keep seeing and your open tasks, one at a time. It shows for a few seconds, then folds to a mark in the corner: rest the pointer on the mark to bring it back. It stays out of the way in Focus and full screen.',
+    how: 'Add, change or remove thoughts below or with the pencil on the card, or right-click a sticky note: Keep in view. Done on a task ticks it off; the eye hides it for an hour.',
   },
   {
     id: 'trackers',
@@ -402,6 +403,11 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
             <p className="mt-1.5 text-[12.5px]">{x.how}</p>
             {x.id === 'cloud' && on.cloud && <CloudConnect />}
             {x.id === 'trackers' && on.trackers && <TrackerList cfg={cfg} save={save} />}
+            {x.id === 'inView' && on.inView && (
+              <div className="mt-3 rounded-lg bg-ink/[0.04] p-3">
+                <InViewList />
+              </div>
+            )}
           </div>
         </div>
       ))}

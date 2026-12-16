@@ -1,12 +1,15 @@
-// Always in view (an add-on, off until turned on): one quiet line at the top of every board, under the tucked tabs,
-// that goes round the thoughts the person wants to keep seeing and their open tasks. It fades from one to the next
-// (a scrolling line pulls the eye), holds still while they point at it, type or drag, and is out of the way in Focus,
-// full screen and a tour. Done on a task ticks it off; Hide for an hour puts the line away for a while.
+// Always in view (an add-on, off until turned on): a small card in the top right of every board that goes round the
+// thoughts the person wants to keep seeing and their open tasks. It fades from one to the next, holds still while
+// they point at it, type or drag, and is out of the way in Focus, full screen and a tour. Done on a task ticks it off;
+// Hide for an hour puts it away for a while.
 // It comes and goes rather than staying (14 Dec 2026: on all the time, he hid it every time): a few seconds when Cockpit
-// opens, on each board switch and when the window comes back after a while, then it fades; the pointer near the top
-// middle, or focus in it, brings it back. Plain words on the board, no dark pill.
+// opens, on each board switch and when the window comes back after a while, then it folds to a small mark in the
+// corner; resting the pointer on that mark brings it back. (16 Dec: it sat in the top middle and the pointer anywhere
+// near there brought it back, over the cards he was reaching for; long thoughts were cut to one line; and the empty
+// line's "A thought to keep in view" read as a thought he couldn't delete.) The thoughts are a list to add to, change
+// and remove from: the pencil on the card, or Settings > Add-ons.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, EyeOff, Pencil, Quote, Square } from 'lucide-react'
+import { Check, EyeOff, Pencil, Plus, Quote, Square, X } from 'lucide-react'
 import { get, post, type LocalTask, type TodoState } from '../api'
 import { useBoardActions, useBoardData } from '../board'
 import { useData } from '../lib'
@@ -17,6 +20,8 @@ const HIDDEN_KEY = 'cockpit.inView.hiddenUntil'
 /** how long it shows when it comes by itself; after the pointer leaves it, a moment */
 const PEEK = 10_000
 const LINGER = 2_500
+/** the pointer resting on the corner mark this long brings the card back (passing over it doesn't) */
+const REST = 250
 /** the window away this long: it shows again when it comes back */
 const AWAY_FOR = 10 * 60_000
 
@@ -32,12 +37,119 @@ function interleave(thoughts: Item[], tasks: Item[]): Item[] {
   return out
 }
 
-/** Keep a thought in view: added to the line's thoughts (it turns the add-on on if it was off). */
+/** Keep a thought in view: added to the thoughts (it turns the add-on on if it was off). */
 export async function keepInView(text: string, lines: string[]) {
   const t = text.replace(/\s+/g, ' ').trim().slice(0, 200)
   if (!t) return false
   await post('/api/config', { inView: { lines: [...lines.filter(x => x !== t), t] }, extras: { inView: true } })
   return true
+}
+
+/**
+ * The thoughts as a list: each one changed in place (emptied, it goes), removed with its ×, a new one added at the
+ * bottom, and whether open tasks go round too. Saved as it changes. On the card (the pencil) and in Settings > Add-ons.
+ */
+export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean; onClose?: () => void }) {
+  const board = useBoardActions()
+  const prefs = useBoardData(d => d.prefs.inView)
+  const [adding, setAdding] = useState('')
+  const [editing, setEditing] = useState<{ i: number; text: string } | null>(null)
+  // (the box changes at once, not when the save comes back)
+  const [tasks, setTasks] = useState(prefs.tasks)
+  useEffect(() => setTasks(prefs.tasks), [prefs.tasks])
+  const save = async (patch: { lines?: string[]; tasks?: boolean }) => {
+    try {
+      await post('/api/config', { inView: patch })
+      board.reloadPrefs()
+    } catch (e: any) {
+      board.toast(e.message)
+    }
+  }
+  const commit = () => {
+    if (!editing) return
+    const lines = prefs.lines.slice()
+    lines[editing.i] = editing.text
+    setEditing(null)
+    if (editing.text.trim() !== prefs.lines[editing.i]) void save({ lines })
+  }
+  const add = () => {
+    const t = adding.trim()
+    if (!t) return
+    setAdding('')
+    void save({ lines: [...prefs.lines, t] })
+  }
+  return (
+    <div
+      className="inview-list"
+      onKeyDown={e => {
+        // (Escape while changing a thought only stops changing it)
+        if (e.key === 'Escape' && !e.defaultPrevented) onClose?.()
+        e.stopPropagation()
+      }}
+    >
+      {prefs.lines.length > 0 ? (
+        <ul aria-label="Thoughts to keep in view">
+          {prefs.lines.map((line, i) => (
+            <li key={`${i} ${line}`} className="inview-row">
+              <Quote className="inview-row-icon" strokeWidth={1.75} aria-hidden />
+              {editing?.i === i ? (
+                <textarea
+                  className="inview-row-input"
+                  aria-label="Change this thought"
+                  value={editing.text}
+                  rows={1}
+                  maxLength={200}
+                  autoFocus
+                  onChange={e => setEditing({ i, text: e.target.value })}
+                  onBlur={commit}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      commit()
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      setEditing(null)
+                    }
+                  }}
+                />
+              ) : (
+                <button type="button" className="inview-row-text" aria-label={`Change: ${line}`} title="Change it" onClick={() => setEditing({ i, text: line })}>
+                  {line}
+                </button>
+              )}
+              <button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} title="Remove" onClick={() => void save({ lines: prefs.lines.filter((_, j) => j !== i) })}>
+                <X strokeWidth={1.75} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="inview-list-empty">No thoughts yet.</p>
+      )}
+      <form
+        className="inview-add"
+        onSubmit={e => {
+          e.preventDefault()
+          add()
+        }}
+      >
+        <Plus className="inview-row-icon" strokeWidth={1.75} aria-hidden />
+        <input
+          className="inview-add-input"
+          aria-label="Add a thought"
+          placeholder="Add a thought"
+          value={adding}
+          maxLength={200}
+          autoFocus={autoFocus}
+          onChange={e => setAdding(e.target.value)}
+        />
+      </form>
+      <label className="study-check inview-tasks">
+        <input type="checkbox" checked={tasks} onChange={e => (setTasks(e.target.checked), void save({ tasks: e.target.checked }))} /> Go round my open tasks too
+      </label>
+    </div>
+  )
 }
 
 export function InView() {
@@ -53,59 +165,23 @@ export function InView() {
   const [at, setAt] = useState(0)
   const [shown, setShown] = useState(true)
   const [held, setHeld] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [tasksOn, setTasksOn] = useState(true)
+  const [listing, setListing] = useState(false)
   const busy = useRef(false)
-  // shown now (it comes, then goes): by itself a while, or while pointed at, focused in or edited
+  // shown now (it comes, then goes): by itself a while, or while pointed at, focused in or the list is open
   const [peek, setPeek] = useState(true)
   const peekTimer = useRef(0)
+  const restTimer = useRef(0)
   const showFor = useCallback((ms = PEEK) => {
     setPeek(true)
     window.clearTimeout(peekTimer.current)
     peekTimer.current = window.setTimeout(() => setPeek(false), ms)
   }, [])
-  useEffect(() => () => window.clearTimeout(peekTimer.current), [])
+  useEffect(() => () => (window.clearTimeout(peekTimer.current), window.clearTimeout(restTimer.current)), [])
   const [focused, setFocused] = useState(false)
-  const visible = peek || held || editing || focused
+  const visible = peek || held || listing || focused
   const region = useRef<HTMLDivElement>(null)
   const heldNow = useRef(false)
   heldNow.current = held
-  // on opening and on each board switch
-  useEffect(() => showFor(), [space, showFor])
-  // the next one each time it comes back (not the same thought every time)
-  const wasVisible = useRef(true)
-  useEffect(() => {
-    if (visible && !wasVisible.current && items.length > 1) setAt(a => a + 1)
-    wasVisible.current = visible
-  }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
-  // the pointer near the top middle, where it sits: it comes back (not while dragging there)
-  useEffect(() => {
-    let raf = 0
-    let last: PointerEvent | null = null
-    const move = (e: PointerEvent) => {
-      last = e
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        if (!last) return
-        // (held, and the pointer has left it: its leave doesn't always come, when what was under the pointer went,
-        // a task ticked off with Done)
-        const r = heldNow.current && region.current?.getBoundingClientRect()
-        if (r && (last.clientX < r.left || last.clientX > r.right || last.clientY < r.top || last.clientY > r.bottom)) {
-          setHeld(false)
-          showFor(LINGER)
-        }
-        if (busy.current) return
-        if (last.clientY < 84 && Math.abs(last.clientX - innerWidth / 2) < 300) showFor(LINGER)
-      })
-    }
-    addEventListener('pointermove', move, { passive: true })
-    return () => {
-      removeEventListener('pointermove', move)
-      cancelAnimationFrame(raf)
-    }
-  }, [showFor])
 
   const items = useMemo(() => {
     const thoughts: Item[] = prefs.lines.map(text => ({ kind: 'thought', text }))
@@ -116,6 +192,38 @@ export function InView() {
         : (local.data || []).filter(t => !t.doneOn).map(t => ({ kind: 'task', text: t.content, id: t.id, todoist: false }))
     return interleave(thoughts, tasks)
   }, [prefs, local.data, todo.data])
+
+  // on opening and on each board switch
+  useEffect(() => showFor(), [space, showFor])
+  // the next one each time it comes back (not the same thought every time)
+  const wasVisible = useRef(true)
+  useEffect(() => {
+    if (visible && !wasVisible.current && items.length > 1) setAt(a => a + 1)
+    wasVisible.current = visible
+  }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
+  // held, and the pointer has left it: its leave doesn't always come when what was under the pointer went (a task
+  // ticked off with Done)
+  useEffect(() => {
+    let raf = 0
+    let last: PointerEvent | null = null
+    const move = (e: PointerEvent) => {
+      last = e
+      if (raf || !heldNow.current) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const r = heldNow.current && region.current?.getBoundingClientRect()
+        if (last && r && (last.clientX < r.left || last.clientX > r.right || last.clientY < r.top || last.clientY > r.bottom)) {
+          setHeld(false)
+          showFor(LINGER)
+        }
+      })
+    }
+    addEventListener('pointermove', move, { passive: true })
+    return () => {
+      removeEventListener('pointermove', move)
+      cancelAnimationFrame(raf)
+    }
+  }, [showFor])
 
   // the window coming back: tasks ticked elsewhere drop out; a Hide for an hour that has run out ends; back after a
   // while away, it shows again
@@ -142,7 +250,7 @@ export function InView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, prefs.tasks])
 
-  // still while pointed at, while the person types (anywhere) or holds the pointer down (dragging)
+  // still while the person types (anywhere) or holds the pointer down (dragging)
   useEffect(() => {
     const down = () => (busy.current = true)
     const up = () => (busy.current = false)
@@ -156,7 +264,7 @@ export function InView() {
     }
   }, [])
   useEffect(() => {
-    if (items.length < 2 || held || editing || !visible) return
+    if (items.length < 2 || held || listing || !visible) return
     const t = setInterval(() => {
       const typing = (document.activeElement as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')
       if (busy.current || typing || document.hidden) return
@@ -167,15 +275,17 @@ export function InView() {
       }, 320)
     }, EVERY)
     return () => clearInterval(t)
-  }, [items.length, held, editing, visible])
+  }, [items.length, held, listing, visible])
 
-  if (!on || away || hiddenUntil > now) return null
+  // nothing to go round and the list closed: nothing at all (no empty line to read as a thought)
+  if (!on || away || hiddenUntil > now || (!items.length && !listing)) return null
   const item = items.length ? items[at % items.length] : null
 
   const hideForAnHour = () => {
     const until = Date.now() + 3600_000
     localStorage.setItem(HIDDEN_KEY, String(until))
     setHiddenUntil(until)
+    setListing(false)
     board.toast('Hidden for an hour', {
       label: 'Show it',
       run: () => {
@@ -194,20 +304,10 @@ export function InView() {
       board.toast(e.message)
     }
   }
-  const openEdit = () => {
-    setDraft(prefs.lines.join('\n'))
-    setTasksOn(prefs.tasks)
-    setEditing(true)
-  }
-  const saveEdit = async () => {
-    try {
-      await post('/api/config', { inView: { lines: draft.split('\n'), tasks: tasksOn } })
-      await board.reloadPrefs()
-      setEditing(false)
-      setAt(0)
-    } catch (e: any) {
-      board.toast(e.message)
-    }
+  const closeList = () => {
+    setListing(false)
+    setAt(0)
+    showFor(LINGER)
   }
 
   return (
@@ -216,8 +316,10 @@ export function InView() {
       className={cn('inview', !visible && 'is-away')}
       role="region"
       aria-label="Always in view"
-      onPointerEnter={() => setHeld(true)}
+      onPointerEnter={() => visible && setHeld(true)}
       onPointerLeave={() => {
+        window.clearTimeout(restTimer.current)
+        if (!heldNow.current) return
         setHeld(false)
         showFor(LINGER)
       }}
@@ -225,67 +327,70 @@ export function InView() {
       onFocus={e => (e.target as HTMLElement).matches?.(':focus-visible') && setFocused(true)}
       onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node | null) && (setFocused(false), showFor(LINGER))}
     >
-      <div className="inview-line">
-        {item ? (
-          <>
-            {item.kind === 'thought' ? <Quote className="inview-icon" strokeWidth={1.75} aria-hidden /> : <Square className="inview-icon" strokeWidth={1.75} aria-hidden />}
-            <span className={cn('inview-text', !shown && 'is-going')} title={item.text}>
-              {item.text}
-            </span>
-            {items.length > 1 && (
-              <span className="inview-dots" aria-label={`${(at % items.length) + 1} of ${items.length}`}>
-                {items.slice(0, 12).map((_, i) => (
-                  <i key={i} className={cn(i === at % items.length && 'is-on')} />
-                ))}
-              </span>
-            )}
-            {item.kind === 'task' && (
-              <button type="button" className="inview-btn is-text" onClick={() => void done(item)} aria-label={`Done: ${item.text}`}>
-                <Check strokeWidth={2} /> Done
+      {/* folded away: a small mark in the corner; the pointer resting on it (not passing over it) brings the card back */}
+      <button
+        type="button"
+        className="inview-mark"
+        aria-label="Show what's in view"
+        title="Always in view"
+        tabIndex={visible ? -1 : 0}
+        onPointerEnter={() => {
+          window.clearTimeout(restTimer.current)
+          restTimer.current = window.setTimeout(() => (setHeld(true), showFor(LINGER)), REST)
+        }}
+        onPointerLeave={() => window.clearTimeout(restTimer.current)}
+        onClick={() => (setHeld(true), showFor(LINGER))}
+      >
+        <Quote strokeWidth={1.75} />
+      </button>
+      <div className="inview-card glass">
+        <div className="inview-head">
+          {listing ? (
+            <span className="inview-kind">Always in view</span>
+          ) : item ? (
+            <>
+              {item.kind === 'thought' ? <Quote className="inview-icon" strokeWidth={1.75} aria-hidden /> : <Square className="inview-icon" strokeWidth={1.75} aria-hidden />}
+              <span className="inview-kind">{item.kind === 'thought' ? 'Thought' : 'Task'}</span>
+              {items.length > 1 && (
+                <span className="inview-dots" aria-label={`${(at % items.length) + 1} of ${items.length}`}>
+                  {items.slice(0, 12).map((_, i) => (
+                    <i key={i} className={cn(i === at % items.length && 'is-on')} />
+                  ))}
+                </span>
+              )}
+            </>
+          ) : null}
+          <span className="flex-1" />
+          {listing ? (
+            <button type="button" className="inview-btn is-text" onClick={closeList}>
+              Done
+            </button>
+          ) : (
+            <>
+              <button type="button" className="inview-btn" onClick={() => setListing(true)} aria-label="Change what's in view" title="All thoughts: add, change, remove">
+                <Pencil strokeWidth={1.75} />
               </button>
-            )}
-          </>
+              <button type="button" className="inview-btn" onClick={hideForAnHour} aria-label="Hide for an hour" title="Hide for an hour">
+                <EyeOff strokeWidth={1.75} />
+              </button>
+            </>
+          )}
+        </div>
+        {listing ? (
+          <InViewList autoFocus={!prefs.lines.length} onClose={closeList} />
         ) : (
-          <button type="button" className="inview-empty" onClick={openEdit}>
-            A thought to keep in view
-          </button>
+          item && (
+            <div className="inview-body">
+              <p className={cn('inview-text', !shown && 'is-going')}>{item.text}</p>
+              {item.kind === 'task' && (
+                <button type="button" className="inview-btn is-text inview-done" onClick={() => void done(item)} aria-label={`Done: ${item.text}`}>
+                  <Check strokeWidth={2} /> Done
+                </button>
+              )}
+            </div>
+          )
         )}
-        <button type="button" className="inview-btn" onClick={openEdit} aria-label="Change what's in view" title="Change what's in view">
-          <Pencil strokeWidth={1.75} />
-        </button>
-        <button type="button" className="inview-btn" onClick={hideForAnHour} aria-label="Hide for an hour" title="Hide for an hour">
-          <EyeOff strokeWidth={1.75} />
-        </button>
       </div>
-      {editing && (
-        <form
-          className="inview-edit glass"
-          onSubmit={e => {
-            e.preventDefault()
-            void saveEdit()
-          }}
-          onKeyDown={e => {
-            if (e.key === 'Escape') setEditing(false)
-            e.stopPropagation()
-          }}
-        >
-          <label className="inview-edit-label" htmlFor="inview-lines">
-            Thoughts to keep in view, one a line
-          </label>
-          <textarea id="inview-lines" className="study-input" rows={4} value={draft} autoFocus placeholder="Pin a thought to keep in view" onChange={e => setDraft(e.target.value)} />
-          <label className="study-check">
-            <input type="checkbox" checked={tasksOn} onChange={e => setTasksOn(e.target.checked)} /> Go round my open tasks too
-          </label>
-          <div className="inview-edit-foot">
-            <button type="button" className="study-btn" onClick={() => setEditing(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="study-btn is-primary">
-              Save
-            </button>
-          </div>
-        </form>
-      )}
     </div>
   )
 }

@@ -6166,58 +6166,107 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
   min-height: 32px;
   outline: none;
 }
-/* Always in view: one line under the tucked tabs, at the top of every board */
+/* Always in view: a small card in the top right of every board (16 Dec: it sat in the top middle, over cards he was
+   reaching for). Folded away it is a faint mark in the corner; the pointer resting on the mark brings it back. */
 .inview {
   position: fixed;
-  top: 38px;
-  left: 50%;
-  translate: -50% 0;
+  top: 16px;
+  right: 16px;
   z-index: 24;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+}
+/* below the agent's pill while that shows; a tip or a tour has the corner to itself */
+body:has(.agent-pill.is-shown) .inview {
+  top: 64px;
+}
+body:has(.tip-card) .inview,
+body:has(.tour-panel) .inview {
+  display: none;
+}
+.inview-card {
   display: grid;
-  justify-items: center;
-  gap: 8px;
-  max-width: min(560px, calc(100vw - 420px));
-}
-/* away: faded out, letting clicks through to the board (the pointer near it, or focus, brings it back) */
-.inview {
-  transition-property: opacity, translate;
-  transition-duration: 400ms;
+  gap: 6px;
+  padding: 8px 8px 10px 12px;
+  border-radius: 14px;
+  transition-property: opacity, translate, scale;
+  transition-duration: 300ms;
   transition-timing-function: var(--ease-out);
+  transform-origin: top right;
 }
+/* away: folded to the mark, letting clicks through to the board */
 .inview.is-away {
-  opacity: 0;
-  translate: -50% -4px;
   pointer-events: none;
 }
-/* plain words on the board, no pill behind them; a soft backdrop only while pointed at */
-.inview-line {
+.inview.is-away .inview-card {
+  opacity: 0;
+  scale: 0.96;
+  translate: 0 -4px;
+}
+.inview-mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms var(--ease-out), background-color 150ms;
+}
+/* a bigger place to rest the pointer on than the mark itself */
+.inview-mark::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.inview-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.inview.is-away .inview-mark {
+  opacity: 0.45;
+  pointer-events: auto;
+}
+.inview.is-away .inview-mark:hover,
+.inview.is-away .inview-mark:focus-visible {
+  opacity: 1;
+  background: oklch(var(--contrast) / 0.08);
+}
+.inview-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  height: 32px;
-  padding: 0 4px 0 12px;
-  border-radius: 999px;
-  text-shadow: 0 0 6px var(--background), 0 0 2px var(--background);
-  transition: background-color 150ms;
+  gap: 6px;
+  min-height: 24px;
 }
-.inview:hover .inview-line,
-.inview:focus-within .inview-line {
-  background: oklch(var(--contrast) / 0.06);
+.inview-kind {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
 }
 .inview-icon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   color: var(--muted-foreground);
 }
+.inview-body {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding-right: 4px;
+}
+/* long thoughts wrap (up to 200 characters, about five lines here) */
 .inview-text {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
   transition: opacity 300ms var(--ease-out);
 }
 .inview-text.is-going {
@@ -6227,6 +6276,7 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
   display: flex;
   flex: none;
   gap: 3px;
+  margin-left: 4px;
 }
 .inview-dots i {
   width: 4px;
@@ -6245,8 +6295,7 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
   min-width: 24px;
   border-radius: 999px;
   color: var(--muted-foreground);
-  opacity: 0;
-  transition: opacity 150ms, background-color 150ms;
+  transition: opacity 150ms, background-color 150ms, scale 150ms var(--ease-out);
 }
 .inview-btn svg {
   width: 13px;
@@ -6257,42 +6306,121 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
   gap: 4px;
   padding: 0 8px;
   font-size: 12px;
-  opacity: 1;
-}
-.inview:hover .inview-btn,
-.inview-btn:focus-visible {
-  opacity: 1;
 }
 .inview-btn:hover {
   background: oklch(var(--contrast) / 0.08);
   color: var(--foreground);
 }
-.inview-empty {
+.inview-btn:active {
+  scale: 0.96;
+}
+.inview-done {
+  margin-left: -8px;
+  background: oklch(var(--contrast) / 0.06);
+  color: var(--foreground);
+}
+/* the thoughts as a list (the card's pencil, and Settings > Add-ons) */
+.inview-list {
+  display: grid;
+  gap: 4px;
+}
+.inview-list ul {
+  display: grid;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  margin: 0 -4px 0 -6px;
+  padding: 0;
+  list-style: none;
+}
+.inview-row,
+.inview-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 4px 4px 6px;
+  border-radius: 8px;
+}
+.inview-row:hover {
+  background: oklch(var(--contrast) / 0.05);
+}
+.inview-row-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+}
+.inview-row-text,
+.inview-row-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}
+.inview-row-input {
+  resize: none;
+  field-sizing: content;
+  background: oklch(var(--contrast) / 0.05);
+  box-shadow: inset 0 0 0 1px var(--ring);
+  outline: none;
+}
+.inview-row-del {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 150ms, background-color 150ms;
+}
+.inview-row-del svg {
+  width: 13px;
+  height: 13px;
+}
+.inview-row:hover .inview-row-del,
+.inview-row-del:focus-visible {
+  opacity: 1;
+}
+.inview-row-del:hover {
+  background: oklch(var(--contrast) / 0.08);
+  color: var(--foreground);
+}
+.inview-add {
+  margin: 0 -4px 0 -6px;
+}
+.inview-add-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  background: transparent;
+  outline: none;
+}
+.inview-add-input::placeholder {
+  color: var(--muted-foreground);
+}
+.inview-list-empty {
+  margin: 0;
   font-size: 13px;
   color: var(--muted-foreground);
 }
-.inview-edit {
-  display: grid;
-  gap: 8px;
-  width: 360px;
-  padding: 12px;
-  border-radius: 12px;
+.inview-tasks {
+  margin-top: 4px;
 }
-.inview-edit-label {
-  font-size: 12.5px;
-  color: var(--muted-foreground);
-}
-.inview-edit-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-/* the edge chip for cards out of view goes below the line; a tour has the screen to itself */
-body:has(.inview:not(.is-away)) .offview-top {
-  top: 84px;
-}
-body:has(.tour-panel) .inview {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
+  .inview-card {
+    transition-property: opacity;
+  }
 }
 /* a board's star in the board list: shown when starred, or on the row the pointer is on */
 .space-star {

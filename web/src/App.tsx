@@ -431,6 +431,9 @@ function Canvas({ initial }: { initial: Board }) {
     /** Something between the pointer and the card's body that can still scroll the way the wheel goes. */
     const canScroll = (from: HTMLElement, stop: HTMLElement, dx: number, dy: number) => {
       for (let p: HTMLElement | null = from; p; p = p.parentElement) {
+        // a text box (a table cell, a title) scrolls its own words sideways whatever its overflow says (16 Dec: a long
+        // cell's text could no longer be scrolled, the board moved instead)
+        if (dx && (p instanceof HTMLInputElement || p instanceof HTMLTextAreaElement) && (dx > 0 ? p.scrollLeft + p.clientWidth < p.scrollWidth - 1 : p.scrollLeft > 0)) return true
         const cs = getComputedStyle(p)
         if (dy && /auto|scroll/.test(cs.overflowY) && (dy > 0 ? p.scrollTop + p.clientHeight < p.scrollHeight - 1 : p.scrollTop > 0)) return true
         if (dx && /auto|scroll/.test(cs.overflowX) && (dx > 0 ? p.scrollLeft + p.clientWidth < p.scrollWidth - 1 : p.scrollLeft > 0)) return true

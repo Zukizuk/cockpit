@@ -5561,57 +5561,134 @@ test('removing a board: its cards to Main, or taken off with it; Undo brings the
   await page.waitForTimeout(600)
 })
 
-test('Always in view (an add-on): a line at the top goes round thoughts and open tasks, shows a while and fades, the pointer near the top brings it back; Done ticks a task; the pencil changes the thoughts; Hide for an hour', async () => {
+test('Always in view (an add-on): a card in the top right goes round thoughts and open tasks, shows a while and folds to a mark in the corner, resting on the mark brings it back (the top middle no longer does); Done ticks a task; the pencil lists the thoughts to add, change and remove; nothing at all when empty; Hide for an hour', async () => {
   const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) })
-  await post('/api/config', { extras: { inView: true }, inView: { lines: ['Ship small, ship often.'], tasks: true } })
+  const long = 'A long thought e2e: the important thing is not to do everything, it is to do the next right thing and leave the rest for later.'
+  await post('/api/config', { extras: { inView: true }, inView: { lines: ['Ship small, ship often.', long], tasks: true } })
   const task = await post('/api/tasks', { content: 'In view task e2e' })
   await page.reload()
-  const line = page.getByRole('region', { name: 'Always in view' })
-  await line.waitFor()
+  const card = page.getByRole('region', { name: 'Always in view' })
+  await card.waitFor()
   const away = () => page.locator('.inview').evaluate(e => e.classList.contains('is-away'))
-  // the pointer near the top middle: it comes back, and held under the pointer it stays
-  const peek = async () => {
-    const vp = page.viewportSize()
-    await page.mouse.move(vp.width / 2, 52)
-    await until(async () => !(await away()), 3000)
-    await line.hover()
-  }
-  // it goes round while it shows (8 s apart): the pointer kept near it, under the line, so it stays out (other tests'
-  // tasks can be in the round too)
+  const vp = page.viewportSize()
+  // in the top right
+  const box = await page.locator('.inview-card').boundingBox()
+  assert.ok(box.x + box.width > vp.width - 40 && box.y < 80, `top right: ${JSON.stringify(box)}`)
   assert.equal(await away(), false, 'it shows when the board opens')
-  let wiggle = 0
-  const near = async () => {
-    const vp = page.viewportSize()
-    await page.mouse.move(vp.width / 2 + (wiggle++ % 2 ? 4 : -4), 80)
-    return true
+  // the pointer resting on it keeps it, while it goes round (8 s apart; other tests' tasks can be in the round too)
+  const mark = page.getByRole('button', { name: "Show what's in view" })
+  const bringBack = async () => {
+    if (!(await away())) return void (await page.locator('.inview-card').hover())
+    const m = await mark.boundingBox()
+    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2)
+    await until(async () => !(await away()), 3000)
+    await page.locator('.inview-card').hover()
   }
-  assert.ok(await until(async () => (await near()) && (await line.innerText()).includes('Ship small, ship often.'), 60000), 'the thought shows')
-  assert.ok(await until(async () => (await near()) && (await line.innerText()).includes('In view task e2e'), 60000), 'the task shows')
-  // held under the pointer it stays on the task: Done ticks it off
-  await line.hover()
-  await line.getByRole('button', { name: 'Done: In view task e2e' }).click()
-  assert.ok(await until(async () => (await api('/api/tasks')).find(t => t.content === 'In view task e2e')?.doneOn), 'ticked off')
-  // then, left alone, it fades out of the way, letting clicks through
+  // (keyboard focus in it keeps it out while it goes round; the pointer on it would hold it still)
+  await page.keyboard.press('Shift')
+  await card.getByRole('button', { name: 'Hide for an hour' }).focus()
   await page.mouse.move(40, 500)
-  assert.ok(await until(async () => await away(), 15000), `it fades after a while: ${await page.evaluate(() => JSON.stringify({ focus: document.activeElement?.outerHTML.slice(0, 120), fv: document.activeElement?.matches(':focus-visible'), hover: [...document.querySelectorAll(':hover')].map(e => e.className?.toString?.().slice(0, 30)).slice(-3), editing: !!document.querySelector('.inview-edit') }))}`)
-  // the pencil: thoughts one a line, tasks off
-  await peek()
-  await line.getByRole('button', { name: "Change what's in view" }).click()
-  await page.getByLabel('Thoughts to keep in view, one a line').fill('Talk less, build more')
-  await page.getByLabel('Go round my open tasks too').uncheck()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.[0] === 'Talk less, build more'), 'saved')
-  assert.ok(await until(async () => (await line.innerText()).includes('Talk less, build more')), 'shown')
+  // wait for one to come round, then hold it under the pointer
+  const comesRound = want => until(async () => {
+    if (!(await card.innerText()).includes(want)) return false
+    await page.locator('.inview-card').hover()
+    if ((await card.innerText()).includes(want)) return true
+    await page.mouse.move(40, 500)
+    return false
+  }, 60000)
+  assert.ok(await comesRound('A long thought e2e'), 'the long thought shows')
+  const text = page.locator('.inview-text')
+  assert.ok((await text.boundingBox()).height > 30, 'a long thought wraps onto more lines instead of being cut')
+  await page.mouse.move(40, 500)
+  assert.ok(await comesRound('In view task e2e'), 'the task shows')
+  await card.getByRole('button', { name: 'Done: In view task e2e' }).click()
+  await page.evaluate(() => document.activeElement?.blur?.())
+  assert.ok(await until(async () => (await api('/api/tasks')).find(t => t.content === 'In view task e2e')?.doneOn), 'ticked off')
+  // left alone, it folds to the mark, letting clicks through; the pointer near the top middle doesn't bring it back
+  await page.mouse.move(40, 500)
+  assert.ok(await until(async () => await away(), 15000), 'it folds after a while')
+  await page.mouse.move(vp.width / 2, 52)
+  await page.waitForTimeout(800)
+  assert.equal(await away(), true, 'the top middle leaves it folded')
+  // passing over the mark doesn't bring it back; resting on it does
+  const m = await mark.boundingBox()
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2)
+  await page.mouse.move(vp.width / 2, 300)
+  await page.waitForTimeout(500)
+  assert.equal(await away(), true, 'passing over the mark leaves it folded')
+  await bringBack()
+  assert.equal(await away(), false, 'resting on the mark brings it back')
+
+  // the pencil: every thought as a list; change one, remove one, add one
+  await card.getByRole('button', { name: "Change what's in view" }).click()
+  const list = card.getByRole('list', { name: 'Thoughts to keep in view' })
+  await list.waitFor()
+  assert.match(await list.innerText(), /Ship small[\s\S]*A long thought e2e/)
+  await list.getByRole('button', { name: 'Change: Ship small, ship often.' }).click()
+  await card.getByLabel('Change this thought').fill('Talk less, build more')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.[0] === 'Talk less, build more'), 'changed')
+  await list.getByRole('button', { name: `Remove: ${long}` }).click()
+  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.length === 1), 'removed')
+  await card.getByLabel('Add a thought').fill('One more e2e')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => JSON.stringify((await api('/api/config')).inView?.lines) === '["Talk less, build more","One more e2e"]'), 'added')
+  // emptied in place: that thought goes
+  await list.getByRole('button', { name: 'Change: One more e2e' }).click()
+  await card.getByLabel('Change this thought').fill('')
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => JSON.stringify((await api('/api/config')).inView?.lines) === '["Talk less, build more"]'), 'emptied, it went')
+  await card.getByLabel('Go round my open tasks too').uncheck()
+  assert.ok(await until(async () => (await api('/api/config')).inView?.tasks === false), 'tasks off')
+  await card.getByRole('button', { name: 'Done', exact: true }).click()
+  assert.ok(await until(async () => (await card.innerText()).includes('Talk less, build more')), 'shown')
+
+  // Settings > Add-ons has the same list
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => document.querySelector('.react-flow__pane')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+  await page.keyboard.press(',')
+  await page.getByRole('button', { name: 'Add-ons', exact: true }).click()
+  const settings = page.getByRole('dialog')
+  await settings.getByRole('list', { name: 'Thoughts to keep in view' }).waitFor()
+  await settings.getByRole('button', { name: 'Remove: Talk less, build more' }).click()
+  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.length === 0), 'removed from Settings')
+  await page.keyboard.press('Escape')
+  // nothing to go round: no card at all (no empty line that reads like a thought)
+  assert.ok(await until(async () => (await card.count()) === 0), 'nothing when empty')
+
   // Hide for an hour: gone, and Show it brings it back
-  await peek()
-  await line.getByRole('button', { name: 'Hide for an hour' }).click()
-  assert.ok(await until(async () => (await line.count()) === 0), 'hidden')
+  await post('/api/config', { inView: { lines: ['Back again e2e'], tasks: false } })
+  await page.reload()
+  await card.waitFor()
+  await bringBack()
+  await card.getByRole('button', { name: 'Hide for an hour' }).click()
+  assert.ok(await until(async () => (await card.count()) === 0), 'hidden')
   await page.getByRole('button', { name: 'Show it' }).click()
-  await line.waitFor()
+  await card.waitFor()
   await post('/api/config', { extras: { inView: false }, inView: { lines: [], tasks: true } })
   if (task?.id) await post(`/api/tasks/${task.id}/remove`, {})
   await page.reload()
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+})
+
+test('a table cell with more words than it shows: a sideways scroll over it moves its words, not the board', async () => {
+  await spaceForTest('Long cell e2e')
+  const words = 'The quarterly review of every supplier contract, with the notes from legal and the renewal dates for each one, end'
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Long cell e2e', [['What', 'Who'], [words, 'Ama']]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const cell = page.locator('[aria-label="What, row 1"]')
+  await cell.waitFor()
+  assert.ok(await cell.evaluate(el => el.scrollWidth > el.clientWidth + 20), 'more words than it shows')
+  const b = await cell.boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  const vpBefore = await page.evaluate(() => document.querySelector('.react-flow__viewport')?.style.transform)
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(60, 0)
+    await page.waitForTimeout(60)
+  }
+  assert.ok(await until(async () => (await cell.evaluate(el => el.scrollLeft)) > 40, 3000), `its words moved: ${await cell.evaluate(el => el.scrollLeft)}`)
+  assert.equal(await page.evaluate(() => document.querySelector('.react-flow__viewport')?.style.transform), vpBefore, 'the board stayed')
+  await dropTestSpace('Long cell e2e', [])
 })
 
 test("a caption: Claude writes what a card is on it, its first line on a tab and the rest a click away; pinned it stays open; the user's own waits for Allow before Claude rewrites it", async () => {
