@@ -1564,6 +1564,11 @@ test('updates: versions compare by number; a release is read for its zip and che
   const withMac = { tag_name: 'v0.2.89', assets: [asset('Cockpit-0.2.89-mac-x64.zip'), asset('Cockpit-0.2.89-mac-arm64.zip'), asset('Cockpit-0.2.89-win-x64.zip')] }
   assert.equal(u.parseRelease(withMac, { platform: 'darwin', arch: 'arm64' }).zip, 'https://example.test/Cockpit-0.2.89-mac-arm64.zip')
   assert.equal(u.parseRelease(withMac, { platform: 'darwin', arch: 'x64' }).zip, 'https://example.test/Cockpit-0.2.89-mac-x64.zip')
+  // an offer saved before this, with the Windows zip, is no update on a Mac until it checks again
+  const saved = u.parseRelease(winOnly, { platform: 'win32', arch: 'x64' })
+  assert.equal(u.forThisSystem(saved, { platform: 'darwin', arch: 'arm64' }), null)
+  assert.equal(u.forThisSystem(saved, { platform: 'win32', arch: 'x64' }), saved)
+  assert.equal(u.forThisSystem(null, { platform: 'win32', arch: 'x64' }), null)
   assert.equal(u.isInstalled(), false, 'the tests run from a clone')
   let asked = false
   const get = async () => ((asked = true), { ok: true, json: async () => ({}) })
@@ -2414,7 +2419,8 @@ test("What's new: the changelog as versions, newest first, and an update's notes
   // an update waiting: its CHANGELOG (kept from an earlier read) gives what it brings, on top, marked ahead
   const next = VERSION.replace(/\d+$/, n => String(Number(n) + 1))
   fs.mkdirSync(path.join(DATA_DIR, 'updates'), { recursive: true })
-  fs.writeFileSync(path.join(DATA_DIR, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: { version: next, page: 'https://example.test/r' } }))
+  const ownZip = process.platform === 'darwin' ? `mac-${process.arch}.zip` : process.platform === 'linux' ? `linux-${process.arch}.tar.gz` : 'win-x64.zip'
+  fs.writeFileSync(path.join(DATA_DIR, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: { version: next, page: 'https://example.test/r', zip: `https://example.test/Cockpit-${next}-${ownZip}` } }))
   fs.writeFileSync(path.join(DATA_DIR, 'updates', `CHANGELOG-${next}.md`), `## today (version ${next})\n\n**New**\n- the next thing\n\n## before (version ${VERSION})\n\n**Fixed**\n- old\n`)
   const w = await whatsNew({}, { get: () => assert.fail('no GitHub read when it was kept') })
   assert.equal(w.latest.version, next)

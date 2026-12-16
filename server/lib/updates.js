@@ -125,6 +125,10 @@ export function parseRelease(r, { platform = process.platform, arch = process.ar
   }
 }
 
+/** A saved `latest` only if its download is this system's: one saved before a Mac or Linux copy checked for its own counts as none. */
+export const forThisSystem = (latest, { platform = process.platform, arch = process.arch } = {}) =>
+  latest && assetFor(platform, arch).test(latest.zip || '') ? latest : null
+
 /** What Settings shows. */
 let failureRead = false
 export function status(cfg) {
@@ -134,7 +138,7 @@ export function status(cfg) {
   }
   expireInstall()
   const s = readState()
-  const latest = s.latest || null
+  const latest = forThisSystem(s.latest)
   return {
     installed: isInstalled(),
     canUpdate: canUpdate(),
