@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- On a Mac or Linux, Settings > Updates only offers a version that has a download for your computer. When a release came out without a Mac download, Update put the same version back and offered it again, over and over.
+
 ## 16 December 2026 (version 0.2.91)
 
 **Improved**

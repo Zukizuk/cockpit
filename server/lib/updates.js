@@ -103,9 +103,18 @@ export function compareVersions(a, b) {
 /** owner/repo from package.json's repository (https://github.com/owner/repo). */
 export const repoPath = () => /github\.com\/([^/]+\/[^/#?]+)/i.exec(REPOSITORY)?.[1]?.replace(/\.git$/, '') || ''
 
-/** The latest release: its version, the Windows zip and its fingerprint, and the page with its notes. */
-export function parseRelease(r) {
-  const asset = (r.assets || []).find(a => /win-x64\.zip$/i.test(a.name))
+/** The download a release has for this system (Windows zip, Mac zip, Linux tarball), by name. */
+const assetFor = (platform, arch) =>
+  platform === 'darwin' ? new RegExp(`mac-${arch}\\.zip$`, 'i') : platform === 'linux' ? new RegExp(`linux-${arch}\\.tar\\.gz$`, 'i') : /win-x64\.zip$/i
+
+/**
+ * The latest release: its version, the download for this system and its fingerprint, and the page with its notes.
+ * A release without a download for this system is no update: a Mac or Linux copy would otherwise offer it, reinstall
+ * the newest release that has one (the same version) and offer it again, forever.
+ */
+export function parseRelease(r, { platform = process.platform, arch = process.arch } = {}) {
+  const want = assetFor(platform, arch)
+  const asset = (r.assets || []).find(a => want.test(a.name))
   if (!asset) return null
   return {
     version: String(r.tag_name || '').replace(/^v/i, ''),

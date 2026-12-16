@@ -1551,9 +1551,19 @@ test('updates: versions compare by number; a release is read for its zip and che
     tag_name: 'v0.1.4',
     html_url: 'https://github.com/x/y/releases/tag/v0.1.4',
     assets: [{ name: 'Cockpit-0.1.4-win-x64.zip', browser_download_url: 'https://github.com/x/y/releases/download/v0.1.4/Cockpit-0.1.4-win-x64.zip', size: 10, digest: 'sha256:' + 'a'.repeat(64) }],
-  })
+  }, { platform: 'win32', arch: 'x64' })
   assert.deepEqual([r.version, r.size, r.sha256.length], ['0.1.4', 10, 64])
-  assert.equal(u.parseRelease({ tag_name: 'v1', assets: [] }), null, 'a release without the Windows zip is no update')
+  assert.equal(u.parseRelease({ tag_name: 'v1', assets: [] }, { platform: 'win32', arch: 'x64' }), null, 'a release without the Windows zip is no update')
+  // a Mac or Linux copy only takes a release with a download for it (else Update reinstalls the same version, forever)
+  const asset = name => ({ name, browser_download_url: `https://example.test/${name}`, size: 5 })
+  const winOnly = { tag_name: 'v0.2.91', assets: [asset('Cockpit-0.2.91-win-x64.zip'), asset('Cockpit-0.2.91-linux-x64.tar.gz')] }
+  assert.equal(u.parseRelease(winOnly, { platform: 'darwin', arch: 'arm64' }), null, 'no Mac download: no update on a Mac')
+  assert.equal(u.parseRelease(winOnly, { platform: 'linux', arch: 'arm64' }), null, 'no download for this Linux machine')
+  assert.equal(u.parseRelease(winOnly, { platform: 'linux', arch: 'x64' }).zip, 'https://example.test/Cockpit-0.2.91-linux-x64.tar.gz')
+  assert.equal(u.parseRelease(winOnly, { platform: 'win32', arch: 'x64' }).version, '0.2.91')
+  const withMac = { tag_name: 'v0.2.89', assets: [asset('Cockpit-0.2.89-mac-x64.zip'), asset('Cockpit-0.2.89-mac-arm64.zip'), asset('Cockpit-0.2.89-win-x64.zip')] }
+  assert.equal(u.parseRelease(withMac, { platform: 'darwin', arch: 'arm64' }).zip, 'https://example.test/Cockpit-0.2.89-mac-arm64.zip')
+  assert.equal(u.parseRelease(withMac, { platform: 'darwin', arch: 'x64' }).zip, 'https://example.test/Cockpit-0.2.89-mac-x64.zip')
   assert.equal(u.isInstalled(), false, 'the tests run from a clone')
   let asked = false
   const get = async () => ((asked = true), { ok: true, json: async () => ({}) })
