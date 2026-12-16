@@ -2,6 +2,16 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.90)
+
+**Improved**
+- Always in view is a small card in the top right now, not a line in the top middle. Long thoughts wrap instead of being cut. After a few seconds it folds to a faint mark in the corner, and resting the pointer on the mark brings it back. Moving the pointer near the top of the board no longer brings it up over your cards.
+- All your Always in view thoughts in one list, from the pencil on the card or Settings > Add-ons: click a thought to change it, × to remove it, and add new ones at the bottom.
+
+**Fixed**
+- With no thoughts and no tasks, Always in view shows nothing. Its "A thought to keep in view" line looked like a thought you couldn't delete.
+- A table cell with more words than it shows scrolls sideways again (Shift+wheel or a touchpad). The board moved instead.
+
 ## 16 December 2026 (version 0.2.89)
 
 **Fixed**
