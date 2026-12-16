@@ -3611,7 +3611,7 @@ test("the orb's answers keep their shape: a table shows as one in the conversati
   if (inWebKit) await toast(/Copied the answer|The browser blocked copying/).waitFor()
   else {
     await toast('Copied the answer').waitFor()
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Two cards:\n\n| Name | Size |\n|---|---|\n| Plan | 3 |\n| Notes | 12 |\n', 'its Markdown is on the clipboard')
+    assert.equal(await (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n"), 'Two cards:\n\n| Name | Size |\n|---|---|\n| Plan | 3 |\n| Notes | 12 |\n', 'its Markdown is on the clipboard')
   }
   await panel.getByRole('button', { name: 'Put on the board' }).click()
   await toast('Put on the board').waitFor()

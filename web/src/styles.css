@@ -6224,6 +6224,11 @@ body.orb-dragging iframe { pointer-events: none; }
 body:has(.agent-pill.is-shown) .inview {
   top: 64px;
 }
+/* the orb moved to the top right: the card sits left of it, so the orb can still be clicked and dragged */
+body:has(.orb.at-top-right) .inview {
+  right: 64px;
+  max-width: calc(100vw - 80px);
+}
 body:has(.tip-card) .inview,
 body:has(.tour-panel) .inview {
   display: none;
