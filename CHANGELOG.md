@@ -2,6 +2,18 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Drag the orb to any corner of the window. Let go, and it goes to the nearest corner and stays there, after a reload too. Its conversation and what it says open from there. Right-click it for Move to, to place it without dragging.
+- Quick starts under the orb's line: a few one-click starts picked from the board. An empty board offers Plan something, Draw a diagram and Make a table. A selected table offers Chart this, a note Make a checklist, several cards Compare these. A click puts the message in the line, to send with Enter or finish first. Nothing is asked of Claude to pick them.
+
+**Improved**
+- The orb's answers keep their shape: in the conversation, a table, a list or code shows formatted. Under each answer, Copy puts it on the clipboard and Put on the board makes it a sticky note. Beside the orb, a table reads as its cells instead of | marks.
+
+**Fixed**
+- In a narrow window the orb's conversation had no room to type: it now takes the window's width.
+
 ## 16 December 2026 (version 0.2.91)
 
 **Improved**
