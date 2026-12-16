@@ -6271,3 +6271,25 @@ test("comments: the + waits while the pointer heads for it and stays on a select
   await dropTestSpace('Away e2e', [])
   await dropTestSpace('Comments e2e', [])
 })
+
+test("the taskbar count: a file waiting unopened on another board counts; once its board goes it doesn't", async () => {
+  await page.evaluate(() => {
+    const nav = navigator
+    nav.setAppBadge = n => ((window.__badge = n), Promise.resolve())
+    nav.clearAppBadge = () => ((window.__badge = 0), Promise.resolve())
+  })
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Badge away e2e'] }] })
+  // (the count is worked out again when what's on the board changes: a nudge, so the stub hears the count now)
+  const badge = () => page.evaluate(() => window.__badge ?? 0)
+  const before = await badge()
+  const doc = path.join(T, 'Badge waiting.md')
+  fs.writeFileSync(doc, '# Badge waiting\n\nNot opened yet.\n')
+  const inbox = path.join(data, 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, 'shown-badge.json'), JSON.stringify({ path: doc, from: 'Claude · e2e', space: 'Badge away e2e' }))
+  assert.ok(await until(async () => (await badge()) === before + 1, 15000), `one more waiting (${before} -> ${await badge()})`)
+  // the board it was on goes, card and all: nothing waits for you any more
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await dropSpacesForTest(s => s.name === 'Badge away e2e')
+  assert.ok(await until(async () => (await badge()) === before, 10000), `back to ${before} (${await badge()})`)
+})

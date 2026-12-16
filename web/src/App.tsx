@@ -1907,11 +1907,18 @@ function FailureToasts() {
 
 /**
  * Unseen things on the installed app's taskbar icon. Only there: the window's name stays "Cockpit" (a count in the
- * title, "(1) Cockpit", read like a second copy of the app, and people disliked it).
+ * title, "(1) Cockpit", read like a second copy of the app, and people disliked it). What it counts is what waits for
+ * you somewhere you can see it: a file or page on one of your boards not opened yet, and what your chats made while
+ * Outputs (an add-on) is on. Not everything ever shown and never opened: one taken off the board or put away waits
+ * nowhere, and a count of those only grew (16 Dec, with Outputs off).
  */
 function Badge() {
   const { items, unseenOutputs } = useBoard()
-  const n = items.filter((e: ShownEntry) => !e.seen).length + unseenOutputs
+  const outputsOn = useBoardData(d => d.prefs.extras.outputs)
+  // (a string, so the count is worked out again only when the files on the board change, not at every drag)
+  const onBoard = useStore(s => s.nodes.filter(n => n.type === 'item').map(n => (n.data as { ref?: string }).ref).sort().join('\n'))
+  const here = new Set(onBoard.split('\n'))
+  const n = items.filter((e: ShownEntry) => !e.seen && !e.hidden && here.has(e.id)).length + (outputsOn ? unseenOutputs : 0)
   useEffect(() => {
     const nav = navigator as any
     if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch?.(() => {})
