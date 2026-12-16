@@ -287,8 +287,9 @@ export function AgentHud() {
       } else if (e.key === 'Tab' && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
         // Tab is "the next agent" anywhere in the open line, not only in its text box: after a click on the hint or a
         // button, focus is on the page or the panel, and Tab would otherwise walk off onto the board's cards
+        // (on one of the panel's own buttons, a quick start or Copy say, Tab moves on as anywhere: they're reached that way)
         const now = document.activeElement as HTMLElement | null
-        if (!now || now === document.body || now.closest?.('.orb-panel')) {
+        if (!now || now === document.body || (now.closest?.('.orb-panel') && !now.closest('button, [tabindex]'))) {
           e.preventDefault()
           switchAgent(e.shiftKey)
         }
@@ -749,6 +750,11 @@ export function AgentHud() {
                   e.preventDefault()
                   void send()
                 }
+                // ↓ from an empty line: to the quick starts (← → go along them)
+                if (e.key === 'ArrowDown' && !text) {
+                  const first = document.querySelector<HTMLElement>('.orb-starts button')
+                  if (first) (e.preventDefault(), first.focus())
+                }
               }}
             />
             <button
@@ -789,7 +795,20 @@ export function AgentHud() {
             </div>
           )}
           {!text.trim() && !working && !asking && (turns.length === 0 || startsFor.selected.length > 0) && (
-            <div className="orb-starts" role="group" aria-label="Quick starts">
+            <div
+              className="orb-starts"
+              role="group"
+              aria-label="Quick starts"
+              onKeyDown={e => {
+                const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button')]
+                const at = all.indexOf(document.activeElement as HTMLElement)
+                const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+                if (e.key === 'ArrowUp') return void (e.preventDefault(), box.current?.focus())
+                if (!step || at < 0) return
+                e.preventDefault()
+                all[Math.min(all.length - 1, Math.max(0, at + step))]?.focus()
+              }}
+            >
               {quickStarts(startsFor).map(q => (
                 <button
                   key={q.label}

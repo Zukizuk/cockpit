@@ -3648,6 +3648,13 @@ test('quick starts under the orb\'s line: an empty board offers ways to begin, a
   assert.equal(await box.inputValue(), 'Draw a diagram of ', 'the message is in the line, to finish')
   assert.ok(await until(() => box.evaluate(el => el === document.activeElement), 2000), 'and the cursor is in the line')
   assert.equal(await starts.count(), 0, 'with words in the line, the starts step aside')
+  // by keys: ↓ from the empty line to the starts, → along them, Enter picks one
+  await box.fill('')
+  await box.press('ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Draw a diagram')
+  await page.keyboard.press('Enter')
+  assert.equal(await box.inputValue(), 'Draw a diagram of ')
   await box.fill('')
   await page.keyboard.press('Escape')
   // a sticky note selected: starts for a note

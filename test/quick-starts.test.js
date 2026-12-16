@@ -36,3 +36,14 @@ test('quick starts: at most three, each a whole message to send or finish', () =
   // one to finish typing ends in a space, ready for the rest
   assert.match(quickStarts({ selected: [], cards: 0 })[1].prompt, / $/)
 })
+
+test('quick starts: where "Group by topic" starts, and one card on the board', () => {
+  assert.deepEqual(labels({ selected: [], cards: 1 }), ["What's here?", 'Tidy the board'])
+  assert.deepEqual(labels({ selected: [], cards: 4 }), ["What's here?", 'Tidy the board'])
+  assert.deepEqual(labels({ selected: [], cards: 5 }), ["What's here?", 'Tidy the board', 'Group by topic'])
+})
+
+test('quick starts: several cards of different kinds are "these", whatever they are', () => {
+  assert.deepEqual(labels({ selected: ['table', 'chart'], cards: 2 }), ['Compare these', 'Sum them up', 'Group them'])
+  assert.equal(quickStarts({ selected: ['table'], cards: 1 })[0].prompt, 'Make a chart of this table')
+})
