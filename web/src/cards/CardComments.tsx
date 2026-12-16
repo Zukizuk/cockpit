@@ -1,9 +1,10 @@
 // A card's comments: a count in its header (shown once there is one, or while the card is hovered) that opens the
 // thread. The user and Claude both write here; Claude reads them through Cockpit's board tools.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Plus, Sparkles, X } from 'lucide-react'
+import { MessageSquare, Plus, Sparkles, X } from 'lucide-react'
 import { useBoardActions, useBoardData } from '../board'
 import { ago, onEvent } from '../lib'
+import { OnStack } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
@@ -18,7 +19,9 @@ const mentionAt = (text: string, caret: number) => {
   return m && 'claude'.startsWith(m[2].toLowerCase()) && m[2].toLowerCase() !== 'claude' ? { start: caret - m[2].length - 1, end: caret } : null
 }
 
-export function CardComments({ nodeId }: { nodeId: string }) {
+/** `inReader`: the thread in full screen's bar (a button there, the thread under it), not on the card's corner; the
+ *  board's own copy under full screen leaves comments-open sent for full screen to it, and the other way round. */
+export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: boolean }) {
   const board = useBoardActions()
   const list = useBoardData(d => d.comments[nodeId]) || NONE
   const [open, setOpen] = useState(false)
@@ -58,8 +61,8 @@ export function CardComments({ nodeId }: { nodeId: string }) {
   const openedAt = useRef(0)
   useEffect(
     () =>
-      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean }) => {
-        if (d.id !== nodeId) return
+      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean; inReader?: boolean }) => {
+        if (d.id !== nodeId || !!d.inReader !== !!inReader) return
         openedAt.current = Date.now()
         peeking.current = false
         setOpen(true)
@@ -81,7 +84,7 @@ export function CardComments({ nodeId }: { nodeId: string }) {
           }, 80)
         }
       }),
-    [nodeId],
+    [nodeId, inReader],
   )
   // a question or a plan from Claude takes its place (see boardAgent's showQuestion); what was typed stays
   useEffect(
@@ -149,9 +152,9 @@ export function CardComments({ nodeId }: { nodeId: string }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={cn('comment-bubble nodrag nopan', !list.length && 'is-empty', lastByClaude && 'is-claude', open && 'is-open')}
+          className={cn(inReader ? 'reader-comments' : 'comment-bubble nodrag nopan', !list.length && 'is-empty', lastByClaude && 'is-claude', open && 'is-open')}
           aria-label={list.length ? `${list.length} comment${list.length === 1 ? '' : 's'}${lastByClaude ? ', the last from Claude' : ''}` : 'Add a comment'}
-          title={list.length ? undefined : 'Add a comment'}
+          title={inReader ? (list.length ? 'Comments' : 'Comment') : list.length ? undefined : 'Add a comment'}
           onPointerEnter={peekIn}
           onPointerLeave={peekOut}
           // a click on a peek keeps it open (instead of closing what the pointer opened)
@@ -162,10 +165,19 @@ export function CardComments({ nodeId }: { nodeId: string }) {
             clearTimeout(peekTimer.current)
           }}
         >
-          {list.length ? <span>{list.length}</span> : <Plus className="size-[11px]" strokeWidth={2.25} />}
+          {inReader ? (
+            <>
+              <MessageSquare className="size-[15px]" strokeWidth={1.75} />
+              {!!list.length && <span>{list.length}</span>}
+            </>
+          ) : list.length ? (
+            <span>{list.length}</span>
+          ) : (
+            <Plus className="size-[11px]" strokeWidth={2.25} />
+          )}
         </button>
       </PopoverTrigger>
-      {preview && (
+      {preview && !inReader && (
         <button
           type="button"
           className="comment-preview nodrag nopan"
@@ -180,8 +192,8 @@ export function CardComments({ nodeId }: { nodeId: string }) {
         </button>
       )}
       <PopoverContent
-        align="start"
-        side="right"
+        align={inReader ? 'end' : 'start'}
+        side={inReader ? 'bottom' : 'right'}
         className="comment-pop"
         onOpenAutoFocus={e => e.preventDefault()}
         onFocusOutside={justOpened}
@@ -190,6 +202,8 @@ export function CardComments({ nodeId }: { nodeId: string }) {
         onPointerLeave={peekOut}
         onFocus={() => ((peeking.current = false), clearTimeout(peekTimer.current))}
       >
+        {/* over full screen: on the stack, so Esc and the keys are the thread's, not full screen's */}
+        {inReader && <OnStack layer="menu" />}
         <div className="comment-list">
           {!list.length && <p className="px-3 py-3 text-[13px] text-muted-foreground">No comments yet. Leave a note for yourself, or ask Claude about this card.</p>}
           {list.map(c => (

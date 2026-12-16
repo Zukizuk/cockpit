@@ -1471,9 +1471,13 @@ function CornerTools() {
   const rf = useReactFlow()
   const scale = useStore(s => s.transform[2])
   const zoom = Math.round(scale * 100)
-  // things pinned to cards (comment bubbles) keep their size on screen at any zoom
+  // things pinned to cards (comment bubbles, captions) keep their size on screen at any zoom. The zoom goes in a rule
+  // for just those, not on the page root: a variable on the root restyles every element on the page (19,500 on a
+  // board of 130 cards, 400 ms) at each frame of a zoom or a glide to a new card
   useEffect(() => {
-    document.documentElement.style.setProperty('--board-zoom', String(scale))
+    let el = document.getElementById('board-zoom') as HTMLStyleElement | null
+    if (!el) (el = document.createElement('style')), (el.id = 'board-zoom'), document.head.append(el)
+    el.textContent = `.comment-bubble, .comment-preview, .caption-tab, .caption-panel { --board-zoom: ${scale}; }`
   }, [scale])
   const tool = (label: string, keys: string, onClick: () => void, children: React.ReactNode) => (
     <Tooltip>

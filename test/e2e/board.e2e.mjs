@@ -273,6 +273,33 @@ test("look: a picture of the board as the user sees it, with only the agent's ca
   assert.equal(sent[0].mimeType, 'image/png')
 })
 
+test('a big board stays light: a card added keeps no appear animation, the zoom is no variable on the page root, and no rule restyles the page when a tooltip comes or goes', async () => {
+  // (each of these made a board of 130 cards slow: a held animation put every card added on a layer of its own, a
+  // variable on the root restyled all 19,500 elements at each step of a zoom, and a :has() on data-state with more
+  // after it did the same each time anything with a tooltip came or went, as the cards-out-of-view chip does in a pan)
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [`Light ${Date.now()}`] }] })
+  assert.equal(made.output.ok, true, JSON.stringify(made.output).slice(0, 300))
+  assert.ok(await until(() => page.evaluate(() => !document.getAnimations().some(a => a.animationName === 'card-in'))), 'no card keeps card-in once it has eased in')
+  await page.keyboard.press('Control+0')
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--board-zoom')), '', 'the zoom is not on the page root')
+  const broad = await page.evaluate(() => {
+    const out = []
+    const walk = list => {
+      for (const r of list) {
+        if (r.cssRules && !r.selectorText) walk(r.cssRules)
+        else if (/:has\([^)]*data-state[^)]*\)\s*\S/.test(r.selectorText || '')) out.push(r.selectorText)
+      }
+    }
+    for (const s of document.styleSheets) {
+      try {
+        walk(s.cssRules)
+      } catch {}
+    }
+    return out
+  })
+  assert.deepEqual(broad, [], 'no :has() on data-state with more after it')
+})
+
 test('an agent adds to a shared note and it shows at once; a rewrite happens at once, and Undo puts it back', async () => {
   const line = `added ${Date.now()}`
   const added = await agent('act', { steps: [{ ref: 'Shared plan', action: 'append', args: [line] }] })
@@ -465,6 +492,39 @@ test('full screen has the menu too (⋮ and a right-click on its bar), with only
   for (const l of ['Open full screen', 'Roll up into its strip', 'Focus on this card', 'Tuck away', 'Lock in place', 'Hide its contents']) assert.ok(!viaButton.includes(l), `${l} is not`)
   assert.equal(viaButton.at(-1), 'Remove from board')
   assert.ok(await bar.isVisible(), 'Esc on the menu left full screen open')
+  await page.keyboard.press('Escape')
+  await bar.waitFor({ state: 'hidden' })
+})
+
+test('full screen: Comment opens the thread under the bar, ready to type, and full screen stays; Esc closes the thread first', async () => {
+  await clearSelection()
+  await note('Plain list').hover()
+  await note('Plain list').getByRole('button', { name: 'Open full screen' }).click()
+  const bar = page.locator('.reader .reader-bar')
+  await bar.waitFor()
+  await bar.getByRole('button', { name: 'More' }).click()
+  await page.locator('[role=menu]').last().getByRole('menuitem', { name: 'Comment' }).click()
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  await box.waitFor()
+  assert.ok(await until(() => box.evaluate(el => el === document.activeElement)), 'the box is ready to type in')
+  assert.ok(await bar.isVisible(), 'full screen stays')
+  // (still there once the menu has finished closing: it used to hand focus back to ⋮)
+  await page.waitForTimeout(400)
+  assert.ok(await box.evaluate(el => el === document.activeElement), 'the box keeps focus after the menu closes')
+  await page.keyboard.type('Read this before Friday')
+  await page.keyboard.press('Enter')
+  const said = page.locator('.comment-pop .comment-text', { hasText: 'Read this before Friday' })
+  await said.waitFor()
+  assert.equal(await bar.locator('.reader-comments').innerText(), '1', 'the bar counts it')
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'hidden' })
+  assert.ok(await bar.isVisible(), 'Esc closed the thread, not full screen')
+  // the bar's button opens it again; the comment taken off, so the card is as it was
+  await bar.locator('.reader-comments').click()
+  await page.locator('.comment-pop .comment-x').first().click()
+  await said.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
   await bar.waitFor({ state: 'hidden' })
 })

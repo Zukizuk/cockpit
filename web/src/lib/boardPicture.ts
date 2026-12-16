@@ -32,6 +32,109 @@ function holdSvgLooks(viewport: HTMLElement, cards: Set<string>, arrows: Set<str
   return () => undo.forEach(u => u())
 }
 
+// html-to-image copies every computed property of every element into its copy (660 here, 180 of them variables): on a
+// board of 130 cards that held the page still for 45 s and more, and the browser offered to close it. So the styles are
+// worked out here first, a slice at a time with the page free in between, keeping only what differs from the element's
+// parent or from a bare element of its kind (what the copy would get anyway); while html-to-image runs, getComputedStyle
+// gives it that text as cssText, which it takes whole. An element missed here (made meanwhile) is copied its own way.
+
+// what doesn't change a still picture
+const SKIP = /^(animation|transition|scroll-|overscroll|cursor|pointer-events|user-select|-webkit-user|will-change|caret|touch-action|speak|view-transition|interactivity|timeline|anchor|position-try|position-anchor|-webkit-tap|app-region|field-sizing|interpolate-size|reading-|orphans|widows|break-|page$|-webkit-locale)/
+let props: string[] | undefined
+const propsOf = () => (props ??= [...getComputedStyle(document.documentElement)].filter(p => !p.startsWith('--') && !SKIP.test(p)))
+// the page's variables: on the root, and on each svg (a shape's fill is var(--shape-…) in the path's own style, which
+// the picture copies as it is)
+let vars: string[] | undefined
+const varsOf = () => (vars ??= [...getComputedStyle(document.documentElement)].filter(p => p.startsWith('--')))
+// always written: a bare element's value hangs on another property (a border's width is 0 when it has no style; the
+// border's colour is the text's), or on the box (sizes, places), so being the same as the bare one says nothing
+const ALWAYS = /^(display|width|height|min-width|min-height|min-inline-size|min-block-size|transform-origin|perspective-origin|top|left|right|bottom|border-.*-(width|color)|outline-(width|color)|column-rule-(width|color)|text-decoration-color|text-emphasis-color|caret-color|-webkit-text-(fill|stroke)-color)$/
+
+let sandbox: HTMLIFrameElement | undefined
+const bare = new Map<string, string[]>()
+function defaultsOf(el: Element): string[] {
+  const key = `${el.namespaceURI} ${el.localName}`
+  let d = bare.get(key)
+  if (d) return d
+  if (!sandbox?.isConnected) {
+    sandbox = document.createElement('iframe')
+    sandbox.setAttribute('aria-hidden', 'true')
+    sandbox.tabIndex = -1
+    sandbox.style.cssText = 'position:fixed;left:-10000px;top:0;width:10px;height:10px;border:0;pointer-events:none'
+    document.body.append(sandbox)
+    // (standards mode, as the picture is: a blank frame is in quirks mode, where a text box sizes another way)
+    sandbox.contentDocument!.open()
+    sandbox.contentDocument!.write('<!DOCTYPE html><html><head></head><body></body></html>')
+    sandbox.contentDocument!.close()
+  }
+  const doc = sandbox.contentDocument!
+  const one = doc.createElementNS(el.namespaceURI, el.localName)
+  doc.body.append(one)
+  const cs = sandbox.contentWindow!.getComputedStyle(one)
+  d = propsOf().map(p => cs.getPropertyValue(p))
+  one.remove()
+  bare.set(key, d)
+  return d
+}
+
+const pause = () => new Promise<void>(r => setTimeout(r, 0))
+
+/** Each element html-to-image will copy (the root, and what the filter keeps; an svg whole; a page frame's body in the
+ *  frame's place), with the style text to give it. */
+async function prepareStyles(root: Element, keep: (el: Element) => boolean): Promise<WeakMap<Element, string>> {
+  const out = new WeakMap<Element, string>()
+  const list = propsOf()
+  const always = list.map(p => ALWAYS.test(p))
+  const stack: [Element, string[] | null][] = [[root, null]]
+  let slice = performance.now()
+  while (stack.length) {
+    const [el, parent] = stack.pop()!
+    if (performance.now() - slice > 12) (await pause(), (slice = performance.now()))
+    const cs = (el.ownerDocument.defaultView ?? window).getComputedStyle(el)
+    const d = defaultsOf(el)
+    const vals: string[] = new Array(list.length)
+    let text = ''
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]
+      let v = cs.getPropertyValue(p)
+      vals[i] = v
+      if (!always[i] && v === d[i] && (!parent || v === parent[i])) continue
+      // as html-to-image does: text a touch smaller, so a line doesn't wrap in the picture that didn't on screen
+      if (p === 'font-size' && v.endsWith('px')) v = `${Math.floor(parseFloat(v)) - 0.1}px`
+      text += `${p}:${v}${cs.getPropertyPriority(p) ? ' !important' : ''};`
+    }
+    if (el === root || el.localName === 'svg') for (const p of varsOf()) text += `${p}:${cs.getPropertyValue(p)};`
+    out.set(el, text)
+    if (el.localName === 'svg') continue
+    const kids = el instanceof HTMLIFrameElement ? (el.contentDocument?.body ? [el.contentDocument.body] : []) : [...el.children]
+    for (let i = kids.length - 1; i >= 0; i--) if (keep(kids[i])) stack.push([kids[i], vals])
+  }
+  return out
+}
+
+// while a picture is drawn, getComputedStyle answers html-to-image from what was worked out (two pictures at once each
+// find their own)
+const drawing = new Set<WeakMap<Element, string>>()
+let real: typeof window.getComputedStyle | undefined
+function lend(styles: WeakMap<Element, string>) {
+  drawing.add(styles)
+  if (real) return
+  const own = (real = window.getComputedStyle)
+  window.getComputedStyle = function (el: Element, pseudo?: string | null) {
+    const s = own.call(window, el, pseudo)
+    if (pseudo) return s
+    let text: string | undefined
+    for (const m of drawing) if ((text = m.get(el)) !== undefined) break
+    if (text === undefined) return s
+    const t = text
+    return new Proxy(s, { get: (o, k) => (k === 'cssText' ? t : (v => (typeof v === 'function' ? v.bind(o) : v))(Reflect.get(o, k))) })
+  } as typeof window.getComputedStyle
+}
+function giveBack(styles: WeakMap<Element, string>) {
+  drawing.delete(styles)
+  if (!drawing.size && real) (window.getComputedStyle = real), (real = undefined)
+}
+
 /** The cards (by id) and the arrows between them, in the board's box given, as a PNG. drawings: only these drawings
  *  (by id; none given: every drawing in the box); maxSide: the picture's longest side at most this many pixels. */
 export async function boardPicture(cards: Set<string>, arrows: Set<string>, box: Box, opts: { drawings?: Set<string>; maxSide?: number; pad?: number } = {}): Promise<Blob> {
@@ -43,26 +146,31 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
   const bg = getComputedStyle(document.querySelector('.react-flow') ?? document.body).backgroundColor
   // (a very big part is drawn smaller, so the picture stays a size a chat takes)
   const pixelRatio = opts.maxSide ? Math.min(2, opts.maxSide / Math.max(width, height)) : Math.max(0.5, Math.min(2, 6000 / Math.max(width, height)))
+  const keep = (el: Element) => {
+    const cl = el.classList
+    if (!cl) return true
+    const drawing = el.getAttribute?.('data-drawing')
+    if (drawing && opts.drawings) return opts.drawings.has(drawing)
+    if (cl.contains('react-flow__node')) return cards.has((el as HTMLElement).dataset.id ?? '')
+    if (cl.contains('react-flow__edge')) {
+      const id = el.getAttribute('data-id') ?? el.getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''
+      return arrows.has(id)
+    }
+    return !LEAVE_OUT.some(c => cl.contains(c))
+  }
+  const styles = await prepareStyles(viewport, keep)
   const putBack = holdSvgLooks(viewport, cards, arrows)
+  lend(styles)
   const blob = await toBlob(viewport, {
     width,
     height,
     pixelRatio,
     backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#161616',
     style: { transform: `translate(${pad - box.x}px, ${pad - box.y}px) scale(1)`, transformOrigin: '0 0' },
-    filter: el => {
-      const cl = (el as Element).classList
-      if (!cl) return true
-      const drawing = (el as Element).getAttribute?.('data-drawing')
-      if (drawing && opts.drawings) return opts.drawings.has(drawing)
-      if (cl.contains('react-flow__node')) return cards.has((el as HTMLElement).dataset.id ?? '')
-      if (cl.contains('react-flow__edge')) {
-        const id = (el as Element).getAttribute('data-id') ?? (el as Element).getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''
-        return arrows.has(id)
-      }
-      return !LEAVE_OUT.some(c => cl.contains(c))
-    },
-  }).finally(putBack)
+    // (only the standard properties, for what is copied its own way: an element made meanwhile, a ::before)
+    includeStyleProperties: propsOf(),
+    filter: el => keep(el as Element),
+  }).finally(() => (giveBack(styles), putBack()))
   if (!blob) throw new Error("Couldn't make the picture")
   return blob
 }

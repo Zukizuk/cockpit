@@ -427,8 +427,11 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     )
   }
 
+  // (a class, not :has() in the stylesheet: the browser restyled the whole page for that each time anything with a
+  // data-state, a tooltip's button, came or went, as the cards-out-of-view chip does at each step of a pan)
+  const [menuOpen, setMenuOpen] = useState(false)
   const menu = (
-    <DropdownMenu onOpenChange={open => open && onMenuButton?.()}>
+    <DropdownMenu onOpenChange={open => (setMenuOpen(open), open && onMenuButton?.())}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -513,6 +516,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
               sticky && `is-sticky paper-${sticky}`,
               sticky && rolled && 'is-rolled',
               veiled && 'is-veiled',
+              menuOpen && 'is-menu-open',
             )}
           >
             {bare ? (

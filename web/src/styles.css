@@ -289,13 +289,15 @@
   animation: card-flash 900ms var(--ease-out);
 }
 
-/* a card added just now eases in; cards already on the board at load don't */
+/* a card added just now eases in; cards already on the board at load don't. Not held once done (backwards, not both):
+   a held animation keeps the card on a layer of its own, and the browser then splits the cards over it into layers too
+   (380 on a board of 130 cards), so every pan and zoom costs more the more was added since the board opened */
 .card.is-new {
-  animation: card-in 220ms var(--ease-out) both;
+  animation: card-in 220ms var(--ease-out) backwards;
 }
 
 .card.is-new.is-flash {
-  animation: card-in 220ms var(--ease-out) both, card-flash 900ms var(--ease-out);
+  animation: card-in 220ms var(--ease-out) backwards, card-flash 900ms var(--ease-out);
 }
 
 @keyframes card-in {
@@ -633,7 +635,17 @@
   pointer-events: none;
   transition-property: opacity;
   transition-duration: 400ms;
-  animation: agent-breathe 1.6s ease-in-out infinite;
+}
+/* the glow round the ring breathes a few times, by its opacity alone (a breathing shadow repainted the board every
+   frame, for each card Claude touched, for as long as a call ran) */
+.agent-frame::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 18px;
+  box-shadow: 0 0 0 5px color-mix(in oklab, var(--agent) 22%, transparent);
+  opacity: 0;
+  animation: agent-breathe 1.6s ease-in-out 3;
 }
 .agent-frame.is-leaving {
   opacity: 0;
@@ -654,9 +666,7 @@
 }
 @keyframes agent-breathe {
   50% {
-    box-shadow:
-      0 0 0 2px var(--agent),
-      0 0 0 7px color-mix(in oklab, var(--agent) 22%, transparent);
+    opacity: 1;
   }
 }
 /* top right, out of the way of the space switcher, the tucked tabs and the toast */
@@ -788,7 +798,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-frame,
+  .agent-frame::after,
   .agent-pill-dot {
     animation: none;
   }
@@ -2166,7 +2176,7 @@ body:has(.select-bar) .focus-bar:not(.select-bar) {
 }
 
 .card.is-sticky.is-new.is-flash {
-  animation: card-in 220ms var(--ease-out) both;
+  animation: card-in 220ms var(--ease-out) backwards;
 }
 
 /* a slim band to hold it by; its buttons show on hover */
@@ -2259,7 +2269,7 @@ body:has(.select-bar) .focus-bar:not(.select-bar) {
 .card.is-sticky:hover .card-actions > *,
 .card.is-sticky.is-selected .card-actions > *,
 .card.is-sticky .card-actions:focus-within > *,
-.card.is-sticky .card-actions:has([data-state='open']) > *,
+.card.is-sticky.is-menu-open .card-actions > *,
 .card.is-sticky.is-locked .card-actions > * {
   opacity: 1;
 }
@@ -6978,3 +6988,47 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
 }
 .dock-update:hover { filter: brightness(1.08); }
 .dock-update:active { scale: 0.96; }
+
+/* full screen's bar: the card's comments, a button like the others there, with the count beside the icon once there is
+   one; a dot while Claude has the last word */
+.reader-comments {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  outline: none;
+  transition-property: background-color, color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+.reader-comments:hover,
+.reader-comments.is-open {
+  background: color-mix(in oklab, var(--color-ink) 7%, transparent);
+  color: var(--foreground);
+}
+.reader-comments:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+.reader-comments:active {
+  scale: 0.96;
+}
+.reader-comments.is-claude::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 1.5px var(--card);
+}

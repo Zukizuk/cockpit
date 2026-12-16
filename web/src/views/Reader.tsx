@@ -9,6 +9,7 @@ import { ago, emit, useEvent } from '../lib'
 import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
 import { memoNodes } from '../flowMemo'
 import { useItemActions } from '../cards/ItemCard'
+import { CardComments } from '../cards/CardComments'
 import { agentAndSpaceActions, IconButton, inGroups, type CardAction } from '../cards/CardShell'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { NotePane, noteKind, noteTitle, useNote, type NoteMode } from '../components/NotePane'
@@ -416,11 +417,9 @@ function useMenu(t: Shown, own: CardAction[], end: CardAction[] = []): CardActio
           {
             label: 'Comment',
             icon: MessageSquare,
-            // its comments open beside the card, on the board
-            run: () => {
-              board.expand(null)
-              setTimeout(() => emit('comments-open', { id }), 300)
-            },
+            // its thread opens under the bar's comments button, full screen stays (it used to close full screen and open the
+            // thread on the board, with the box not ready to type in)
+            run: () => setTimeout(() => emit('comments-open', { id, inReader: true, focus: true })),
           },
         ],
         ...agentAndSpaceActions(board, () => [id], id, mark),
@@ -450,7 +449,15 @@ function MoreMenu({ actions, open, onOpenChange }: { actions: CardAction[]; open
           <MoreVertical className="size-[15px]" strokeWidth={1.75} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-60">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-60"
+        // what was picked already put focus somewhere (Comment's box): it stays there, not back on ⋮
+        onCloseAutoFocus={e => {
+          const at = document.activeElement
+          if (at && at !== document.body && !at.closest('[role=menu]')) e.preventDefault()
+        }}
+      >
         {actions.map((a, i) => {
           const item = (b: CardAction, sep: boolean) => (
             <Fragment key={b.label}>
@@ -483,7 +490,7 @@ function MoreMenu({ actions, open, onOpenChange }: { actions: CardAction[]; open
   )
 }
 
-function Bar({ kicker, title, menu, children }: { kicker: string; title: string; menu?: CardAction[]; children: React.ReactNode }) {
+function Bar({ kicker, title, menu, cardId, children }: { kicker: string; title: string; menu?: CardAction[]; cardId?: string; children: React.ReactNode }) {
   const board = useBoard()
   const side = useContext(SideContext)
   const split = !!board.expanded?.beside
@@ -509,6 +516,7 @@ function Bar({ kicker, title, menu, children }: { kicker: string; title: string;
             <IconButton icon={SquareSplitHorizontal} label={split ? 'Put something else on this side' : 'Compare with… (side by side)'} onClick={side.compare} />
           </>
         )}
+        {cardId && <CardComments nodeId={cardId} inReader />}
         {menu && <MoreMenu actions={menu} open={menuOpen} onOpenChange={setMenuOpen} />}
         <IconButton icon={X} label={split ? 'Close this side' : 'Close (Esc)'} onClick={() => (side ? side.close() : board.expand(null))} />
       </div>
@@ -631,6 +639,7 @@ function ItemPage({ id }: { id: string }) {
     if (!starred) board.toast('Added to favourites (the star tab on Later)')
   }
 
+  const cardId = useCardId({ type: 'item', ref: id })
   // the ⋮ menu holds only what the bar hasn't a button for
   const menu = useMenu(
     { type: 'item', ref: id },
@@ -658,7 +667,7 @@ function ItemPage({ id }: { id: string }) {
   const wide = ['compare', 'csv', 'code', 'text', 'json', 'pdf', 'html', 'image', 'diff', 'video', 'sheet'].includes(e.format)
   return (
     <div ref={page} className={cn('reader-page', wide && 'wide')}>
-      <Bar kicker={[kindLabel(e), e.kind === 'link' ? e.siteName : e.kind === 'file' ? placeOf(e.path) : e.from, ago(e.shownAt || e.createdAt)].filter(Boolean).join(' · ')} title={e.title} menu={menu}>
+      <Bar kicker={[kindLabel(e), e.kind === 'link' ? e.siteName : e.kind === 'file' ? placeOf(e.path) : e.from, ago(e.shownAt || e.createdAt)].filter(Boolean).join(' · ')} title={e.title} menu={menu} cardId={cardId}>
         {(e.kind === 'link' || e.kind === 'file') && (
           <IconButton icon={Star} label={starred ? 'A favourite: click to take the star off' : 'Add to favourites'} onClick={star} active={starred} className={cn(starred && 'reader-star-on')} />
         )}
@@ -736,7 +745,7 @@ function NotePage({ path }: { path: string }) {
   )
   return (
     <div ref={notePage} className={cn('reader-page', mode === 'split' && 'wide')}>
-      <Bar kicker={[noteKind(path), note.statusText, journal.text].filter(Boolean).join(' · ')} title={title} menu={menu}>
+      <Bar kicker={[noteKind(path), note.statusText, journal.text].filter(Boolean).join(' · ')} title={title} menu={menu} cardId={cardId}>
         {journal.enabled && (
           <IconButton icon={RefreshCw} label="Sync with Kokoro now" onClick={() => note.save().then(journal.syncNow).then(board.toast)} active={journal.sync?.syncing} />
         )}

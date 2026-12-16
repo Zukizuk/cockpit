@@ -2,6 +2,19 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+A big board stays usable: one that froze for half a minute or more after Claude made a lot on it.
+
+**Improved**
+- Claude's look at the board no longer freezes the window. On a board of about 130 cards it held the page still for 45 seconds and more, long enough for the browser to offer to close it. The picture now takes a few seconds, and the board keeps answering while it's made.
+- Panning and zooming a big board are smoother. Zooming, and the glide to each card Claude adds, restyled every element on the page at each step. Passing the cards-out-of-view chip as you panned did the same.
+- Cards added since the board opened no longer slow it down. Each one kept its appear animation, which made the browser draw it apart from the rest; on a board of 130 cards it drew 480 pieces at each step of a pan, now 230.
+- The frame round a card Claude is working on glows a few times, then holds still. It used to pulse for as long as Claude worked, and the board was redrawn for it at every frame.
+
+**Fixed**
+- You can comment on a card in full screen. Its bar has a comments button with the count, and Comment in its ⋮ menu opens the thread there, ready to type in. It used to close full screen and open the thread on the board, with the box not ready, so what you typed went nowhere.
+
 ## 16 December 2026 (version 0.2.94)
 
 **Improved**
