@@ -274,7 +274,10 @@ export function AgentHud() {
     const p = press.current
     press.current = null
     if (!p?.dragging) return
+    // the click that follows the release isn't a click on the orb; when none follows (a cancel), it lapses. Ended by
+    // Esc, the button is still down: the click its release makes is held off until the next press
     justDragged.current = true
+    if (e) setTimeout(() => (justDragged.current = false), 0)
     const from = orbEl.current?.getBoundingClientRect()
     setDragAt(null)
     if (drop && e) moveTo(nearestCorner(e.clientX, e.clientY, innerWidth, innerHeight), from)
@@ -285,12 +288,13 @@ export function AgentHud() {
     document.body.classList.toggle('orb-dragging', !!dragAt)
     return () => document.body.classList.remove('orb-dragging')
   }, [!!dragAt])
-  // Esc while dragging: it goes back where it was
+  // Esc while dragging: it goes back where it was (heard first, in the capture phase, so the board's own Esc doesn't
+  // also act on it)
   useEffect(() => {
     if (!dragAt) return
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      e.stopPropagation()
+      e.stopImmediatePropagation()
       endDrag(null, false)
     }
     addEventListener('keydown', key, true)
@@ -626,9 +630,11 @@ export function AgentHud() {
             className={cn('orb', `is-${mood}`, `is-${face}`, `at-${corner}`, open && 'is-open', dragAt && 'is-dragging')}
             style={dragAt ? { left: dragAt.x - 18, top: dragAt.y - 18, right: 'auto', bottom: 'auto' } : undefined}
             aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : ''}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
-            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag to move it to another corner`}
+            aria-haspopup="menu"
+            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag it to another corner, or right-click for Move to`}
             onPointerDown={e => {
               if (e.button !== 0) return
+              justDragged.current = false
               press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false }
               // held from the press: a quick drag leaves the small orb before it counts as one, and its moves must still come here
               e.currentTarget.setPointerCapture(e.pointerId)
