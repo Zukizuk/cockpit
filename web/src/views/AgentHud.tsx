@@ -32,6 +32,8 @@ import { forClaude, isSignInError, signInHelp } from '../forClaude'
 import { cn } from '@/lib/utils'
 import { boardHasKeys } from '../layers'
 import { useSurface } from '../useSurface'
+import { orbPlain } from '../lib/orbAnswer'
+import { OrbAnswer } from './OrbAnswer'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -77,16 +79,8 @@ const remember = (patch: Record<string, unknown>) => {
 }
 const newer = (cur: Chat | null, c: Chat, fromEvent: boolean) => (!cur || cur.id !== c.id || (fromEvent ? c.updatedAt >= cur.updatedAt : c.updatedAt > cur.updatedAt) ? c : cur)
 
-/** Markdown as plain words: no stars, hashes, backticks or list marks, links as their text. */
-export const plain = (md: string) =>
-  md
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)(.+?)\1/g, '$2')
-    .replace(/\s+\n/g, '\n')
-    .trim()
+/** Markdown as plain words (see orbAnswer.ts). */
+export const plain = orbPlain
 
 
 const MAKE = new Set(['addSticky', 'addTable', 'addPage', 'addSection', 'addRows', 'jot', 'show', 'draw', 'makeChart', 'newSpace', 'ask', 'propose', 'addLink'])
@@ -534,6 +528,11 @@ export function AgentHud() {
     }
     return out.reverse()
   }, [items])
+  const copyAnswer = (t: string) => void board.copy(t, 'Copied the answer')
+  // a sticky note brought into view, with the answer's Markdown, shown formatted (no cursor in it: it isn't being written)
+  const putAnswer = async (t: string) => {
+    if (await board.newSticky(t.trim(), { background: true })) board.toast('Put on the board')
+  }
   const DoingIcon = doing?.icon
   // the pending ask (first of the queue), in the whisper and also in the open panel: nobody is left unable to answer
   const askView = asking && (
@@ -822,10 +821,15 @@ export function AgentHud() {
                       </button>
                     </div>
                   ) : (
-                    <p key={j} className={cn('orb-said', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
+                    <div key={j} className={cn('orb-said', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
                       {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
-                      {plain(m.text)}
-                    </p>
+                      {m.kind === 'text' ? (
+                        // (the newest turn's answer is still coming while the chat works: no Copy or Put on the board yet)
+                        <OrbAnswer text={m.text} done={!(working && i === 0)} onCopy={copyAnswer} onPut={putAnswer} />
+                      ) : (
+                        plain(m.text)
+                      )}
+                    </div>
                   ),
                 )}
               </div>

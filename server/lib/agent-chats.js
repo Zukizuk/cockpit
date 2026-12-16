@@ -825,13 +825,19 @@ async function codexTurn({ chat, text, first, session, model, edit, space, signa
 
 /**
  * A stand-in agent (COCKPIT_FAKE_AGENTS, for the browser tests): says what it was asked (and which model, and what it
- * was told of the chat when it joined), "uses" a board tool, and for "slowly" keeps working until it's stopped.
+ * was told of the chat when it joined), "uses" a board tool, answers "a table" with a Markdown table, and for "slowly"
+ * keeps working until it's stopped.
  */
 async function fakeTurn({ text, model, signal, emit, setSession, done }) {
   setSession('fake-session')
   emit({ kind: 'tool', text: toolLine('mcp__cockpit__board_snapshot', {}) })
   if (/slowly/i.test(text)) return void (await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })))
   const asked = text.split('\n\n---\n\n').pop()
+  // asked for a table: answers with one in Markdown (the orb shows it formatted)
+  if (/\ba table\b/i.test(asked)) {
+    emit({ kind: 'text', text: 'Two cards:\n\n| Name | Size |\n|---|---|\n| Plan | 3 |\n| Notes | 12 |\n' })
+    return void done()
+  }
   emit({ kind: 'text', text: `You said: **${asked}**${model ? ` (on ${model})` : ''}${text.includes('Earlier in this chat') ? ' · I was told what came before' : ''}` })
   done()
 }

@@ -5619,6 +5619,8 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
   background: color-mix(in oklch, var(--background) 38%, transparent); backdrop-filter: blur(14px) saturate(1.15);
   mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent), linear-gradient(to right, #000 78%, transparent); mask-composite: intersect;
   text-shadow: 0 0 1px var(--halo), 0 0 6px var(--halo), 0 0 14px var(--halo); animation: orb-unfold 260ms cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 34px 0; }
+/* a narrow window: the panel takes the width (at 48vw, less its right margin, the line to type in had no room) */
+@media (max-width: 720px) { .orb-panel { width: 100vw; padding-right: 18px; mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent); } }
 @keyframes orb-unfold { from { opacity: 0; scale: 0.92; translate: 0 -10px; filter: blur(4px); } }
 .orb-input { display: flex; align-items: flex-end; gap: 10px; padding-bottom: 6px; background: linear-gradient(90deg, color-mix(in oklch, var(--agent) 60%, transparent), color-mix(in oklch, var(--agent-3) 35%, transparent) 60%, transparent) bottom / 100% 1px no-repeat; }
 .orb-who-wrap { position: relative; flex-shrink: 0; }
@@ -5640,7 +5642,8 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
 .orb-turn + .orb-turn { opacity: 0.78; }
 .orb-you { margin: 0; font-size: 13px; font-style: italic; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .orb-steps { margin: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: 0.03em; color: var(--muted-foreground); opacity: 0.8; }
-.orb-said { margin: 0; font-size: 14px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.orb-said { margin: 0; font-size: 14px; line-height: 1.55; color: var(--foreground); overflow-wrap: anywhere; }
+.orb-said.is-note, .orb-said.is-error { white-space: pre-wrap; }
 .orb-said.is-error { color: var(--destructive); }
 .orb-said.is-error p { margin: 0; }
 .orb-fix { margin-top: 6px !important; color: var(--foreground); font-size: 13px; }
@@ -5648,6 +5651,15 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
 .orb-fix-copy:hover { background: oklch(var(--contrast) / 0.06); }
 .orb-said.is-note { font-size: 12px; font-style: italic; color: var(--muted-foreground); }
 .orb-said-who { margin-right: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; vertical-align: 0.15em; color: var(--agent); }
+.orb-said-text { white-space: pre-wrap; }
+/* an answer with a table, a list or code, formatted; a wide table or code scrolls sideways instead of fading out */
+.orb-md { white-space: normal; color: var(--foreground); }
+.orb-md table, .orb-md pre { display: block; max-width: 100%; overflow-x: auto; text-shadow: none; background: color-mix(in oklch, var(--background) 72%, transparent); }
+.orb-md > :last-child { margin-bottom: 0; }
+.orb-said-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; text-shadow: none; }
+.orb-said-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 10px; border-radius: 7px; font-size: 12px; color: var(--muted-foreground); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14); transition: color 120ms, background-color 120ms; }
+.orb-said-actions button:hover { color: var(--foreground); background: oklch(var(--contrast) / 0.06); }
+.orb-said-actions button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .orb-hint { margin: 0; font-size: 12.5px; color: color-mix(in oklch, var(--foreground) 78%, var(--background)); }
 @media (prefers-reduced-motion: reduce) { .orb-body, .orb-glow, .orb-eyes i, .orb.is-attention, .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip { animation: none; } }
 

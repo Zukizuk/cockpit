@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- The orb's answers keep their shape: in the conversation, a table, a list or code shows formatted. Under each answer, Copy puts it on the clipboard and Put on the board makes it a sticky note. Beside the orb, a table reads as its cells instead of | marks.
+
+**Fixed**
+- In a narrow window the orb's conversation had no room to type: it now takes the window's width.
+
 ## 15 December 2026 (version 0.2.86)
 
 **New**

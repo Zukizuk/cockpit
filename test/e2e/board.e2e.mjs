@@ -3566,6 +3566,44 @@ test('the orb: a message folds the line away and the answer shows beside the orb
   await orbAside(true)
 })
 
+test("the orb's answers keep their shape: a table shows as one in the conversation and as words beside the orb; Copy, and Put on the board makes it a sticky note", async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  await allowClipboard()
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const panel = page.locator('.orb-panel')
+  // in a space of its own: a chat of its own
+  const go = async name => {
+    const r = await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [name] }] })
+    if (r.output?.ok === false) await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [name] }] })
+    await page.waitForTimeout(400)
+  }
+  await go('Orb answers')
+  await orb.click()
+  await box.fill('make a table of the cards')
+  await box.press('Enter')
+  // beside the orb: the table's cells as words, never its pipes
+  const whisper = page.locator('.orb-whisper')
+  await whisper.getByText(/Plan · 3/).waitFor()
+  assert.doesNotMatch(await whisper.innerText(), /\|/, 'no pipes beside the orb')
+  // in the conversation: a real table, with Copy and Put on the board under it
+  await orb.click()
+  await panel.locator('.orb-md table').waitFor()
+  assert.deepEqual(await panel.locator('.orb-md table th').allInnerTexts(), ['Name', 'Size'])
+  await panel.getByRole('button', { name: 'Copy', exact: true }).first().click()
+  await page.getByText(/^(Copied the answer|The browser blocked copying)$/).first().waitFor()
+  await panel.getByRole('button', { name: 'Put on the board' }).first().click()
+  await page.getByText('Put on the board', { exact: true }).last().waitFor()
+  await page.keyboard.press('Escape')
+  const sticky = page.locator('.react-flow__node-note', { hasText: 'Two cards' }).first()
+  await sticky.waitFor()
+  const formatted = await sticky.locator('table').waitFor({ timeout: 5000 }).then(() => true, () => false)
+  assert.ok(formatted, 'the sticky note shows the table formatted')
+  await go('Main')
+  await orbAside(true)
+})
+
 test('Settings > Storage: a picture no card uses (and days old) is offered, and archived on a press, never deleted', async () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
   const e = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data: png, type: 'image/png', name: 'Old screenshot' }) })
