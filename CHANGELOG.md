@@ -2,6 +2,33 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.88)
+
+Fewer steps, part two: the rest of the list.
+
+**New**
+- Ctrl+K finds words inside your notes and kept files, not only their titles, and opens the page at the words.
+- Ctrl+K can add what you typed to Today's tasks (Todoist when it's connected, with the date it read).
+- Shift+Enter in Ctrl+K reads a file or note full screen without putting a card down.
+- Ctrl+D duplicates the selected sticky, table, study card or shape (also "Duplicate" in the card menu). Alt+drag leaves a copy behind.
+- Drop any file on the board and Cockpit keeps a copy and shows it. Dropped words make a sticky note where they fall.
+- Updates download ahead. When one is ready, "Restart to update" sits in the dock, so updating is one click.
+- Files no card has used for 30 days are put away by themselves, with Restore (Settings > Storage turns it off).
+- Resting the pointer on a card's comment bubble shows the thread, no click. C on a selected card (not a note, which takes what you type) opens its comments ready to type. When Claude answers, the reply shows beside the card for a few seconds.
+
+**Improved**
+- Put on the shelf takes the card away at once. "Pick a day…" in the message sets when it comes back.
+- Compare offers the other versions of the same file first and opens on the differences.
+- Tables guess what a column holds: numbers line up on the right as written, TRUE and FALSE become boxes to tick.
+- After you've read three links from Later or your pins inside Cockpit, a click reads the next one there too, with "Open in the browser" a click away.
+- Scrolling to the end of an article from Later asks whether you're done with it.
+- @Claude on a card Claude can't see no longer goes nowhere: "Let Claude see it and send".
+- A second Cockpit window picks up changes made in the other one.
+- The welcome notes tick themselves off as you do each thing and are put away after a day.
+- After you've used a dock button three times with the mouse, Cockpit mentions its key once.
+- The comment + is easier to reach: it waits while the pointer heads for it, has a bigger landing area, and stays on a selected card.
+- Ctrl+K leads with the board you're on: its cards, notes, history and removals come first, the other boards' after. A card closed on another board says which.
+
 ## 16 December 2026 (version 0.2.87)
 
 Fewer steps: things Cockpit used to ask or make you do, it now does or remembers.
