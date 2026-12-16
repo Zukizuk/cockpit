@@ -5879,6 +5879,58 @@ test("a group's menu: the other boards in one side menu, not one item a board; a
   await dropTestSpace('Group target e2e', [])
 })
 
+test('a tour stop on a row wider than its table shows: the ring stays inside the table, not out over the board', async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
+  await spaceForTest('Wide row e2e')
+  const long = n => `A long value in column ${n}, wide enough to run past the edge`
+  const head = Array.from({ length: 9 }, (_, i) => `Column ${i + 1}`)
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Wide row e2e', [head, head.map((_, i) => long(i + 1)), head.map((_, i) => long(i + 1))]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Wide row e2e' })
+  await card.waitFor()
+  // (the row runs past the edge: the table scrolls sideways)
+  assert.ok(await card.evaluate(n => [...n.querySelectorAll('*')].some(e => e.scrollWidth > e.clientWidth + 40 && /auto|scroll/.test(getComputedStyle(e).overflowX))), 'the table scrolls sideways')
+  const toured = await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['Wide row', [{ card: 'Wide row e2e', say: 'This whole row.', point: 'A2:I2' }]] }] })
+  assert.notEqual(toured.output?.ok, false, JSON.stringify(toured.output).slice(0, 300))
+  await page.locator('.tour-offer').waitFor()
+  await page.keyboard.press('Enter')
+  await page.locator('.tour-ring').waitFor({ timeout: 6000 })
+  await page.keyboard.press('p')
+  await page.waitForTimeout(1500)
+  const [ring, box] = await Promise.all([page.locator('.tour-ring').boundingBox(), card.boundingBox()])
+  assert.ok(ring.x >= box.x - 2 && ring.x + ring.width <= box.x + box.width + 2, `the ring is inside the table: ring ${JSON.stringify(ring)}, table ${JSON.stringify(box)}`)
+  assert.ok(ring.width > 100, `and still rings the row: ${ring.width}`)
+  await page.keyboard.press('Escape')
+  await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  await dropTestSpace('Wide row e2e', [{ ref: 'Wide row', action: 'remove' }, { ref: 'Wide row e2e', action: 'remove' }])
+})
+
+test('saving a link for later: the Later card is not put on the board; Saved to Later has Show, which brings it', async () => {
+  await spaceForTest('Later save e2e')
+  // (the board is saved a moment after it shows)
+  let sp
+  assert.ok(await until(async () => !!(sp = (await api('/api/board')).spaces.find(s => s.name === 'Later save e2e')?.id)), 'the board is saved')
+  const laterHere = async () => (await api('/api/board')).cards.some(c => c.type === 'later' && c.space === sp)
+  assert.equal(await laterHere(), false, 'no Later card on this board')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('https://example.com/later-save-e2e')
+  await page.getByRole('option', { name: /Save for later/ }).click()
+  const toast = page.getByRole('status').filter({ hasText: 'Saved to Later' }).first()
+  await toast.waitFor()
+  assert.ok(await until(async () => (await api('/api/shown')).some(e => /later-save-e2e$/.test(e.url || '') && e.later === 'todo')), 'saved')
+  await page.waitForTimeout(400)
+  assert.equal(await laterHere(), false, 'the save left the board as it was')
+  assert.equal(await page.locator('.react-flow__node-later').count(), 0, 'no Later card came up')
+  await toast.getByRole('button', { name: 'Show' }).click()
+  await page.locator('.react-flow__node-later').waitFor()
+  assert.ok(await until(laterHere), 'Show brought the Later card to this board')
+  // back where the other tests keep it (Main), then this board goes
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.getByRole('button', { name: /^Later/ }).first().click()
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'later' && (!c.space || c.space === 'main'))), 'the Later card is back on Main')
+  await dropTestSpace('Later save e2e', [])
+})
+
 test('a table cell with more words than it shows: a sideways scroll over it moves its words, not the board', async () => {
   await spaceForTest('Long cell e2e')
   const words = 'The quarterly review of every supplier contract, with the notes from legal and the renewal dates for each one, end'

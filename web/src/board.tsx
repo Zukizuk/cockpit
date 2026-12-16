@@ -2422,8 +2422,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       try {
         await post<ShownEntry>('/api/later', body)
         items.reload()
-        if (!rf.getNodes().some(n => n.type === 'later')) addCard('later', 'later')
-        toast('Saved to Later')
+        // the Later card isn't put on the board for a save (it came up over what you were doing): Show brings it, as
+        // L and the dock's Later do
+        const shown = rf.getNodes().some(n => n.type === 'later' && !n.hidden && spaceOf(n) === spaceRef.current)
+        toast('Saved to Later', shown ? undefined : { label: 'Show', run: () => latestRef.current.addCard('later', 'later') })
       } catch (err: any) {
         toast(err.message)
       }

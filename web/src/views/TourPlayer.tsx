@@ -68,6 +68,24 @@ function scrollWithin(card: HTMLElement, from: Element, target: Rect, zoom: numb
   }
 }
 
+/** A rect cut to what the boxes round `from` show (a table scrolled sideways, its card's edge): cells past the edge
+ *  aren't ringed out over the board. Unchanged when nothing round it clips. */
+function inView(card: HTMLElement, from: Element | null, r: Rect): Rect {
+  let { x, y } = r
+  let x1 = r.x + r.w
+  let y1 = r.y + r.h
+  for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
+    const st = getComputedStyle(el)
+    if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
+      const b = el.getBoundingClientRect()
+      if (st.overflowX !== 'visible') (x = Math.max(x, b.left)), (x1 = Math.min(x1, b.right))
+      if (st.overflowY !== 'visible') (y = Math.max(y, b.top)), (y1 = Math.min(y1, b.bottom))
+    }
+    if (el === card) break
+  }
+  return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : r
+}
+
 /** Finds a stop's point in its card, as drawn now (null: not there, or not yet: a PDF still being drawn). */
 function findPoint(card: HTMLElement, cardId: string, point: TourPoint, zoom: number): { ranges?: Range[]; rect?: Rect; kind: Pointer['kind'] } | null {
   if ('area' in point) {
@@ -86,7 +104,7 @@ function findPoint(card: HTMLElement, cardId: string, point: TourPoint, zoom: nu
   const spotsRect = (spots: Spot[]) => {
     const first = card.querySelector(`td[data-at="${CSS.escape(spots[0].name)}"], [data-mark="${CSS.escape(spots[0].name)}"]`)
     if (first) scrollWithin(card, first, screenRect(spots[0].rect), zoom)
-    return unionRect(spots.map(s => screenRect((card.querySelector(`td[data-at="${CSS.escape(s.name)}"]`) ?? first ?? card).getBoundingClientRect())))
+    return inView(card, first, unionRect(spots.map(s => screenRect((card.querySelector(`td[data-at="${CSS.escape(s.name)}"]`) ?? first ?? card).getBoundingClientRect()))))
   }
   const isTable = !!card.querySelector('td[data-at]')
   const isChart = !isTable && !!card.querySelector('[data-mark]')
@@ -98,7 +116,7 @@ function findPoint(card: HTMLElement, cardId: string, point: TourPoint, zoom: nu
       const cells = [...card.querySelectorAll<HTMLElement>('td[data-at]')].filter(td => ((td.querySelector('input, textarea') as HTMLInputElement | null)?.value ?? td.textContent ?? '').toLowerCase().includes(want))
       if (!cells.length) return null
       scrollWithin(card, cells[0], screenRect(cells[0].getBoundingClientRect()), zoom)
-      return { kind: 'cells', rect: screenRect(cells[0].getBoundingClientRect()) }
+      return { kind: 'cells', rect: inView(card, cells[0], screenRect(cells[0].getBoundingClientRect())) }
     } catch {
       return null
     }
@@ -715,12 +733,15 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
 /** Where a point is now (screen), without scrolling anything: for a ring to follow a card's contents as they scroll. */
 function findPointNoScroll(card: HTMLElement, cardId: string, point: TourPoint): Rect | null {
   try {
-    if ('cells' in point) return unionRect(findSpots(cardId, { cells: point.cells }).spots.map(s => s.rect))
+    if ('cells' in point) {
+      const spots = findSpots(cardId, { cells: point.cells }).spots
+      return inView(card, card.querySelector(`td[data-at="${CSS.escape(spots[0].name)}"]`), unionRect(spots.map(s => s.rect)))
+    }
     if ('at' in point) return unionRect(findSpots(cardId, { at: point.at, series: point.series }).spots.map(s => s.rect))
   } catch {
     return null
   }
   if ('area' in point) return findPoint(card, cardId, point, 1)?.rect ?? null
   const td = [...card.querySelectorAll<HTMLElement>('td[data-at]')].find(td => ((td.querySelector('input, textarea') as HTMLInputElement | null)?.value ?? td.textContent ?? '').toLowerCase().includes(point.text.toLowerCase()))
-  return td ? screenRect(td.getBoundingClientRect()) : null
+  return td ? inView(card, td, screenRect(td.getBoundingClientRect())) : null
 }
