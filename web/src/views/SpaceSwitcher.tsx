@@ -104,7 +104,14 @@ export function SpaceSwitcher() {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => board.newSpace()}>
+        {/* a new board opens with its name box ready (type, Enter; Esc keeps "Board 3"), once the menu has closed and
+            handed focus back (it would take it from the box) */}
+        <DropdownMenuItem
+          onSelect={() => {
+            board.newSpace()
+            setTimeout(startEdit, 160)
+          }}
+        >
           <Plus strokeWidth={1.75} />
           New board
         </DropdownMenuItem>

@@ -30,6 +30,20 @@ const send = (method: string, url: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
 
+/** A read (GET changes nothing) that failed for a moment (Cockpit restarting, a slow disk: no answer, or a 500) is
+ * asked again twice, 0.4 s then 1.2 s later, before anyone is told. Changes are never sent twice. */
+const sendGet = async (url: string) => {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await send('GET', url)
+      if (r.status < 500 || i >= 2) return r
+    } catch (e) {
+      if (i >= 2) throw e
+    }
+    await new Promise(r => setTimeout(r, i ? 1200 : 400))
+  }
+}
+
 const failures = new Set<(error: string, where: string) => void>()
 const recent: { at: number; error: string; where: string }[] = []
 /** The last few errors the server didn't expect, in this window (for Claude's check-up). */
@@ -43,7 +57,7 @@ export function onFailure(fn: (error: string, where: string) => void) {
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let got = method === 'GET' ? inFlight.get(url) : undefined
   if (!got) {
-    got = send(method, url, body)
+    got = method === 'GET' ? sendGet(url) : send(method, url, body)
     if (method === 'GET') {
       inFlight.set(url, got)
       const done = () => inFlight.get(url) === got && inFlight.delete(url)

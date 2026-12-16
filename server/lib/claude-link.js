@@ -148,19 +148,19 @@ export function settleFence() {
 }
 
 /**
- * Once, the first time a version with it starts (0.2.43): someone whose Outputs hook points at this copy also gets it
- * run as each drawing is made (PostToolUse on show_widget), so a drawing reaches Cockpit at once, not when the turn ends.
+ * Each time Cockpit starts: someone connected to Claude Code (the Outputs hook points at this copy) has all of
+ * Cockpit's hooks, the ones a newer version added too (the drawing hook of 0.2.43, board messages of 0.2.78), without
+ * pressing Connect again after an update. Written only when one is missing; another copy's hooks (a dev clone, an
+ * older install) are never touched.
  */
-export async function settleDrawingHook() {
-  const marker = path.join(DATA_DIR, 'drawing-hook-settled')
-  if (fs.existsSync(marker)) return
+export async function settleHooks() {
   const file = settingsFile()
-  if (fs.existsSync(file) && (await claudeLink()).hook === 'yes') {
-    const { readSettings, withHook, hasDrawingHook, write } = await import(new URL(`file:///${SETUP.replace(/\\/g, '/')}`).href)
-    const s = readSettings(file)
-    if (!hasDrawingHook(s)) write(file, withHook(s, process.execPath))
-  }
-  writeFileAtomic(marker, new Date().toISOString() + '\n')
+  if (!fs.existsSync(file) || (await claudeLink()).hook !== 'yes') return false
+  const { readSettings, withHook, hasDrawingHook, hasBoardHook, write } = await import(new URL(`file:///${SETUP.replace(/\\/g, '/')}`).href)
+  const s = readSettings(file)
+  if (hasDrawingHook(s) && hasBoardHook(s)) return false
+  write(file, withHook(s, process.execPath))
+  return true
 }
 
 /** Connects every part to this copy of Cockpit (each replaces an older one); returns what's connected now. */

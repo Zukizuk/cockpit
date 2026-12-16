@@ -273,20 +273,23 @@ test("look: a picture of the board as the user sees it, with only the agent's ca
   assert.equal(sent[0].mimeType, 'image/png')
 })
 
-test('an agent adds to a shared note and it shows at once; a rewrite waits for Allow', async () => {
+test('an agent adds to a shared note and it shows at once; a rewrite happens at once, and Undo puts it back', async () => {
   const line = `added ${Date.now()}`
   const added = await agent('act', { steps: [{ ref: 'Shared plan', action: 'append', args: [line] }] })
   assert.equal(added.output.steps[0].result, 'done')
   assert.ok(await until(async () => (await note(line).count()) > 0), 'the card shows it without a reload')
+  const file = path.join(notesDir, 'stickies', 'shared.md')
+  const before = fs.readFileSync(file, 'utf8')
 
-  const rewrite = agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nrewritten'] }] })
-  const allow = page.getByRole('button', { name: 'Allow', exact: true })
-  assert.ok(await until(async () => (await allow.count()) > 0), 'the Allow toast')
-  await allow.click()
-  // (its "Allowed" line may be replaced at once by the next message, so only the Allow going is checked)
-  assert.ok(await until(async () => (await allow.count()) === 0, 2000), 'pressed, the Allow toast goes at once (not after its 20 s)')
-  assert.equal((await rewrite).output.ok, true)
-  assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /rewritten/)
+  // no Allow to press: it's done, and the toast says so with Undo
+  const rewrite = await agent('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: ['Shared plan\n\nrewritten'] }] })
+  assert.equal(rewrite.output.ok, true)
+  assert.match(fs.readFileSync(file, 'utf8'), /rewritten/)
+  assert.equal(await page.getByRole('button', { name: 'Allow', exact: true }).count(), 0, 'nothing asked')
+  await page.getByText('Claude rewrote Shared plan').waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  assert.ok(await until(async () => fs.readFileSync(file, 'utf8') === before), 'Undo: the words as they were')
+  assert.ok(await until(async () => (await note(line).count()) > 0), 'and the card shows them')
 })
 
 test("Claude asks to see a space that isn't shared: Not now leaves it, Share shares it (and For a minute never does)", async () => {
@@ -3754,30 +3757,36 @@ test('Go ahead in this chat: one press and that chat stops asking (each change s
   const from = chat => (tool, input) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · e2e', chat }) })
   const a = from('e2e-chat-a')
   const b = from('e2e-chat-b')
-  const rewrite = (who, words) => who('act', { steps: [{ ref: 'Shared plan', action: 'setText', args: [`Shared plan\n\n${words}`] }] })
+  // (taking a question off the list asks first; rewrites no longer do: they happen, with Undo)
+  const qs = ['Go 1?', 'Go 2?', 'Go 3?', 'Go 4?', 'Go 5?']
+  for (const q of qs) await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: [q, 'Yes'] }] })
+  const takeOff = (who, q) => who('act', { steps: [{ ref: 'Questions list', action: 'remove', args: [q] }] })
+  const left = async () => (await api('/api/questions')).map(q => q.question)
   const goAhead = page.getByRole('button', { name: 'Go ahead in this chat' })
   const allow = page.getByRole('button', { name: 'Allow', exact: true })
-  const first = rewrite(a, 'first rewrite')
+  const first = takeOff(a, 'Go 1?')
   assert.ok(await until(async () => (await goAhead.count()) > 0), 'the Allow toast offers to go ahead in this chat')
   await goAhead.first().click()
   assert.equal((await first).output.ok, true)
   // the same chat's next call goes through without a toast to press, and says so
-  const second = await rewrite(a, 'second rewrite')
+  const second = await takeOff(a, 'Go 2?')
   assert.equal(second.output.ok, true)
-  assert.match(fs.readFileSync(path.join(notesDir, 'stickies', 'shared.md'), 'utf8'), /second rewrite/)
-  assert.ok(await until(async () => (await page.getByText('Claude went ahead: rewrite "').count()) > 0, 10000), 'what it did is said')
+  assert.ok(await until(async () => !(await left()).includes('Go 2?')), 'taken off')
+  assert.ok(await until(async () => (await page.getByText('Claude went ahead: remove "Go 2?"').count()) > 0, 10000), 'what it did is said')
+  // kept through a reload (8 hours): the same chat still goes ahead
+  assert.ok(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cockpit.goAhead') || '{}')).includes('e2e-chat-a')), 'kept in storage')
   // another chat still asks
-  const other = rewrite(b, 'third rewrite')
+  const other = takeOff(b, 'Go 3?')
   assert.ok(await until(async () => (await allow.count()) > 0), 'another chat asks')
   await allow.last().click()
   assert.equal((await other).output.ok, true)
   // Ask again: the first chat asks once more
-  await rewrite(a, 'fourth rewrite')
+  await takeOff(a, 'Go 4?')
   const again = page.getByRole('button', { name: 'Ask again' })
   assert.ok(await until(async () => (await again.count()) > 0), 'Ask again on what it said')
-  // (the toast of the second rewrite may still be up under load: two Ask again buttons, both for this chat)
   await again.last().click()
-  const fifth = rewrite(a, 'fifth rewrite')
+  assert.ok(await page.evaluate(() => !Object.keys(JSON.parse(localStorage.getItem('cockpit.goAhead') || '{}')).includes('e2e-chat-a')), 'gone from storage')
+  const fifth = takeOff(a, 'Go 5?')
   assert.ok(await until(async () => (await allow.count()) > 0), 'asked again')
   await allow.last().click()
   assert.equal((await fifth).output.ok, true)

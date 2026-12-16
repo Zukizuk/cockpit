@@ -946,6 +946,9 @@ export function BoardAgent() {
   const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
   const spaceId = (name: string) => board.spaces.find(s => s.name === name)?.id ?? 'main'
   const said = (t: string) => board.toast(t)
+  /** What Claude did, said with Undo (a rewrite isn't asked first: acting at once with Undo replaced the Allow). */
+  const undoable = (t: string, back: () => Promise<unknown>) =>
+    board.toast(t, { label: 'Undo', ms: 10_000, run: () => void back().then(() => board.toast('Put back as it was'), (e: Error) => board.toast(e.message)) })
   // An extra (Settings > Add-ons) the user wants, or that what they asked for needs: Claude turns it on (it says so),
   // rather than sending them off to Settings. Not the cloud space: that needs their VPS connected.
   const turnOn = async (extra: string) => {
@@ -1183,6 +1186,23 @@ export function BoardAgent() {
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
   // (what Recently removed keeps notes, so Claude brings back only what it could see)
   agentSeen.ids = visibleIds
+  // What the user is looking at, for the chat hook (server/claude/board-hook.js): it comes with each message they type
+  // to a chat, so "this card" and "here" need no explaining. Only what agents may see: the board shown (not named when
+  // it's private), the cards selected that are shared, the one open full screen if it is.
+  const viewKey = useMemo(() => {
+    if (access === 'off') return ''
+    const sp = board.spaces.find(x => x.id === board.space)
+    const shown = board.expanded
+    return JSON.stringify({
+      space: !sp ? 'Main' : sp.agents === 'private' ? '' : sp.name,
+      selected: visible.filter(c => c.value.selected && c.spaceId === board.space).map(c => c.title).slice(0, 12),
+      full: shown ? visible.find(c => c.ref === shown.ref)?.title || '' : '',
+    })
+  }, [access, board.spaces, board.space, board.expanded, visible])
+  useEffect(() => {
+    const t = setTimeout(() => post('/api/agent/view', viewKey ? JSON.parse(viewKey) : {}).catch(() => {}), 400)
+    return () => clearTimeout(t)
+  }, [viewKey])
   // cards in the space shown that aren't shared with agents: how many (never which), so Claude knows to ask
   // (a private card isn't counted: sharing the space wouldn't show it, so it's nothing to ask for)
   // (not the welcome notes a new board starts with: they're Cockpit's, nothing of the user's for Claude to ask about)
@@ -1305,9 +1325,11 @@ export function BoardAgent() {
   const writeNote = async (ref: string, title: string, { text, append }: { text: string; append: boolean }) => {
     const cur = await get<{ text: string; mtime: number }>(`/api/notes/file?p=${encodeURIComponent(ref)}`)
     const next = append ? `${cur.text.replace(/\s+$/, '')}${cur.text.trim() ? '\n\n' : ''}${text.trim()}\n` : text
-    const r = await put<{ conflict?: boolean }>('/api/notes/file', { path: ref, text: next, baseMtime: cur.mtime })
+    const r = await put<{ conflict?: boolean; mtime?: number }>('/api/notes/file', { path: ref, text: next, baseMtime: cur.mtime })
     if (r.conflict) throw new Error('The note changed while you were writing; read it again and retry.')
-    said(append ? `Claude added to ${title}` : `Claude rewrote ${title}`)
+    if (append) return said(`Claude added to ${title}`)
+    // a rewrite happens at once (it isn't asked first): Undo puts the words back as they were
+    undoable(`Claude rewrote ${title}`, () => put('/api/notes/file', { path: ref, text: cur.text }))
   }
   // read(): one card's contents. A note's whole text (read ahead while it's visible, so this can answer at once); a file
   // or link: where it is and the start of what it shows; a table: its rows; and the card's comments.
@@ -1957,7 +1979,9 @@ export function BoardAgent() {
     // what Claude reads next is the table as it is now, not as it was before this change (read again, then drawn)
     await tables.reload()
     await frame()
-    said(done)
+    // replacing it or taking a row out happens at once (it isn't asked first): Undo puts the table back as it was
+    if (ch.setRows || ch.removeRow !== undefined) undoable(done, () => put('/api/tables', { path: ref, rows: t.rows, by: 'you' }).then(() => tables.reload()))
+    else said(done)
   }
 
   // a card just made is there for an agent once its part is drawn and open to agents: the next step of the same call
@@ -2163,6 +2187,8 @@ export function BoardAgent() {
     if (id) rf.setNodes(ns => ns.map(n => (n.id === id && !n.data.madeBy ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n)))
     if (id) touchCard(id, 'made')
     if (!id || !space || spaceId(space) === board.space) return
+    // (in Focus it stays in the space shown: moving it would end the person's Focus)
+    if (board.focusing) return
     board.moveToSpace([id], spaceId(space))
   }
 
@@ -2722,7 +2748,7 @@ export function BoardAgent() {
   const focus = (id: string) => {
     const n = rf.getNode(id)
     if (!n) return
-    if (spaceOf(n) !== board.space && !board.switchSpace(spaceOf(n))) throw new Error(`"${String(n.data.title || 'That card')}" is in another space, and Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.`)
+    if (spaceOf(n) !== board.space && (board.focusing || !board.switchSpace(spaceOf(n)))) throw new Error(`"${String(n.data.title || 'That card')}" is in another space, and Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.`)
     const away = n.data.tucked || n.data.inside
     if (away) board.untuck(id)
     setTimeout(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.25, maxZoom: 1 }), away ? 240 : 80)
@@ -2764,7 +2790,7 @@ export function BoardAgent() {
         onSwitchSpace={(s, listed) => {
           const to = listed ? board.spaces.find(x => x.name === s) : board.spaces.find(x => x.agents !== 'private' && x.name.trim().toLowerCase() === s.trim().toLowerCase())
           if (!to) throw new Error(`No space "${s}" you can open. The spaces: ${openSpaces.map(x => `"${x.name}"`).join(', ') || 'none shared yet'}.`)
-          if (!board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
+          if (board.focusing || !board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
           if (!listed) return `Showing "${to.name}". Nothing in it is shared with you yet: if the user wants you to work on it, askToShare(why).`
         }}
         onNewSpace={name => {
@@ -2823,6 +2849,7 @@ export function BoardAgent() {
         onBringTogether={async () => {
           for (let f = 0; f < 3; f++) await frame()
           await new Promise(r => setTimeout(r, 120))
+          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
           board.bringTogether()
         }}
         onTurnOn={turnOn}
@@ -2837,6 +2864,8 @@ export function BoardAgent() {
         onCheckUp={checkUp}
         onLook={look}
         onTidy={name => {
+          // (the person's Focus is theirs: tidy, line up and move would end it)
+          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
           if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
           const s = sectionList.find(x => x.name === name)
           if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
@@ -2859,7 +2888,10 @@ export function BoardAgent() {
           } else board.tuck([s.id], { until })
           said(`Claude put the group "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
         }}
-        onLineUp={titles => board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))}
+        onLineUp={titles => {
+          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))
+        }}
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
           const ids = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)
@@ -3016,7 +3048,10 @@ export function BoardAgent() {
             }}
             onFold={f => (touchCard(c.id, 'arranging'), fold(c.id, f))}
             onFocus={() => (touchCard(c.id, 'reading'), focus(c.id))}
-            onMoveToSpace={s => board.moveToSpace([c.id], spaceId(s))}
+            onMoveToSpace={s => {
+              if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+              board.moveToSpace([c.id], spaceId(s))
+            }}
             onRename={
               c.type === 'note'
                 ? t =>
@@ -3054,14 +3089,18 @@ export function BoardAgent() {
                       touchCard(c.id, 'writing')
                       const now = rf.getNode(c.id)?.data.shape?.text ?? ''
                       board.setShape(c.id, { text: append ? `${now}${now && !now.endsWith('\n') ? '\n' : ''}${text}` : text })
-                      said(`Claude wrote in the shape "${c.title}"`)
+                      if (append) said(`Claude wrote in the shape "${c.title}"`)
+                      else undoable(`Claude rewrote the shape "${c.title}"`, async () => board.setShape(c.id, { text: now }))
                     }
                   : c.type === 'item' && /\.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '')
                     ? // a page Claude made, written anew in place (or added to): same card, place and comments
                       async ({ text, append }) => {
                         touchCard(c.id, 'writing')
-                        await put('/api/pages', { path: board.items.find(x => x.id === c.ref)?.path || '', html: text, append })
-                        said(append ? `Claude added to the page "${c.title}"` : `Claude rewrote the page "${c.title}"`)
+                        const path = board.items.find(x => x.id === c.ref)?.path || ''
+                        const r = await put<{ was?: string }>('/api/pages', { path, html: text, append })
+                        const before = r.was
+                        if (before) undoable(`Claude rewrote the page "${c.title}"`, () => put('/api/pages', { path, html: before, whole: true }))
+                        else said(append ? `Claude added to the page "${c.title}"` : `Claude rewrote the page "${c.title}"`)
                       }
                     : undefined
             }

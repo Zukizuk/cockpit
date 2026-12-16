@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { lastTurn, run, turnItems } from '../server/claude/outputs-hook.js'
 import { hasBoardHook, hasDrawingHook, hasHook, withHook, withoutHook } from '../scripts/claude-setup.mjs'
-import { answerFor, listenCommand } from '../server/claude/board-hook.js'
+import { answerFor, listenCommand, viewLine } from '../server/claude/board-hook.js'
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-claude-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
@@ -150,4 +150,20 @@ test('Claude Code settings: the drawing hook goes in and out with the Outputs ho
   assert.equal(withHook(once, 'C:/n/node.exe').hooks.PostToolUse.length, 2, 'never doubled')
   assert.deepEqual(withoutHook(once), { hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'lint' }] }] } })
   assert.equal(hasDrawingHook({ hooks: { Stop: once.hooks.Stop } }), false)
+})
+
+test("the board hook says what the user has selected or open full screen with each prompt, and nothing when nothing is", () => {
+  const who = { label: 'Claude · x', chat: 'run-1' }
+  assert.equal(viewLine({ space: 'Work', selected: [], full: '' }), '', 'nothing selected: no line')
+  assert.equal(answerFor('UserPromptSubmit', { messages: [], view: { space: 'Work', selected: [], full: '' } }, who), '')
+  const one = JSON.parse(answerFor('UserPromptSubmit', { messages: [], view: { space: 'Work', selected: ['Ideas', 'Plan'], full: '' } }, who))
+  assert.match(one.hookSpecificOutput.additionalContext, /on the board "Work"; selected: "Ideas", "Plan"/)
+  const full = viewLine({ space: '', selected: [], full: 'Report.pdf' })
+  assert.match(full, /open full screen: "Report.pdf"/)
+  assert.doesNotMatch(full, /on the board/, 'a private board is not named')
+  // with board messages too: both, the messages first
+  const both = JSON.parse(answerFor('UserPromptSubmit', { messages: ['The user, on the Cockpit board: hi'], view: { space: 'Work', selected: ['Ideas'] } }, who))
+  assert.match(both.hookSpecificOutput.additionalContext, /hi[\s\S]*selected: "Ideas"/)
+  // never at a turn's end
+  assert.equal(answerFor('Stop', { messages: [], view: { space: 'Work', selected: ['Ideas'] } }, who), '')
 })

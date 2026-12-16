@@ -31,7 +31,7 @@ import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesse
 import * as chats from './lib/agent-chats.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
-import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleDrawingHook, settleFence } from './lib/claude-link.js'
+import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleHooks, settleFence } from './lib/claude-link.js'
 import * as folders from './lib/folders.js'
 import { readOffice } from './lib/office.js'
 import { shownText } from './lib/shown-text.js'
@@ -550,6 +550,8 @@ const isListening = t => [...pingWaiters].some(w => {
 })
 // Who asked a question or left a plan: the window asks it on the agent's behalf a moment later, so the call that told
 // the window to ask is remembered, and the question takes its agent's name (askerOf), so the answer goes to that agent.
+/** What the user has in front of them on the board, as the window last said: { space, selected, full, at }. */
+let boardView = null
 const askers = [] // { kind: 'question' | 'proposal', label, at }
 const ASKER_FOR = 2 * 60_000
 function rememberAsker(action, label, chat = '') {
@@ -1061,7 +1063,17 @@ async function api(req, res, url) {
       open = questions.listQuestions().filter(q => !q.answeredAt && q.by !== 'you' && mine(q)).length
     } catch {}
     if (messages.length) logAgentCall({ agent: w.label || 'Claude', tool: 'ping', kind: 'heard', subject: messages.map(m => m.slice(0, 200)).join('\n'), what: `heard ${messages.length === 1 ? 'a board message' : `${messages.length} board messages`} through Cockpit's hook` })
-    return json(res, 200, { messages, open, listening: isListening(w) || isCockpitChat(w.chat), stopped: stoppedChats.has(w.chat) || stoppedChats.has(w.label) })
+    // (what they have in front of them, while a window is open)
+    const view = boardView && windowForAgent() ? { space: boardView.space, selected: boardView.selected, full: boardView.full } : null
+    return json(res, 200, { messages, open, listening: isListening(w) || isCockpitChat(w.chat), stopped: stoppedChats.has(w.chat) || stoppedChats.has(w.label), ...(view ? { view } : {}) })
+  }
+  // What the user has in front of them on the board (the window says when it changes: only what agents may see), for
+  // the chat hook to send with each message they type to a chat
+  if (area === 'agent' && a === 'view' && method === 'POST') {
+    const body = await readBody(req)
+    const titles = v => (Array.isArray(v) ? v.filter(t => typeof t === 'string' && t.trim()).slice(0, 12).map(t => t.slice(0, 120)) : [])
+    boardView = { space: String(body.space || '').slice(0, 60), selected: titles(body.selected), full: String(body.full || '').slice(0, 120), at: Date.now() }
+    return json(res, 200, { ok: true })
   }
   if (area === 'agent' && a === 'turns' && method === 'GET') return json(res, 200, { turns: turnsNow() })
   if (area === 'agent' && a === 'listening' && method === 'GET') {
@@ -1137,7 +1149,9 @@ async function api(req, res, url) {
     // the user's Tell Claude: to every agent listening (the board shows who that is)
     if (a === 'ping') {
       const text = String(body.text ?? '').trim().slice(0, 2000)
-      const ping = { text: text || 'The user pinged you from the Cockpit board.', at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
+      // a Tell Claude about no card in particular says what they had selected (only cards agents may see), so "this" is clear
+      const sel = !body.about && !body.card && boardView?.selected?.length ? ` (selected on the board: ${boardView.selected.map(t => `"${t}"`).join(', ')})` : ''
+      const ping = { text: (text || 'The user pinged you from the Cockpit board.') + sel, at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
       // (a comment on a card: to the chat that made it first)
       const sent = body.card
         ? tellComment(String(body.card).slice(0, 500), ping)
@@ -1705,7 +1719,8 @@ async function api(req, res, url) {
   // a page Claude made, written anew in place (or added to): its card draws it again from the file
   if (area === 'pages' && !a && method === 'PUT') {
     const body = await readBody(req)
-    const file = pages.rewritePage(cfg, String(body.path || ''), body.html, { append: body.append === true })
+    let was = ''
+    const file = pages.rewritePage(cfg, String(body.path || ''), body.html, { append: body.append === true, whole: body.whole === true, was: t => (was = t) })
     // what the old page showed goes (its typed boxes stay): read() gives the new one, and its card draws it again now
     const entry = shown.listShown().find(e => e.path && path.resolve(e.path) === path.resolve(file))
     if (entry) {
@@ -1716,7 +1731,8 @@ async function api(req, res, url) {
       broadcast('shown', { id: entry.id })
       broadcast('page-rewritten', { id: entry.id })
     }
-    return json(res, 200, { path: file })
+    // (what it held before, so the toast's Undo can put it back; only when it was written anew)
+    return json(res, 200, { path: file, ...(body.append === true ? {} : { was }) })
   }
   if (area === 'tables') {
     if (!a && method === 'GET') return json(res, 200, tables.readTable(cfg, url.searchParams.get('p')))
@@ -1945,7 +1961,7 @@ export function start() {
   } catch (e) {
     log(`fence: ${e.message}`)
   }
-  settleDrawingHook().catch(e => log(`drawing hook: ${e.message}`))
+  settleHooks().then(fixed => fixed && log("Claude Code: added the hooks this version brings"), e => log(`Claude Code hooks: ${e.message}`))
   const cfg = loadConfig()
   notes.ensureNotes(cfg)
   startWatchers(cfg)

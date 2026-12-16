@@ -14,7 +14,7 @@ type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; in
 /** Puts a question to the person (a toast with a button); true when they press it. */
 /** Allowed (true), not answered in time (false), or refused: the person pressed No ('no'). */
 /** chat and agent: whose call it is; action: what it would do (a removal can be taken back with Undo) */
-export type Ask = (text: string, button?: string, opts?: { strict?: boolean; chat?: string; agent?: string; action?: string }) => Promise<boolean | 'no'>
+export type Ask = (text: string, button?: string, opts?: { strict?: boolean; chat?: string; agent?: string; action?: string }) => Promise<boolean | 'no' | 'later'>
 
 /** The question for the board's askToShare (the space shown, and why), or null when it's shared already. */
 let shareQuestion: ((why: string) => string | null) | null = null
@@ -71,8 +71,8 @@ function trimAct(out: unknown, asked?: { action?: unknown }[]) {
 
 /**
  * What a step that waits for the person would do, in words ("remove "Ideas" from the board"), or null when it doesn't
- * wait. Taking something away is the person's call; so is writing over a whole note or table, taking a row out of a
- * table, or an arrow away, or a caption the user wrote (`theirs`). A card is named by its own label; a list item by the
+ * wait. Taking something away is the person's call; so is taking an arrow away, or a caption the user wrote
+ * (`theirs`). (Writing over a note, a page or a table, or taking a row out, isn't: it happens, and its toast has Undo.) A card is named by its own label; a list item by the
  * step's argument.
  */
 function needsAllow(component: string, action: string, args: unknown[] | undefined, label: unknown, elsewhere = '', theirs = false): string | null {
@@ -86,9 +86,7 @@ function needsAllow(component: string, action: string, args: unknown[] | undefin
   if (component === 'board' && action === 'eraseDrawing') return `erase the drawing ${arg}`
   if (component !== 'card') return null
   const there = elsewhere ? ` in the space "${elsewhere}"` : ''
-  if (action === 'setRows') return `replace everything in the table "${String(label)}"${there}`
-  if (action === 'setText') return `rewrite "${String(label)}"${there}`
-  if (action === 'removeRow') return `take row "${arg}" out of the table "${String(label)}"${there}`
+  // (rewriting a note, a page or a table, or taking a row out, isn't asked first: it happens, and its toast has Undo)
   if (action === 'disconnect') return `take away the arrow between "${String(label)}" and "${arg}"${there}`
   if (action === 'setCaption' && theirs) return `${arg.trim() ? 'rewrite' : 'take off'} your caption on "${String(label)}"${there}`
   return null
@@ -162,7 +160,7 @@ let me = 0
 let allowed = new Map<string, number>()
 
 /** The last Allow nobody pressed: whether Cockpit's window was out of sight while it waited (for what Claude is told). */
-let unanswered: { away: boolean; refused?: boolean } | null = null
+let unanswered: { away: boolean; refused?: boolean; later?: boolean } | null = null
 /** The act running now (one at a time), and the calls the agent gave up on while they ran. */
 let current: Call | null = null
 const cancelled = new Set<string>()
@@ -250,13 +248,15 @@ export function startAgentBridge(asker: Ask) {
     if (current && cancelled.has(current.id)) return false
     const away = document.hidden
     const said = await asker(text, button, { ...opts, chat: current?.chat, agent: current?.agent })
-    if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no' }
+    if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no', later: said === 'later' }
     return said === true
   }
   /** What Claude is told when an Allow went unanswered: why, and what to do. */
   const noAllow = () =>
     unanswered?.refused
       ? "The user pressed No, so nothing was changed. Don't try it again unless they ask for it."
+      : unanswered?.later
+      ? "Nobody pressed Allow in time, so nothing was changed yet. It now waits in the user's Questions list as your plan, with Do it / Don't: their answer is sent to this chat when it is listening (start wait-ping if it isn't). Make the change only after Do it, and don't ask for it again meanwhile."
       : unanswered?.away
       ? "Nobody pressed Allow: Cockpit's window was minimised or behind others, so the user likely didn't see it (its taskbar button flashed). Nothing was changed. Ask the user in the chat to bring Cockpit up, then try again."
       : 'Nobody pressed Allow in Cockpit within 20 seconds, so nothing was changed. Ask the user in the chat whether they want it, then try again while they watch the board.'

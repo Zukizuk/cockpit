@@ -2330,6 +2330,13 @@ test('pages: a fragment gets Cockpit\'s look; Claude rewrites its own page in pl
   // added to: before the end of its body
   pages.rewritePage(cfg, file, '<p>PS</p>', { append: true })
   assert.match(fs.readFileSync(file, 'utf8'), /<p>v2<\/p>[\s\S]*<p>PS<\/p>\n<\/body>/)
+  // Undo of a rewrite: what it held is handed back, and put back whole, exactly as it was
+  const withPs = fs.readFileSync(file, 'utf8')
+  let was = ''
+  pages.rewritePage(cfg, file, '<p>v3</p>', { was: t => (was = t) })
+  assert.equal(was, withPs)
+  pages.rewritePage(cfg, file, was, { whole: true })
+  assert.equal(fs.readFileSync(file, 'utf8'), withPs)
   // a file the user put on the board is not Claude's to rewrite
   const theirs = path.join(os.tmpdir(), `theirs-${Date.now()}.html`)
   fs.writeFileSync(theirs, '<p>mine</p>')

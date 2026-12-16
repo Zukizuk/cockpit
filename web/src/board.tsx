@@ -741,7 +741,39 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // Go ahead in this chat: the person let one chat do what it would ask about without asking (an agent tidying up asks
   // once, not six times), till the window reloads or they say Ask again. Each thing it then does says so, with Undo where
   // Undo takes it back. Sharing is asked every time all the same: going ahead never lets a chat see more.
-  const goingAhead = useRef(new Map<string, string>())
+  // (kept in this window's storage for 8 hours, so a reload or an update doesn't make the chat ask again)
+  const goingAhead = useRef(
+    (() => {
+      const KEY = 'cockpit.goAhead'
+      const FOR = 8 * 3600_000
+      const read = (): Record<string, { agent: string; until: number }> => {
+        try {
+          const all = JSON.parse(localStorage.getItem(KEY) || '{}')
+          return Object.fromEntries(Object.entries(all).filter(([, v]) => (v as { until?: number })?.until! > Date.now())) as Record<string, { agent: string; until: number }>
+        } catch {
+          return {}
+        }
+      }
+      const write = (all: Record<string, { agent: string; until: number }>) => {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(all))
+        } catch {
+          // only for as long as the page is open, then
+        }
+      }
+      const mem = read()
+      return {
+        has: (chat: string) => (mem[chat]?.until ?? 0) > Date.now(),
+        set: (chat: string, agent: string) => write(Object.assign(read(), { [chat]: (mem[chat] = { agent, until: Date.now() + FOR }) })),
+        delete: (chat: string) => {
+          delete mem[chat]
+          const all = read()
+          delete all[chat]
+          write(all)
+        },
+      }
+    })(),
+  )
   // (the toast's Undo for it: the board's undoThis, made further down)
   const undoThisRef = useRef<() => () => void>(() => () => {})
   useEffect(() => {
@@ -749,7 +781,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const UNDOABLE = new Set(['remove', 'removeSection', 'eraseDrawing', 'disconnect'])
     startAgentBridge(
       (text, button = 'Allow', opts) =>
-        new Promise<boolean | 'no'>(resolve => {
+        new Promise<boolean | 'no' | 'later'>(resolve => {
           const chat = opts?.chat || ''
           if (chat && goingAhead.current.has(chat) && !opts?.strict) {
             const what = text.replace(/^Claude wants to /, '').split('\n')[0].replace(/:$/, '')
@@ -776,7 +808,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             document.title = 'Claude is waiting for you · Cockpit'
             post('/api/agent/attention').catch(() => {})
           }
-          const done = (ok: boolean | 'no') => {
+          const done = (ok: boolean | 'no' | 'later') => {
             if (answered) return
             answered = true
             removeEventListener('cockpit:agent-ask-cancel', taken)
@@ -807,8 +839,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             strict: !!opts?.strict,
           }
           dispatchEvent(new CustomEvent('cockpit:agent-ask', { detail: claim }))
+          // nobody answered in time: not lost, it waits in Questions as Claude's plan (Do it / Don't), and the answer goes
+          // to that chat (the server sends a proposal's answer to whoever proposed it). Sharing is still asked live.
+          const timedOut = () => {
+            if (answered) return
+            if (!chat || opts?.strict) return done(false)
+            const plan = text.replace(/^Claude wants to /, '').replace(/:\n/, ': ').replace(/\n/g, '; ')
+            void post('/api/questions', { question: plan.charAt(0).toUpperCase() + plan.slice(1), kind: 'proposal', by: 'Claude', space: spaceRef.current, label: opts?.agent || 'Claude', chat }).then(
+              () => toast("Claude's request waits in Questions: Do it or Don't, when you like", { label: 'Show', run: () => latestRef.current.openCard('questions', 'questions'), ms: 8000 }),
+              () => {},
+            )
+            done('later')
+          }
           if (claim.claimed) {
-            setTimeout(() => done(false), Math.max(ms, 60_000))
+            setTimeout(timedOut, Math.max(ms, 60_000))
             return
           }
           // (once pressed, the toast goes and says so, even where what's allowed isn't in view)
@@ -832,7 +876,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             },
             { until: Date.now() + ms },
           )
-          setTimeout(() => done(false), ms)
+          setTimeout(timedOut, ms)
         }),
     )
   }, [toast])
@@ -1050,7 +1094,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const midGesture = () => rf.getNodes().some(n => n.dragging)
   const undo = useCallback(() => {
     track('board.undo')
-    if (focusSavedRef.current) return toast('Bring everything back first')
+    // in Focus the last thing done is Focus itself: Undo ends it, everything back where it was
+    if (focusSavedRef.current) return latestRef.current.exitFocus()
     if (midGesture()) return
     const prev = past.current.pop()
     if (!prev) return toast('Nothing to undo')
@@ -1060,7 +1105,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply, layoutNow, toast, clearToast])
   const redo = useCallback(() => {
-    if (focusSavedRef.current) return toast('Bring everything back first')
+    if (focusSavedRef.current) return latestRef.current.exitFocus()
     if (midGesture()) return
     const next = future.current.pop()
     if (!next) return toast('Nothing to redo')
@@ -2365,10 +2410,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     }
     setFocusing(!!next)
   }
-  /** Changes that can't be made while in Focus (they'd move what Focus put away): says so, and true. */
-  const blockedByFocus = () => {
+  /** A change that would move what Focus put away, asked for in Focus: Focus ends first (everything back where it
+   * was), and the change runs once the board has settled (two frames: the cards' places, then Focus's fit). True when
+   * it was put off that way. (Claude's acts check board.focusing themselves and ask it to bringBack() first.) */
+  const leaveFocusFirst = (run: (b: BoardActions) => unknown) => {
     if (!focusSaved.current) return false
-    toast('Bring everything back first (Esc, or Bring back at the top)')
+    latestRef.current.exitFocus()
+    requestAnimationFrame(() => requestAnimationFrame(() => void run(latestRef.current)))
     return true
   }
   const sizeOf = (n: CardNode) => ({ w: n.width ?? n.measured?.width ?? SIZES[n.type as CardType].w, h: n.height ?? n.measured?.height ?? SIZES[n.type as CardType].h })
@@ -2473,7 +2521,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // fits; locked cards stay put and the rest flow around them. Undo puts everything back.
   const tidy = useCallback((opts: { only?: Set<string> } = {}) => {
     track('board.tidy')
-    if (focusSaved.current) return toast('Bring everything back first, then tidy')
+    if (leaveFocusFirst(b => b.tidy(opts))) return
     const nodes = rf.getNodes().filter(n => !n.hidden)
     // sections, and the cards in them, stay as they are (someone arranged them); the rest flow around them
     const sections = nodes.filter(isSection)
@@ -2507,7 +2555,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // with the cards it holds); a card or section with something locked stays where it is. Undo puts everything back.
   const bringTogether = useCallback(() => {
     track('board.together')
-    if (focusSaved.current) return toast('Bring everything back first')
+    if (leaveFocusFirst(b => b.bringTogether())) return
     const all = rf.getNodes()
     const nodes = all.filter(n => !n.hidden)
     if (!nodes.length) return toast('Nothing on the board yet')
@@ -2570,7 +2618,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const lineUp = useCallback(
     (ids?: string[]) => {
       track('board.lineup')
-      if (focusSaved.current) return toast('Bring everything back first')
+      if (leaveFocusFirst(b => b.lineUp(ids))) return
       const visible = rf.getNodes().filter(n => !n.hidden)
       const chosen = (ids ? visible.filter(n => ids.includes(n.id)) : visible.filter(n => n.selected)).filter(n => !isSection(n) && !n.data.locked)
       if (chosen.length < 2) return toast('Select two or more cards first: Shift+click them, or drag a box round them')
@@ -2628,7 +2676,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (id === spaceRef.current) return true
       const target = spacesRef.current.find(x => x.id === id)
       if (!target) return false
-      if (blockedByFocus()) return false
+      if (leaveFocusFirst(b => b.switchSpace(id))) return true
       const viewport = rf.getViewport()
       const seen = Date.now()
       setSpaces(spacesRef.current.map(x => (x.id === spaceRef.current ? { ...x, viewport, seen } : x.id === id ? { ...x, seen } : x)))
@@ -2654,10 +2702,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
    * been taken), as it was. One Undo takes it off again. Says what happened (for Claude's bringBack too). */
   const restoreRemoved = useCallback(
     async (id: string): Promise<string> => {
-      if (focusSavedRef.current) {
-        toast('Bring everything back first (Esc, or Bring back at the top)')
-        return 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.'
-      }
+      if (focusSaved.current) return new Promise<string>(done => leaveFocusFirst(b => b.restoreRemoved(id).then(done)))
       let e: { label: string; at: number; space: string; cards: BoardCard[]; links: BoardLink[] }
       try {
         e = await get(`/api/removed/${encodeURIComponent(id)}`)
@@ -2729,7 +2774,6 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const newSpace = useCallback(
     (name?: string, opts: { cloud?: boolean } = {}) => {
       const list = spacesRef.current
-      if (blockedByFocus()) return spaceRef.current
       if (list.length >= 20) {
         toast('20 boards is the most')
         return spaceRef.current
@@ -2738,6 +2782,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'space'
       let id = base
       for (let i = 2; list.some(x => x.id === id) || id === 'main'; i++) id = `${base}-${i}`
+      // (in Focus: Focus ends, then the board is made; it gets the same name and id, as nothing else changed)
+      if (leaveFocusFirst(b => b.newSpace(name, opts))) return id
       setSpaces([...list, { id, name: label, ...(opts.cloud ? { cloud: true } : {}) }])
       switchSpace(id)
       return id
@@ -2774,7 +2820,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const duplicateSpace = useCallback(
     async (id: string) => {
       const from = spacesRef.current.find(x => x.id === id)
-      if (!from || blockedByFocus()) return undefined
+      if (!from) return undefined
+      if (focusSaved.current) return new Promise<string | undefined>(done => leaveFocusFirst(b => b.duplicateSpace(id).then(done)))
       if (spacesRef.current.length >= 20) return void toast('20 boards is the most')
       const cards = rf.getNodes().filter(n => spaceOf(n) === id)
       const stamp = Date.now().toString(36)
@@ -2857,7 +2904,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     (id: string, opts: { withCards?: boolean } = {}) => {
       if (id === 'main') return toast("Main can't be removed")
       const gone = spacesRef.current.find(x => x.id === id)
-      if (!gone || blockedByFocus()) return
+      if (!gone || leaveFocusFirst(b => b.deleteSpace(id, opts))) return
       if (spaceRef.current === id) switchSpace('main')
       remember() // before it goes: Undo brings the space back, its cards and drawings with it
       setSpaces(spacesRef.current.filter(x => x.id !== id))
@@ -2893,7 +2940,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const moveToSpace = useCallback(
     (ids: string[], to: string) => {
       const target = spacesRef.current.find(x => x.id === to)
-      if (!target || !ids.length || blockedByFocus()) return
+      if (!target || !ids.length || leaveFocusFirst(b => b.moveToSpace(ids, to))) return
       const set = new Set(ids)
       remember()
       // they land in view there: around the middle of where that space was last looked at, in free spots
@@ -3084,6 +3131,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // Full screen, counted: what is kept being read in Cockpit shows up in Quick access by itself
   const expand = useCallback((e: Expanded) => {
     setExpanded(e)
+    // read full screen counts as Recent too (Ctrl+K then Enter goes back to it), not only putting a card on the board
+    if (e) for (const x of [e, e.beside]) if (x) noteRecent(x.type, x.ref)
     if (e) track(e.beside ? 'item.compare' : 'item.fullscreen')
     if (e) post('/api/usage', e.type === 'note' ? { note: e.ref } : { id: e.ref }).catch(() => {})
   }, [])

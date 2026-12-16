@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { get, type UpdateStatus } from '../api'
-import { useBoardData } from '../board'
+import { useBoard, useBoardData } from '../board'
 
 export function UpdateWatcher() {
   const [st, setSt] = useState<UpdateStatus | null>(null)
@@ -30,6 +30,24 @@ export function UpdateWatcher() {
       removeEventListener('cockpit:update-started', started)
     }
   }, [])
+
+  // the first load after an update says so, once, with What's new (the update itself reloads the page without a word).
+  // The first version this window ever sees is only noted: a new install has nothing to compare with.
+  const board = useBoard()
+  const current = st?.current
+  useEffect(() => {
+    if (!current) return
+    const KEY = 'cockpit.seenVersion'
+    let before: string | null = null
+    try {
+      before = localStorage.getItem(KEY)
+      localStorage.setItem(KEY, current)
+    } catch {
+      return
+    }
+    if (before && before !== current) board.toast(`Updated to Cockpit ${current}`, { label: "What's new", run: () => board.openChangelog(), ms: 12_000 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current])
 
   // while it downloads or installs: ask each second (a chained wait, so a slow answer never piles up)
   useEffect(() => {

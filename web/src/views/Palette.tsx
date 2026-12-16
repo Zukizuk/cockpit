@@ -106,7 +106,15 @@ function PaletteBody() {
   const recent = useMemo(() => {
     const onBoard = new Map(rf.getNodes().map(n => [`${n.type} ${(n.data as { ref?: string }).ref}`, n]))
     const spaceName = (id: string) => board.spaces.find(x => x.id === id)?.name || 'Main'
+    // what you're on now (the card selected, or the one open full screen) isn't offered: the first row, the one Enter
+    // takes, is then the last other thing, so Ctrl+K, Enter goes back to it (as Alt+Tab does)
+    const picked = rf.getNodes().filter(n => n.selected)
+    const current = new Set([
+      ...(picked.length === 1 ? [`${picked[0].type} ${(picked[0].data as { ref?: string }).ref}`] : []),
+      ...[board.expanded, board.expanded?.beside].flatMap(x => (x ? [`${x.type} ${x.ref}`] : [])),
+    ])
     return readRecent().flatMap(r => {
+      if (current.has(`${r.type} ${r.ref}`)) return []
       const here = onBoard.get(`${r.type} ${r.ref}`)
       const space = here ? ((here.data as { space?: string }).space || 'main') : ''
       const titled = titleOf(r.type, r.ref)
@@ -115,7 +123,7 @@ function PaletteBody() {
       return [{ ...r, ...titled, on: !!here, elsewhere: here && space !== board.space ? spaceName(space) : '' }]
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board.items, board.notes, board.outputs, board.spaces, board.space])
+  }, [board.items, board.notes, board.outputs, board.spaces, board.space, board.expanded])
   function titleOf(type: CardType, ref: string): { title: string; Icon: typeof History } | null {
     if (type === 'item') {
       const e = board.items.find(x => x.id === ref)

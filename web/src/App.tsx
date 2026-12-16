@@ -15,6 +15,7 @@ import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
 import { OffView } from './views/OffView'
 import { Tips } from './views/Tips'
+import { AgentOffer } from './views/AgentOffer'
 import { ItemCard } from './cards/ItemCard'
 import { NoteCard } from './cards/NoteCard'
 import { KindChips, OutputsCard, OutputsList, chatOf, newSinceOf, type KindFilter } from './cards/OutputsCard'
@@ -113,15 +114,46 @@ const windowZoom = () => (innerWidth > 0 && outerWidth > 0 ? outerWidth / innerW
 export function App() {
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
-    // index.html started this fetch before the bundle loaded; it's used once, then (or if it failed) a normal get
+    // index.html started this fetch before the bundle loaded; it's used once, then (or if it failed) a normal get.
+    // Cockpit not answering yet (starting, or restarting after an update) is waited for: asked again every 1.5 s for
+    // about 30 s, saying "Starting Cockpit…", and only then the message, with Try again
     const w = window as unknown as { __cockpitBoard?: Promise<Board> }
     const early = w.__cockpitBoard
     delete w.__cockpitBoard
-    ;(early || Promise.reject<Board>()).catch(() => get<Board>('/api/board')).then(setBoard, e => setError(e.message))
-  }, [])
-  if (error) return <div className="grid h-full place-items-center text-muted-foreground">{error}</div>
-  if (!board) return null
+    let live = true
+    const started = Date.now()
+    const load = (first: boolean): Promise<void> =>
+      (first && early ? early : Promise.reject<Board>()).catch(() => get<Board>('/api/board')).then(
+        b => void (live && setBoard(b)),
+        e => {
+          if (!live) return
+          if (e?.status === 0 && Date.now() - started < 30_000) {
+            setStarting(true)
+            return new Promise<void>(r => setTimeout(r, 1500)).then(() => (live ? load(false) : undefined))
+          }
+          setStarting(false)
+          setError(e.message)
+        },
+      )
+    setError('')
+    void load(tries === 0)
+    return () => void (live = false)
+  }, [tries])
+  if (error)
+    return (
+      <div className="grid h-full place-items-center text-muted-foreground">
+        <div className="grid justify-items-center gap-3">
+          <p>{error}</p>
+          <button type="button" className="rounded-md border px-3 py-1.5 text-[13px] hover:bg-accent" onClick={() => setTries(n => n + 1)}>
+            Try again
+          </button>
+        </div>
+      </div>
+    )
+  if (!board) return starting ? <div className="grid h-full place-items-center text-muted-foreground">Starting Cockpit…</div> : null
   return (
     <TooltipProvider delayDuration={400} skipDelayDuration={600}>
       <ReactFlowProvider>
@@ -145,6 +177,7 @@ export function App() {
           <FocusBar />
           <SelectionBar />
           <Tips />
+          <AgentOffer />
           <UsageAsk />
           <CornerTools />
           <DrawPick />
@@ -488,6 +521,11 @@ function Canvas({ initial }: { initial: Board }) {
     addEventListener('pointermove', follow, { passive: true })
     return () => removeEventListener('pointermove', follow)
   }, [])
+  /** Where the mouse is on the board, in board terms; undefined when it's off the board (on the dock, a menu, a panel). */
+  const pointerAt = useCallback(() => {
+    const p = pointer.current
+    return p && document.elementFromPoint(p.x, p.y)?.closest('.react-flow__pane, .react-flow__renderer') ? rf.screenToFlowPosition(p) : undefined
+  }, [rf])
   // Ctrl+Shift+V on the board: the link that's pasted goes straight to Later (the paste event follows the key)
   const laterPaste = useRef(false)
   useEffect(() => {
@@ -578,6 +616,18 @@ function Canvas({ initial }: { initial: Board }) {
           () => board.toast('Kept in Snippets as a secret, hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
           (err: Error) => board.toast(err.message),
         )
+      // plain text: a sticky note where the mouse is, at once (as in FigJam); the toast takes it back or sends it to
+      // Later instead. A very long paste still opens the + box, to choose (a note, a table, Later, a snippet)
+      else if (text.length <= 2000 && !boxTablesToMarkdown(text)) {
+        void board.newSticky(text, at ? { at } : {}).then(id => {
+          if (!id) return
+          board.toast('Sticky note made', {
+            label: 'Undo',
+            run: () => board.undo(),
+            second: { label: 'Put on Later instead', run: () => (board.undo(), board.saveLater({ text })) },
+          })
+        })
+      }
       // (a table copied from a terminal goes in as a Markdown table, so the note shows it as one)
       else board.setPalette(true, boxTablesToMarkdown(text) ?? text)
     }
@@ -750,7 +800,11 @@ function Canvas({ initial }: { initial: Board }) {
       // single-letter shortcuts can be turned off in Settings (the list, ?, still opens)
       if (!board.prefs.singleKeys && e.key !== '?') return
       const run: Record<string, () => void> = {
-        n: () => board.newSticky(),
+        // under the mouse when it's on the board, and the view stays where it is; else the middle of the screen
+        n: () => {
+          const at = pointerAt()
+          return board.newSticky('', at ? { at } : {})
+        },
         l: () => board.addCard('later', 'later'),
         c: () => board.addCard('snippets', 'snippets'),
         o: () => board.prefs.extras.outputs && board.setOutputsOpen(true),

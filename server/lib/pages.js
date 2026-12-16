@@ -365,7 +365,9 @@ const wrapPage = (t, body) =>
  * A page Claude made, written anew in place (same file, so the same card, place and comments; its boxes keep what was
  * typed, by their ids), or added to at its end (append). Only a working page, never a file the user put on the board.
  */
-export function rewritePage(cfg, file, html, { append = false } = {}) {
+/** A page Claude made, written anew (or added to). `whole`: html is the whole file as it was (an Undo puts it back).
+ * `was` hears what the file held before (for that Undo). */
+export function rewritePage(cfg, file, html, { append = false, whole = false, was } = {}) {
   const body = String(html || '')
   if (!body.trim()) throw new UserError('Give the HTML for the page')
   if (!file || !isWorkingPage(cfg, file)) throw new UserError('Only a page Claude made with addPage can be rewritten')
@@ -376,8 +378,10 @@ export function rewritePage(cfg, file, html, { append = false } = {}) {
     throw new UserError('That page is no longer there')
   }
   const title = (/<title>([^<]*)<\/title>/i.exec(now)?.[1] || 'Page').replace(/&lt;|&gt;|&amp;/g, m => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' })[m])
+  if (typeof was === 'function') was(now)
   let page
-  if (append) {
+  if (whole) page = body
+  else if (append) {
     const end = now.search(/<\/body>/i)
     page = end >= 0 ? `${now.slice(0, end)}${body}\n${now.slice(end)}` : now + body
   } else page = wrapPage(title, body)

@@ -31,14 +31,30 @@ export const listenCommand = (label, chat) => `"${process.execPath}" "${LISTENER
  * What the hook prints for an event, from what Cockpit said waits for this chat; '' for nothing. (Kept apart from the
  * reading and fetching so the tests can call it.)
  */
+/** One line on what the user has in front of them on the board (cards selected, one open full screen), or '' when
+ * nothing is: so "this card" or "the one I'm looking at" needs no explaining. Only what Cockpit lets agents see. */
+export function viewLine(view) {
+  const selected = Array.isArray(view?.selected) ? view.selected.filter(t => typeof t === 'string' && t) : []
+  const full = typeof view?.full === 'string' ? view.full : ''
+  if (!selected.length && !full) return ''
+  const parts = [
+    ...(view.space ? [`on the board "${view.space}"`] : []),
+    ...(selected.length ? [`selected: ${selected.map(t => `"${t}"`).join(', ')}`] : []),
+    ...(full ? [`open full screen: "${full}"`] : []),
+  ]
+  return `On the user's Cockpit board as they wrote this, ${parts.join('; ')}. When they say "this", "here" or "the card", they likely mean these (board tools: read it by its title).`
+}
+
 export function answerFor(event, pending, { label, chat, stopHookActive = false } = {}) {
   const messages = Array.isArray(pending?.messages) ? pending.messages.filter(m => typeof m === 'string' && m.trim()) : []
+  const seeing = event === 'UserPromptSubmit' ? viewLine(pending?.view) : ''
   if (messages.length) {
     const text = `${messages.length === 1 ? 'Since you last looked' : `Since you last looked (${messages.length})`}:\n${messages.map(m => `- ${m}`).join('\n')}\n${BOARD_RULES}`
-    if (event === 'UserPromptSubmit') return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } })
+    if (event === 'UserPromptSubmit') return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: seeing ? `${text}\n${seeing}` : text } })
     if (event === 'Stop') return JSON.stringify({ decision: 'block', reason: text })
     return ''
   }
+  if (seeing) return JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: seeing } })
   // a question or plan left on the board, and nothing to hear the answer with: asked once a turn (stop_hook_active is
   // true when this turn already went on for a stop hook), never after the user's Stop listening
   if (event === 'Stop' && !stopHookActive && pending?.open > 0 && !pending.listening && !pending.stopped) {
