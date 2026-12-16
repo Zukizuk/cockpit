@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.89)
+
+**Fixed**
+- The count on Cockpit's taskbar icon only counts what waits for you: a file or page on one of your boards you haven't opened yet, and what your chats made while Outputs is on. It no longer counts Outputs with that add-on off, or files taken off the board long ago, so it doesn't sit at a number you can't clear.
+
 ## 16 December 2026 (version 0.2.88)
 
 Fewer steps, part two: the rest of the list.
