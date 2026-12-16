@@ -67,8 +67,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      # (no tests here: CI runs them on macOS for the same commit; the Windows job keeps the quick unit tests as a gate)
+      # built first (package:mac builds the web app), then the unit tests on a Mac: CI no longer runs on macOS for each
+      # push, so this is where Mac-only breakage shows, before the Mac zips go up
       - run: npm run package:mac
+      - run: npm test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-release

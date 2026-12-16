@@ -1,4 +1,6 @@
-# The checks on every push: types, unit tests and a build, on Windows, Linux and macOS, in a few minutes.
+# The checks on every push: types, unit tests and a build, on Windows and Linux, in a few minutes. macOS runs them in
+# the release's Mac build (release.yml), and here by hand (Run workflow): on 16 Dec 2026 GitHub had no Mac free for most
+# runs, and each cancelled run sent a failure email for code that was fine.
 # The browser tests are not here (15 Dec 2026: they failed 72 of 100 runs, nearly all tests that pass when run again,
 # and waiting for and chasing them took most of the development time). They run on the PC, the ones for what changed,
 # before a commit; the whole suite runs by hand from the Actions tab (e2e.yml) and never holds anything up.
@@ -10,6 +12,7 @@ on:
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
 # a newer push to the same branch replaces a run still going: only the latest commit is worth waiting for
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,7 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # (macOS too when run by hand)
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') || fromJSON('["windows-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # a hang (or no Mac free) stops here, not hours later
     timeout-minutes: 20
