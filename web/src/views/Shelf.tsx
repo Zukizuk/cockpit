@@ -43,7 +43,7 @@ export function PutAwayDialog() {
   // put away straight off, no question first: a day, if one is wanted, is one click on the toast
   const boardRef = useRef(board)
   boardRef.current = board
-  useEffect(() => onEvent('shelf-ask', (d: { ids: string[] }) => boardRef.current.tuck(d.ids, { pick: () => (setIds(d.ids), setDate('')) })), [])
+  useEffect(() => onEvent('shelf-ask', (d: { ids: string[] }) => boardRef.current.tuck(d.ids, { pick: shelved => (setIds(shelved), setDate('')) })), [])
   const put = (until?: number) => {
     board.tuck(ids, { until })
     setIds([])

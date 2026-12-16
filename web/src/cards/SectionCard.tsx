@@ -7,11 +7,11 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { emit, onEvent } from '../lib'
 import { Handle, NodeResizer, Position, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { ArrowUpToLine, Package, BoxSelect, ClipboardCopy, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
+import { ArrowUpToLine, Package, Plus, BoxSelect, ClipboardCopy, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Heading, Layers, LayoutGrid, Lock, LockOpen, Shrink, Trash2, X } from 'lucide-react'
 import { track, type StickyColor } from '../api'
 import { contentsOf, heldBy, useBoardActions, useBoardData, type CardNode } from '../board'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { BackTag, STICKY_COLORS } from './CardShell'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { BackTag, STICKY_COLORS, boardsFirst } from './CardShell'
 import { TitleInput } from './NoteCard'
 import { askPutAway } from '../views/Shelf'
 import { cn } from '@/lib/utils'
@@ -38,11 +38,13 @@ export const useSectionCount = (id: string, on = true) =>
 
 type ItemProps = { children?: ReactNode; onSelect?: () => void; disabled?: boolean; variant?: 'default' | 'destructive'; className?: string; title?: string; 'aria-label'?: string }
 
+type SubParts = { Sub: ComponentType<{ children?: ReactNode }>; SubTrigger: ComponentType<{ children?: ReactNode }>; SubContent: ComponentType<{ children?: ReactNode; className?: string }> }
+
 /**
  * A section's menu items, in a context menu (its title, its folded bar) or a dropdown (a right-click inside it, on the
- * board): pass that menu's Item and Separator.
+ * board): pass that menu's Item, Separator and side-menu parts.
  */
-export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: ComponentType<ItemProps>; Separator: ComponentType }) {
+export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubContent }: { id: string; Item: ComponentType<ItemProps>; Separator: ComponentType } & SubParts) {
   const board = useBoardActions()
   const spaces = useBoardData(d => d.spaces)
   const space = useBoardData(d => d.space)
@@ -65,6 +67,8 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
     )
     board.persist()
   }
+  // the group and what's in it (cards held by a card in it go with that card)
+  const moving = () => [id, ...inside().filter(n => !n.data.inside).map(n => n.id)]
   const these = count === 1 ? 'the card in it' : `the ${count} cards in it`
   return (
     <>
@@ -153,15 +157,34 @@ export function SectionMenuItems({ id, Item, Separator }: { id: string; Item: Co
         {locked ? <LockOpen strokeWidth={1.75} /> : <Lock strokeWidth={1.75} />}
         {locked ? 'Unlock' : 'Lock in place'}
       </Item>
-      {spaces
-        .filter(x => x.id !== space)
-        .slice(0, 8)
-        .map(x => (
-          <Item key={x.id} onSelect={() => board.moveToSpace([id, ...inside().filter(n => !n.data.inside).map(n => n.id)], x.id)}>
-            <Layers strokeWidth={1.75} />
-            Move to {x.name}, with what's in it
+      {/* the other boards in one side menu (16 Dec: one item a board made the menu run off the screen), the starred or
+          last-used first, and a new board */}
+      <Sub>
+        <SubTrigger>
+          <Layers strokeWidth={1.75} />
+          Move to another board
+        </SubTrigger>
+        <SubContent className="min-w-52 max-h-[60vh] overflow-y-auto">
+          {(({ top, rest }) => [...top, ...rest])(boardsFirst(spaces, space)).map(x => (
+            <Item key={x.id} onSelect={() => board.moveToSpace(moving(), x.id)}>
+              <Layers strokeWidth={1.75} />
+              {x.name}
+            </Item>
+          ))}
+          {spaces.length > 1 && <Separator />}
+          <Item
+            onSelect={() => {
+              const ids = moving()
+              const was = space
+              const to = board.newSpace()
+              board.moveToSpace(ids, to)
+              board.toast('Moved to a new board', { label: 'Go back', run: () => board.switchSpace(was) })
+            }}
+          >
+            <Plus strokeWidth={1.75} />A new board
           </Item>
-        ))}
+        </SubContent>
+      </Sub>
       {/* a locked section can't be removed: Unlock is the way to it, so nothing here to refuse with a toast */}
       {!locked && (
         <>
@@ -206,7 +229,7 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
   const name = data.title || 'Group'
   const menu = (
     <ContextMenuContent className="min-w-64" aria-label="Group">
-      <SectionMenuItems id={id} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+      <SectionMenuItems id={id} Item={ContextMenuItem} Separator={ContextMenuSeparator} Sub={ContextMenuSub} SubTrigger={ContextMenuSubTrigger} SubContent={ContextMenuSubContent} />
     </ContextMenuContent>
   )
 

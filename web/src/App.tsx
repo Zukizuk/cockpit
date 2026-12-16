@@ -1058,7 +1058,7 @@ function Canvas({ initial }: { initial: Board }) {
                 <SquareDashed className="size-3.5" strokeWidth={2} />
                 <span className="truncate">{inSection.data.title || 'Group'}</span>
               </DropdownMenuLabel>
-              <SectionMenuItems id={inSection.id} Item={DropdownMenuItem} Separator={DropdownMenuSeparator} />
+              <SectionMenuItems id={inSection.id} Item={DropdownMenuItem} Separator={DropdownMenuSeparator} Sub={DropdownMenuSub} SubTrigger={DropdownMenuSubTrigger} SubContent={DropdownMenuSubContent} />
               <DropdownMenuSeparator />
             </>
           )}

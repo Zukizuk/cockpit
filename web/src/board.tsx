@@ -510,7 +510,7 @@ interface Ctx {
   removeComment: (id: string) => Promise<void>
   /** Tucks cards away: tabs at the top edge of the screen, off the board, until brought back. */
   /** Tucks cards away at the top; with `shelf`, puts them away on the shelf instead (until a day, if given). */
-  tuck: (ids: string[], shelf?: { until?: number; /** put away at once: the toast offers "Pick a day…", which undoes it and calls this */ pick?: () => void }) => void
+  tuck: (ids: string[], shelf?: { until?: number; /** put away at once: the toast offers "Pick a day…", which calls this with what went on the shelf (it stays there) */ pick?: (ids: string[]) => void }) => void
   /** Takes cards off the shelf into the tray at the top (their day came, or asked for). */
   unshelf: (ids: string[], why?: 'due') => void
   /** Brings a tucked card back to where it was. */
@@ -1224,9 +1224,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   // ---- tucked away, contents hidden ---------------------------------------------------------------------------
   const tuck = useCallback(
-    (ids: string[], shelf?: { until?: number; pick?: () => void }) => {
+    (ids: string[], shelf?: { until?: number; pick?: (ids: string[]) => void }) => {
       const set = new Set(ids)
       if (!set.size) return
+      // already on the shelf (a day picked from the toast): only when it comes back changes; it stays put away (16 Dec:
+      // "Pick a day…" brought it back onto the board until a day was picked)
+      const onShelf = ids.map(id => rf.getNode(id)).filter((n): n is CardNode => !!n?.hidden && !!n.data.shelf)
+      if (shelf && onShelf.length === ids.length) {
+        remember()
+        rf.setNodes(ns => ns.map(n => (set.has(n.id) ? { ...n, data: { ...n.data, shelf: { ...n.data.shelf!, until: shelf.until } } } : n)))
+        persist()
+        const day = shelf.until ? new Date(shelf.until).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : ''
+        toast(day ? `On the shelf until ${day}` : 'On the shelf until you bring it back')
+        return
+      }
       // a card in Focus going away would leave Focus on with nothing in it: everything comes back first
       // (a section tucked takes what's in it: one holding a card in focus counts too)
       const now = rf.getNodes().filter(n => !n.hidden)
@@ -1332,7 +1343,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const shelfWords = set.size === 1 ? `Put away on the shelf${until ? ` until ${until}` : ''}` : `${set.size} put away on the shelf${until ? ` until ${until}` : ''}`
       const back = undoThis()
       const pick = shelf?.pick
-      toast(shelved ? shelfWords : words, { label: 'Undo', run: back, ...(pick ? { ms: 10_000, second: { label: 'Pick a day…', run: () => (back(), requestAnimationFrame(pick)) } } : {}) })
+      toast(shelved ? shelfWords : words, { label: 'Undo', run: back, ...(pick ? { ms: 10_000, second: { label: 'Pick a day…', run: () => pick([...set].filter(id => rf.getNode(id)?.data.shelf)) } } : {}) })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, remember, persist, toast],
