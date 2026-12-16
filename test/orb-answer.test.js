@@ -21,3 +21,7 @@ test('orb plain: a table reads as its cells, without pipes or its rule', () => {
 test('orb plain: a lone pipe in words is kept', () => {
   assert.equal(orbPlain('Use a | b to pipe'), 'Use a | b to pipe')
 })
+
+test('orb plain: a table written without the outer pipes loses its rule', () => {
+  assert.equal(orbPlain('a | b\n--- | ---\n1 | 2'), 'a | b\n1 | 2')
+})

@@ -77,6 +77,8 @@ const remember = (patch: Record<string, unknown>) => {
     // only for now
   }
 }
+/** A turn's last answer in words (Copy and Put on the board go under it only). */
+const lastText = (said: Item[]) => [...said].reverse().find(m => m.kind === 'text')
 const newer = (cur: Chat | null, c: Chat, fromEvent: boolean) => (!cur || cur.id !== c.id || (fromEvent ? c.updatedAt >= cur.updatedAt : c.updatedAt > cur.updatedAt) ? c : cur)
 
 /** Markdown as plain words (see orbAnswer.ts). */
@@ -825,7 +827,7 @@ export function AgentHud() {
                       {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
                       {m.kind === 'text' ? (
                         // (the newest turn's answer is still coming while the chat works: no Copy or Put on the board yet)
-                        <OrbAnswer text={m.text} done={!(working && i === 0)} onCopy={copyAnswer} onPut={putAnswer} />
+                        <OrbAnswer text={m.text} done={!(working && i === 0)} actions={m === lastText(t.said)} onCopy={copyAnswer} onPut={putAnswer} />
                       ) : (
                         plain(m.text)
                       )}

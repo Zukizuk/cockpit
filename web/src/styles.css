@@ -5637,7 +5637,7 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
 .orb-new { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; color: var(--muted-foreground); }
 .orb-new:hover { color: var(--foreground); background: oklch(var(--contrast) / 0.08); }
 .orb-err { margin: 6px 0 0; font-size: 12.5px; color: var(--destructive); }
-.orb-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-top: 14px; scrollbar-width: none; }
+.orb-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 14px 4px 0; margin: 0 -4px; scrollbar-width: none; }
 .orb-turn { display: flex; flex-direction: column; gap: 5px; animation: holo-rise 300ms ease-out; }
 .orb-turn + .orb-turn { opacity: 0.78; }
 .orb-you { margin: 0; font-size: 13px; font-style: italic; color: var(--muted-foreground); overflow-wrap: anywhere; }
@@ -5654,7 +5654,9 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-s
 .orb-said-text { white-space: pre-wrap; }
 /* an answer with a table, a list or code, formatted; a wide table or code scrolls sideways instead of fading out */
 .orb-md { white-space: normal; color: var(--foreground); }
-.orb-md table, .orb-md pre { display: block; max-width: 100%; overflow-x: auto; text-shadow: none; background: color-mix(in oklch, var(--background) 72%, transparent); }
+.orb-md-wrap { max-width: 100%; overflow-x: auto; border-radius: 6px; }
+.orb-md-wrap:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.orb-md table, .orb-md pre { text-shadow: none; background: color-mix(in oklch, var(--background) 72%, transparent); }
 .orb-md > :last-child { margin-bottom: 0; }
 .orb-said-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; text-shadow: none; }
 .orb-said-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 10px; border-radius: 7px; font-size: 12px; color: var(--muted-foreground); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14); transition: color 120ms, background-color 120ms; }

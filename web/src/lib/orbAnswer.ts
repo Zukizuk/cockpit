@@ -2,7 +2,7 @@
 // or list marks, links as their text, code left out, and a table as its cells (a row per line, " · " between cells,
 // its rule of dashes gone) instead of pipes. The open conversation shows the answer formatted (OrbAnswer.tsx).
 const TABLE_ROW = /^\s*\|(.*)\|\s*$/
-const TABLE_RULE = /^\s*\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$|^\s*\|\s*:?-+:?\s*\|\s*$/
 
 const tableAsWords = (md: string) =>
   md
