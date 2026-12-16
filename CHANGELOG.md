@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## 16 December 2026 (version 0.2.94)
+
+**Improved**
+- Saving a link or a note for later no longer puts the Later card on your board. "Saved to Later" has Show to bring it, as L and the dock's Later do.
+
+**Fixed**
+- A tour stop on cells wider than the table shows rings only the part you can see. The yellow ring ran out past the table, over the board.
+
 ## 16 December 2026 (version 0.2.93)
 
 **Fixed**
