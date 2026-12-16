@@ -2,7 +2,9 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 16 December 2026 (version 0.2.92)
+
+The orb, from Illona: answers that keep their shape, quick starts, and any corner.
 
 **New**
 - Drag the orb to any corner of the window. Let go, and it goes to the nearest corner and stays there, after a reload too. Its conversation and what it says open from there. Right-click it for Move to, to place it without dragging.
@@ -13,6 +15,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - In a narrow window the orb's conversation had no room to type: it now takes the window's width.
+- With the orb in the top right, Always in view sits to its left instead of over it, so the orb can still be clicked and dragged.
 
 ## 16 December 2026 (version 0.2.91)
 
