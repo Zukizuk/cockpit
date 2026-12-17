@@ -5,11 +5,12 @@
 // there's no margin (a narrow window, side by side). Back and Next, and the tour's keys: → Space PageDown on, ← PageUp back, Home
 // and End, a number then Enter to go to that passage, Esc to close. A click on a marked passage goes to its note. On the board the card only has
 // its marks and a small "Walk through" to start. Claude can start it; the person can too. See marks.ts.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowRight, Check, ChevronLeft, Highlighter, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react'
 import { findPassages, lightUp, openedForWalk, readAloudOn, reportFound, setReadAloud, useReadAloud, useWalk, walkOf, walkTo, type Mark } from '../marks'
-import { canSpeak, say, sentencesOf, useVoicePrefs, useVoices, voiceFor } from '../tour'
+import { KOKORO, sentencesOf, speakerFor, spoken, useSpeaker, useVoicePrefs, useVoices } from '../tour'
+import { keepsUp, makeAhead, useClipsReady } from '../kokoro'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
 import { cn } from '@/lib/utils'
 import { hasKeys } from '../layers'
@@ -189,15 +190,30 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   const reading = useReadAloud()
   const prefs = useVoicePrefs()
   const voices = useVoices()
-  const voice = voiceFor(prefs, voices)
+  const chosen = useSpeaker()
+  // (as in a tour: Kokoro reads when this document's passages are all made, or it keeps up; else the system's voice
+  // reads the whole walk-through, while Kokoro's audio is made for next time)
+  const linesOf = (m: Mark) => [...(m.kind === 'risk' ? ['A risk.'] : []), ...sentencesOf(m.text), ...(m.note ? sentencesOf(m.note) : [])]
+  const said = useMemo(() => list.flatMap(linesOf).map(spoken), [list])
+  const kokoroVoice = guiding && reading && chosen?.kokoro ? chosen.id.slice(KOKORO.length) : ''
+  const clips = useClipsReady(kokoroVoice, said)
+  const saidKey = said.join('\u0001')
   useEffect(() => {
-    if (!guiding || !reading || step === undefined || !voice || !canSpeak()) return
+    if (kokoroVoice && said.length) void makeAhead(kokoroVoice, said)
+  }, [kokoroVoice, saidKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const system = useMemo(() => speakerFor(prefs, voices, null), [prefs.voice, voices]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kokoroThisWalk = useRef<boolean | null>(null)
+  if (!guiding) kokoroThisWalk.current = null
+  else if (chosen?.kokoro && kokoroThisWalk.current === null && (clips || keepsUp())) kokoroThisWalk.current = keepsUp() || (!!clips && clips.ready === clips.total)
+  const speaker = chosen?.kokoro && kokoroThisWalk.current === false ? system : chosen
+  useEffect(() => {
+    if (!guiding || !reading || step === undefined || !speaker) return
     const m = list[step]
     if (!m) return
-    const sentences = [...(m.kind === 'risk' ? ['A risk.'] : []), ...sentencesOf(m.text), ...(m.note ? sentencesOf(m.note) : [])]
+    const sentences = linesOf(m)
     let next: number | undefined
     let heard = false
-    const stop = say(sentences, 0, voice, prefs.rate, {
+    const stop = speaker.say(sentences, 0, prefs.rate, {
       sentence: () => void (heard = true),
       done: () => {
         // (ended without a word started: no voice is really speaking, so it doesn't race through the passages)
@@ -211,8 +227,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       clearTimeout(next)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guiding, reading, step, voice?.voiceURI, prefs.rate, id, key])
-  const canRead = canSpeak() && !!voice
+  }, [guiding, reading, step, speaker, prefs.rate, id, key])
+  const canRead = !!speaker
 
   // full screen closed (Esc, its X) in the middle of a walk-through: that ends it
   useEffect(() => {

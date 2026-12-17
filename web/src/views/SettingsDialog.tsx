@@ -1,13 +1,14 @@
-// Settings, as a dialog with its sections down the left: the board, tasks, notes, Claude Code, updates, privacy.
+// Settings, as a dialog with its sections down the left: the board, voice, tasks, notes, agents, updates, privacy.
 // It keeps one size whichever section is open, and everything it shows is loaded before it's drawn (and kept
-// between openings), so nothing jumps in after it opens.
+// between openings), so nothing jumps in after it opens. Settings that go together sit in a panel of their own.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ago, bytes, onEvent, useData } from '../lib'
-import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookPen, Quote, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
+import { Activity, AudioLines, Blocks, BookA, Bot, ChevronRight, Cloud, Download, HardDrive, Inbox, LayoutDashboard, ListChecks, MessageSquare, NotebookPen, Quote, Shield, Sparkles, Table2, X, type LucideIcon } from 'lucide-react'
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
-import { canSpeak, say, setVoicePrefs, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker } from '../tour'
+import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker } from '../tour'
+import { cancelPack, clearClips, downloadPack, refreshPack, removePack, useClipUsage, usePack } from '../kokoro'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
@@ -42,17 +43,30 @@ const GAPS = [
   { value: 40, label: 'Roomy' },
 ]
 
-type Section = 'board' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'storage' | 'updates' | 'privacy'
+type Section = 'board' | 'voice' | 'tasks' | 'notes' | 'claude' | 'agents' | 'activity' | 'extras' | 'storage' | 'updates' | 'privacy'
 
 /** One setting: its name (and a short line under it) on the left, the control on the right. */
 function Row({ name, hint, children }: { name: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="settings-row flex items-center justify-between gap-6">
       <div className="min-w-0">
         <div className="text-[13.5px]">{name}</div>
-        {hint && <div className="text-[12px] [overflow-wrap:anywhere] text-muted-foreground">{hint}</div>}
+        {hint && <div className="mt-0.5 text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+/** Settings that go together, in a panel of their own, with a small title over it. */
+function Group({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-2">
+      <div className="px-1">
+        <h4 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h4>
+        {hint && <p className="mt-0.5 text-[12.5px] text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="settings-group">{children}</div>
     </div>
   )
 }
@@ -83,7 +97,7 @@ function TourVoiceRows() {
   const prefs = useVoicePrefs()
   return (
     <>
-      <Row name="Tours speak" hint="Claude's tours read their words aloud (M in a tour)">
+      <Row name="Tours speak" hint="Claude's tours read their words aloud (M in a tour). Walk-throughs read aloud with R">
         <OnOff on={prefs.on} onChange={on => setVoicePrefs({ on })} />
       </Row>
       <TourVoicePick />
@@ -105,26 +119,51 @@ const AUTO_VOICE = 'auto'
 function TourVoicePick() {
   const prefs = useVoicePrefs()
   const voices = useVoices()
+  const pack = usePack()
+  const speaker = useSpeaker()
+  const [trying, setTrying] = useState(false)
+  const stopTry = useRef<() => void>(() => {})
+  useEffect(() => () => stopTry.current(), [])
   const { here, online } = voiceChoices(voices)
-  if (!canSpeak() || !voices.length) return null
-  const picked = prefs.voice && voices.some(v => v.voiceURI === prefs.voice) ? prefs.voice : AUTO_VOICE
+  const packVoices = pack?.state === 'ready' ? pack.voices : []
+  if (!packVoices.length && (!canSpeak() || !voices.length)) return null
+  const k = kokoroVoiceOf(prefs.voice)
+  const picked = k && packVoices.some(v => v.id === k) ? prefs.voice! : prefs.voice && voices.some(v => v.voiceURI === prefs.voice) ? prefs.voice : AUTO_VOICE
   const short = (v: SpeechSynthesisVoice) => v.name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*Online\s*/i, ' ').replace(/\s+-\s+.*$/, '').trim()
   const tryIt = () => {
-    const v = voiceFor({ ...prefs, on: true }, voices)
-    if (v) say(['This is how your tours will sound.'], 0, v, prefs.rate, { sentence: () => {}, done: () => {}, failed: () => {} })
+    stopTry.current()
+    if (!speaker) return
+    setTrying(true)
+    const end = () => setTrying(false)
+    stopTry.current = speaker.say(['This is how your tours will sound.'], 0, prefs.rate, { sentence: () => {}, done: end, failed: end })
   }
+  const hint = online.some(v => v.voiceURI === picked)
+    ? `Online: the words are sent to ${voiceMaker(online[0])} to be spoken`
+    : speaker?.kokoro
+      ? 'The voice pack: made on this computer, the words stay here'
+      : 'The voice every tour starts with'
   return (
-    <Row name="Tour voice" hint={online.some(v => v.voiceURI === picked) ? `Online: the words are sent to ${voiceMaker(online[0])} to be spoken` : 'The voice every tour starts with'}>
+    <Row name="Tour voice" hint={hint}>
       <div className="flex items-center gap-2">
         <Select value={picked} onValueChange={v => setVoicePrefs({ voice: v === AUTO_VOICE ? undefined : v })}>
-          <SelectTrigger size="sm" className="w-[210px]" aria-label="Tour voice">
+          <SelectTrigger size="sm" className="w-[230px]" aria-label="Tour voice">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={AUTO_VOICE}>The best on this {computer}</SelectItem>
+            <SelectItem value={AUTO_VOICE}>{packVoices.length ? `Auto (voice pack: ${packVoices[0].name})` : `The best on this ${computer}`}</SelectItem>
+            {!!packVoices.length && (
+              <SelectGroup>
+                <SelectLabel>Voice pack</SelectLabel>
+                {packVoices.map(v => (
+                  <SelectItem key={v.id} value={KOKORO + v.id}>
+                    {v.name} ({v.accent})
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
             {!!here.length && (
               <SelectGroup>
-                <SelectLabel>On this {computer}</SelectLabel>
+                <SelectLabel>{packVoices.length ? 'System voices' : `On this ${computer}`}</SelectLabel>
                 {here.map(v => (
                   <SelectItem key={v.voiceURI} value={v.voiceURI}>
                     {short(v)}
@@ -144,8 +183,8 @@ function TourVoicePick() {
             )}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" onClick={tryIt}>
-          Try it
+        <Button variant="outline" size="sm" className="w-[72px]" disabled={!speaker} onClick={tryIt}>
+          {trying ? 'Playing…' : 'Try it'}
         </Button>
       </div>
     </Row>
@@ -198,26 +237,27 @@ export function SettingsDialog() {
     }
   }
 
-  const sections: { id: Section; label: string; dot?: boolean }[] = [
-    { id: 'board', label: 'Board' },
-    { id: 'tasks', label: 'Tasks' },
-    { id: 'notes', label: 'Notes' },
-    { id: 'claude', label: 'Agents' },
-    { id: 'activity', label: 'Activity' },
-    { id: 'extras', label: 'Add-ons' },
-    { id: 'storage', label: 'Storage' },
-    { id: 'updates', label: 'Updates', dot: !!upd?.available },
-    ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy' }] : []),
+  const sections: { id: Section; label: string; icon: LucideIcon; dot?: boolean }[] = [
+    { id: 'board', label: 'Board', icon: LayoutDashboard },
+    { id: 'voice', label: 'Voice', icon: AudioLines },
+    { id: 'tasks', label: 'Tasks', icon: ListChecks },
+    { id: 'notes', label: 'Notes', icon: NotebookPen },
+    { id: 'claude', label: 'Agents', icon: Bot },
+    { id: 'activity', label: 'Activity', icon: Activity },
+    { id: 'extras', label: 'Add-ons', icon: Blocks },
+    { id: 'storage', label: 'Storage', icon: HardDrive },
+    { id: 'updates', label: 'Updates', icon: Download, dot: !!upd?.available },
+    ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy', icon: Shield }] : []),
   ]
 
   return (
     <Dialog open={board.settingsOpen} onOpenChange={board.setSettingsOpen}>
-      <DialogContent showCloseButton={false} className="glass-panel settings flex h-[min(560px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+      <DialogContent showCloseButton={false} className="glass-panel settings flex h-[min(680px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(880px,calc(100vw-48px))]">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">Everything stays on this {computer}.</DialogDescription>
         <div className="flex min-h-0 flex-1">
           <nav className="settings-nav" aria-label="Settings">
-            <p className="px-3 pt-1 pb-3 text-[15px] font-medium">Settings</p>
+            <p className="px-3 pt-1 pb-4 text-[16px] font-medium">Settings</p>
             {sections.map(x => (
               <button
                 key={x.id}
@@ -229,6 +269,7 @@ export function SettingsDialog() {
                   setMsg(null)
                 }}
               >
+                <x.icon className="size-4 shrink-0" strokeWidth={1.75} />
                 {x.label}
                 {x.dot && <span className="ml-auto size-1.5 rounded-full bg-sky-400" aria-label="Update available" />}
               </button>
@@ -248,9 +289,11 @@ export function SettingsDialog() {
             >
               <X className="size-4" strokeWidth={1.75} />
             </button>
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-7 pb-6">
               {!cfg ? null : section === 'board' ? (
                 <BoardSection cfg={cfg} save={save} />
+              ) : section === 'voice' ? (
+                <VoiceSection />
               ) : section === 'tasks' ? (
                 <TasksSection cfg={cfg} save={save} setMsg={setMsg} />
               ) : section === 'notes' ? (
@@ -269,7 +312,7 @@ export function SettingsDialog() {
                 <PrivacySection usage={usage} setUsage={setUsage} setMsg={setMsg} />
               )}
             </div>
-            <div className="flex min-h-12 items-center gap-2 px-4 py-2">
+            <div className="flex min-h-14 items-center gap-2 border-t border-ink/[0.06] px-5 py-2">
               <p className={cn('min-w-0 flex-1 truncate text-[12.5px]', msg?.bad ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
                 {msg?.t || `Everything stays on this ${computer}.`}
               </p>
@@ -302,8 +345,8 @@ type SetMsg = (m: { t: string; bad?: boolean } | null) => void
 
 function Heading({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
   return (
-    <div className="mb-4 pr-8">
-      <h3 className="text-[15px] font-medium">{children}</h3>
+    <div className="mb-3 pr-8">
+      <h3 className="text-[17px] font-medium">{children}</h3>
       {hint && <p className="mt-0.5 text-[13px] text-muted-foreground">{hint}</p>}
     </div>
   )
@@ -311,8 +354,9 @@ function Heading({ children, hint }: { children: React.ReactNode; hint?: React.R
 
 function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid gap-6">
       <Heading>Board</Heading>
+      <Group title="Look">
       <Row name="Theme">
         <ToggleGroup type="single" variant="outline" size="sm" value={cfg.theme ?? 'system'} onValueChange={v => v && save({ theme: v }, 'Saved.')}>
           {THEMES.map(t => (
@@ -360,6 +404,8 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
           ))}
         </ToggleGroup>
       </Row>
+      </Group>
+      <Group title="Working">
       <Row name="Open notes in" hint={'For "Open in…" on notes and text files'}>
         <ToggleGroup type="single" variant="outline" size="sm" value={cfg.editor ?? 'notepad'} onValueChange={v => v && save({ editor: v }, 'Saved.')}>
           {EDITORS.map(ed => (
@@ -375,8 +421,123 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
       <Row name="Tips" hint="Now and then a short one in the top right, each shown once">
         <OnOff on={cfg.tips !== false} onChange={on => save({ tips: on }, on ? 'Tips on.' : 'Tips off.')} />
       </Row>
-      <TourVoiceRows />
+      </Group>
     </section>
+  )
+}
+
+/** Voice: how tours speak, and the voice pack (Kokoro, a more natural voice made on this computer), which nobody has
+ *  unless they download it here, and which comes off again with Remove. */
+function VoiceSection() {
+  return (
+    <section className="grid gap-6">
+      <Heading hint="Claude's tours, and walk-throughs of highlights, can be read aloud.">Voice</Heading>
+      <Group title="Tours">
+        <TourVoiceRows />
+      </Group>
+      <Group title="Voice pack">
+        <VoicePack />
+      </Group>
+    </section>
+  )
+}
+
+const mb = (n: number) => `${Math.max(0, Math.round(n / 1e5) / 10)}`
+/** The voice pack's download, built like the app's update: progress as it comes, Cancel (what came is kept, and the
+ *  next Download carries on from there), tried again by itself when the connection drops, each file checked. */
+function VoicePack() {
+  const pack = usePack()
+  const clips = useClipUsage()
+  const [busy, setBusy] = useState('')
+  const [sure, setSure] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void refreshPack()
+  }, [])
+  // just downloaded: tours speak in the pack's voice from now on (the voice can still be changed above)
+  const was = useRef(pack?.state)
+  useEffect(() => {
+    if (was.current === 'downloading' && pack?.state === 'ready' && pack.voices[0]) setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })
+    was.current = pack?.state
+  }, [pack?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!pack) return <div className="settings-row text-[12.5px] text-muted-foreground">Asking Cockpit about the voice pack…</div>
+  const act = async (what: string, fn: () => Promise<unknown>) => {
+    setBusy(what)
+    setError('')
+    try {
+      await fn()
+    } catch (e: any) {
+      setError(e.message)
+    } finally {
+      setBusy('')
+      setSure(false)
+    }
+  }
+  const total = mb(pack.size)
+  const partial = pack.state !== 'ready' && pack.state !== 'downloading' && pack.onDisk > 0
+  const p = pack.progress
+  const pct = p?.total ? Math.min(100, (p.received / p.total) * 100) : 0
+  return (
+    <>
+      <div className="settings-row grid gap-3">
+        <div>
+          <p className="text-[14px] font-medium">
+            {pack.state === 'ready' ? 'The voice pack is on this computer' : pack.state === 'downloading' ? 'Downloading the voice pack…' : 'A more natural voice, made on this computer'}
+          </p>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            {pack.state === 'ready'
+              ? `Kokoro, ${pack.voices.length} English voices (US and UK), ${total} MB. Tours are made into audio in the background as they come on the board, and play in this voice once made; the words never leave this computer.`
+              : `Kokoro: ${pack.voices.length} English voices (US and UK), far less robotic than the system's. One download of ${total} MB. It runs on this computer, so the words never leave it. Remove it any time.`}
+          </p>
+          {pack.state === 'failed' && <p className="mt-1 text-[12.5px] text-destructive">{pack.error}. What came is kept: Try again carries on from there.</p>}
+          {error && <p className="mt-1 text-[12.5px] text-destructive">{error}</p>}
+        </div>
+        {pack.state === 'downloading' && p && (
+          <div className="grid gap-1.5" aria-live="polite">
+            <div className="voice-progress" role="progressbar" aria-label="Voice pack download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+              <span style={{ width: `${pct}%` }} />
+            </div>
+            <p className="text-[12px] text-muted-foreground tabular-nums">
+              {mb(p.received)} of {mb(p.total)} MB{p.attempt > 1 ? ` · connection dropped, trying again (try ${p.attempt})` : ''}
+            </p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {pack.state === 'downloading' ? (
+            <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('cancel', cancelPack)}>
+              Cancel
+            </Button>
+          ) : pack.state !== 'ready' ? (
+            <Button size="sm" disabled={!!busy} onClick={() => act('download', downloadPack)}>
+              {pack.state === 'failed' ? 'Try again' : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Download (${total} MB)`}
+            </Button>
+          ) : null}
+          {(pack.state === 'ready' || partial) &&
+            (sure ? (
+              <>
+                <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => act('remove', removePack)}>
+                  {busy === 'remove' ? 'Removing…' : `Remove ${mb(pack.onDisk)} MB`}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setSure(false)}>
+                  Keep it
+                </Button>
+                <span className="text-[12px] text-muted-foreground">Tours go back to the system's voice; the tour audio goes too.</span>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setSure(true)}>
+                {pack.state === 'ready' ? 'Remove the voice pack' : 'Remove what came'}
+              </Button>
+            ))}
+        </div>
+      </div>
+      {(pack.state === 'ready' || !!clips?.clips) && clips && (
+        <Row name="Tour audio" hint={clips.clips ? `${mb(clips.bytes)} MB, ${clips.clips} sentence${clips.clips === 1 ? '' : 's'}. Kept up to ${Math.round(clips.cap / 1048576)} MB: past that, and after 60 days unplayed, the oldest go` : 'Nothing made yet: tours are made into audio when they come on the board'}>
+          <Button size="sm" variant="outline" disabled={!clips.clips || !!busy} onClick={() => act('clear', clearClips)}>
+            Clear
+          </Button>
+        </Row>
+      )}
+    </>
   )
 }
 

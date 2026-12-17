@@ -8,6 +8,8 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 export default defineConfig({
   root,
   plugins: [react(), tailwindcss()],
+  // (the voice pack's worker, kokoro.worker.ts, is a module: it loads the pack's engine with import())
+  worker: { format: 'es' },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: 'dist',

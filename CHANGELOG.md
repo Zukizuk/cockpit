@@ -8,6 +8,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A walk-through can be read aloud: press R or the speaker button, and each highlighted part is read with Claude's note, then it goes on to the next by itself. It uses your tour voice.
 - When a tour stops on a document that has highlights, the tour panel offers Walk through its highlights (or press W). The tour waits and comes back to that stop after.
 - Claude can mark a passage as a risk, such as a costly clause or a deadline. It lights up in a soft red instead of yellow, and its note says Risk.
+- A voice pack for tours, if you want it: Settings > Voice > Download (119 MB, once). It's Kokoro, six natural English voices (US and UK) that run on this computer, so the words never leave it. Tours on your board are made into audio in the background and play in that voice once made; until then the system voice speaks. Remove it any time, with the audio it made.
+- The voice pack downloads like an update: you see its progress, Cancel keeps what came so the next press carries on, a dropped connection is tried again by itself, and every file is checked before it's used.
+
+**Improved**
+- Settings is bigger and less crowded: each section has an icon, related settings sit together in panels, and the tour settings moved to a section of their own, Voice.
 
 **Fixed**
 - Claude no longer puts new cards where a folded section's cards go when it opens, so opening it (or a tour stopping on it) covers nothing.

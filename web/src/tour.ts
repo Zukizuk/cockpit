@@ -1,8 +1,9 @@
 // A tour of the board: Claude takes the user through it card by card, like a teacher, each stop's words shown beside
 // the board and spoken, while the view moves to the stop's cards and points at what it is about. This is what is
-// playing (one tour at a time), and the voice: the browser's own (speechSynthesis), a voice on this computer unless
-// the user picks one that speaks online.
-import { useSyncExternalStore } from 'react'
+// playing (one tour at a time), and the voice: Kokoro when the user downloaded the voice pack (kokoro.ts), else the
+// browser's own (speechSynthesis), a voice on this computer unless the user picks one that speaks online.
+import { useMemo, useSyncExternalStore } from 'react'
+import { DEFAULT_KOKORO, kokoroSay, packReady, stopAll as stopKokoro, usePack, type PackStatus } from './kokoro'
 
 /** The tour playing: its card, the stop shown, and whether it goes on by itself (after the words are said). `beat`
  *  changes each time a stop starts or starts again, so the player moves the view and speaks again. */
@@ -159,7 +160,7 @@ export function sentencesOf(text: string): string[] {
 }
 
 /** What the voice says for some words: Markdown marks and arrows aren't read out. */
-const spoken = (s: string) =>
+export const spoken = (s: string) =>
   s
     .replace(/[*_`#>]/g, '')
     .replace(/→/g, ' to ')
@@ -208,6 +209,39 @@ export function say(sentences: string[], from: number, voice: SpeechSynthesisVoi
 export function hush() {
   speaking++
   if (canSpeak()) window.speechSynthesis.cancel()
+  stopKokoro()
+}
+
+// ---- who speaks: Kokoro (the voice pack, when it's there) or one of the system's voices ---------------------------
+/** A voice to say sentences with. `id` changes when another voice takes over; `grace` is how long the first sentence
+ *  may take to start (Kokoro loads its model the first time, a few seconds). */
+export type Speaker = { id: string; name: string; kokoro: boolean; grace: number; say: (sentences: string[], from: number, rate: number, on: { sentence: (i: number) => void; done: () => void; failed: () => void }) => () => void }
+export const KOKORO = 'kokoro:'
+/** Kokoro's voice in the prefs ('kokoro:af_heart'), or none. */
+export const kokoroVoiceOf = (pick?: string) => (pick?.startsWith(KOKORO) ? pick.slice(KOKORO.length) : undefined)
+/** The voice that speaks: one picked; else Kokoro when the voice pack is there; else the best system voice. A Kokoro
+ *  voice picked while the pack isn't there (taken off, or not loaded yet) speaks with the system's instead. */
+export function speakerFor(prefs: VoicePrefs, list = voices, pack: PackStatus | null = null): Speaker | null {
+  const ready = pack?.state === 'ready' && packReady()
+  const picked = kokoroVoiceOf(prefs.voice)
+  const k = picked && pack?.voices.some(v => v.id === picked) ? picked : !prefs.voice || picked ? DEFAULT_KOKORO : undefined
+  if (ready && k) {
+    const v = pack?.voices.find(x => x.id === k)
+    return { id: KOKORO + k, name: v ? `${v.name} (${v.accent})` : k, kokoro: true, grace: 30, say: (s, from, rate, on) => kokoroSay(s.map(spoken), from, k, rate, on) }
+  }
+  const v = voiceFor(picked ? { ...prefs, voice: undefined } : prefs, list)
+  if (!v || !canSpeak()) return null
+  return { id: v.voiceURI, name: v.name, kokoro: false, grace: 0, say: (s, from, rate, on) => say(s, from, v, rate, on) }
+}
+/** The speaker for the voice prefs, kept current as voices come, the pack comes or goes, and the pick changes. */
+export function useSpeaker(): Speaker | null {
+  const prefs = useVoicePrefs()
+  const list = useVoices()
+  const pack = usePack()
+  const s = speakerFor(prefs, list, pack)
+  const id = s?.id ?? ''
+  // (the same object while the same voice speaks, so effects that depend on it don't start again)
+  return useMemo(() => s, [id, pack?.state]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 /** About how long a stop takes: its words at the voice's pace (about 2.6 words a second), plus the move between. */
 export const stopSeconds = (text: string, rate = 1) => 1.5 + text.split(/\s+/).filter(Boolean).length / (2.6 * rate)

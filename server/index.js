@@ -42,6 +42,8 @@ import * as telemetry from './lib/telemetry.js'
 import { tidyUpdates, trimLog } from './lib/tidy.js'
 import * as storage from './lib/storage.js'
 import * as updates from './lib/updates.js'
+import * as voicepack from './lib/voicepack.js'
+import * as tourAudio from './lib/tour-audio.js'
 import * as runs from './lib/runs.js'
 import { changesFor } from './lib/changes.js'
 import { pickFiles, pickFolder } from './lib/pick.js'
@@ -1201,6 +1203,40 @@ async function api(req, res, url) {
     // the installer stops everything running from Cockpit's folder, a listening chat's Node too: the listeners are told
     // as it starts, so their chat knows to listen again once Cockpit is back (instead of the listener just dying)
     if (a === 'apply' && method === 'POST') return json(res, 200, await updates.apply(cfg, { log, onInstall: version => { for (const w of [...pingWaiters]) answerWaiter(w, { updating: version }) } }))
+  }
+
+  // the voice pack (Kokoro, on this computer): its state, Download, Cancel, Remove, and its files for the window
+  if (area === 'voice-pack') {
+    if (!a && method === 'GET') return json(res, 200, voicepack.status())
+    if (a === 'download' && method === 'POST') return json(res, 200, voicepack.download({ log }))
+    if (a === 'cancel' && method === 'POST') return json(res, 200, voicepack.cancel())
+    if (a === 'remove' && method === 'POST') {
+      tourAudio.clear()
+      return json(res, 200, await voicepack.remove())
+    }
+    if (a === 'files' && method === 'GET') {
+      const file = voicepack.fileOf([b, ...rest].map(decodeURIComponent).join('/'))
+      if (!file) return json(res, 404, { error: 'Not in the voice pack (or it is not downloaded)' })
+      return sendFile(req, res, file, { 'Cache-Control': 'private, max-age=31536000, immutable' })
+    }
+  }
+  // tour audio the voice pack made ahead: kept clips, which of them there are, how much they take, Clear
+  if (area === 'tour-audio') {
+    if (!a && method === 'GET') return json(res, 200, tourAudio.usage())
+    if (a === 'have' && method === 'POST') return json(res, 200, { have: tourAudio.have((await readBody(req)).keys) })
+    if (a === 'clear' && method === 'POST') return json(res, 200, tourAudio.clear())
+    if (a && tourAudio.validKey(a) && method === 'GET') {
+      const file = tourAudio.get(a)
+      return file ? sendFile(req, res, file) : json(res, 404, { error: 'No such clip' })
+    }
+    if (a && tourAudio.validKey(a) && method === 'PUT') {
+      const body = await readBody(req)
+      try {
+        return json(res, 200, tourAudio.put(a, Buffer.from(String(body.data || ''), 'base64')))
+      } catch (e) {
+        throw new UserError(e.message)
+      }
+    }
   }
 
   if (area === 'telemetry') {

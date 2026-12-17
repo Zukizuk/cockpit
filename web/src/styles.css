@@ -3257,16 +3257,17 @@ table.data tbody tr:hover td {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 168px;
+  width: 200px;
   flex-shrink: 0;
-  padding: 16px 8px 12px;
+  padding: 20px 10px 14px;
+  border-right: 1px solid oklch(var(--contrast) / 0.06);
 }
 
 .settings-tab {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 32px;
+  gap: 10px;
+  height: 34px;
   padding: 0 12px;
   border-radius: 7px;
   font-size: 13.5px;
@@ -3294,6 +3295,34 @@ table.data tbody tr:hover td {
   .settings-nav {
     width: 128px;
   }
+}
+
+/* settings that go together: one panel, a line between its rows */
+.settings-group {
+  border-radius: 12px;
+  background: oklch(var(--contrast) / 0.035);
+  box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.05);
+}
+.settings-group > .settings-row {
+  padding: 14px 16px;
+}
+.settings-group > .settings-row + .settings-row {
+  border-top: 1px solid oklch(var(--contrast) / 0.06);
+}
+
+/* the voice pack's download */
+.voice-progress {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: oklch(var(--contrast) / 0.08);
+}
+.voice-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 400ms ease-out;
 }
 
 /* ---- a journal page's links to other notes ---------------------------------------------------------------- */

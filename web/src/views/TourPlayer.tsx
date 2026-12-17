@@ -20,7 +20,8 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, canSpeak, drawPdf, endTour, hush, say, sentencesOf, setVoicePrefs, stopSeconds, tourPlay, tourStopEnded, tourTo, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker, type TourRun } from '../tour'
+import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, type TourRun } from '../tour'
+import { keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -154,7 +155,28 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 
 export function TourPlayer() {
   const run = useTourRun()
+  useToursMadeAhead()
   return run ? run.offered ? <Offer key={`offer:${run.id}`} run={run} /> : <Playing key={run.id} run={run} /> : null
+}
+
+/** With the voice pack's voice speaking, the tours on the board (Claude's: one of your own isn't spoken) are made
+ *  into audio ahead, in the background, a few seconds after they come or change: they play at once when started. */
+function useToursMadeAhead() {
+  const speaker = useSpeaker()
+  const prefs = useVoicePrefs()
+  // (every tour's words as one text: it changes only when some tour's words do)
+  const words = useStore(s =>
+    s.nodes
+      .filter(n => n.type === 'tour' && (n.data as CardNode['data']).tour?.by !== 'you')
+      .map(n => ((n.data as CardNode['data']).tour?.stops ?? []).map(x => x.say).join('\n'))
+      .join('\n'),
+  )
+  const voice = speaker?.kokoro && prefs.on ? speaker.id.slice(KOKORO.length) : ''
+  useEffect(() => {
+    if (!voice || !words.trim()) return
+    const t = window.setTimeout(() => void makeAhead(voice, sentencesOf(words).map(spoken)), 4000)
+    return () => clearTimeout(t)
+  }, [words, voice])
 }
 
 /** A tour offered: its title, how many stops and how long, Start and Not now (Enter and Esc). */
@@ -163,6 +185,10 @@ function Offer({ run }: { run: TourRun }) {
   const space = useBoardData(d => d.space)
   const prefs = useVoicePrefs()
   const stops = node?.type === 'tour' ? node.data.tour?.stops ?? [] : []
+  const speaker = useSpeaker()
+  const said = useMemo(() => stops.flatMap(x => sentencesOf(x.say).map(spoken)), [stops])
+  const clips = useClipsReady(prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : '', said)
+  const making = !!clips && clips.ready < clips.total && !keepsUp()
   useSurface('tour', true, { layer: 'panel', keys: 'bare', esc: endTour, el: () => document.querySelector('.tour-panel') })
   // its card taken off, or its space left: the offer goes
   useEffect(() => {
@@ -182,6 +208,7 @@ function Offer({ run }: { run: TourRun }) {
       <h2 className="tour-title">{node.data.title || 'Tour'}</h2>
       <p id="tour-offer-what" className="tour-offer-what">
         Start the tour? {n} stop{n === 1 ? '' : 's'}{run.at ? ` from stop ${run.at + 1}` : ''}, about {minutes} min{prefs.on ? ', spoken' : ''}.
+        {making && speaker && ` ${speaker.name}'s audio is being made (${clips.ready} of ${clips.total}): started now, the system voice speaks it.`}
       </p>
       <div className="tour-offer-buttons">
         <button type="button" className="is-main" autoFocus onClick={acceptTour}>
@@ -211,7 +238,24 @@ function Playing({ run }: { run: TourRun }) {
   const last = at === stops.length - 1
   const prefs = useVoicePrefs()
   const voices = useVoices()
-  const voice = prefs.on ? voiceFor(prefs, voices) : null
+  const pack = usePack()
+  const speaker0 = useSpeaker()
+  // Kokoro speaks this run when the tour's audio is all made (or this computer makes it faster than it's said);
+  // otherwise the system's voice speaks all of it, and Kokoro's audio goes on being made for next time. Chosen once
+  // a run: the voice never changes in the middle of a tour.
+  const kokoroVoice = speaker0?.kokoro ? speaker0.id.slice(KOKORO.length) : ''
+  const allSaid = useMemo(() => stops.flatMap(x => sentencesOf(x.say).map(spoken)), [stops])
+  const clips = useClipsReady(kokoroVoice, manual ? [] : allSaid)
+  const system = useMemo(() => speakerFor(prefs, voices, null), [prefs.voice, voices]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kokoroThisRun = useRef<boolean | null>(null)
+  // (another voice picked in the middle: chosen again)
+  const lastPick = useRef(speaker0?.id)
+  if (lastPick.current !== speaker0?.id) {
+    lastPick.current = speaker0?.id
+    kokoroThisRun.current = null
+  }
+  if (speaker0?.kokoro && kokoroThisRun.current === null && (clips || keepsUp())) kokoroThisRun.current = keepsUp() || (!!clips && clips.ready === clips.total)
+  const speaker = !prefs.on ? null : speaker0?.kokoro && kokoroThisRun.current === false ? system : speaker0
   const sentences = useMemo(() => (stop ? sentencesOf(stop.say) : []), [stop])
   const [sentence, setSentence] = useState(-1)
   const [pointer, setPointer] = useState<Pointer | null>(null)
@@ -437,12 +481,12 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     // runs well past its time counts as said, so the stop goes on (a walk-through opens, the next stop comes) instead
     // of waiting for a pause and play to say it again
     let guard = 0
-    const watch = (text: string) => {
+    const watch = (text: string, grace = 0) => {
       clearTimeout(guard)
       guard = window.setTimeout(() => {
         stopSaying()
         tourStopEnded()
-      }, (stopSeconds(text, prefs.rate) * 2 + 3) * 1000)
+      }, (stopSeconds(text, prefs.rate) * 2 + 3 + grace) * 1000)
     }
     const read = () => {
       setSentence(-1)
@@ -450,9 +494,10 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     }
     // (once the view has moved there)
     const wait = window.setTimeout(() => {
-      if (voice && canSpeak() && !voiceFailed) {
-        watch(sentences[from] ?? '')
-        stopSaying = say(sentences, from, voice, prefs.rate, {
+      if (speaker && !voiceFailed) {
+        // (Kokoro's first sentence may take a few seconds to make: more time before it counts as lost)
+        watch(sentences[from] ?? '', speaker.grace)
+        stopSaying = speaker.say(sentences, from, prefs.rate, {
           sentence: i => {
             resumeAt.current = i
             setSentence(i)
@@ -476,7 +521,14 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       clearTimeout(guard)
       stopSaying()
     }
-  }, [run.beat, run.playing, voice?.voiceURI, prefs.rate, voiceFailed])
+  }, [run.beat, run.playing, speaker, prefs.rate, voiceFailed])
+  // another voice took over (the voice pack came or went): it gets its own try
+  useEffect(() => setVoiceFailed(false), [speaker0?.id])
+  // a tour in Kokoro's voice: all its sentences made ahead, the first stops first, while it plays
+  useEffect(() => {
+    if (!kokoroVoice || manual) return
+    void makeAhead(kokoroVoice, [...stops.slice(at), ...stops.slice(0, at)].flatMap(x => sentencesOf(x.say).map(spoken)))
+  }, [run.id, kokoroVoice]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a stop that is a document's walk-through: its words said, the walk-through opens (full screen sets the tour aside),
   // and when it ends the tour goes on to the next stop. Next on the stop instead skips it.
@@ -488,7 +540,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     const t = window.setTimeout(() => {
       walking.current = at
       // (read aloud when the tour speaks: the passages and their notes in the same voice)
-      setReadAloud(prefs.on && canSpeak())
+      setReadAloud(prefs.on && !!speaker0)
       startWalk({ expand: board.expand, expanded }, { type: cards[0].type === 'note' ? 'note' : 'item', ref: cards[0].data.ref }, 0)
     }, 600)
     return () => clearTimeout(t)
@@ -519,7 +571,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   const markCount = marked ? marksOf(marked).length : 0
   const walkMarks = () => {
     if (!marked) return
-    setReadAloud(prefs.on && canSpeak())
+    setReadAloud(prefs.on && !!speaker0)
     startWalk({ expand: board.expand, expanded }, { type: marked.type === 'note' ? 'note' : 'item', ref: marked.data.ref }, 0)
   }
   const walkMarksNow = useRef(walkMarks)
@@ -636,7 +688,10 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
 
   if (!tour || !stop) return null
   const choices = voiceChoices(voices)
-  const reading = !voice || voiceFailed || !canSpeak()
+  const reading = !speaker || voiceFailed
+  // (the system's voice speaks while Kokoro's audio for this tour is still being made)
+  const making = !!speaker0?.kokoro && !!clips && clips.ready < clips.total && speaker !== speaker0
+  const kokoroVoices = pack?.state === 'ready' ? pack.voices : []
   const where = [stopLabel(stop), pointName(stop.point)].filter(Boolean).join(' · ')
   // (at the end there is nothing left to pause: the button plays the last stop again)
   const pausable = run.playing && !(run.ended && last)
@@ -744,8 +799,8 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             {!manual && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Tip label={prefs.on ? (voice ? `Voice: ${voice.name}` : 'No voice picked') : 'Voice off (M)'}><button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice">
-                  {prefs.on && voice ? <Volume2 className="size-[18px]" strokeWidth={1.75} /> : <VolumeX className="size-[18px]" strokeWidth={1.75} />}
+                <Tip label={prefs.on ? (speaker ? `Voice: ${speaker.name}${making && clips && speaker0 ? `. ${speaker0.name} speaks once this tour's audio is made (${clips.ready} of ${clips.total})` : ''}` : 'No voice picked') : 'Voice off (M)'}><button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice">
+                  {prefs.on && speaker ? <Volume2 className="size-[18px]" strokeWidth={1.75} /> : <VolumeX className="size-[18px]" strokeWidth={1.75} />}
                   {prefs.rate !== 1 && <span className="tour-rate">{prefs.rate}×</span>}
                 </button></Tip>
               </DropdownMenuTrigger>
@@ -763,9 +818,15 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                {!!(choices.here.length || choices.online.length) && <DropdownMenuSeparator />}
-                <DropdownMenuRadioGroup value={voice?.voiceURI ?? ''} onValueChange={v => (setVoiceFailed(false), setVoicePrefs({ voice: v, on: true }))}>
-                  {!!choices.here.length && <DropdownMenuLabel>Voices on this computer</DropdownMenuLabel>}
+                {!!(kokoroVoices.length || choices.here.length || choices.online.length) && <DropdownMenuSeparator />}
+                <DropdownMenuRadioGroup value={speaker0?.id ?? ''} onValueChange={v => (setVoiceFailed(false), setVoicePrefs({ voice: v, on: true }))}>
+                  {!!kokoroVoices.length && <DropdownMenuLabel>Voice pack</DropdownMenuLabel>}
+                  {kokoroVoices.map(v => (
+                    <DropdownMenuRadioItem key={v.id} value={KOKORO + v.id}>
+                      {v.name} ({v.accent})
+                    </DropdownMenuRadioItem>
+                  ))}
+                  {!!choices.here.length && <DropdownMenuLabel>{kokoroVoices.length ? 'System voices' : 'Voices on this computer'}</DropdownMenuLabel>}
                   {choices.here.map(v => (
                     <DropdownMenuRadioItem key={v.voiceURI} value={v.voiceURI}>
                       {v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')}
@@ -782,7 +843,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                {!choices.here.length && !choices.online.length && <DropdownMenuLabel className="tour-online-label">No voices here: the words show instead.</DropdownMenuLabel>}
+                {!kokoroVoices.length && !choices.here.length && !choices.online.length && <DropdownMenuLabel className="tour-online-label">No voices here: the words show instead.</DropdownMenuLabel>}
               </DropdownMenuContent>
             </DropdownMenu>
             )}
