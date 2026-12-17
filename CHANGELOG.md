@@ -2,6 +2,14 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- The orb has a new look: a round, glossy bubble with dark eyes that catch the light, clear on both the dark and the light theme. When it's thinking it squints and looks up. When it needs you it hops, opens its eyes wide and sends out a ripple. When it's not available it goes grey with its eyes shut.
+
+**New**
+- The orb looks pleased (^ ^) for a moment after an answer lands, then goes back to resting.
+
 ## 16 December 2026 (version 0.2.95)
 
 A big board stays usable: one that froze for half a minute or more after Claude made a lot on it.

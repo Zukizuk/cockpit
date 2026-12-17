@@ -36,6 +36,7 @@ import { orbPlain } from '../lib/orbAnswer'
 import { OrbAnswer } from './OrbAnswer'
 import { quickStarts, type StartKind } from '../lib/quickStarts'
 import { CORNERS, cornerOf, isDrag, nearestCorner, type Corner } from '../lib/orbCorner'
+import { orbMood } from '../lib/orbMood'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -58,7 +59,6 @@ type Chat = {
   turns?: Turn[]
 }
 type AgentInfo = { id: AgentId; name: string; found: boolean; signedIn: boolean; problem: string }
-type Mood = 'idle' | 'listening' | 'waking' | 'thinking' | 'working' | 'speaking' | 'attention' | 'off'
 
 const NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 const CORNER_NAMES: Record<Corner, string> = { 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right' }
@@ -496,7 +496,9 @@ export function AgentHud() {
   // a long turn says how long it's been, so it doesn't look stuck
   const took = working && you ? Math.floor((now - you.at) / 1000) : 0
   const doing = waking ? { icon: Brain, words: 'waking up' } : speaking ? { icon: PenLine, words: 'replying' } : (stepNow ?? (working ? { icon: Brain, words: 'thinking' } : null))
-  const mood: Mood = agents && !ready ? 'off' : asking || waitsOnYou ? 'attention' : waking ? 'waking' : speaking ? 'speaking' : stepNow ? 'working' : working ? 'thinking' : open && focused ? 'listening' : 'idle'
+  // done: a happy look for a moment after an answer lands (not after one that ended in an error)
+  const answeredAt = !working && said && !failed ? said.at : 0
+  const mood = orbMood({ off: !!agents && !ready, needsYou: !!asking || waitsOnYou, waking, speaking, stepping: !!stepNow, working, listening: open && focused, answeredAt, now })
 
   // the answer, once given: slides in beside the orb, stays its reading time (or until seen, if it waits on you), goes
   // (what it said after your last message: by place, not by time, as an answer can come in the same millisecond)
