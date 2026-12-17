@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 17 December 2026 (version 0.2.98)
 
 **Improved**
 - What's new is easier to read. Every entry is rewritten in shorter, plainer sentences.
