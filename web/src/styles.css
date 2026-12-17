@@ -5596,46 +5596,66 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 /* the agent under the space switcher: an orb with eyes, alive (views/AgentHud.tsx) */
 .orb { position: fixed; left: 16px; top: 62px; z-index: 35; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; }
 .orb:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.orb-glow { position: absolute; inset: -7px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklch, var(--agent) 55%, transparent), transparent); filter: blur(5px); opacity: 0.55; animation: holo-breathe 4.5s ease-in-out infinite; transition: opacity 400ms; }
-.orb-body { position: absolute; inset: 4px; border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; background: conic-gradient(from var(--holo-a), var(--agent), var(--agent-2), var(--agent-3), var(--agent)); box-shadow: inset 0 0 6px oklch(1 0 0 / 0.4), 0 0 10px color-mix(in oklch, var(--agent) 40%, transparent); animation: orb-morph 8s steps(40) infinite, holo-spin 16s steps(48) infinite; transition: filter 400ms; }
-/* (at rest it changes a few times a second, not every frame: its shape and colours are painted, not moved, so a smooth
-   one repainted 60 times a second, and with it every frosted panel over the board; the busy states stay smooth) */
+/* a 44px target round the 36px orb */
+.orb::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
+.orb-glow { position: absolute; inset: -7px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklch, var(--agent) 55%, transparent), transparent); filter: blur(5px); opacity: 0.3; animation: holo-breathe 4.5s ease-in-out infinite; transition: opacity 400ms; }
+/* a glossy bubble: a highlight top left, a soft shade at the bottom, the agent's colours turning slowly under them */
+.orb-body { position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 33% 27%, oklch(1 0 0 / 0.95) 0 1.5px, oklch(1 0 0 / 0) 8px), radial-gradient(circle at 50% 42%, transparent 52%, oklch(0 0 0 / 0.24) 100%), conic-gradient(from var(--holo-a), var(--agent), var(--agent-2), var(--agent-3), var(--agent)); box-shadow: 0 1.5px 4px oklch(0 0 0 / 0.32); animation: holo-spin 22s steps(60) infinite; transition: filter 400ms; }
+/* (at rest it changes a few times a second, not every frame: its colours are painted, not moved, so a smooth spin
+   repainted 60 times a second, and with it every frosted panel over the board; the busy states stay smooth) */
 /* covered by full screen or side by side, it stops: a repaint under full screen's blur meant blurring the whole
    screen again, and scrolling there went sluggish */
-body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes i) { animation-play-state: paused; }
-@keyframes orb-morph { 0%, 100% { border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; scale: 1; } 33% { border-radius: 55% 45% 47% 53% / 46% 55% 45% 54%; scale: 1.04; } 66% { border-radius: 49% 51% 56% 44% / 54% 48% 52% 46%; scale: 0.97; } }
-.orb-eyes { position: relative; display: flex; gap: 5px; translate: calc(var(--look-x, 0px) * var(--face-x, 1)) calc(var(--look-y, 0px) * var(--face-y, 1)); transition: translate 450ms cubic-bezier(0.3, 0.7, 0.3, 1); }
-.orb-eyes i { display: block; width: 4px; height: 7px; border-radius: 3px; background: #fff; box-shadow: 0 0 3px oklch(0 0 0 / 0.35); animation: orb-blink 5.5s infinite; transition: height 300ms; }
+body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i) { animation-play-state: paused; }
+/* dark eyes with a glint, so they read on both themes at 36px */
+.orb-eyes { position: relative; display: flex; gap: 4px; translate: calc(var(--look-x, 0px) * var(--face-x, 1)) calc(var(--look-y, 0px) * var(--face-y, 1) + 1.3px); transition: translate 450ms cubic-bezier(0.3, 0.7, 0.3, 1); }
+.orb-eyes i { position: relative; display: block; width: 5.3px; height: 6.7px; border-radius: 50%; background: oklch(0.24 0.03 40); color: oklch(0.24 0.03 40); animation: orb-blink 5.5s infinite; transition: width 300ms, height 300ms, border-radius 300ms; }
+.orb-eyes i::after { content: ''; position: absolute; top: 1.1px; left: 1.1px; width: 1.9px; height: 1.9px; border-radius: 50%; background: #fff; }
 .orb-eyes i + i { animation-delay: 40ms; }
+/* on the light theme a faint edge, so its pale colours still stand out from the page */
+:root[data-theme='light'] .orb-body { box-shadow: 0 0 0 1px oklch(0 0 0 / 0.16), 0 1.5px 4px oklch(0 0 0 / 0.32); }
 @keyframes orb-blink { 0%, 93%, 100% { scale: 1 1; } 96% { scale: 1 0.12; } }
-@keyframes orb-talk { 50% { scale: 1.12; } }
+@keyframes orb-talk { 50% { scale: 1.1; } }
 @keyframes orb-call { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--agent) 60%, transparent); } 50% { box-shadow: 0 0 0 7px transparent; } }
+/* two hops to each ripple; the eyes' own keyframes keep them 1.3px low on the face, as at rest */
+@keyframes orb-hop { 0%, 30%, 50%, 80%, 100% { translate: 0 0; } 12.5%, 62.5% { translate: 0 -2.5px; } }
+@keyframes orb-hop-eyes { 0%, 30%, 50%, 80%, 100% { translate: 0 1.3px; } 12.5%, 62.5% { translate: 0 -1.2px; } }
 /* listening: brighter, looking at what you type (down and to the right) */
-.orb.is-listening .orb-glow { opacity: 0.95; }
+.orb.is-listening .orb-glow { opacity: 0.8; }
 .orb.is-listening .orb-eyes { --look-x: 2px; --look-y: 2px; }
-/* thinking: a quick swirl, eyes up and to the side */
-.orb.is-thinking .orb-body { animation: orb-morph 2.4s ease-in-out infinite, holo-spin 1.6s linear infinite; }
-.orb.is-thinking .orb-glow { opacity: 1; animation-duration: 1.4s; }
+/* thinking: a quick swirl, a squint, eyes up and to the side */
+.orb.is-thinking .orb-body { animation: holo-spin 3s linear infinite; }
+.orb.is-thinking .orb-glow { opacity: 0.9; animation-duration: 1.4s; }
 .orb.is-thinking .orb-eyes { --look-x: -2px; --look-y: -3px; }
-.orb.is-thinking .orb-eyes i { height: 5px; }
+.orb.is-thinking .orb-eyes i { height: 2.2px; border-radius: 1.1px; animation: none; }
+.orb.is-thinking .orb-eyes i:last-child { height: 4.8px; border-radius: 50%; }
+.orb.is-thinking .orb-eyes i:first-child::after { display: none; }
+.orb.is-thinking .orb-eyes i:last-child::after { width: 1.3px; height: 1.3px; }
 /* waking up: a slow swirl, eyes half shut */
-.orb.is-waking .orb-body { animation: orb-morph 3s ease-in-out infinite, holo-spin 3s linear infinite; }
-.orb.is-waking .orb-glow { opacity: 0.8; }
-.orb.is-waking .orb-eyes i { height: 3px; }
+.orb.is-waking .orb-body { animation: holo-spin 4s linear infinite; }
+.orb.is-waking .orb-glow { opacity: 0.7; }
+.orb.is-waking .orb-eyes i { height: 3px; border-radius: 1.5px; }
+.orb.is-waking .orb-eyes i::after { display: none; }
 /* working on a step: a steady spin, eyes on the board (to the right) */
-.orb.is-working .orb-body { animation: orb-morph 2s ease-in-out infinite, holo-spin 1.2s linear infinite; }
-.orb.is-working .orb-glow { opacity: 1; animation-duration: 1.2s; }
+.orb.is-working .orb-body { animation: holo-spin 1.6s linear infinite; }
+.orb.is-working .orb-glow { opacity: 0.9; animation-duration: 1.2s; }
 .orb.is-working .orb-eyes { --look-x: 3px; }
 /* speaking: a pulse with the words */
 .orb.is-speaking .orb-body { animation: orb-talk 0.45s ease-in-out infinite, holo-spin 3s linear infinite; }
-.orb.is-speaking .orb-glow { opacity: 1; }
-/* waiting on you: a call, wide eyes */
+.orb.is-speaking .orb-glow { opacity: 0.9; }
+/* waiting on you: it hops, eyes wide, and sends out a ripple */
 .orb.is-attention { animation: orb-call 1.8s ease-in-out infinite; }
-.orb.is-attention .orb-glow { opacity: 1; }
-.orb.is-attention .orb-eyes i { height: 8px; animation: none; }
-/* not available (not installed or not signed in): grey, still */
+.orb.is-attention .orb-glow { opacity: 0.9; }
+.orb.is-attention .orb-body { animation: holo-spin 22s steps(60) infinite, orb-hop 1.8s ease-in-out infinite; }
+.orb.is-attention .orb-eyes { animation: orb-hop-eyes 1.8s ease-in-out infinite; }
+.orb.is-attention .orb-eyes i { width: 6px; height: 7.7px; animation: none; }
+/* done: happy eyes (^ ^) for a moment after an answer lands */
+.orb.is-done .orb-eyes i { width: 5.8px; height: 3.2px; background: none; border: 1.2px solid currentColor; border-bottom: 0; border-radius: 3.2px 3.2px 0 0; animation: none; }
+.orb.is-done .orb-eyes i::after { display: none; }
+/* not available (not installed or not signed in): grey, still, eyes shut */
 .orb.is-off .orb-body { filter: grayscale(1) brightness(0.8); animation-play-state: paused; }
 .orb.is-off .orb-glow { opacity: 0.15; }
+.orb.is-off .orb-eyes i { height: 1.1px; border-radius: 0.6px; animation: none; }
+.orb.is-off .orb-eyes i::after { display: none; }
 
 /* beside the orb: what it's doing, and what it says while the conversation is folded */
 .orb-whisper { --halo: var(--background); position: fixed; left: 54px; top: 62px; z-index: 34; display: flex; flex-direction: column; gap: 3px; max-width: min(440px, 55vw); min-height: 36px; justify-content: center; padding: 4px 6px; cursor: pointer; text-shadow: 0 0 1px var(--halo), 0 0 6px var(--halo), 0 0 14px var(--halo), 0 0 28px var(--halo); }
@@ -5758,7 +5778,9 @@ body.orb-dragging iframe { pointer-events: none; }
   .orb-panel.at-top-right { mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent); }
   .orb-panel.at-bottom-left, .orb-panel.at-bottom-right { mask-image: linear-gradient(to top, transparent, #000 4%, #000 88%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .orb-body, .orb-glow, .orb-eyes i, .orb.is-attention, .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip, .orb-starts button { animation: none; } }
+/* (the orb's own with !important: its state rules are more specific) */
+@media (prefers-reduced-motion: reduce) { .orb, .orb :is(.orb-body, .orb-glow, .orb-eyes, .orb-eyes i) { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip, .orb-starts button { animation: none; } }
 
 /* ---- diagram shapes (cards/ShapeCard.tsx): soft fills with dark words, an outline per kind ---- */
 :root {
