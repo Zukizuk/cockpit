@@ -81,11 +81,19 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     const wanted = JSON.parse(key) as Mark[]
     let timer: number | undefined
     const look = () => {
-      const rs = wanted.length ? findPassages(el, wanted.map(m => m.text)) : []
+      const times: number[] = []
+      const rs = wanted.length ? findPassages(el, wanted.map(m => m.text), times) : []
       setRanges(rs)
       // (words still coming in, a PDF's pages: what's missing now may be on a page not laid out yet)
       if (el.querySelector('[data-loading]')) return
-      if (wanted.length) reportFound(id, rs.filter(Boolean).length, wanted.filter((_, i) => !rs[i]).map(m => m.text), wanted.map(m => m.text))
+      if (wanted.length)
+        reportFound(
+          id,
+          rs.filter(Boolean).length,
+          wanted.filter((_, i) => !rs[i]).map(m => m.text),
+          wanted.map(m => m.text),
+          wanted.flatMap((m, i) => (times[i] > 1 ? [{ text: m.text, times: times[i] }] : [])),
+        )
     }
     look()
     const seen = new MutationObserver(() => {

@@ -6994,3 +6994,59 @@ test("the taskbar count: a file waiting unopened on another board counts; once i
   await dropSpacesForTest(s => s.name === 'Badge away e2e')
   assert.ok(await until(async () => (await badge()) === before, 10000), `back to ${before} (${await badge()})`)
 })
+
+test('a page card is in a picture of the board (its drawing too), a page using localStorage works, and markText says a passage found more than once', async () => {
+  await clearSelection()
+  const errors = []
+  const onError = e => errors.push(e.message)
+  page.on('pageerror', onError)
+  const html = `<div id="block" style="background:#00c800;width:260px;height:90px"></div>
+    <canvas id="c" width="200" height="60"></canvas>
+    <p>Visits: <b id="ls">?</b></p>
+    <script>
+      localStorage.setItem('visits', String(Number(localStorage.getItem('visits') || 0) + 7))
+      document.getElementById('ls').textContent = localStorage.getItem('visits')
+      const x = document.getElementById('c').getContext('2d'); x.fillStyle = '#e00000'; x.fillRect(0, 0, 200, 60)
+    </script>`
+  const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Picture page', html] }] })
+  assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Picture page' })
+  assert.ok(await until(async () => (await card.count()) === 1, 10000), 'the page is on the board')
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Picture page']] }] })
+  // localStorage: a stand-in in memory, so the page's script runs on instead of stopping with an error
+  assert.ok(await until(async () => (await card.frameLocator('iframe').locator('#ls').textContent()) === '7', 8000), 'the page used localStorage')
+  // the picture: the page's green block and its red drawing are in it (a sealed page used to come out blank)
+  const seen = await agent('act', { steps: [{ ref: 'Board', action: 'look', args: [['Picture page']] }] })
+  assert.equal(seen.output.ok, true, JSON.stringify(seen.output).slice(0, 300))
+  const png = fs.readFileSync(seen.output.steps[0].result.file).toString('base64')
+  const counted = await page.evaluate(async src => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + src
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const x = c.getContext('2d')
+    x.drawImage(img, 0, 0)
+    const d = x.getImageData(0, 0, c.width, c.height).data
+    let green = 0
+    let red = 0
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] < 70 && d[i + 1] > 160 && d[i + 2] < 70) green++
+      if (d[i] > 190 && d[i + 1] < 70 && d[i + 2] < 70) red++
+    }
+    return { green, red }
+  }, png)
+  assert.ok(counted.green > 500, `the page's block is in the picture (${counted.green} green pixels)`)
+  assert.ok(counted.red > 300, `its canvas drawing is in the picture (${counted.red} red pixels)`)
+  assert.equal(await page.locator('iframe[sandbox="allow-same-origin"]').count(), 0, 'the stand-in frames are gone after')
+  assert.deepEqual(errors.filter(e => /localStorage|sandboxed/i.test(e)), [], 'no storage error')
+  page.off('pageerror', onError)
+  // a passage there twice: the first is lit, and Claude hears it
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Twice note\n\nPay on time. Other words here. Pay on time.'] }] })
+  assert.ok(await until(async () => (await note('Twice note').count()) === 1, 8000))
+  const marked = await agent('act', { steps: [{ ref: 'Twice note', action: 'markText', args: [[{ text: 'Pay on time.' }, { text: 'Other words here.' }]] }] })
+  assert.equal(marked.output.ok, true, JSON.stringify(marked.output).slice(0, 300))
+  assert.match(String(marked.output.steps[0].result), /Marked all 2\. Found more than once, the first lit: "Pay on time\." \(2 times\)/)
+  await agent('act', { steps: [{ ref: 'Twice note', action: 'remove' }, { ref: 'Picture page', action: 'remove' }] }).catch(() => {})
+})

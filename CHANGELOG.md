@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- When a passage Claude highlights appears more than once in a document, Claude is told the first one is lit, so it can give more of the words to light another.
+
+**Fixed**
+- A page card now shows in Copy as picture and in what Claude sees when it looks at the board, drawings on the page included. It used to be a blank frame.
+- A page that keeps something in the browser's storage works, instead of stopping with an error.
+
 ## 17 December 2026 (version 0.2.99)
 
 **New**

@@ -29,7 +29,8 @@ const blockOf = (t: Text) => {
 }
 
 /** Where each passage lies in `root`'s words (null: not there). Text inside [data-no-marks] is left out. */
-export function findPassages(root: HTMLElement, passages: string[]): (Range | null)[] {
+/** Each passage's place in the words drawn (the first, if it's there more than once: `times` gets how many). */
+export function findPassages(root: HTMLElement, passages: string[], times?: number[]): (Range | null)[] {
   let text = ''
   const at: [Text, number][] = []
   let space = true
@@ -118,7 +119,16 @@ export function findPassages(root: HTMLElement, passages: string[]): (Range | nu
   // as given; else as Markdown's words drawn (a passage copied from a note's read(), its list marks and links); else a
   // line of a CSV file as its cells are drawn (one cell after another, no commas)
   const asCells = (p: string) => (/[,;\t]/.test(p) ? find(plainText(p.replace(/\s*[,;\t]\s*/g, ' '))) : null)
-  return passages.map(p => find(plainText(p)) ?? find(plainText(unMarkdown(p))) ?? asCells(p) ?? findDense(plainText(p)))
+  const count = (want: string) => {
+    let n = 0
+    for (let s = want ? text.indexOf(want) : -1; s >= 0; s = text.indexOf(want, s + want.length)) n++
+    return n
+  }
+  return passages.map((p, i) => {
+    const r = find(plainText(p)) ?? find(plainText(unMarkdown(p))) ?? asCells(p) ?? findDense(plainText(p))
+    if (times) times[i] = r ? Math.max(1, count(plainText(p))) : 0
+    return r
+  })
 }
 
 // ---- what's lit up, from every document open (each view keeps its own ranges) ------------------------------------
@@ -148,9 +158,10 @@ export function lightUp(view: string, ranges: Range[], current: Range | null, ri
 
 // ---- how many passages each document's open views found (for Claude: which it should copy again) -----------------
 // (by the passages looked for: a card still drawn with the marks before can report after the new ones were asked for)
-const found = new Map<string, { at: number; missing: string[]; count: number; of: string }>()
+// (repeats: passages there more than once, the first lit, with how many times)
+const found = new Map<string, { at: number; missing: string[]; count: number; of: string; repeats: { text: string; times: number }[] }>()
 const passagesKey = (texts: string[]) => texts.join('\u0000')
-export const reportFound = (id: string, count: number, missing: string[], of: string[]) => found.set(id, { at: Date.now(), count, missing, of: passagesKey(of) })
+export const reportFound = (id: string, count: number, missing: string[], of: string[], repeats: { text: string; times: number }[] = []) => found.set(id, { at: Date.now(), count, missing, of: passagesKey(of), repeats })
 export const foundIn = (id: string, since: number, of: string[]) => {
   const f = found.get(id)
   return f && f.at >= since && f.of === passagesKey(of) ? f : undefined

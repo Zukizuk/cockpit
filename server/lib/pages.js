@@ -26,6 +26,28 @@ export function cleanState(state) {
 }
 
 // Runs inside the page (no Cockpit code in reach, only messages to the board around it).
+// A page runs sealed off (no origin of its own), where localStorage and sessionStorage throw: a page that keeps
+// something in them (a checklist's ticks, a counter) stopped with an error. Here they are stand-ins kept in memory, so
+// such a page works while it's open (what's typed in its boxes is kept by the keeper below, as for any page).
+const STORAGE = `(function () {
+  function mem() {
+    var d = {}
+    return {
+      getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null },
+      setItem: function (k, v) { d[String(k)] = String(v) },
+      removeItem: function (k) { delete d[String(k)] },
+      clear: function () { d = {} },
+      key: function (i) { var ks = Object.keys(d); return i < ks.length ? ks[i] : null },
+      get length() { return Object.keys(d).length }
+    }
+  }
+  ;['localStorage', 'sessionStorage'].forEach(function (n) {
+    try { void window[n].length } catch (err) {
+      try { Object.defineProperty(window, n, { value: mem(), configurable: true }) } catch (e) {}
+    }
+  })
+})()`
+
 const KEEPER = `(function () {
   if (window.parent === window || window.__cockpitKeeper) return
   window.__cockpitKeeper = true
@@ -181,6 +203,47 @@ const KEEPER = `(function () {
     try { apply(e.data.fields) } finally { quiet = false }
     if (ready) flush()
   })
+  // the board copying the card as a picture (it can't see into this sealed page): a copy of the page as it looks now,
+  // what's typed and ticked written into it, its drawings (canvas) as pictures, and no scripts, to draw in its place
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !e.data || e.data.cockpitPage !== 'snapshot') return
+    var html = ''
+    try {
+      var live = document.documentElement, copy = live.cloneNode(true)
+      var from = live.querySelectorAll('input, textarea, select, canvas'), to = copy.querySelectorAll('input, textarea, select, canvas')
+      for (var i = 0; i < from.length && i < to.length; i++) {
+        var a = from[i], b = to[i], t = (a.type || '').toLowerCase()
+        if (a.tagName === 'CANVAS') {
+          try {
+            var img = document.createElement('img')
+            img.src = a.toDataURL('image/png')
+            img.setAttribute('style', a.getAttribute('style') || '')
+            img.width = a.clientWidth || a.width
+            img.height = a.clientHeight || a.height
+            b.parentNode.replaceChild(img, b)
+          } catch (err) {}
+        } else if (t === 'checkbox' || t === 'radio') {
+          if (a.checked) b.setAttribute('checked', '')
+          else b.removeAttribute('checked')
+        } else if (a.tagName === 'TEXTAREA') b.textContent = a.value
+        else if (a.tagName === 'SELECT') {
+          for (var j = 0; j < a.options.length && j < b.options.length; j++) {
+            if (a.options[j].selected) b.options[j].setAttribute('selected', '')
+            else b.options[j].removeAttribute('selected')
+          }
+        } else b.setAttribute('value', a.value)
+      }
+      Array.prototype.forEach.call(copy.querySelectorAll('script'), function (n) { n.remove() })
+      var head = copy.querySelector('head')
+      if (head) {
+        var base = document.createElement('base')
+        base.href = location.href
+        head.insertBefore(base, head.firstChild)
+      }
+      html = '<!DOCTYPE html>' + copy.outerHTML
+    } catch (err) {}
+    parent.postMessage({ cockpitPage: 'snapshot', n: e.data.n, html: html, scroll: [scrollX, scrollY] }, '*')
+  })
   // what was typed in this page's other frame (its card, or full screen): shown here, not saved again
   addEventListener('message', function (e) {
     var s = e.data && e.data.state
@@ -309,7 +372,7 @@ export function isWorkingPage(cfg, file) {
 
 /** The page as served on the board: the keeper put in at the top of its head (or of the page); a working page gets its "Anything else for Claude" box at the end. */
 export function withKeeper(html, { note = false, to = '' } = {}) {
-  const tag = `<script>${KEEPER}</script>`
+  const tag = `<script>${STORAGE}</script><script>${KEEPER}</script>`
   if (note) {
     // its "Anything else for Claude" box (unless it has its own), then Send (unless it has its own: data-cockpit-send)
     const add = (hasOwnNote(html) ? '' : ANYTHING_ELSE) + (/data-cockpit-send/i.test(html) ? '' : sendBar(to))

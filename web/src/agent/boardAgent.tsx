@@ -662,7 +662,7 @@ const cardPrimitive = definePrimitive({
       fill: (fields: unknown) => track(call('onFillPage')(fields)),
       // a document: passages lit up where they are (words copied from read(), a sentence or a few each), each with an
       // optional note, in reading order; walk: true goes through them one by one with the person
-      markText: (passages: unknown, walk?: boolean) => track(call('onMarkText')(passages, walk)),
+      markText: (passages: unknown, walk?: boolean) => track(Promise.resolve(call('onMarkText')(passages, walk)).then(r => (resultLater('markText', r), r))),
       clearMarks: () => track(call('onClearMarks')()),
       // a tour card: takes the user through it again, from the start or from a stop (1 is the first)
       play: (from?: unknown) => call('onPlay')(Math.max(1, Math.round(Number(from)) || 1)),
@@ -2729,10 +2729,12 @@ export function BoardAgent() {
     const pdf = c.type === 'item' && board.items.find(x => x.id === c.ref)?.format === 'pdf'
     for (let i = 0; i < (pdf ? 200 : 40); i++) {
       const f = foundIn(c.ref, since, list.map(m => m.text))
-      // (said as the step failing: what an action answers doesn't reach Claude, a failure does; the rest stay marked)
+      // (a passage not found is said as the step failing; the rest stay marked)
+      // (a passage there more than once: the first place is lit, and Claude is told, to give more words if it meant another)
+      const twice = f?.repeats.length ? ` Found more than once, the first lit: ${f.repeats.map(r => `${JSON.stringify(r.text.slice(0, 60))} (${r.times} times)`).join('; ')}. To light another, give more of its words.` : ''
       if (f?.missing.length)
-        throw new Error(`Marked ${f.count} of ${list.length}. Not found in the document's words (copy them again exactly from read(), or shorter): ${f.missing.map(m => JSON.stringify(m.slice(0, 80))).join('; ')}`)
-      if (f) return `Marked all ${list.length}.`
+        throw new Error(`Marked ${f.count} of ${list.length}. Not found in the document's words (copy them again exactly from read(), or shorter): ${f.missing.map(m => JSON.stringify(m.slice(0, 80))).join('; ')}.${twice}`)
+      if (f) return `Marked all ${list.length}.${twice}`
       await new Promise(r => setTimeout(r, 100))
     }
     return `Kept ${list.length} passages with the card; they light up when it is open (it is folded or out of sight now).`

@@ -1,7 +1,8 @@
 // A part of the board as a picture: some cards (a section and what's in it, say) and the arrows between them, cut out of
 // the board as they look on screen, at 2x, on the board's colour. html-to-image draws the page's own elements into the
-// picture, so cards look as they do (fonts, colours, tables, shapes); what can't be drawn (a page in a frame) is left
-// blank. For the clipboard: start it from the click itself (copyPng takes the promise).
+// picture, so cards look as they do (fonts, colours, tables, shapes). A page card runs sealed off, where the picture
+// can't see: the page sends a copy of itself as it looks now, drawn in its place (pageStandIns). For the clipboard:
+// start it from the click itself (copyPng takes the promise).
 import { toBlob } from 'html-to-image'
 
 export type Box = { x: number; y: number; w: number; h: number }
@@ -135,6 +136,68 @@ function giveBack(styles: WeakMap<Element, string>) {
   if (!drawing.size && real) (window.getComputedStyle = real), (real = undefined)
 }
 
+let asked = 0
+/** A sealed page's copy of itself as it looks now (its keeper answers, server/lib/pages.js), or '' when it doesn't. */
+function snapshotOf(frame: HTMLIFrameElement): Promise<string> {
+  const win = frame.contentWindow
+  if (!win) return Promise.resolve('')
+  const n = ++asked
+  return new Promise(resolve => {
+    const done = (html: string) => {
+      removeEventListener('message', on)
+      clearTimeout(t)
+      resolve(html)
+    }
+    const on = (e: MessageEvent) => {
+      if (e.source === win && e.data?.cockpitPage === 'snapshot' && e.data.n === n) done(typeof e.data.html === 'string' ? e.data.html : '')
+    }
+    const t = setTimeout(() => done(''), 1500)
+    addEventListener('message', on)
+    win.postMessage({ cockpitPage: 'snapshot', n }, '*')
+  })
+}
+
+/** Each sealed page in the picture, swapped for a frame the picture can see into, holding the page's copy of itself
+ *  (no scripts run in it: it can't reach Cockpit); the returned function puts the pages back. */
+async function pageStandIns(viewport: HTMLElement, keep: (el: Element) => boolean): Promise<() => void> {
+  const kept = (f: Element) => {
+    for (let n: Element | null = f; n && n !== viewport; n = n.parentElement) if (!keep(n)) return false
+    return true
+  }
+  const frames = [...viewport.querySelectorAll<HTMLIFrameElement>('iframe')].filter(f => {
+    try {
+      if (f.contentDocument?.body) return false
+    } catch {}
+    return kept(f)
+  })
+  const undo: (() => void)[] = []
+  await Promise.all(
+    frames.map(async f => {
+      const html = await snapshotOf(f)
+      if (!html) return
+      const s = document.createElement('iframe')
+      s.setAttribute('sandbox', 'allow-same-origin')
+      s.setAttribute('aria-hidden', 'true')
+      s.tabIndex = -1
+      s.className = f.className
+      s.style.cssText = `${f.style.cssText};width:${f.offsetWidth}px;height:${f.offsetHeight}px`
+      await new Promise<void>(r => {
+        const t = setTimeout(r, 2500)
+        s.onload = () => (clearTimeout(t), r())
+        s.srcdoc = html
+        f.after(s)
+      })
+      const was = f.style.display
+      f.style.display = 'none'
+      undo.push(() => {
+        s.remove()
+        f.style.display = was
+      })
+    }),
+  )
+  return () => undo.forEach(u => u())
+}
+
 /** The cards (by id) and the arrows between them, in the board's box given, as a PNG. drawings: only these drawings
  *  (by id; none given: every drawing in the box); maxSide: the picture's longest side at most this many pixels. */
 export async function boardPicture(cards: Set<string>, arrows: Set<string>, box: Box, opts: { drawings?: Set<string>; maxSide?: number; pad?: number } = {}): Promise<Blob> {
@@ -158,8 +221,13 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
     }
     return !LEAVE_OUT.some(c => cl.contains(c))
   }
-  const styles = await prepareStyles(viewport, keep)
-  const putBack = holdSvgLooks(viewport, cards, arrows)
+  const pagesBack = await pageStandIns(viewport, keep)
+  const styles = await prepareStyles(viewport, keep).catch(e => {
+    pagesBack()
+    throw e
+  })
+  const svgBack = holdSvgLooks(viewport, cards, arrows)
+  const putBack = () => (svgBack(), pagesBack())
   lend(styles)
   const blob = await toBlob(viewport, {
     width,
