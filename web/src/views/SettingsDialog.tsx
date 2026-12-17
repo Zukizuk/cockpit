@@ -384,12 +384,14 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
   const on = cfg.extras || { dictionary: false, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false }
-  // the cloud space needs a server of your own: out of sight unless it's on, or asked for at the bottom
+  // the cloud space needs a server of your own: out of sight unless it's on, asked for at the bottom, or one is on the
+  // board (turned off, it stays here to turn back on: it used to hide behind the link at the bottom)
   const [server, setServer] = useState(false)
+  const hasCloud = useBoard().spaces.some(s => s.cloud)
   return (
     <section className="grid gap-3">
       <Heading hint="Things you can add to Cockpit. Each stays out of the way until you turn it on.">Add-ons</Heading>
-      {EXTRAS.filter(x => x.id !== 'cloud' || on.cloud || server).map(x => (
+      {EXTRAS.filter(x => x.id !== 'cloud' || on.cloud || server || hasCloud).map(x => (
         <div key={x.id} className={cn('extra-row', on[x.id] && 'is-on')}>
           <span className="extra-icon">
             <x.icon className="size-[18px]" strokeWidth={1.75} />
@@ -402,6 +404,7 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
             <p className="mt-1 text-[12.5px] text-muted-foreground">{x.about}</p>
             <p className="mt-1.5 text-[12.5px]">{x.how}</p>
             {x.id === 'cloud' && on.cloud && <CloudConnect />}
+            {x.id === 'cloud' && !on.cloud && hasCloud && <p className="mt-1.5 text-[12.5px] text-muted-foreground">Off: your cloud space and its cards stay on the board, and its syncing waits. Turned on again, it syncs what changed on either side.</p>}
             {x.id === 'trackers' && on.trackers && <TrackerList cfg={cfg} save={save} />}
             {x.id === 'inView' && on.inView && (
               <div className="mt-3 rounded-lg bg-ink/[0.04] p-3">
@@ -411,7 +414,7 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
           </div>
         </div>
       ))}
-      {!on.cloud && !server && (
+      {!on.cloud && !server && !hasCloud && (
         <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setServer(true)}>
           Have a server of your own? Show Cloud space
         </button>

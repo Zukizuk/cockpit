@@ -5,6 +5,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **Improved**
+- The cloud space with its add-on turned off says so: its mark is a crossed-out cloud ("syncing with the VPS is off"), and its space menu has "Syncing is paused: turn it on". Its cards stay on the board meanwhile, and Settings > Add-ons keeps its row there to turn it back on (it used to hide behind "Have a server of your own?").
 - The keyboard shortcuts are in tabs: Everyday, Cards, Moving around, Tables, Drawing, Tours (and Add-ons when one is on). The list opens on the tab for what you're doing: in a tour, Tours; in a table, Tables; drawing, Drawing; with cards selected, Cards. Each tab fits without scrolling, one line a key; point at one and the line under the list says more. The search looks through every tab and counts what each has. It was one long list that scrolled, its top row repeated below, and it was missing the tour's F.
 - During a tour the dock stays, faded until you point at it (it used to vanish), and a stop's file, page or note opens full screen with F or the stop's Open full screen button (two side by side). The tour waits, and when you close full screen it's back at the same stop.
 - A tour's laser pointer and pen are now buttons on the tour's panel too, on every tour, lit while they're on. They were only the keys L and D, and only your own tours said so.

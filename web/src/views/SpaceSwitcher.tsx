@@ -3,8 +3,8 @@
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { Bot, Check, ChevronDown, Cloud, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
-import { get } from '../api'
+import { Bot, Check, ChevronDown, Cloud, CloudOff, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
+import { get, post } from '../api'
 import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
@@ -22,6 +22,8 @@ export function SpaceSwitcher() {
     setEditing(true)
   }
   const current = board.spaces.find(s => s.id === board.space) ?? board.spaces[0]
+  // the cloud space's syncing is its add-on (Settings > Add-ons): off, the space and its cards stay, and it says it's paused
+  const synced = board.prefs.extras.cloud
 
   useEffect(() => onEvent('spaces-open', () => setOpen(true)), [])
   useEffect(() => onEvent('spaces-rename', startEdit), [])
@@ -71,7 +73,7 @@ export function SpaceSwitcher() {
         <button type="button" className="space-switch glass" aria-label={`Board: ${current.name}. Change board`} onDoubleClick={startEdit}>
           <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
           <span className="truncate">{current.name}</span>
-          {current.cloud && <Cloud className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="kept on the VPS too" />}
+          {current.cloud && <CloudMark synced={synced} className="size-[13px] shrink-0 opacity-60" />}
           {current.agents === 'shared' && <Bot className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="shared with agents" />}
           {current.agents === 'private' && <ShieldOff className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="private from agents" />}
           <ChevronDown className="size-[14px] shrink-0 opacity-60" strokeWidth={1.75} />
@@ -82,7 +84,7 @@ export function SpaceSwitcher() {
           <DropdownMenuItem key={s.id} onSelect={() => board.switchSpace(s.id)}>
             <Check className={s.id === board.space ? '' : 'invisible'} strokeWidth={1.75} />
             <span className="truncate">{s.name}</span>
-            {s.cloud && <Cloud className="opacity-50" strokeWidth={1.75} />}
+            {s.cloud && <CloudMark synced={synced} className="opacity-50" />}
             {s.agents === 'shared' && <Bot className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'private' && <ShieldOff className="opacity-50" strokeWidth={1.75} />}
             {/* starred: a card's menu offers it first when moving the card (a click here stars it, without going there) */}
@@ -132,6 +134,19 @@ export function SpaceSwitcher() {
             New cloud space
           </DropdownMenuItem>
         )}
+        {/* the cloud space with its add-on off: its cards stay here, its syncing waits; one click turns it on again */}
+        {current.cloud && !synced && (
+          <DropdownMenuItem
+            onSelect={async () => {
+              await post('/api/config', { extras: { cloud: true } })
+              await Promise.resolve(board.reloadPrefs())
+              board.toast('Syncing with the VPS again')
+            }}
+          >
+            <RefreshCw strokeWidth={1.75} />
+            Syncing is paused: turn it on
+          </DropdownMenuItem>
+        )}
         {current.cloud && board.prefs.extras.cloud && (
           <DropdownMenuItem onSelect={() => emit('cloud-sync-now')}>
             <RefreshCw strokeWidth={1.75} />
@@ -175,5 +190,16 @@ export function SpaceSwitcher() {
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** The cloud space's mark: a cloud while it syncs with the VPS, a crossed-out one while its add-on is off (paused). */
+function CloudMark({ synced, className }: { synced: boolean; className?: string }) {
+  const say = synced ? 'kept on the VPS too' : 'Cloud space paused: syncing with the VPS is off (Settings > Add-ons)'
+  const Icon = synced ? Cloud : CloudOff
+  return (
+    <span className="inline-flex" title={say}>
+      <Icon className={className} strokeWidth={1.75} aria-label={say} />
+    </span>
   )
 }
