@@ -297,10 +297,17 @@ export function lockNode(n: CardNode, locked: boolean): CardNode {
 }
 
 type Box = { x: number; y: number; w: number; h: number }
+/** The ground a card holds when it is open: a folded card (a folded section above all) keeps the room its cards take
+ *  when it opens, so nothing is put there to be covered once it does. */
+const openBox = (n: CardNode): Box =>
+  withRoom({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.data.folded && n.data.openH ? Math.max(n.data.openH, n.height ?? 0) : (n.height ?? n.measured?.height ?? 300) }, n)
+/** In the way of a new card: any card but a section (a card can go in one), except a diagram's (it would sit among the
+ *  blocks) and a folded one (its cards come back over whatever was put there). */
+export const inTheWay = (n: CardNode) => !isSection(n) || !!n.data.diagram || !!n.data.folded
 /** The nearest spot to pos where a card of this size touches none of these cards, in rings around it. */
 export function freeSpot(pos: { x: number; y: number }, size: { w: number; h: number }, nodes: CardNode[]) {
   const GAP = 28
-  const boxes: Box[] = nodes.map(n => withRoom({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }, n))
+  const boxes: Box[] = nodes.map(openBox)
   const clear = (p: { x: number; y: number }) =>
     boxes.every(b => p.x + size.w + GAP <= b.x || b.x + b.w + GAP <= p.x || p.y + size.h + GAP <= b.y || b.y + b.h + GAP <= p.y)
   if (clear(pos)) return pos
@@ -322,7 +329,7 @@ export function freeSpot(pos: { x: number; y: number }, size: { w: number; h: nu
  */
 export function besideSpot(pos: { x: number; y: number }, size: { w: number; h: number }, nodes: CardNode[]) {
   const GAP = 28
-  const boxes: Box[] = nodes.map(n => withRoom({ x: n.position.x, y: n.position.y, w: n.width ?? n.measured?.width ?? 400, h: n.height ?? n.measured?.height ?? 300 }, n))
+  const boxes: Box[] = nodes.map(openBox)
   const clear = (p: { x: number; y: number }, gap: number) =>
     boxes.every(b => p.x + size.w + gap <= b.x || b.x + b.w + gap <= p.x || p.y + size.h + gap <= b.y || b.y + b.h + gap <= p.y)
   // on nothing (a touch is fine): it stays where it was let go
@@ -1435,7 +1442,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         // it was let go on
         if (opts.at) {
           const want = { x: opts.at.x - size.w / 2, y: opts.at.y - 20 }
-          to = besideSpot(want, size, others.filter(x => !isSection(x) || !!x.data.diagram)) ?? want
+          to = besideSpot(want, size, others.filter(inTheWay)) ?? want
         }
         // covered: some card now lies on its spot (one close beside it is fine)
         const covered = others.some(o => {
@@ -1447,7 +1454,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           const mid = { x: (tl.x + br.x) / 2 - size.w / 2, y: (tl.y + br.y) / 2 - size.h / 2 }
           to = freeSpot(mid, size, others)
           // a big section across the middle: then beside it is fine, or into it as a new card would go
-          if (!inView(to)) to = freeSpot(mid, size, others.filter(x => !isSection(x) || !!x.data.diagram))
+          if (!inView(to)) to = freeSpot(mid, size, others.filter(inTheWay))
         }
         if (to !== lead.position) shift = { dx: to.x - lead.position.x, dy: to.y - lead.position.y }
       }
@@ -1594,7 +1601,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // a new card goes where nothing else is: the nearest free spot to where it was meant to go, in rings
       // around it, so it never lands on top of a card already there
       // (a section isn't in the way: a card can go in one; but not into a diagram's, where it would sit among the blocks)
-      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && (!isSection(n) || !!n.data.diagram)))
+      pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && inTheWay(n)))
       const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
       const id = moving ? moving.id : `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       if (moving) {

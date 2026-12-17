@@ -369,7 +369,7 @@ export function startAgentBridge(asker: Ask) {
    */
   // (setCaption: a pinned caption takes room above its card; makeChart: a chart card comes beside its table)
   const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows', 'setCaption', 'makeChart'])
-  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[]; space?: string; spaces?: { name: string }[] } }
+  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[]; foldedSections?: string[]; tuckedSections?: string[]; space?: string; spaces?: { name: string }[] } }
   const boardOf = () => (agent.snapshot() as Comp[]).find(c => c.component === 'board')?.value
   /**
    * Cards on top of each other inside a group this change touched (a table that grew with addRows over the card under
@@ -409,11 +409,13 @@ export function startAgentBridge(asker: Ask) {
     if (done.length) await new Promise(r => setTimeout(r, 300))
     return done
   }
-  /** What the board was before a change, for what the change emptied: the sections with something in them. */
+  /** What the board was before a change, for what the change emptied: the open sections with something in them. A
+   *  folded or tucked one isn't counted: what it holds can't be seen, and opening an empty one empties nothing (17 Dec
+   *  2026: opening an empty folded group took it off, and the tour stop naming it had nothing to go to). */
   const filledNow = () => {
     const b = boardOf()
-    const empty = new Set(b?.emptySections ?? [])
-    return (b?.sections ?? []).filter(s => !empty.has(s))
+    const notOpen = new Set([...(b?.emptySections ?? []), ...(b?.foldedSections ?? []), ...(b?.tuckedSections ?? [])])
+    return (b?.sections ?? []).filter(s => !notOpen.has(s))
   }
   /**
    * Sections this change left with nothing in it (every card moved out or taken off): one Claude made is taken off, one

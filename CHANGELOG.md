@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Claude no longer puts new cards where a folded section's cards go when it opens, so opening it (or a tour stopping on it) covers nothing.
+- Opening a folded section with nothing in it keeps the section. Before, Claude took it off, and a tour stop that named it had nothing to show.
+
 ## 17 December 2026 (version 0.2.98)
 
 **Improved**

@@ -6082,6 +6082,51 @@ test('a tour stop on a folded section opens it, and after the tour it is folded 
   await dropTestSpace('Fold tour e2e', [{ ref: 'Fold tour', action: 'remove' }, { ref: 'Fold first', action: 'remove' }])
 })
 
+test("a card Claude adds keeps out of a folded section's ground, so opening the section covers nothing", async () => {
+  await spaceForTest('Fold room e2e')
+  const act = steps => agent('act', { steps })
+  for (const t of ['Room A', 'Room B', 'Room C']) assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: [t] }])).output?.ok, false)
+  assert.equal((await act([{ ref: 'Board', action: 'addSection', args: ['Parked', ['Room A', 'Room B', 'Room C']] }])).output.ok, true)
+  // the section in the middle of the view, then folded: the middle is where a new card would go
+  await act([{ ref: 'Room B', action: 'focus' }])
+  await page.keyboard.press('Escape')
+  assert.equal((await act([{ ref: 'Board', action: 'foldSection', args: ['Parked'] }])).output.ok, true)
+  const sec = async () => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === 'Parked')
+  assert.ok(await until(async () => (await sec())?.folded), 'folded')
+  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Newcomer'] }])).output?.ok, false)
+  await page.waitForTimeout(900)
+  const cards = (await api('/api/board')).cards
+  const s = cards.find(c => c.type === 'section' && c.title === 'Parked')
+  const id = await page.locator('.react-flow__node', { hasText: 'Newcomer' }).first().getAttribute('data-id')
+  const n = cards.find(c => c.id === id)
+  assert.ok(n, 'the new card is saved')
+  const overlaps = n.x < s.x + s.w && s.x < n.x + n.w && n.y < s.y + s.h && s.y < n.y + n.h
+  assert.ok(!overlaps, `outside the folded section's open ground (card ${JSON.stringify([n.x, n.y, n.w, n.h])}, section ${JSON.stringify([s.x, s.y, s.w, s.h])})`)
+  await dropTestSpace('Fold room e2e', [{ ref: 'Board', action: 'foldSection', args: ['Parked', false] }])
+})
+
+test('opening an empty folded section keeps it: Claude takes off only a section its own change emptied', async () => {
+  await spaceForTest('Empty fold e2e')
+  const act = steps => agent('act', { steps })
+  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Lone card'] }])).output?.ok, false)
+  assert.equal((await act([{ ref: 'Board', action: 'addSection', args: ['Kept group', ['Lone card']] }])).output.ok, true)
+  const sec = async () => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === 'Kept group')
+  // folded with nothing held (as a tour used to leave one): its card let go by hand, the section still folded
+  let s0
+  assert.ok(await until(async () => !!(s0 = await sec())), 'the section is saved')
+  const b = await api('/api/board')
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.map(c => (c.id === s0.id ? { ...c, folded: true, h: 360 } : c.type === 'note' && c.space === s0.space ? { ...c, x: c.x + 2000 } : c)) }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  assert.ok(await until(async () => (await sec())?.folded), 'folded, empty')
+  const opened = await act([{ ref: 'Board', action: 'foldSection', args: ['Kept group', false] }])
+  assert.equal(opened.output.ok, true)
+  assert.ok(!JSON.stringify(opened.output).includes('taken off'), JSON.stringify(opened.output).slice(0, 300))
+  await page.waitForTimeout(500)
+  assert.ok(await sec(), 'the opened group is still on the board')
+  await dropTestSpace('Empty fold e2e', [{ ref: 'Lone card', action: 'remove' }])
+})
+
 test('saving a link for later: the Later card is not put on the board; Saved to Later has Show, which brings it', async () => {
   await spaceForTest('Later save e2e')
   // (the board is saved a moment after it shows)

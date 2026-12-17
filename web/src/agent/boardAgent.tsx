@@ -15,7 +15,7 @@ import { endWalk, startWalk } from '../components/Marked'
 import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop } from '../api'
 import { offerTour, stopSeconds } from '../tour'
@@ -2047,7 +2047,7 @@ export function BoardAgent() {
     // (only one just made: a card already there, shown again, stays where the user put it)
     if (!me || me.hidden || !me.data.born || Date.now() - me.data.born > 30_000) return
     const size = { w: me.measured?.width ?? me.width ?? 400, h: me.measured?.height ?? me.height ?? 300 }
-    const others = rf.getNodes().filter(n => n.id !== id && !n.hidden && spaceOf(n) === spaceOf(me) && !n.data.tucked && (!isSection(n) || !!n.data.diagram))
+    const others = rf.getNodes().filter(n => n.id !== id && !n.hidden && spaceOf(n) === spaceOf(me) && !n.data.tucked && inTheWay(n))
     const pos = freeSpot(me.position, size, others)
     if (pos.x === me.position.x && pos.y === me.position.y) return
     rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, position: pos } : n)))
@@ -2128,7 +2128,7 @@ export function BoardAgent() {
     }
     const H = y - GAP
     // (room kept round it for the section's padding and its title)
-    const spot = freeSpot({ x: u.x - PAD, y: u.y - PAD - 40 }, { w: W + PAD * 2, h: H + PAD * 2 + 40 }, here.filter(n => !isSection(n) || !!n.data.diagram || !inBox(n)))
+    const spot = freeSpot({ x: u.x - PAD, y: u.y - PAD - 40 }, { w: W + PAD * 2, h: H + PAD * 2 + 40 }, here.filter(n => inTheWay(n) || !inBox(n)))
     const moveBy = new Map<string, { dx: number; dy: number }>()
     for (const p of pieces) {
       const o = offset.get(p)!
@@ -2244,7 +2244,7 @@ export function BoardAgent() {
       : { x: b.position.x - ra.left, y: fb.y - fa.h - GAP }
     const there = spaceOf(b)
     // (a section isn't in the way, but a diagram's is: the card would sit among its blocks)
-    const pos = fromFootprint(freeSpot(want, fa, rf.getNodes().filter(n => n.id !== id && spaceOf(n) === there && !n.data.tucked && (!isSection(n) || !!n.data.diagram))), a)
+    const pos = fromFootprint(freeSpot(want, fa, rf.getNodes().filter(n => n.id !== id && spaceOf(n) === there && !n.data.tucked && inTheWay(n))), a)
     board.remember()
     rf.setNodes(ns =>
       ns.map(n => {
@@ -2797,7 +2797,7 @@ export function BoardAgent() {
     }
     const size = { w: n.measured?.width ?? n.width ?? 360, h: n.measured?.height ?? n.height ?? 300 }
     const want = rf.screenToFlowPosition({ x: innerWidth / 2 - 180, y: innerHeight / 4 })
-    const pos = freeSpot(want, size, rf.getNodes().filter(x => x.id !== id && !x.hidden && !isSection(x)))
+    const pos = freeSpot(want, size, rf.getNodes().filter(x => x.id !== id && !x.hidden && inTheWay(x)))
     board.remember()
     rf.setNodes(ns =>
       ns.map(x => {
