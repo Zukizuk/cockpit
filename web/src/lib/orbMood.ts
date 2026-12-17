@@ -34,3 +34,11 @@ export const orbMood = (s: MoodOf): Mood =>
   : s.listening ? 'listening'
   : s.answeredAt && s.now - s.answeredAt < DONE_FOR ? 'done'
   : 'idle'
+
+/** When the turn ended, as seen here: now, the moment working stops; otherwise what it was. (Timed here, not from
+ *  the answer's own time: that is when its first words came, and a long reply streams for longer than DONE_FOR.
+ *  A page opened after the turn never saw it work, so it shows no done.) */
+export const turnEnd = (wasWorking: boolean, working: boolean, endedAt: number, now: number) => (wasWorking && !working ? now : endedAt)
+
+/** When done starts: the end of a turn that gave an answer and didn't end in an error (0: no done). */
+export const answeredAt = (endedAt: number, answered: boolean, failed: boolean) => (answered && !failed ? endedAt : 0)

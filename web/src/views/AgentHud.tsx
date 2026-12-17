@@ -36,7 +36,7 @@ import { orbPlain } from '../lib/orbAnswer'
 import { OrbAnswer } from './OrbAnswer'
 import { quickStarts, type StartKind } from '../lib/quickStarts'
 import { CORNERS, cornerOf, isDrag, nearestCorner, type Corner } from '../lib/orbCorner'
-import { orbMood } from '../lib/orbMood'
+import { answeredAt, orbMood, turnEnd } from '../lib/orbMood'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -496,9 +496,14 @@ export function AgentHud() {
   // a long turn says how long it's been, so it doesn't look stuck
   const took = working && you ? Math.floor((now - you.at) / 1000) : 0
   const doing = waking ? { icon: Brain, words: 'waking up' } : speaking ? { icon: PenLine, words: 'replying' } : (stepNow ?? (working ? { icon: Brain, words: 'thinking' } : null))
-  // done: a happy look for a moment after an answer lands (not after one that ended in an error)
-  const answeredAt = !working && said && !failed ? said.at : 0
-  const mood = orbMood({ off: !!agents && !ready, needsYou: !!asking || waitsOnYou, waking, speaking, stepping: !!stepNow, working, listening: open && focused, answeredAt, now })
+  // done: a happy look for a moment after a turn ends with an answer (not one that ended in an error)
+  const wasWorking = useRef(working)
+  const endedAt = useRef(0)
+  endedAt.current = turnEnd(wasWorking.current, working, endedAt.current, Date.now())
+  wasWorking.current = working
+  const mood = orbMood({ off: !!agents && !ready, needsYou: !!asking || waitsOnYou, waking, speaking, stepping: !!stepNow, working, listening: open && focused, answeredAt: answeredAt(endedAt.current, !!said, !!failed), now })
+  // what the orb's name says of its state when there's no doing words beside it
+  const moodWords = mood === 'attention' ? ': needs you' : mood === 'off' ? ': not installed or not signed in' : ''
 
   // the answer, once given: slides in beside the orb, stays its reading time (or until seen, if it waits on you), goes
   // (what it said after your last message: by place, not by time, as an answer can come in the same millisecond)
@@ -631,7 +636,7 @@ export function AgentHud() {
             type="button"
             className={cn('orb', `is-${mood}`, `is-${face}`, `at-${corner}`, open && 'is-open', dragAt && 'is-dragging')}
             style={dragAt ? { left: dragAt.x - 18, top: dragAt.y - 18, right: 'auto', bottom: 'auto' } : undefined}
-            aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : ''}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
+            aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : moodWords}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
             aria-haspopup="menu"
             title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag it to another corner, or right-click for Move to`}
             onPointerDown={e => {
