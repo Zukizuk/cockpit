@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
-import { ChevronLeft, ChevronRight, MessageCircle, Pause, Play, RotateCcw, Route, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { boxOf, contentsOf, foldNode, isSection, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
@@ -676,6 +676,13 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
               {last ? <span className="px-1 text-[13px] font-medium">Done</span> : <ChevronRight className="size-5" strokeWidth={1.75} />}
             </button>
             <span className="flex-1" />
+            {/* the presenter's tools, on every tour (also L and D): a laser dot, and a pen whose strokes fade */}
+            <button type="button" className={cn('tour-btn tour-tool', laser && 'is-on')} aria-pressed={laser} aria-label="Laser pointer (L)" title={laser ? 'Laser pointer on (L)' : 'Laser pointer (L)'} onClick={() => setLaser(v => !v)}>
+              <Zap className="size-[18px]" strokeWidth={1.75} />
+            </button>
+            <button type="button" className={cn('tour-btn tour-tool', pen && 'is-on')} aria-pressed={pen} aria-label="Pen: draw on the board, the lines fade (D)" title={pen ? 'Pen on: drag on the board to draw (D)' : 'Pen: draw on the board, the lines fade (D)'} onClick={() => setPen(v => !v)}>
+              <PenLine className="size-[18px]" strokeWidth={1.75} />
+            </button>
             {!manual && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -722,7 +729,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             </DropdownMenu>
             )}
           </footer>
-          <p className="tour-keys">{manual ? '← → move · Space next · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · Esc end · about ${minutes} min`}</p>
+          <p className="tour-keys">{manual ? '← → move · Space next · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · L laser · D pen · Esc end · about ${minutes} min`}</p>
         </aside>,
         document.body,
       )}

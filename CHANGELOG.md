@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- A tour's laser pointer and pen are now buttons on the tour's panel too, on every tour, lit while they're on. They were only the keys L and D, and only your own tours said so.
+- A long chat with the orb offers "Clear the chat" at its end. It starts a new chat; the old one stays in Past chats on the orb's right-click menu.
+
+**Fixed**
+- An agent picked with Tab in the orb's line stays picked when you click on the board and come back. It went back to the one in Settings; it still does once the message is sent.
+
 ## 17 December 2026 (version 0.2.96)
 
 **Improved**

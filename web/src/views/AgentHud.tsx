@@ -63,6 +63,8 @@ type AgentInfo = { id: AgentId; name: string; found: boolean; signedIn: boolean;
 const NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 const CORNER_NAMES: Record<Corner, string> = { 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right' }
 const ORDER: AgentId[] = ['claude', 'codex']
+// how many messages before the chat offers to clear itself away, at its end
+const CLEAR_AFTER = 5
 /** How long a step's words stay beside the orb before "thinking" comes back. */
 const STEP_STAYS = 4_000
 const KEY = 'cockpit.hud'
@@ -192,12 +194,14 @@ export function AgentHud() {
   const touch = () => (touched.current = Date.now())
 
   // who answers comes from Settings > Agents (read again each time the line opens, so a change there shows at once)
+  // (an agent picked with Tab stays picked for the next message, through clicks on the board and back: until it's sent)
+  const tabbed = useRef<AgentId | null>(null)
   const loadSettings = () =>
     get<{ chat?: ChatSettings }>('/api/config').then(
       c => {
         if (!c.chat) return
         setSettings(c.chat)
-        setAgent(c.chat.agent)
+        setAgent(tabbed.current ?? c.chat.agent)
       },
       () => {},
     )
@@ -462,7 +466,9 @@ export function AgentHud() {
     return list[(i + (back ? -1 : 1) + list.length) % list.length]
   }
   const switchAgent = (back = false) => {
-    setAgent(nextAgent(back))
+    const to = nextAgent(back)
+    tabbed.current = to === settings?.agent ? null : to
+    setAgent(to)
     box.current?.focus()
   }
   const lastWordsAt = Math.max(said?.at ?? 0, failed?.at ?? 0)
@@ -539,6 +545,7 @@ export function AgentHud() {
       remember({ open: c.id })
       catchUp(c.id)
       // the next message goes to the one set in Settings again (Tab was for this one)
+      tabbed.current = null
       if (settings) setAgent(settings.agent)
     } catch (e: any) {
       setErr(e.message)
@@ -565,7 +572,8 @@ export function AgentHud() {
       const c = await post<{ chat?: ChatSettings }>('/api/config', { chat: patch })
       if (c.chat) {
         setSettings(c.chat)
-        setAgent(c.chat.agent)
+        if (patch.agent) tabbed.current = null
+        setAgent(tabbed.current ?? c.chat.agent)
       }
       return c.chat
     } catch (e: any) {
@@ -868,7 +876,7 @@ export function AgentHud() {
               <Folder className="size-3.5" />
             </button>
             {chat && (
-              <button type="button" className="orb-new" onClick={newChat} aria-label="New chat" title="New chat">
+              <button type="button" className="orb-new" onClick={newChat} aria-label="New chat" title="New chat: clears this one away (it stays in Past chats, on the orb's right-click menu)">
                 <Plus className="size-3.5" />
               </button>
             )}
@@ -991,6 +999,12 @@ export function AgentHud() {
                 )}
               </div>
             ))}
+            {/* a long chat: a way to clear it, at its end (it stays in Past chats, and the agent starts fresh) */}
+            {turns.length >= CLEAR_AFTER && !working && (
+              <button type="button" className="orb-clear" onClick={newChat} title="Starts a new chat. This one stays in Past chats (right-click the orb)">
+                <Eraser className="size-3.5" strokeWidth={1.75} /> Clear the chat
+              </button>
+            )}
           </div>
         </div>
       )}
