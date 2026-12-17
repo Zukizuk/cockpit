@@ -1363,12 +1363,28 @@ test('on a Mac the shortcuts say ⌘ (Windows keeps Ctrl), and ⌘⌥G makes a s
     assert.match(text, /Ctrl/)
     assert.doesNotMatch(text, /⌘/)
   }
-  // the eight used most on top; the search finds a shortcut by what it does
-  assert.match(text, /Most used/i)
-  for (const g of ['Open', 'Selected cards', 'Boards', 'Tables', 'Drawings', 'Questions and anywhere']) assert.match(text, new RegExp(g, 'i'), g)
+  // tabs by where you are; nothing selected, it opens on Everyday; each tab fits without scrolling
+  const tabs = list.getByRole('tab')
+  assert.deepEqual(await tabs.allInnerTexts(), ['Everyday', 'Cards', 'Moving around', 'Tables', 'Drawing', 'Tours'])
+  assert.equal(await list.getByRole('tab', { name: 'Everyday' }).getAttribute('aria-selected'), 'true')
+  assert.match(await list.getByRole('tabpanel').innerText(), /New sticky note/)
+  // a key's "also" shows in the line under the list as it's pointed at (and is read out with it)
+  await list.locator('.keys-row', { hasText: 'Undo' }).first().hover()
+  assert.ok(await until(async () => /Undo: .*redoes/.test(await list.locator('.keys-hint').innerText())), 'the hint line says more')
+  for (const t of ['Everyday', 'Cards', 'Moving around', 'Tables', 'Drawing', 'Tours']) {
+    await list.getByRole('tab', { name: t }).click()
+    const [sh, ch] = await list.evaluate(el => [el.scrollHeight, el.clientHeight])
+    assert.ok(sh <= ch + 2, `${t} fits without scrolling (${sh} > ${ch})`)
+  }
+  assert.match(await list.getByRole('tabpanel').innerText(), /Next stop/)
+  // ↑ ↓ go along the tabs
+  await page.keyboard.press('ArrowUp')
+  assert.equal(await list.getByRole('tab', { name: 'Drawing' }).getAttribute('aria-selected'), 'true')
+  // the search looks through every tab, and says how many each has
   await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('excel')
-  assert.ok(await until(async () => !/Most used|Sticky/i.test(await list.innerText())), 'only what matches')
-  assert.match(await list.innerText(), /Copy the block, ready for Excel/)
+  assert.ok(await until(async () => !/Sticky/i.test(await list.getByRole('tabpanel').innerText())), 'only what matches')
+  assert.match(await list.getByRole('tabpanel').innerText(), /Copy the block, ready for Excel/)
+  assert.equal(await list.getByRole('tab', { name: /Tables/ }).locator('.keys-hits').innerText(), '1')
   await list.getByRole('textbox', { name: 'Find a shortcut' }).fill('zzzz')
   await list.getByText('No shortcut for').waitFor()
   await page.keyboard.press('Escape')
@@ -6385,6 +6401,14 @@ test('your own tour: Make a tour of the selected cards (a diagram is one stop), 
   await page.keyboard.press('Space')
   assert.ok(await until(async () => /2 of 2/.test(await panel.locator('.tour-count').innerText())), 'Space goes on')
   if (noteStop === 2) await fullCheck(2)
+  // ? in a tour: the shortcuts open on Tours; Esc closes them, the tour stays
+  await page.keyboard.press('?')
+  const keysList = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await keysList.waitFor()
+  assert.equal(await keysList.getByRole('tab', { name: 'Tours' }).getAttribute('aria-selected'), 'true', 'opens on Tours')
+  await page.keyboard.press('Escape')
+  await keysList.waitFor({ state: 'hidden' })
+  assert.ok(await panel.isVisible(), 'the tour is still on')
   assert.match(await panel.locator('.tour-say').innerText(), /Then we ship it\./)
   // the presenter's keys: H hides the words and shows them again, L is the laser dot, D the pen; Esc ends all three
   await page.keyboard.press('h')

@@ -7099,3 +7099,24 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
   vertical-align: 1px;
   background: var(--pal);
 }
+
+/* the keyboard shortcuts: tabs down the left, each tab's keys in two columns, a key's keys in a column of their own */
+.keys-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 20px; min-height: 300px; }
+.keys-tabs { display: flex; flex-direction: column; gap: 2px; }
+.keys-tab { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; text-align: left; color: var(--muted-foreground); transition: background-color 150ms, color 150ms; }
+.keys-tab:hover { background: oklch(var(--contrast) / 0.05); color: var(--foreground); }
+.keys-tab.is-on { background: oklch(var(--contrast) / 0.09); color: var(--foreground); font-weight: 500; }
+.keys-tab.is-empty { opacity: 0.45; }
+.keys-tab:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.keys-hits { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11.5px; line-height: 18px; text-align: center; background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.keys-panel { min-width: 0; }
+.keys-list { columns: 2; column-gap: 28px; margin: 0; padding: 0; list-style: none; }
+.keys-row { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 0; border-bottom: 1px solid oklch(var(--contrast) / 0.06); break-inside: avoid; font-size: 13px; }
+.keys-keys { flex: 0 0 88px; display: flex; }
+.keys-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keys-side { display: flex; flex-direction: column; min-width: 0; }
+.keys-row.has-more:hover .keys-what { color: var(--foreground); }
+.keys-row:hover { background: oklch(var(--contrast) / 0.03); }
+.keys-hint { margin: auto 0 0; padding-top: 14px; min-height: 2.6em; font-size: 12.5px; color: var(--muted-foreground); }
+.keys-hint b { font-weight: 500; color: var(--foreground); }
+@media (max-width: 720px) { .keys-body { grid-template-columns: 1fr; } .keys-tabs { flex-direction: row; flex-wrap: wrap; } .keys-list { columns: 1; } }
