@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 17 December 2026 (version 0.2.97)
 
 **Improved**
 - The cloud space with its add-on turned off says so: its mark is a crossed-out cloud ("syncing with the VPS is off"), and its space menu has "Syncing is paused: turn it on". Its cards stay on the board meanwhile, and Settings > Add-ons keeps its row there to turn it back on (it used to hide behind "Have a server of your own?").
