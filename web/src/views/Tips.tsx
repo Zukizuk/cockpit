@@ -81,7 +81,7 @@ export function Tips() {
     },
     {
       id: 'right-click',
-      text: 'Right-click a card, or an empty part of the board, for everything you can do with it: tidy up, group cards, let agents see a card, and more.',
+      text: 'Right-click a card, or an empty part of the board, for what you can do with it: tidy up, group cards, let agents see a card.',
       when: s => s.cards.length >= 3 && s.minutes >= 3,
     },
     {

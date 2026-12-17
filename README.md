@@ -4,8 +4,8 @@
 > notes and files stay yours. Problems and ideas: [open an issue](https://github.com/Zukizuk/cockpit/issues).
 
 A board your AI works on. Claude (or Codex, Gemini CLI, Cursor and other agents) puts its work next to your chat as
-pages, tables and diagrams; you change what's wrong in a click and hit Send. Your links to read later, files, sticky
-notes and snippets sit on the same board. Paste a link or a file path anywhere and it becomes a card you can read,
+pages, tables, charts and diagrams, and can walk you through it as a tour. You change what's wrong in a click and hit
+Send. Your links to read later, files, sticky notes and snippets sit on the same board. Paste a link or a file path anywhere and it becomes a card you can read,
 move, resize and put beside anything else.
 
 It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. It supports Windows 10 and 11,
@@ -29,7 +29,7 @@ Download Cockpit for your computer:
 - **Linux:** unpack it and run `Cockpit/install.sh` (on an arm64 computer, use `Cockpit-linux-arm64.tar.gz` from the
   [latest release](../../releases/latest)).
 
-Updates install themselves from **Settings → Updates** on all three. The other ways to install are below.
+Updates install themselves from **Settings → Updates** on all three.
 
 ### On Windows
 
@@ -118,6 +118,15 @@ are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpi
 
 ## What it does
 
+- **Tours.** Ask Claude for a tour and it walks you round what it made, one stop at a time: it circles the cells or
+  lines it means, reads its note aloud and waits for Next. To present yourself, select a few cards and press **Tour**.
+  A presentation clicker works, <kbd>L</kbd> is a laser dot, <kbd>D</kbd> a pen whose ink fades, <kbd>H</kbd> hides
+  the words until you're ready, and <kbd>F</kbd> opens a stop full screen and brings you back to it.
+- **What Claude makes for you.** Plans as tables you tick, charts it circles while it explains, a draft email or
+  Slack message you both edit, flashcards and quizzes from your notes, walk-throughs of a PDF or Word file with the
+  passages that matter highlighted, and diagrams as cards and arrows you can move. Each one is a card you keep.
+- **Tables that add up.** Formulas as in Excel (`=SUM(B2:B7)`), the sum and average of the cells you select, filters,
+  sorting, paste to and from Excel or Google Sheets, and **Make a chart**. Saved as .csv files.
 - **Paste anything.** It lands where your mouse is: a link or an image becomes a card, a file path opens as one
   (Markdown, code, CSV, JSON, diffs, images, PDF, audio and video, and Word, Excel and PowerPoint previews), and a
   key or password goes into Snippets, encrypted. **Later** (to check, reading, done) keeps links to read another time:
@@ -141,9 +150,8 @@ are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpi
 - **Today** (<kbd>T</kbd>): a simple to-do list on this PC, or today's Todoist tasks once you add your Todoist token
   in Settings.
 - **Folders**: paste a folder's path and it's a card with its files as a tree; click a file to open it beside it.
-- **Extras** (Settings → Extras, each off until you turn it on): a **Dictionary** that works offline (press
-  <kbd>D</kbd>, or select a word anywhere and press <kbd>Ctrl</kbd> <kbd>D</kbd> to see its meaning beside it), and
-  **Tables**, small grids saved as .csv files that paste to and from Excel and that Claude can fill in, and a
+- **Add-ons** (Settings → Add-ons, each off until you turn it on): a **Dictionary** that works offline (press
+  <kbd>D</kbd>, or select a word anywhere and press <kbd>Ctrl</kbd> <kbd>D</kbd> to see its meaning beside it), and a
   **Journal** (<kbd>J</kbd>), one page a day: the card always shows today, earlier days are a click back and stay
   read-only until you unlock them, and `[[` refers to one of your notes.
 - **Arrows**: drag from the dot on a card's side to another card. Double-click an arrow to label it; right-click it
@@ -157,6 +165,7 @@ are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpi
   make a section of them.
 - **Tuck away and the shelf**: tuck a card or section away as a tab at the top for now, or put it on the shelf
   (bottom-left corner) for a week or two, until a day you pick: on that day it comes back to the tabs at the top.
+  Anything you take off the board waits in **Recently removed** for 30 days.
 - **Pages that remember**: a page on the board (one Claude makes, a drawing from a chat, any HTML file) keeps what
   you type, pick or tick in it. Ask Claude for a checklist, a calculator or a planner and it lands as one.
 - **The board**: drag, resize, fold, lock in place (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>), tidy
@@ -168,7 +177,7 @@ are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpi
 Cockpit has an MCP server with two tools:
 
 - `show`: puts a file, a web page, two files side by side, or written content (Markdown, HTML, code, a diagram)
-  on your board, so long answers are read in a proper window instead of the chat.
+  on your board, so you read long answers in a window of their own, not in the chat.
 - `snippet`: leaves something you'll copy (a command, a connection string, a key) in Snippets instead of the chat.
 
 **Outputs** lists what each Claude Code turn made, one group per chat: the files it wrote or edited, files its reply

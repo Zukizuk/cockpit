@@ -440,3 +440,22 @@ html.still{scroll-behavior:auto}
 /* in beta: a small tag above the headline */
 .beta-tag{display:inline-flex;align-items:center;gap:9px;margin:0 0 18px;font-size:14px;color:var(--muted)}
 .beta-tag span{padding:3px 9px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+/* The tour: a stop rings a row, the laser dot points, the pen's ink fades, the panel waits for Next */
+.tr-tbl{left:24px;top:40px;width:240px}
+.tr-tbl .tbl td{padding:6px 14px;font-size:13.5px}
+.tr-tbl .ring{outline:2px solid var(--a3);outline-offset:-3px;border-radius:6px}
+.tr-note{left:300px;top:28px;width:190px;rotate:2deg;--d:.25s}
+.tr-panel{left:274px;top:184px;width:234px;font-size:13.5px;--d:.5s}
+.tr-panel .bd{display:grid;gap:9px;padding:11px 14px}
+.tr-panel .acts{display:flex;gap:6px;justify-content:flex-end}
+.tr-panel .acts span{padding:3px 10px;border-radius:7px;border:1px solid var(--line);font-size:12.5px}
+.tr-panel .acts .on{background:var(--btn);color:var(--btn-ink);border-color:transparent}
+.tr-keys{display:flex;align-items:center;gap:5px;padding-top:8px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.tr-keys .kbd{font-size:11px;padding:0 5px}
+.tr-keys .kbd:not(:first-child){margin-left:6px}
+.tr-ink path{stroke:var(--a3);stroke-width:2.6;animation-delay:1.2s}
+.tr-laser{position:absolute;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 4px rgb(255 59 48/.22),0 0 14px 2px rgb(255 59 48/.55);translate:110px 96px;animation:laser 6s var(--ease) infinite}
+@keyframes laser{0%,8%{translate:110px 96px;opacity:0}14%{opacity:1}30%,55%{translate:226px 128px;opacity:1}72%,88%{translate:388px 86px;opacity:1}96%,100%{translate:388px 86px;opacity:0}}
+/* "Tables that add up": the cells you select, and their sum under them */
+.k1 .sel td{background:color-mix(in oklab,var(--blue) 14%,transparent)}
+.k2t{left:24px;top:132px}

@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 /** Said in place of a server error people can't act on (a 500, an answer that isn't JSON); its words stay in details. */
-export const SOMETHING_WRONG = "Something went wrong. Try again. If it keeps happening, Details says what."
+export const SOMETHING_WRONG = "Something went wrong. Try again. If it keeps happening, open Details to see why."
 
 
 // GETs of one address asked for at once (the board, Settings and the orb all asking for the config as the page

@@ -124,7 +124,7 @@ function Updating({ version, onFailed }: { version: string; onFailed: (why: stri
     <div className="updating glass" role="status" aria-live="polite">
       <p className="text-[15px] font-medium">Updating to Cockpit {version}…</p>
       <p className="text-[13px] text-muted-foreground">
-        {slow ? "This is taking longer than it should. If Cockpit doesn't come back, run the installer from the release page." : 'Cockpit will reopen in a moment. Your notes and board stay as they are.'}
+        {slow ? "The update is taking a while. If Cockpit doesn't come back, run the installer from the release page." : 'Cockpit will reopen in a moment. Your notes and board stay as they are.'}
       </p>
     </div>,
     document.body,

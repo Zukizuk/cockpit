@@ -1,60 +1,60 @@
 {
-  "version": "0.2.76",
-  "date": "2026-12-13",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.76",
+  "version": "0.2.97",
+  "date": "2026-12-17",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.97",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-Setup-0.2.76.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-Setup-0.2.97.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.76/Cockpit-0.2.76-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
     {
-      "version": "0.2.76",
-      "date": "2026-12-13",
-      "text": "With a sticky note selected, Enter on a button you moved to with Tab (a tour's Play, say) now presses the button instead of putting the cursor in the note or opening the chat."
+      "version": "0.2.97",
+      "date": "2026-12-17",
+      "text": "Turning off the Cloud space add-on no longer hides your cloud space."
     },
     {
-      "version": "0.2.75",
-      "date": "2026-12-12",
-      "text": "Make your own tour and present it: select cards and press Tour on the bar that appears, or pick Make a tour of this board in the board menu or Ctrl+K."
+      "version": "0.2.96",
+      "date": "2026-12-17",
+      "text": "The orb has a new look: a round, glossy bubble with dark eyes that catch the light."
     },
     {
-      "version": "0.2.74",
-      "date": "2026-12-12",
-      "text": "Always in view, an add-on (Settings > Add-ons, off until you turn it on): one quiet line at the top of every board, just under the tucked tabs, that goes round the thoughts you want to keep seeing and your open tasks, one at a time."
+      "version": "0.2.95",
+      "date": "2026-12-16",
+      "text": "Claude's look at the board no longer freezes the window."
     }
   ]
 }

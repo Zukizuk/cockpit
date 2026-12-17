@@ -370,7 +370,7 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
     id: 'inView',
     name: 'Always in view',
     icon: Quote,
-    about: 'A small card in the top right of every board that goes round the thoughts you want to keep seeing and your open tasks, one at a time. It shows for a few seconds, then folds to a mark in the corner: rest the pointer on the mark to bring it back. It stays out of the way in Focus and full screen.',
+    about: 'A small card in the top right of every board that goes round the thoughts you want to keep seeing and your open tasks, one at a time. It shows for a few seconds, then folds to a mark in the corner: rest the pointer on the mark to bring it back. It hides in Focus and full screen.',
     how: 'Add, change or remove thoughts below or with the pencil on the card, or right-click a sticky note: Keep in view. Done on a task ticks it off; the eye hides it for an hour.',
   },
   {
@@ -390,7 +390,7 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
   const hasCloud = useBoard().spaces.some(s => s.cloud)
   return (
     <section className="grid gap-3">
-      <Heading hint="Things you can add to Cockpit. Each stays out of the way until you turn it on.">Add-ons</Heading>
+      <Heading hint="Things you can add to Cockpit. Each is off until you turn it on.">Add-ons</Heading>
       {EXTRAS.filter(x => x.id !== 'cloud' || on.cloud || server || hasCloud).map(x => (
         <div key={x.id} className={cn('extra-row', on[x.id] && 'is-on')}>
           <span className="extra-icon">

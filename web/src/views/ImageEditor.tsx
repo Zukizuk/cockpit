@@ -86,7 +86,7 @@ export function ImageEditor() {
         takeWaitingEdit() // (heard: not to be opened again when the editor next comes up)
         // one already open with marks on it: it stays (they'd be lost), and the other waits to be asked again
         if (openNow.current.id && openNow.current.dirty) {
-          if (openNow.current.id !== d.id) board.toast('Save or close the picture you are drawing on first')
+          if (openNow.current.id !== d.id) board.toast('Save or close the picture you\'re drawing on first')
           return
         }
         try {

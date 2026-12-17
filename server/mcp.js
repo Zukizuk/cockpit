@@ -85,7 +85,7 @@ const BOARD_FULL =
   'and never comment on the card before you change it or ask something: what you would change goes in the change itself. When they press Check it, you hear it (with what to look at, if ' +
   'they said); read the draft, change it in place, and say in a comment on the card what you changed. They send it ' +
   'themselves. For a single question to settle a plan, not study, the Questions ' +
-  "list's ask is still right. When you are done, the board shows what you made. " +
+  "list's ask is still right. " +
   "Components: 'Board' (board: the spaces with their card counts, the space shown, the sections in it, selected and " +
   'in-view titles (a note with no title and nothing in it is "Untitled sticky note"; two cards of one name: the second ' +
   'is "… (2)"); ' +
@@ -486,7 +486,7 @@ export const TOOLS = [
     name: 'show',
     title: 'Show in Cockpit',
     description:
-      "Show something to the user in Cockpit, their own app for reading and looking at things, which renders far better than the chat. " +
+      "Show something to the user in Cockpit, their own app for reading and looking at things, instead of the chat. " +
       'Give one of: `path`, the absolute path of a file (markdown, code, image, PDF, HTML, CSV, JSON, diff or any text; a video or ' +
       'sound file plays in its card; Office files get ' +
       'an Open button); `url`, a web page, which Cockpit turns into a clean readable article and keeps; `content` you write now (markdown ' +
