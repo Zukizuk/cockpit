@@ -1177,7 +1177,9 @@ async function api(req, res, url) {
     if (a === 'ping') {
       const text = String(body.text ?? '').trim().slice(0, 2000)
       // a Tell Claude about no card in particular says what they had selected (only cards agents may see), so "this" is clear
-      const sel = !body.about && !body.card && boardView?.selected?.length ? ` (selected on the board: ${boardView.selected.map(t => `"${t}"`).join(', ')})` : ''
+      // (the board sends what was selected as the box opened: Claude at work may have selected its own card since)
+      const picked = Array.isArray(body.selected) ? body.selected.map(t => String(t).slice(0, 200)).slice(0, 20) : boardView?.selected || []
+      const sel = !body.about && !body.card && picked.length ? ` (selected on the board: ${picked.map(t => `"${t}"`).join(', ')})` : ''
       const ping = { text: (text || 'The user pinged you from the Cockpit board.') + sel, at: new Date().toISOString(), ...(body.about ? { about: String(body.about).slice(0, 200) } : {}) }
       // (a comment on a card: to the chat that made it first)
       const sent = body.card

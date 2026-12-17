@@ -7054,3 +7054,39 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
   background: var(--primary);
   box-shadow: 0 0 0 1.5px var(--card);
 }
+
+/* Ctrl+K: each kind of thing has its own quiet colour, on its icons and a dot by its heading, so the same name in two
+   lists (a card in Recent, the group it went with in Recently removed) is told apart at a glance. The light theme
+   gets deeper ones. */
+:root {
+  --pal-recent: oklch(0.74 0.1 245);
+  --pal-removed: oklch(0.78 0.12 70);
+  --pal-kept: oklch(0.74 0.1 155);
+  --pal-tables: oklch(0.74 0.1 300);
+  --pal-notes: oklch(0.8 0.1 95);
+  --pal-outputs: var(--primary);
+}
+:root[data-theme='light'] {
+  --pal-recent: oklch(0.55 0.12 245);
+  --pal-removed: oklch(0.6 0.13 60);
+  --pal-kept: oklch(0.55 0.11 155);
+  --pal-tables: oklch(0.52 0.12 300);
+  --pal-notes: oklch(0.6 0.11 90);
+}
+.pal-recent { --pal: var(--pal-recent); }
+.pal-removed { --pal: var(--pal-removed); }
+.pal-kept { --pal: var(--pal-kept); }
+.pal-tables { --pal: var(--pal-tables); }
+.pal-notes { --pal: var(--pal-notes); }
+.pal-outputs { --pal: var(--pal-outputs); }
+:is(.pal-recent, .pal-removed, .pal-kept, .pal-tables, .pal-notes, .pal-outputs) [cmdk-item] > svg:first-child { color: var(--pal); }
+:is(.pal-recent, .pal-removed, .pal-kept, .pal-tables, .pal-notes, .pal-outputs) [cmdk-group-heading]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 999px;
+  vertical-align: 1px;
+  background: var(--pal);
+}

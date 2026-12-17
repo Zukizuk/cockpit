@@ -12,6 +12,7 @@ import { keepInView } from '../views/InView'
 import { NotePane, noteKind, noteTitle, useNote } from '../components/NotePane'
 import { post } from '../api'
 import { onEvent } from '../lib'
+import { currentCaller } from '../agent/bridge'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { dayLabel, dayOf, journalPages, openToday, useJournalSync, useTodayPage } from '../journal'
 import { cn } from '@/lib/utils'
@@ -23,8 +24,9 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const journal = useJournalSync(data.ref.startsWith('journal/'))
   const [reading, setReading] = useState(false)
   // only a note put on the board just now takes the cursor (not every note card when the board loads, nor one an
-  // agent wrote: that stays as it reads, without its ** showing in the editor)
-  const [fresh] = useState(() => !!data.born && !data.madeBy && Date.now() - data.born < 2500)
+  // agent wrote: that stays as it reads, without its ** showing in the editor). An agent's is marked as its own a
+  // moment after it's made, so a call running now counts too: it took the cursor from a box you were typing in
+  const [fresh] = useState(() => !!data.born && !data.madeBy && !currentCaller() && Date.now() - data.born < 2500)
   const listed = useBoardData(d => d.notes?.notes.find(n => n.path === data.ref)?.given) ?? ''
   const editor = useBoardData(d => d.prefs.editor)
   const stickyColor = useBoardData(d => d.prefs.stickyColor)

@@ -12,7 +12,7 @@ import { get, post } from '../api'
 import { emit, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
 import { CLEAR_OF_CONTROLS, useBoardData } from '../board'
-import { homeOf, onHomes } from './bridge'
+import { homeOf, onHomes, selectedTitles } from './bridge'
 
 export type Verb = 'reading' | 'writing' | 'commenting' | 'arranging' | 'made' | 'removing' | 'rewriting'
 const SAY: Record<Verb, string> = { reading: 'reading', writing: 'writing', commenting: 'commenting', arranging: 'arranging', made: 'made this', removing: 'wants to remove', rewriting: 'wants to rewrite' }
@@ -226,7 +226,12 @@ export function AgentPill() {
             ? `${nameOf(listening[0])} is listening`
             : '')
   const idle = s.phase === 'idle' && !working.length && !done
-  const shown = !idle || listening.length > 0
+  // Tell Claude open: it stays while you type, even when Claude starts on the board or its listening restarts (it went,
+  // and the rest of what was typed fell on the board: Space opened the selected card full screen)
+  const [telling, setTelling] = useState(false)
+  const lastHeard = useRef<{ who: string[]; to: Listener[] }>({ who: [], to: [] })
+  if (listening.length) lastHeard.current = { who: listening, to: listeners }
+  const shown = !idle || listening.length > 0 || telling
   return (
     <div
       className={cn('agent-pill glass', shown && 'is-shown', s.phase !== 'busy' && done && 'is-done', s.phase === 'after' && !turnText && 'is-after', idle && 'is-listening')}
@@ -235,9 +240,9 @@ export function AgentPill() {
     >
       <span className="agent-pill-dot" aria-hidden />
       <span>{text}</span>
-      {listening.length > 0 && s.phase !== 'busy' && <TellClaude who={listening} to={listeners} />}
+      {((listening.length > 0 && s.phase !== 'busy') || telling) && <TellClaude who={lastHeard.current.who} to={lastHeard.current.to} onOpenChange={setTelling} />}
       {/* the chat stops listening (it's told not to start again unasked) */}
-      {listening.length > 0 && s.phase !== 'busy' && (
+      {listening.length > 0 && s.phase !== 'busy' && !telling && (
         <button type="button" className="tell-btn tell-stop" title={`${nameOf(listening[0])} stops listening for the board`} onClick={() => post('/api/agent/stop-listening', { to: listeners }).catch(() => {})}>
           Stop listening
         </button>
@@ -279,14 +284,21 @@ export function useListening() {
 }
 
 /** Tells the listening chat something: a few words, or just that the user wants it to look. Enter sends, Esc closes. */
-export function TellClaude({ who, about, text: preset, label = 'Tell Claude', to }: { who: string[]; about?: string; text?: string; label?: string; to?: Listener[] }) {
+export function TellClaude({ who, about, text: preset, label = 'Tell Claude', to, onOpenChange }: { who: string[]; about?: string; text?: string; label?: string; to?: Listener[]; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false)
+  // what was selected as it opened: what "this" means in what's typed (Claude may select a card of its own meanwhile)
+  const picked = useRef<string[]>([])
+  useEffect(() => {
+    if (open) picked.current = selectedTitles()
+  }, [open])
+  useEffect(() => onOpenChange?.(open), [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onOpenChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [text, setText] = useState('')
   const [sent, setSent] = useState('')
   const name = who.length === 1 ? who[0] : `${who.length} chats`
   const send = async (words: string) => {
     try {
-      const r = await post<{ told: string[] }>('/api/agent/ping', { text: words, ...(about ? { about } : {}), ...(to ? { to } : {}) })
+      const r = await post<{ told: string[] }>('/api/agent/ping', { text: words, ...(about ? { about } : {}), ...(to ? { to } : {}), ...(open ? { selected: picked.current } : {}) })
       setSent(r.told.length ? 'Sent' : 'No one is listening now')
     } catch {
       setSent("Couldn't send it")

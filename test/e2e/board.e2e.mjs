@@ -1180,6 +1180,36 @@ test('a chat listening for the board shows on the pill; Tell Claude wakes it wit
   assert.ok(await until(async () => (await page.getByRole('button', { name: 'Tell Claude' }).count()) === 0), 'no one listening now: no button')
 })
 
+test('typing to Tell Claude with a card selected while Claude works on the board: the box stays and has all of it; the board takes none of it', async () => {
+  await clearSelection()
+  const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · e2e')}`, { headers: H }).then(r => r.json())
+  const tell = page.locator('.agent-pill.is-shown').getByRole('button', { name: 'Tell Claude' })
+  assert.ok(await until(async () => (await tell.count()) === 1), 'the pill has a Tell Claude button')
+  // a note selected: Space there opens it full screen, letters go into it
+  await note('Plain list').click({ position: { x: 30, y: 8 } })
+  await page.locator('.react-flow__node.selected').first().waitFor()
+  const stickies = () => page.locator('.react-flow__node-note').count()
+  const before = await stickies()
+  await tell.click()
+  const box = page.getByRole('textbox', { name: /Tell Claude/ })
+  await box.waitFor()
+  // Claude starts on the board halfway through (the pill goes busy; a sticky it makes used to take the cursor)
+  const typing = page.keyboard.type('look at the dates and then the names', { delay: 40 })
+  await page.waitForTimeout(300)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Made while you typed'] }] })
+  await typing
+  assert.equal(await box.inputValue(), 'look at the dates and then the names', 'all of it is in the box')
+  assert.equal(await page.locator('.reader').count(), 0, 'Space opened nothing full screen')
+  assert.ok(!(await note('Made while you typed').innerText()).includes('names'), "nothing typed went into Claude's sticky")
+  await page.keyboard.press('Enter')
+  // about the card selected as the box opened, not the one Claude made (and selected) meanwhile
+  assert.equal((await waiting).ping?.text, 'look at the dates and then the names (selected on the board: "Plain list")')
+  // (Claude's sticky taken off again, for the tests after)
+  await clearSelection()
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.ok(await until(async () => (await stickies()) === before), 'undo took the sticky off')
+})
+
 // last: a pasted card lands where the mouse is, on the empty spot the other tests use
 test('pasting: a link becomes a card, Ctrl+Shift+V keeps one on Later, a short password goes to Snippets', async () => {
   await clearSelection()
@@ -6388,6 +6418,56 @@ test('Recently removed: a group taken off comes back whole from Ctrl+K after a r
   assert.match(none.output?.error?.message ?? "", /Nothing called "No such thing"/)
   await page.keyboard.press('Escape')
   await dropTestSpace('Removed e2e', [])
+})
+
+test('a group goes as one package: its tour and a card linked only to it, outside it, go on the shelf and off the board with it, and come back with it', async () => {
+  await spaceForTest('Package e2e')
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addSticky', args: ['Budget lines\n\nthe lines'] },
+      { ref: 'Board', action: 'addSticky', args: ['Office map\n\nthe offices'] },
+      { ref: 'Board', action: 'addSection', args: ['Canada', ['Budget lines', 'Office map']] },
+      { ref: 'Board', action: 'tour', args: ['Canada walk', [{ card: 'Budget lines', say: 'The lines.' }, { card: 'Office map', say: 'The offices.' }]] },
+      { ref: 'Board', action: 'addSticky', args: ['Note to Ama\n\nabout the offices'] },
+      { ref: 'Note to Ama', action: 'connectTo', args: ['Office map'] },
+      { ref: 'Board', action: 'addSticky', args: ['Somewhere else\n\nnot about it'] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
+  const cardsNow = async () => (await api('/api/board')).cards
+  const sec = async () => (await cardsNow()).find(c => c.type === 'section' && c.title === 'Canada')
+  const tour = async () => (await cardsNow()).find(c => c.type === 'tour' && c.title === 'Canada walk')
+  const noteCard = async words => (await cardsNow()).find(c => c.type === 'note' && (c.text || c.title || '').includes(words)) ?? (await cardsNow()).find(c => c.type === 'note' && c.ref && c.ref.includes(words.split(' ')[0]))
+  assert.ok(await until(async () => (await sec()) && (await tour())), 'the group and its tour')
+  const s0 = await sec()
+  const t0 = await tour()
+  const inBox = c => c.x + c.w / 2 > s0.x && c.x + c.w / 2 < s0.x + s0.w && c.y + c.h / 2 > s0.y && c.y + c.h / 2 < s0.y + s0.h
+  assert.ok(!inBox(t0), 'the tour sits outside the group')
+  await note('Note to Ama').waitFor()
+
+  // on the shelf: the tour and the note linked to it go too, the other note stays
+  const shelf = await agent('act', { steps: [{ ref: 'Board', action: 'putSectionOnShelf', args: ['Canada', 3] }] })
+  assert.equal(shelf.output.ok, true, JSON.stringify(shelf).slice(0, 300))
+  assert.ok(await until(async () => (await tour())?.inside === s0.id), 'the tour went with it')
+  assert.ok(await until(async () => (await note('Note to Ama').count()) === 0), 'the linked note went with it')
+  assert.equal(await note('Somewhere else').count(), 1, 'the other note stayed')
+  assert.equal(await page.locator('.react-flow__node-tour', { hasText: 'Canada walk' }).count(), 0, 'no tour left on the board')
+  // and back, all of it
+  assert.equal((await agent('act', { steps: [{ ref: 'Board', action: 'tuckSection', args: ['Canada', false] }] })).output.ok, true)
+  assert.ok(await until(async () => !(await tour())?.inside && (await note('Note to Ama').count()) === 1), 'back with it')
+
+  // off the board with what is in it: one entry in Recently removed, the tour and the note in it
+  const off = agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Canada', true] }] })
+  const allow = page.getByRole('button', { name: 'Allow', exact: true })
+  await Promise.race([off, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+  assert.notEqual((await off).output?.ok, false)
+  assert.ok(await until(async () => !(await sec()) && !(await tour()) && (await note('Note to Ama').count()) === 0), 'all of it taken off')
+  assert.equal(await note('Somewhere else').count(), 1, 'the other note stayed')
+  assert.ok(await until(async () => (await api('/api/removed')).some(r => r.label === 'Canada and its 4 cards')), `one entry: ${JSON.stringify((await api('/api/removed')).map(r => r.label))}`)
+  await page.keyboard.press('Control+k')
+  await page.locator('[cmdk-item][data-value^="removed"]', { hasText: 'Canada and its 4 cards' }).click()
+  assert.ok(await until(async () => (await sec()) && (await tour()) && (await note('Note to Ama').count()) === 1), 'all of it back as one, from Ctrl+K')
+  await dropTestSpace('Package e2e', [])
 })
 
 test('fewer steps: N and pasted text make a sticky at the pointer (the view stays), Ctrl+Enter makes the next in its colour, Focus steps aside for Undo, a new board opens its name, the selection reaches the chat hook, a missed Allow waits in Questions', async () => {

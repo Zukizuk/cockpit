@@ -2996,7 +2996,7 @@ export function BoardAgent() {
           const id = sectionList.find(s => s.name === name)?.id
           const s = id && rf.getNode(id)
           if (!s) throw new Error(`No section "${name}".`)
-          const inside = withCards ? board.sectionCards(s.id).map(n => n.id) : []
+          const inside = withCards ? board.groupPackage(s.id).map(n => n.id) : []
           board.removeCards([s.id, ...inside])
           said(withCards ? `Claude took the group "${name}" off, with what was in it` : `Claude took the group "${name}" off (its cards stay)`)
         }}

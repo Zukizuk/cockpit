@@ -206,6 +206,21 @@ export function inSection(section: CardNode, n: CardNode) {
 }
 /** What a section holds now: the cards (and smaller sections) whose middle is in it. */
 export const contentsOf = (section: CardNode, nodes: CardNode[]) => nodes.filter(n => inSection(section, n))
+/** What belongs with these groups though it sits outside them, so it goes and comes back with them (put away, on the
+ *  shelf, removed): a tour whose stops are all in them, and a card whose arrows all lead into them. (17 Dec: a group
+ *  went on the shelf and its tour stayed behind, apart, so the two couldn't be brought back as one.) */
+export const alongWith = (sections: CardNode[], nodes: CardNode[], links: { source: string; target: string }[]) => {
+  const inside = new Set<string>(sections.map(s => s.id))
+  for (const s of sections) for (const n of contentsOf(s, nodes)) inside.add(n.id)
+  const space = sections[0] && spaceOf(sections[0])
+  return nodes.filter(n => {
+    if (inside.has(n.id) || isSection(n) || n.hidden || spaceOf(n) !== space || sectionOf(n, nodes)) return false
+    const stops = n.type === 'tour' ? (n.data.tour?.stops ?? []) : []
+    if (stops.length && stops.every(st => st.cards.length && st.cards.every(c => inside.has(c)))) return true
+    const mine = links.filter(l => l.source === n.id || l.target === n.id)
+    return mine.length > 0 && mine.every(l => inside.has(l.source === n.id ? l.target : l.source))
+  })
+}
 /** The section a card is in: the smallest one holding it. */
 export function sectionOf(n: CardNode, nodes: CardNode[]) {
   const holding = nodes.filter(s => isSection(s) && !s.hidden && inSection(s, n))
@@ -562,6 +577,8 @@ interface Ctx {
   growAround: (ids: string[], into?: string, at?: Record<string, XYPosition>, own?: boolean) => boolean
   /** What's in a section: the cards on the board in it, and the ones it holds while folded. */
   sectionCards: (id: string) => CardNode[]
+  /** What's in a group and what goes with it outside it (its tour, a card linked to it only): removed with it. */
+  groupPackage: (id: string) => CardNode[]
 }
 
 /** What changes while the board is used: read through useBoardData with a selector, so a card hears only of its own. */
@@ -1290,7 +1307,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       }
       const bySize = here.filter(isSection).sort((a, b) => boxOf(a).w * boxOf(a).h - boxOf(b).w * boxOf(b).h)
       for (const s of bySize.filter(s => set.has(s.id)))
-        for (const n of contentsOf(s, here))
+        for (const n of [...contentsOf(s, here), ...alongWith([s], here, rf.getEdges())])
           if (!held.has(n.id)) {
             held.set(n.id, s.id)
             set.delete(n.id)
@@ -1896,6 +1913,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (!s) return []
       const all = rf.getNodes()
       return [...contentsOf(s, all), ...heldBy(id, all)]
+    },
+    [rf],
+  )
+
+  /** A group with what goes with it: what's in it, and a tour or a linked card outside it that is about it only. */
+  const groupPackage = useCallback(
+    (id: string) => {
+      const s = rf.getNode(id)
+      if (!s) return []
+      const all = rf.getNodes()
+      return [...contentsOf(s, all), ...heldBy(id, all), ...alongWith([s], all, rf.getEdges())]
     },
     [rf],
   )
@@ -3365,7 +3393,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
-    addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, groupPackage, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
     setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,

@@ -6,9 +6,15 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Improved**
 - The orb has a new look: a round, glossy bubble with dark eyes that catch the light, clear on both the dark and the light theme. When it's thinking it squints and looks up. When it needs you it hops, opens its eyes wide and sends out a ripple. When it's not available it goes grey with its eyes shut.
+- A group goes as one package. Put on the shelf, tucked away or removed with its cards, it takes along its tour and any card whose arrows lead only into it, even when they sit outside it. They come back with it, and Recently removed lists them as one.
+- In Ctrl+K each kind of thing has its own quiet colour, on its icons and a dot by its heading: Recent, Recently removed, Kept, Tables, Notes. Recently removed says "Bring back". A card that went with a removed group is no longer offered in Recent too, where picking it brought back that card alone.
 
 **New**
 - The orb looks pleased (^ ^) for a moment after an answer lands, then goes back to resting.
+
+**Fixed**
+- Typing to Tell Claude while Claude starts work on the board no longer goes astray. The box used to vanish, and the rest of what you typed fell on the board: Space opened the selected card full screen, and letters went into a selected note. Now the box stays, a sticky Claude makes meanwhile doesn't take the cursor, and Claude is told about the card you had selected when you opened the box.
+- Any box that closes under you while you type (a comment thread giving way to Claude's question, say) no longer hands the rest of your typing to the board's keys.
 
 ## 16 December 2026 (version 0.2.95)
 

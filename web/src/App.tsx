@@ -668,9 +668,37 @@ function Canvas({ initial }: { initial: Board }) {
     return () => removeEventListener('keydown', onKey, true)
   }, [board])
 
+  // Typing in a box that goes away under you (Tell Claude or a comment thread closing as Claude starts on the board):
+  // the rest of what you type isn't taken as the board's keys (Space opened the selected card full screen, letters went
+  // into a selected note). A box you closed yourself (Enter, Esc, Tab, a click) leaves the keys to the board at once.
+  const typedIn = useRef<{ el: Element | null; at: number }>({ el: null, at: 0 })
+  useEffect(() => {
+    const onType = (e: KeyboardEvent) => {
+      const field = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')
+      if (field && !e.ctrlKey && !e.metaKey && !e.altKey && !['Enter', 'Escape', 'Tab'].includes(e.key)) typedIn.current = { el: field, at: Date.now() }
+      else if (field) typedIn.current = { el: null, at: 0 }
+    }
+    const onPoint = () => (typedIn.current = { el: null, at: 0 })
+    addEventListener('keydown', onType, true)
+    addEventListener('pointerdown', onPoint, true)
+    return () => {
+      removeEventListener('keydown', onType, true)
+      removeEventListener('pointerdown', onPoint, true)
+    }
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"], .cm-editor')
+      // still typing, the box gone: these keys were meant for it (each one keeps it so, to the end of the sentence)
+      const was = typedIn.current
+      if (!typing && was.el && !e.ctrlKey && !e.metaKey && !e.altKey && Date.now() - was.at < 1500 && (!was.el.isConnected || !was.el.contains(document.activeElement))) {
+        if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault()
+          was.at = Date.now()
+          return
+        }
+      }
       // (not while a menu is open: it has the keys, and the palette would open under it)
       if (keysOwner()?.layer === 'menu') return
       if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) {

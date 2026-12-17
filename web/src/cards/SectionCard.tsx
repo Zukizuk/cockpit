@@ -199,9 +199,14 @@ export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubCont
             Remove the group{count ? ' (its cards stay)' : ''}
           </Item>
           {count > 0 && (
-            <Item variant="destructive" onSelect={() => board.removeCards([id, ...inside().map(n => n.id)])}>
+            <Item variant="destructive" onSelect={() => board.removeCards([id, ...board.groupPackage(id).map(n => n.id)])}>
               <Trash2 strokeWidth={1.75} />
               Remove it and {these}
+              {/* (its tour or a card linked to it only, outside it, goes too: computed as the menu opens) */}
+              {(() => {
+                const more = board.groupPackage(id).length - inside().length
+                return more > 0 ? `, with ${more === 1 ? 'the card that goes with it' : `${more} that go with it`}` : ''
+              })()}
             </Item>
           )}
         </>

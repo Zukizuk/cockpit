@@ -59,7 +59,8 @@ export function listRemoved(cfg, now = Date.now()) {
     const left = e.cards.filter(c => !fileGone(cfg, c))
     if (!left.length) return []
     const { cards: _c, links: _l, ...rest } = e
-    return [{ ...rest, count: left.filter(c => c.type !== 'section').length, groups: left.filter(c => c.type === 'section').length }]
+    // (keys: each card's kind and ref, so Ctrl+K's Recent leaves out a card that comes back with this one)
+    return [{ ...rest, count: left.filter(c => c.type !== 'section').length, groups: left.filter(c => c.type === 'section').length, keys: left.map(c => `${c.type} ${c.ref}`) }]
   })
 }
 

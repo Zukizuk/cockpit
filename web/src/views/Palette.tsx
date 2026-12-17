@@ -20,7 +20,7 @@ import { useReactFlow } from '@xyflow/react'
 import type { CardType } from '../api'
 
 /** One removal kept in Recently removed (server/lib/removed.js), as listed. */
-type Removed = { id: string; at: number; label: string; titles: string[]; space: string; spaceName: string; count: number; groups: number }
+type Removed = { id: string; at: number; label: string; titles: string[]; space: string; spaceName: string; count: number; groups: number; keys?: string[] }
 
 // How many kept things, notes and tables show at a time: a few recent ones when nothing is typed, more when searching,
 // and "Show more" for the rest. Searching looks through all of them, not only the ones shown, so the list stays short
@@ -204,10 +204,12 @@ function PaletteBody() {
     const f = fixed[type]
     return f ? { title: f[0], Icon: f[1] } : null
   }
-  const recentList = capped(hereFirst(recent, r => r.mine), r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
-
   // Recently removed (30 days): what was taken off, a group with its cards; a click puts it back as it was
   const removed = useData(() => get<Removed[]>('/api/removed'), [], { refreshOn: ['removed'] })
+  // a card taken off isn't offered in Recent too: there it came back alone, here with its group (17 Dec: the same name
+  // in both, and the one picked brought back a single card)
+  const gone = new Set((removed.data || []).flatMap(r => r.keys || []))
+  const recentList = capped(hereFirst(recent.filter(r => r.on || !gone.has(`${r.type} ${r.ref}`)), r => r.mine), r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
   const removedList = capped(hereFirst(removed.data || [], r => r.space === board.space), r => `${r.label} ${r.titles.join(' ')} ${r.spaceName}`, words, (words.length ? SEARCHED : 3) + limits.removed)
 
   // a task from the words typed: to Todoist when it's connected (it reads a date in them: "call Sam friday"), else to
@@ -373,7 +375,7 @@ function PaletteBody() {
           <>
             {recentList.shown.length > 0 && (
               <>
-                <CommandGroup heading="Recent">
+                <CommandGroup heading="Recent" className="pal-recent">
                   {recentList.shown.map(r => (
                     <CommandItem key={`${r.type} ${r.ref}`} value={`recent ${r.type} ${r.ref} ${r.title}`} onSelect={() => (close(), board.openCard(r.type, r.ref))}>
                       <r.Icon strokeWidth={1.5} />
@@ -390,14 +392,14 @@ function PaletteBody() {
             )}
             {removedList.shown.length > 0 && (
               <>
-                <CommandGroup heading="Recently removed">
+                <CommandGroup heading="Recently removed" className="pal-removed">
                   {removedList.shown.map(r => (
                     <CommandItem key={r.id} value={`removed ${r.id} ${r.label} ${r.titles.join(' ')}`} onSelect={() => (close(), void board.restoreRemoved(r.id))}>
                       <ArchiveRestore strokeWidth={1.5} />
                       <span className="truncate">{r.label}</span>
                       <CommandShortcut>
                         {r.space !== board.space && r.spaceName ? `${r.spaceName} · ` : ''}
-                        {ago(r.at)}
+                        Bring back · {ago(r.at)}
                       </CommandShortcut>
                     </CommandItem>
                   ))}
@@ -510,7 +512,7 @@ function PaletteBody() {
             {tableList.shown.length > 0 && (
               <>
                 <CommandSeparator />
-                <CommandGroup heading="Tables">
+                <CommandGroup heading="Tables" className="pal-tables">
                   {tableList.shown.map(t => (
                     <CommandItem key={t.path} value={`table ${t.title} ${t.columns.join(' ')}`} onSelect={() => (close(), board.addCard('table', t.path))}>
                       <Table2 strokeWidth={1.5} />
@@ -527,7 +529,7 @@ function PaletteBody() {
             {board.prefs.extras.outputs && board.outputs.length > 0 && (
               <>
                 <CommandSeparator />
-                <CommandGroup heading="Outputs">
+                <CommandGroup heading="Outputs" className="pal-outputs">
                   {board.outputs.slice(0, 6).map(g => (
                     <CommandItem key={g.id} value={`out ${g.id} ${summary(g)} ${g.from} ${g.items.map(i => i.label).join(' ')}`} onSelect={() => (close(), board.addCard('outputs', g.id))}>
                       <Sparkles strokeWidth={1.5} />
@@ -543,7 +545,7 @@ function PaletteBody() {
             {kept.shown.length > 0 && (
               <>
                 <CommandSeparator />
-                <CommandGroup heading={words.length ? 'Kept' : 'Kept · recent'}>
+                <CommandGroup heading={words.length ? 'Kept' : 'Kept · recent'} className="pal-kept">
                   {kept.shown.map(e => {
                     const Icon = iconFor(e)
                     return (
@@ -584,7 +586,7 @@ function PaletteBody() {
             {notes.shown.length > 0 && (
               <>
                 <CommandSeparator />
-                <CommandGroup heading={words.length ? 'Notes' : 'Notes · recent'}>
+                <CommandGroup heading={words.length ? 'Notes' : 'Notes · recent'} className="pal-notes">
                   {notes.shown.map(n => (
                     <CommandItem key={n.path} value={`note ${n.path} ${n.title}`} keywords={[n.excerpt || '']} onSelect={() => (close(), board.addCard('note', n.path))}>
                       {n.folder === 'journal' ? <BookOpenText strokeWidth={1.5} /> : <NotebookPen strokeWidth={1.5} />}
