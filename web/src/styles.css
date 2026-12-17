@@ -6829,8 +6829,9 @@ body:has(.tour-panel) .inview {
 body.tour-on .react-flow__node { transition: opacity 420ms ease; }
 body.tour-on .react-flow__edge { opacity: 0.12; transition: opacity 420ms ease; }
 body.tour-on [data-testid^='drawings'] { opacity: 0.15; transition: opacity 420ms ease; }
-/* the board's own buttons step back while a tour plays (they're still there, a move away) */
-body.tour-on .dock,
+/* while a tour plays the dock stays, quiet till the pointer comes to it; the off-view hints step back */
+body.tour-on .dock { opacity: 0.45; transition: opacity 300ms ease; }
+body.tour-on .dock:hover, body.tour-on .dock:focus-within { opacity: 1; }
 body.tour-on .offview { opacity: 0; pointer-events: none; transition: opacity 300ms ease; }
 .tour-ring {
   position: absolute; left: 0; top: 0; z-index: 4000; pointer-events: none; border-radius: 10px;
@@ -6884,6 +6885,9 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 .tour-end button:hover { background: oklch(var(--contrast) / 0.14); }
 .tour-ask { display: inline-flex; align-items: center; gap: 7px; margin-top: 18px; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 13px; color: var(--muted-foreground); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.12); transition: color 150ms, box-shadow 150ms; }
 .tour-ask:hover { color: var(--foreground); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.3); }
+.tour-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.tour-acts .tour-ask { margin-top: 0; }
+.tour-kbd { margin-left: 2px; padding: 0 5px; border-radius: 4px; font: 500 11px/16px var(--font-sans, inherit); background: oklch(var(--contrast) / 0.08); }
 .tour-controls { display: flex; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid oklch(var(--contrast) / 0.08); }
 .tour-btn { display: inline-grid; grid-auto-flow: column; place-items: center; gap: 3px; min-width: 40px; height: 40px; padding: 0 8px; border-radius: 11px; background: oklch(var(--contrast) / 0.06); transition: background-color 150ms, scale 150ms, opacity 150ms; }
 .tour-btn:hover:not(:disabled) { background: oklch(var(--contrast) / 0.12); }

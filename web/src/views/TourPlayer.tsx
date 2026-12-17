@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
-import { ChevronLeft, ChevronRight, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { boxOf, contentsOf, foldNode, isSection, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
@@ -483,6 +483,17 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     else tourTo(at + 1)
   }, [aside]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // full screen for a closer look, from the stop (F, or its button; a card's own full screen works too): the tour pauses
+  // and steps aside, and comes back at this stop when full screen closes. Files and pages and notes open; two side by side
+  const roomy = cards.filter(n => n.type === 'item' || n.type === 'note')
+  const openFull = () => {
+    if (!roomy.length) return
+    const of = (n: CardNode) => ({ type: n.type === 'note' ? ('note' as const) : ('item' as const), ref: n.data.ref as string })
+    board.expand(roomy.length === 2 ? { ...of(roomy[0]), beside: of(roomy[1]) } : of(roomy[0]))
+  }
+  const openFullNow = useRef(openFull)
+  openFullNow.current = openFull
+
   // a stop done while playing: the next one, a breath later (the last stays, with Done and Start again)
   useEffect(() => {
     if (!run.ended || !run.playing || last || stop?.walk) return
@@ -542,6 +553,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       else if (k === 'h' || k === 'H') setHidden(v => !v)
       else if (k === 'l' || k === 'L') setLaser(v => !v)
       else if (k === 'd' || k === 'D') setPen(v => !v)
+      else if (k === 'f' || k === 'F') openFullNow.current()
       else if (!manual && (k === 'p' || k === 'P' || k === 'k' || k === 'K')) toggle()
       else if (!manual && (k === 'm' || k === 'M')) setVoicePrefs({ on: !prefs.on })
       else return
@@ -657,10 +669,19 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 </button>
               </div>
             )}
+            {(roomy.length > 0 || cards.length > 0) && (
+            <div className="tour-acts">
+            {roomy.length > 0 && (
+              <button type="button" className="tour-ask" onClick={openFull} title="Opens it full screen. The tour waits, and comes back here when you close it (Esc)">
+                <Maximize2 className="size-3.5" strokeWidth={1.75} /> Open full screen <kbd className="tour-kbd">F</kbd>
+              </button>
+            )}
             {!!cards.length && (
               <button type="button" className="tour-ask" onClick={ask}>
                 <MessageCircle className="size-3.5" strokeWidth={1.75} /> Ask Claude about this
               </button>
+            )}
+            </div>
             )}
           </div>
           <footer className="tour-controls">
@@ -729,7 +750,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             </DropdownMenu>
             )}
           </footer>
-          <p className="tour-keys">{manual ? '← → move · Space next · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · L laser · D pen · Esc end · about ${minutes} min`}</p>
+          <p className="tour-keys">{manual ? '← → move · Space next · F full screen · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · F full screen · L laser · D pen · Esc end · about ${minutes} min`}</p>
         </aside>,
         document.body,
       )}

@@ -6355,11 +6355,36 @@ test('your own tour: Make a tour of the selected cards (a diagram is one stop), 
   const panel = page.locator('.tour-panel')
   await panel.waitFor()
   assert.match(await panel.innerText(), /Your tour/)
+  const fullCheck = async n => {
+    // the dock stays while touring (quiet till pointed at), and a stop's note opens full screen (F or the button), the
+    // tour waiting aside; Esc closes it and the tour is back at the same stop
+    const dock = page.locator('nav.dock')
+    assert.ok(await dock.isVisible(), 'the dock is there')
+    assert.notEqual(await dock.evaluate(el => getComputedStyle(el).pointerEvents), 'none', 'and can be used')
+    await panel.getByRole('button', { name: /Open full screen/ }).waitFor()
+    await page.keyboard.press('f')
+    await page.locator('.reader').waitFor()
+    assert.ok(await until(async () => (await page.locator('.tour-panel.is-aside').count()) === 1), 'the tour steps aside')
+    await page.keyboard.press('Escape')
+    await page.locator('.reader').waitFor({ state: 'detached' })
+    assert.ok(await until(async () => (await page.locator('.tour-panel:not(.is-aside)').count()) === 1), 'the tour is back')
+    assert.match(await panel.locator('.tour-count').innerText(), new RegExp(`${n} of 2`), 'at the same stop')
+    await panel.getByRole('button', { name: /Open full screen/ }).click()
+    await page.locator('.reader').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.reader').waitFor({ state: 'detached' })
+    assert.match(await panel.locator('.tour-count').innerText(), new RegExp(`${n} of 2`), 'the button does the same')
+  }
+  // (the sticky's stop: the one a note opens full screen from)
+  const noteStop = heads.findIndex(h => h.includes('Why we are here')) + 1
+  assert.ok(noteStop === 1 || noteStop === 2)
+  if (noteStop === 1) await fullCheck(1)
   assert.equal(await panel.getByRole('button', { name: /^(Play|Pause)/ }).count(), 0, 'nothing to play: it goes on with Next')
   await page.waitForTimeout(3500)
   assert.match(await panel.locator('.tour-count').innerText(), /1 of 2/, 'still on the first stop')
   await page.keyboard.press('Space')
   assert.ok(await until(async () => /2 of 2/.test(await panel.locator('.tour-count').innerText())), 'Space goes on')
+  if (noteStop === 2) await fullCheck(2)
   assert.match(await panel.locator('.tour-say').innerText(), /Then we ship it\./)
   // the presenter's keys: H hides the words and shows them again, L is the laser dot, D the pen; Esc ends all three
   await page.keyboard.press('h')
