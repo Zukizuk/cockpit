@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 17 December 2026 (version 0.2.99)
 
 **New**
 - A walk-through can be read aloud: press R or the speaker button, and each highlighted part is read with Claude's note, then it goes on to the next by itself. It uses your tour voice.
