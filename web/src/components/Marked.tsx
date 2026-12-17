@@ -7,8 +7,9 @@
 // its marks and a small "Walk through" to start. Claude can start it; the person can too. See marks.ts.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, Check, ChevronLeft, Highlighter, X } from 'lucide-react'
-import { findPassages, lightUp, openedForWalk, reportFound, useWalk, walkOf, walkTo, type Mark } from '../marks'
+import { ArrowRight, Check, ChevronLeft, Highlighter, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react'
+import { findPassages, lightUp, openedForWalk, readAloudOn, reportFound, setReadAloud, useReadAloud, useWalk, walkOf, walkTo, type Mark } from '../marks'
+import { canSpeak, say, sentencesOf, useVoicePrefs, useVoices, voiceFor } from '../tour'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
 import { cn } from '@/lib/utils'
 import { hasKeys } from '../layers'
@@ -101,7 +102,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   // lit up, the one being shown more strongly; full screen, brought into view
   useEffect(() => {
     const current = step === undefined ? null : ranges[step] ?? null
-    lightUp(view, ranges.filter((r): r is Range => !!r), current)
+    const risk = (i: number) => list[i]?.kind === 'risk'
+    lightUp(view, ranges.filter((r, i): r is Range => !!r && !risk(i)), current, ranges.filter((r, i): r is Range => !!r && risk(i)))
     if (!current || compact) return
     const scroller = scrollerOf(box.current)
     if (!scroller) return
@@ -157,6 +159,11 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       }
       // (Enter on a button presses that button)
       if (k === 'Enter' && t?.closest?.('button')) return
+      if (k === 'r' || k === 'R') {
+        e.preventDefault()
+        setReadAloud(!readAloudOn())
+        return
+      }
       if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'Enter') {
         e.preventDefault()
         if (now + 1 < n) walkTo(id, now + 1)
@@ -176,6 +183,36 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     return () => removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guiding, id, n, expanded])
+
+  // read aloud: the passage, then its note, in the tour's voice; then on to the next (the last stays, with Done). R, or
+  // the speaker button, turns it on and off. A voice that fails turns it off.
+  const reading = useReadAloud()
+  const prefs = useVoicePrefs()
+  const voices = useVoices()
+  const voice = voiceFor(prefs, voices)
+  useEffect(() => {
+    if (!guiding || !reading || step === undefined || !voice || !canSpeak()) return
+    const m = list[step]
+    if (!m) return
+    const sentences = [...(m.kind === 'risk' ? ['A risk.'] : []), ...sentencesOf(m.text), ...(m.note ? sentencesOf(m.note) : [])]
+    let next: number | undefined
+    let heard = false
+    const stop = say(sentences, 0, voice, prefs.rate, {
+      sentence: () => void (heard = true),
+      done: () => {
+        // (ended without a word started: no voice is really speaking, so it doesn't race through the passages)
+        if (!heard) return setReadAloud(false)
+        if (step + 1 < n) next = window.setTimeout(() => walkTo(id, step + 1), 700)
+      },
+      failed: () => setReadAloud(false),
+    })
+    return () => {
+      stop()
+      clearTimeout(next)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guiding, reading, step, voice?.voiceURI, prefs.rate, id, key])
+  const canRead = canSpeak() && !!voice
 
   // full screen closed (Esc, its X) in the middle of a walk-through: that ends it
   useEffect(() => {
@@ -229,11 +266,23 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
                 )}
               </div>
             )}
+            {canRead && (
+              <Tip label={reading ? 'Stop reading aloud (R)' : 'Read each part and its note aloud, and go on by itself (R)'}><button type="button" className={cn('doc-guide-close doc-guide-read', reading && 'is-on')} aria-label="Read aloud" aria-pressed={reading} onClick={() => setReadAloud(!reading)}>
+                {reading ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button></Tip>
+            )}
             <Tip label="End the walk-through (Esc)"><button type="button" className="doc-guide-close" aria-label="End the walk-through" onClick={() => endWalk(opener, id)}>
               <X size={14} />
             </button></Tip>
           </div>
-          <p className="doc-guide-note">{mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}</p>
+          <p className="doc-guide-note">
+            {mark?.kind === 'risk' && (
+              <span className="doc-guide-risk">
+                <TriangleAlert size={12} strokeWidth={2.2} aria-hidden="true" /> Risk
+              </span>
+            )}
+            {mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}
+          </p>
           <div className="doc-guide-nav">
             <Tip label="Back (←)"><button type="button" className="is-back" aria-label="Back" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
               <ChevronLeft size={16} />
@@ -241,6 +290,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
             <span className="doc-guide-keys" aria-hidden="true">
               <kbd>←</kbd>
               <kbd>→</kbd>
+              {canRead && <kbd>R</kbd>}
               <kbd>Esc</kbd>
             </span>
             {step < n - 1 ? (

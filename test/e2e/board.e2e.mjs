@@ -6127,6 +6127,38 @@ test('opening an empty folded section keeps it: Claude takes off only a section 
   await dropTestSpace('Empty fold e2e', [{ ref: 'Lone card', action: 'remove' }])
 })
 
+test("highlights: a risk lights up in its own colour and is named Risk; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
+  await spaceForTest('Highlights e2e')
+  const act = steps => agent('act', { steps })
+  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Supply terms\n\nPay within thirty days of the invoice. Late payment costs five percent a month. Either side can end it with notice.'] }])).output?.ok, false)
+  const marked = await act([{ ref: 'Supply terms', action: 'markText', args: [[{ text: 'Pay within thirty days of the invoice.', note: 'When the money is due.' }, { text: 'Late payment costs five percent a month.', note: 'This adds up fast.', kind: 'risk' }]] }])
+  assert.notEqual(marked.output?.ok, false, JSON.stringify(marked.output).slice(0, 300))
+  // two colours: the key point and the risk
+  const sizes = () => page.evaluate(() => ({ mark: CSS.highlights.get('cockpit-mark')?.size ?? 0, risk: CSS.highlights.get('cockpit-mark-risk')?.size ?? 0 }))
+  assert.ok(await until(async () => { const s = await sizes(); return s.mark >= 1 && s.risk >= 1 }), JSON.stringify(await sizes()))
+  // a tour with a stop on it (not a walk stop): the panel offers its highlights
+  const toured = await act([{ ref: 'Board', action: 'tour', args: ['Terms tour', [{ card: 'Supply terms', say: 'These are the terms.' }]] }])
+  assert.notEqual(toured.output?.ok, false, JSON.stringify(toured.output).slice(0, 300))
+  await page.locator('.tour-offer').waitFor()
+  await page.keyboard.press('Enter')
+  const offer = page.getByRole('button', { name: /Walk through its 2 highlights/ })
+  await offer.waitFor()
+  await offer.click()
+  const guide = page.getByRole('group', { name: 'Walk-through' })
+  await guide.waitFor()
+  assert.match(await guide.innerText(), /When the money is due/)
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => /Risk/.test(await guide.innerText()) && /adds up fast/.test(await guide.innerText())), 'the second is named Risk')
+  // ended: the tour is back at its stop
+  await page.keyboard.press('Escape')
+  await guide.waitFor({ state: 'detached' })
+  assert.ok(await until(async () => (await page.locator('.tour-panel').count()) === 1 && (await page.locator('.tour-panel').isVisible())), 'the tour is back')
+  await page.keyboard.press('Escape')
+  await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  await dropTestSpace('Highlights e2e', [{ ref: 'Terms tour', action: 'remove' }, { ref: 'Supply terms', action: 'remove' }])
+})
+
 test('saving a link for later: the Later card is not put on the board; Saved to Later has Show, which brings it', async () => {
   await spaceForTest('Later save e2e')
   // (the board is saved a moment after it shows)

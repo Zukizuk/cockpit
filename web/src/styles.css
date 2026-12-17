@@ -5922,7 +5922,9 @@ body.orb-dragging iframe { pointer-events: none; }
 
 /* Passages Claude marked in a document (marks.ts, Marked.tsx): lit up where they are; the one being walked through stronger */
 ::highlight(cockpit-mark) { background-color: oklch(0.93 0.11 95 / 0.6); color: inherit; }
+::highlight(cockpit-mark-risk) { background-color: oklch(0.72 0.15 22 / 0.3); color: inherit; }
 ::highlight(cockpit-mark-now) { background-color: oklch(0.86 0.16 85); color: oklch(0.2 0 0); }
+::highlight(cockpit-mark-risk-now) { background-color: oklch(0.8 0.12 22); color: oklch(0.2 0 0); }
 /* a document's walk-through (components/Marked.tsx): full screen, the note beside the passage it's about */
 .marked { position: relative; }
 
@@ -5940,6 +5942,8 @@ body.orb-dragging iframe { pointer-events: none; }
 .pdf-page .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; user-select: none; }
 .pdf-page .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
 .pdf-page .textLayer span::highlight(cockpit-mark) { color: transparent; background-color: oklch(0.9 0.15 95 / 0.45); }
+.pdf-page .textLayer span::highlight(cockpit-mark-risk) { color: transparent; background-color: oklch(0.7 0.16 22 / 0.3); }
+.pdf-page .textLayer span::highlight(cockpit-mark-risk-now) { color: transparent; background-color: oklch(0.72 0.16 22 / 0.45); }
 .pdf-page .textLayer span::highlight(cockpit-mark-now) { color: transparent; background-color: oklch(0.84 0.17 82 / 0.42); }
 /* walked through full screen: the page moves left so the notes have the margin beside it */
 .reader:has(.marked.is-walking) .reader-page { --walk-w: min(820px, max(480px, calc(100% - 340px))); width: var(--walk-w); margin-left: max(16px, calc((100% - var(--walk-w) - 300px) / 2)); }
@@ -5973,6 +5977,12 @@ body.orb-dragging iframe { pointer-events: none; }
 .doc-guide-progress:has(.doc-guide-fill) { background: oklch(var(--contrast) / 0.14); }
 .doc-guide-close { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -4px -4px -4px auto; border-radius: 8px; color: var(--muted-foreground); transition: background-color 150ms ease-out, color 150ms ease-out; }
 .doc-guide-close:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+/* read aloud (on: the voice reads each part and its note, and goes on); the close button sits right beside it */
+.doc-guide-read + .doc-guide-close { margin-left: 0; }
+.doc-guide-read.is-on { color: var(--primary); background: color-mix(in oklch, var(--primary) 12%, transparent); }
+/* a passage marked as a risk: named so in its note, not by its colour alone */
+.doc-guide-risk { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; vertical-align: 1px; color: oklch(0.8 0.12 25); background: oklch(0.62 0.2 25 / 0.22); }
+:root[data-theme='light'] .doc-guide-risk { color: oklch(0.5 0.17 25); background: oklch(0.62 0.2 25 / 0.12); }
 .doc-guide-note { margin: 9px 0 12px; max-height: 30vh; overflow-y: auto; font-size: 15px; line-height: 1.55; text-wrap: pretty; scrollbar-width: thin; }
 .doc-guide-nav { display: flex; align-items: center; gap: 8px; }
 .doc-guide-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 999px; font-size: 13px; font-weight: 600; transition: background-color 150ms ease-out, scale 150ms ease-out, opacity 150ms ease-out; }

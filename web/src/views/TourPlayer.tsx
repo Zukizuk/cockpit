@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
-import { ChevronLeft, ChevronRight, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Highlighter, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { boxOf, contentsOf, foldNode, isSection, settle, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
-import { findPassages } from '../marks'
+import { findPassages, setReadAloud } from '../marks'
 import { findSpots, unionRect, type Spot } from '../spots'
 import { emit } from '../lib'
 import { hasKeys } from '../layers'
@@ -487,6 +487,8 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     if (!run.ended || !run.playing || !stop?.walk || !cards[0] || walking.current === at) return
     const t = window.setTimeout(() => {
       walking.current = at
+      // (read aloud when the tour speaks: the passages and their notes in the same voice)
+      setReadAloud(prefs.on && canSpeak())
       startWalk({ expand: board.expand, expanded }, { type: cards[0].type === 'note' ? 'note' : 'item', ref: cards[0].data.ref }, 0)
     }, 600)
     return () => clearTimeout(t)
@@ -508,6 +510,20 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   }
   const openFullNow = useRef(openFull)
   openFullNow.current = openFull
+  // a document at this stop that has highlights (Claude's, from before the tour): walked through from here on request
+  // (W, or its button), read aloud when the tour speaks; the tour waits, and comes back to this stop when it ends
+  const items = useBoardData(d => d.items)
+  const noteList = useBoardData(d => d.notes?.notes)
+  const marksOf = (n: CardNode) => (n.type === 'note' ? noteList?.find(x => x.path === n.data.ref)?.marks : items.find(x => x.id === n.data.ref)?.marks) ?? []
+  const marked = stop?.walk ? undefined : roomy.find(n => marksOf(n).length > 0)
+  const markCount = marked ? marksOf(marked).length : 0
+  const walkMarks = () => {
+    if (!marked) return
+    setReadAloud(prefs.on && canSpeak())
+    startWalk({ expand: board.expand, expanded }, { type: marked.type === 'note' ? 'note' : 'item', ref: marked.data.ref }, 0)
+  }
+  const walkMarksNow = useRef(walkMarks)
+  walkMarksNow.current = walkMarks
 
   // a stop done while playing: the next one, a breath later (the last stays, with Done and Start again)
   useEffect(() => {
@@ -569,6 +585,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       else if (k === 'l' || k === 'L') setLaser(v => !v)
       else if (k === 'd' || k === 'D') setPen(v => !v)
       else if (k === 'f' || k === 'F') openFullNow.current()
+      else if (k === 'w' || k === 'W') walkMarksNow.current()
       else if (!manual && (k === 'p' || k === 'P' || k === 'k' || k === 'K')) toggle()
       else if (!manual && (k === 'm' || k === 'M')) setVoicePrefs({ on: !prefs.on })
       else return
@@ -686,6 +703,11 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             )}
             {(roomy.length > 0 || cards.length > 0) && (
             <div className="tour-acts">
+            {markCount > 0 && (
+              <Tip label="Goes through what's highlighted in it, one part at a time, read aloud when the tour speaks. The tour waits, and comes back here after"><button type="button" className="tour-ask" onClick={walkMarks}>
+                <Highlighter className="size-3.5" strokeWidth={1.75} /> Walk through its {markCount} highlight{markCount === 1 ? '' : 's'} <kbd className="tour-kbd">W</kbd>
+              </button></Tip>
+            )}
             {roomy.length > 0 && (
               <Tip label="Opens it full screen. The tour waits, and comes back here when you close it (Esc)"><button type="button" className="tour-ask" onClick={openFull}>
                 <Maximize2 className="size-3.5" strokeWidth={1.75} /> Open full screen <kbd className="tour-kbd">F</kbd>

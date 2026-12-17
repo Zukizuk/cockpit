@@ -4,6 +4,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- A walk-through can be read aloud: press R or the speaker button, and each highlighted part is read with Claude's note, then it goes on to the next by itself. It uses your tour voice.
+- When a tour stops on a document that has highlights, the tour panel offers Walk through its highlights (or press W). The tour waits and comes back to that stop after.
+- Claude can mark a passage as a risk, such as a costly clause or a deadline. It lights up in a soft red instead of yellow, and its note says Risk.
+
 **Fixed**
 - Claude no longer puts new cards where a folded section's cards go when it opens, so opening it (or a tour stopping on it) covers nothing.
 - Opening a folded section with nothing in it keeps the section. Before, Claude took it off, and a tour stop that named it had nothing to show.

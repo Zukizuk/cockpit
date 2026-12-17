@@ -4,7 +4,9 @@
 // screen) is marked in both, and both follow one walk-through.
 import { useSyncExternalStore } from 'react'
 
-export type Mark = { text: string; note?: string }
+/** kind risk: a passage to watch out for (a clause that costs, a deadline, a catch), lit up in its own colour and
+ *  named Risk in the walk-through; with none, a key point. */
+export type Mark = { text: string; note?: string; kind?: 'risk' }
 
 /** Lower case, one space between words, plain quotes and dashes, and no * or ` (Markdown's bold and code, which a
  * note's or a markdown file's words drawn don't show): what's compared, so a passage copied from read() matches the
@@ -121,18 +123,26 @@ export function findPassages(root: HTMLElement, passages: string[]): (Range | nu
 
 // ---- what's lit up, from every document open (each view keeps its own ranges) ------------------------------------
 const lit = new Map<string, Range[]>()
+const risky = new Map<string, Range[]>()
 const now = new Map<string, Range>()
+const nowRisk = new Map<string, Range>()
 const canHighlight = () => typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined'
 const redraw = () => {
   if (!canHighlight()) return
   CSS.highlights.set('cockpit-mark', new Highlight(...[...lit.values()].flat()))
+  CSS.highlights.set('cockpit-mark-risk', new Highlight(...[...risky.values()].flat()))
   CSS.highlights.set('cockpit-mark-now', new Highlight(...now.values()))
+  CSS.highlights.set('cockpit-mark-risk-now', new Highlight(...nowRisk.values()))
 }
-export function lightUp(view: string, ranges: Range[], current: Range | null) {
+/** What one view of a document lights up: its key points, its risks (in their own colour) and the one shown now. */
+export function lightUp(view: string, ranges: Range[], current: Range | null, risks: Range[] = []) {
   if (ranges.length) lit.set(view, ranges)
   else lit.delete(view)
-  if (current) now.set(view, current)
-  else now.delete(view)
+  if (risks.length) risky.set(view, risks)
+  else risky.delete(view)
+  now.delete(view)
+  nowRisk.delete(view)
+  if (current) (risks.includes(current) ? nowRisk : now).set(view, current)
   redraw()
 }
 
@@ -169,4 +179,21 @@ export function useWalk(id: string): number | undefined {
     () => version,
   )
   return walks.get(id)
+}
+
+// ---- reading a walk-through aloud: each passage, then its note, in the tour's voice, and on to the next -------------
+let reading = false
+const readers = new Set<() => void>()
+/** Read aloud on or off (for every walk-through this run; a tour's walk-through starts it when the tour speaks). */
+export function setReadAloud(on: boolean) {
+  if (reading === on) return
+  reading = on
+  for (const l of readers) l()
+}
+export const readAloudOn = () => reading
+export function useReadAloud(): boolean {
+  return useSyncExternalStore(
+    l => (readers.add(l), () => readers.delete(l)),
+    () => reading,
+  )
 }

@@ -124,10 +124,13 @@ const BOARD_FULL =
   'markText(passages, walk?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, a CSV ' +
   'file (a line of it marks that row, a value its cell), or a note, sticky notes too) to light up what matters in it, odd values in data too: when the user asks you to take them through, walk them through ' +
   'or go over a document (terms, a contract, a report, code), do it on that card itself, never as a new page, diagram or ' +
-  'note about it; passages [{ text, note }] in reading order, each text a ' +
+  'note about it; passages [{ text, note, kind? }] in reading order, each text a ' +
   'sentence or a few copied exactly from read(), each note what it does here and why it is written so (two or three lines, about ' +
-  'this work, not what any reader of it knows already, like what a CSV is); walk: true opens it full screen and ' +
-  'steps the user through them, each note beside its passage, with Next; a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
+  'this work, not what any reader of it knows already, like what a CSV is); kind: "risk" on a passage to watch out for (a ' +
+  'clause that costs, a deadline, a catch: lit in its own colour and named Risk), only where a review or a contract has ' +
+  'some, never on every passage; walk: true opens it full screen and ' +
+  'steps the user through them, each note beside its passage, with Next (the user can have each passage and its note ' +
+  'read aloud, so write the note to be heard too); a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
   'placeNextTo(otherCard, side?) to put it beside another card (side: right, left, below or above; right if not ' +
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
@@ -269,7 +272,8 @@ const BOARD_FULL =
   'the words of a passage in a note, sticky, shape or document (exactly as read() gives them), cells in a table ("B3:C3"), ' +
   'a label on a chart ("Training", or { at, series }), or { area: [x, y, w, h] } on a picture (fractions of its width and ' +
   'height); a plain string is read by the card; walk: true on a stop that is one document whose passages you marked ' +
-  '(markText first) opens its walk-through once your words are said, and the tour goes on when it ends. Cockpit puts a ' +
+  '(markText first) opens its walk-through once your words are said (read aloud when the tour speaks), and the tour goes ' +
+  'on when it ends; a stop on a marked document without walk offers it to the user (Walk through its highlights). Cockpit puts a ' +
   'tour card on the board and offers it (Start or Not now): nothing moves or is said until the user presses Start. Then ' +
   'the board moves to each stop, dims the rest, rings what you point at and shows your words, spoken if the user has a voice on; ' +
   'they go on with Next or the arrow keys, and Ask Claude on a stop leaves you a comment on its card. Write it to be ' +
