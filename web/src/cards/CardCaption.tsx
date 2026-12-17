@@ -10,6 +10,7 @@ import { CAPTION_MAX, type Caption } from '../api'
 import { onEvent } from '../lib'
 import { inline, ShapeWords } from './ShapeCard'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 /** A caption's first line as its tab shows it: plain words, without marks (**bold**, a "- " or "# " in front). */
 export const captionFirst = (text: string) =>
@@ -214,17 +215,16 @@ export function CardCaption({ nodeId, caption, hidden, room }: { nodeId: string;
   const first = captionFirst(text)
   if (!editing && !pinned && !open)
     return (
-      <button
+      <Tip label={first.length > 40 ? `${first}\n\nClick to read the caption` : 'Click to read the caption'}><button
         ref={tab}
         type="button"
         className="caption-tab nodrag nopan"
-        title={first.length > 40 ? `${first}\n\nClick to read the caption` : 'Click to read the caption'}
         aria-label={`Caption: ${first}`}
         onClick={show}
       >
         <NotebookText className="size-[13px] shrink-0" strokeWidth={1.9} aria-hidden />
         <span>{first}</span>
-      </button>
+      </button></Tip>
     )
   const { first: head, rest } = split(text)
   return (
@@ -276,16 +276,16 @@ export function CardCaption({ nodeId, caption, hidden, room }: { nodeId: string;
             <NotebookText className="caption-icon size-[14px] shrink-0" strokeWidth={1.9} aria-hidden />
             <div className="caption-first">{inline(head)}</div>
             <div className="caption-btns">
-              <button type="button" className="caption-btn" aria-label={pinned ? 'Unpin: open it with a click' : 'Pin: keep it open'} title={pinned ? 'Unpin' : 'Pin: keep it open'} onClick={togglePin}>
+              <Tip label={pinned ? 'Unpin' : 'Pin: keep it open'}><button type="button" className="caption-btn" aria-label={pinned ? 'Unpin: open it with a click' : 'Pin: keep it open'} onClick={togglePin}>
                 {pinned ? <PinOff className="size-[13px]" strokeWidth={1.9} /> : <Pin className="size-[13px]" strokeWidth={1.9} />}
-              </button>
-              <button type="button" className="caption-btn" aria-label="Edit the caption" title="Edit" onClick={startEditing}>
+              </button></Tip>
+              <Tip label="Edit"><button type="button" className="caption-btn" aria-label="Edit the caption" onClick={startEditing}>
                 <Pencil className="size-[13px]" strokeWidth={1.9} />
-              </button>
+              </button></Tip>
               {!pinned && (
-                <button type="button" className="caption-btn" aria-label="Close the caption" title="Close" onClick={() => setOpen(false)}>
+                <Tip label="Close"><button type="button" className="caption-btn" aria-label="Close the caption" onClick={() => setOpen(false)}>
                   <X className="size-[13px]" strokeWidth={1.9} />
-                </button>
+                </button></Tip>
               )}
             </div>
           </div>

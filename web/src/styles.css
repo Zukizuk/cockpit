@@ -7120,3 +7120,8 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
 .keys-hint { margin: auto 0 0; padding-top: 14px; min-height: 2.6em; font-size: 12.5px; color: var(--muted-foreground); }
 .keys-hint b { font-weight: 500; color: var(--foreground); }
 @media (max-width: 720px) { .keys-body { grid-template-columns: 1fr; } .keys-tabs { flex-direction: row; flex-wrap: wrap; } .keys-list { columns: 1; } }
+
+/* Hover text is only text: it never takes a click meant for what is under it (a tooltip still showing, or fading
+   out, over the next row in a list or the next button). */
+[data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) { pointer-events: none; }
+[data-slot="tooltip-content"] { pointer-events: none; }

@@ -6,6 +6,7 @@ import { Copy, StickyNote } from 'lucide-react'
 import { Markdown } from '../components/Markdown'
 import { hasMarkdownBlocks } from '../lib/markdownBlocks'
 import { orbPlain } from '../lib/orbAnswer'
+import { Tip } from '../components/Tip'
 
 /** done: the answer is whole; actions: Copy and Put on the board under it (the turn's last answer, once whole). */
 export function OrbAnswer({ text, done, actions, onCopy, onPut }: { text: string; done: boolean; actions: boolean; onCopy: (text: string) => void; onPut: (text: string) => void }) {
@@ -22,14 +23,14 @@ export function OrbAnswer({ text, done, actions, onCopy, onPut }: { text: string
       )}
       {actions && done && text.trim() && (
         <span className="orb-said-actions">
-          <button type="button" onClick={() => onCopy(text)} title="Copies the answer as Markdown">
+          <Tip label="Copies the answer as Markdown"><button type="button" onClick={() => onCopy(text)}>
             <Copy className="size-3" strokeWidth={2} aria-hidden />
             Copy
-          </button>
-          <button type="button" onClick={() => onPut(text)} title="Makes the answer a sticky note on the board">
+          </button></Tip>
+          <Tip label="Makes the answer a sticky note on the board"><button type="button" onClick={() => onPut(text)}>
             <StickyNote className="size-3" strokeWidth={2} aria-hidden />
             Put on the board
-          </button>
+          </button></Tip>
         </span>
       )}
     </>

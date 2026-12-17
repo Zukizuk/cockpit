@@ -7,6 +7,7 @@ import { BookOpen, Clock, Copy, ExternalLink, LayoutDashboard, type LucideIcon }
 import { post, type ShownEntry } from '../api'
 import { useBoard } from '../board'
 import { useSurface } from '../useSurface'
+import { Tip } from '../components/Tip'
 
 type Open = { url: string; title: string; x: number; y: number }
 
@@ -89,9 +90,9 @@ export function LinkMenu() {
         }
       }}
     >
-      <p className="truncate px-2 pt-1 pb-1.5 text-xs text-muted-foreground" title={url}>
+      <Tip label={url}><p className="truncate px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
         {title}
-      </p>
+      </p></Tip>
       {items.map(([Icon, label, run]) => (
         <button
           key={label}

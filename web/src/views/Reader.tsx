@@ -24,6 +24,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { cn } from '@/lib/utils'
 import { useSurface } from '../useSurface'
 import { useReadingPlace } from '../lib/readingPlace'
+import { Tip } from '../components/Tip'
 
 /** What this page is to the full screen around it: one of two sides, or the only one. */
 type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void }
@@ -440,14 +441,13 @@ function MoreMenu({ actions, open, onOpenChange }: { actions: CardAction[]; open
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <button
+        <Tip label="More"><button
           type="button"
           aria-label="More"
-          title="More"
           className="icon-btn grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) hover:bg-ink/[0.07] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-foreground"
         >
           <MoreVertical className="size-[15px]" strokeWidth={1.75} />
-        </button>
+        </button></Tip>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

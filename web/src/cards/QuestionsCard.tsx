@@ -14,6 +14,7 @@ import { CardShell, IconButton, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
 import { isOpen, topSurface, watchSurfaces } from '../layers'
 import { useSurface } from '../useSurface'
+import { Tip } from '../components/Tip'
 
 /** The questions of one space: what waits (newest first), what was answered a moment ago, and older answers. */
 export function useSpaceQuestions(space: string) {
@@ -204,15 +205,15 @@ export function QuestionsPanel() {
   return (
     <>
       {!open && (
-        <button
+        <Tip label="Questions"><button
           type="button"
           className={cn('qpanel-tab glass', s.open.length > 0 && 'is-waiting')}
           onClick={() => setOpen(true)}
           onMouseMove={() => hover.current || (hover.current = window.setTimeout(() => ((hover.current = 0), setOpen(true)), 250))}
-          onMouseLeave={() => (window.clearTimeout(hover.current), (hover.current = 0))} aria-label={`Questions: ${questionsSubtitle(s)}`} title="Questions">
+          onMouseLeave={() => (window.clearTimeout(hover.current), (hover.current = 0))} aria-label={`Questions: ${questionsSubtitle(s)}`}>
           <MessageCircleQuestion className="size-4" strokeWidth={1.75} />
           {s.open.length > 0 && <span className="qpanel-count">{s.open.length}</span>}
-        </button>
+        </button></Tip>
       )}
       {open && (
         <aside className="qpanel glass" aria-label="Questions">
@@ -312,9 +313,9 @@ function QuestionRow({ q, where, onAnswer, onRemove }: { q: Question; where?: st
                 } else if (e.key === 'Escape' && editing) setEditing(false)
               }}
             />
-            <button type="button" className="question-send" aria-label="Save the answer" title="Save the answer (Enter)" disabled={!text.trim()} onClick={keep}>
+            <Tip label="Save the answer (Enter)"><button type="button" className="question-send" aria-label="Save the answer" disabled={!text.trim()} onClick={keep}>
               <ArrowUp className="size-4" strokeWidth={2} />
-            </button>
+            </button></Tip>
           </div>
           <div className="question-foot">
             {q.guess && !done ? (

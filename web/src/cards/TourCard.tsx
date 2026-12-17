@@ -15,6 +15,7 @@ import { acceptTour, endTour, sentencesOf, startTour, stopSeconds, tourTo, useTo
 import { stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
@@ -130,10 +131,9 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
             <li key={i}>
-              <button
+              <Tip label={here[i] === '0' ? "Its card isn't on the board now" : `Start here (stop ${i + 1})`}><button
                 type="button"
                 className={cn('tour-item', playing && run?.at === i && 'is-now', here[i] === '0' && 'is-gone')}
-                title={here[i] === '0' ? "Its card isn't on the board now" : `Start here (stop ${i + 1})`}
                 onClick={() => play(i)}
               >
                 <span className="tour-num">{i + 1}</span>
@@ -141,7 +141,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
                   <b>{stopLabel(s) || `Stop ${i + 1}`}</b>
                   <span>{sentencesOf(s.say)[0]}</span>
                 </span>
-              </button>
+              </button></Tip>
             </li>
           ))}
         </ol>

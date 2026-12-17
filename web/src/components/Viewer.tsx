@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { Marked } from './Marked'
 import { PdfView } from './PdfView'
 import { useDrawsPdf } from '../tour'
+import { Tip } from './Tip'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -719,9 +720,9 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
       )
     case 'image':
       return (
-        <div className={cn('image-view', fit && 'fit')} onClick={() => setFit(!fit)} title={fit ? 'Actual size' : 'Fit'}>
+        <Tip label={fit ? 'Actual size' : 'Fit'}><div className={cn('image-view', fit && 'fit')} onClick={() => setFit(!fit)}>
           <img src={fileUrl} alt={e.title} loading="lazy" decoding="async" onLoad={ev => onImageLoad?.(ev.currentTarget)} />
-        </div>
+        </div></Tip>
       )
     case 'pdf': {
       // marked by Claude: drawn by pdf.js, its words found and lit up; else the browser's own viewer

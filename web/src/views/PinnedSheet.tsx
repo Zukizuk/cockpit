@@ -44,6 +44,7 @@ import { KeyCaps } from '../components/KeyCaps'
 import { useCommitOnce } from '../lib/useCommitOnce'
 import { boardHasKeys } from '../layers'
 import { openedOutside, readsHere } from '../lib/usualWay'
+import { Tip } from '../components/Tip'
 
 function iconOf(p: Pin): LucideIcon {
   if (p.kind === 'link') return Globe
@@ -110,10 +111,10 @@ function QuickRow({ thing, icon: Icon, title, detail, faded, n, onOpen, actions 
           {...dragToBoard(thing)}
         >
           <Icon className={cn('size-4 shrink-0 text-muted-foreground', faded && 'opacity-40')} strokeWidth={1.5} />
-          <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen} title={thing.target}>
+          <Tip label={thing.target}><button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
             <span className={cn('block truncate text-[13.5px]', faded && 'text-muted-foreground line-through')}>{title}</span>
             <span className="out-detail block truncate text-[11.5px] text-muted-foreground">{detail}</span>
-          </button>
+          </button></Tip>
           {n !== undefined && n < 9 && <Kbd className="mr-1 shrink-0 opacity-50 group-hover/row:opacity-0">{n + 1}</Kbd>}
           <div className="out-actions absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-state=open]]:opacity-100">
             {actions
@@ -317,10 +318,9 @@ function PinnedBody() {
         <SheetHeader className="pb-2">
           <SheetTitle>Quick access</SheetTitle>
           <SheetDescription className="sr-only">Pinned things and what you open often. Drag one onto the board to make it a card.</SheetDescription>
-          <button
+          <Tip label={kept ? 'Kept open. Click to let it close by itself again' : 'Keep open beside the board'}><button
             type="button"
-            aria-pressed={kept}
-            title={kept ? 'Kept open. Click to let it close by itself again' : 'Keep open beside the board'}
+            aria-pressed={kept} aria-label={kept ? 'Kept open. Click to let it close by itself again' : 'Keep open beside the board'}
             onClick={() => board.setQuickKept(!kept)}
             className={cn(
               'absolute top-[10px] right-10 grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 hover:bg-ink/[0.08] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
@@ -329,7 +329,7 @@ function PinnedBody() {
           >
             <PinIcon className={cn('size-[15px]', kept && 'fill-current')} strokeWidth={1.75} />
             <span className="sr-only">Keep open</span>
-          </button>
+          </button></Tip>
         </SheetHeader>
         <div className="px-4 pb-3">
           <Input

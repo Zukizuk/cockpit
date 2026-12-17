@@ -9,6 +9,7 @@ import { memoNodes } from '../flowMemo'
 import { ChevronDown, SquareDashed, StickyNote } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 /** Room kept on the right of the tabs for the "N more" button. */
 const MORE_W = 104
@@ -118,8 +119,7 @@ export function TuckedTray() {
         const title = titleOf(type, ref)
         // a section's tab is dashed, like the area it stands for, with its mark
         return (
-          <button
-            key={id}
+          <Tip label={type === 'section' ? `The group "${title}", with what's in it: click to bring it back, or drag it onto the board` : `${title}: click to bring it back, or drag it onto the board`} key={id}><button
             type="button"
             className={cn('tuck-tab', i >= fit && 'is-over', drag?.id === id && 'is-dragging', sticky && `is-paper paper-${color || board.prefs.stickyColor}`, type === 'section' && 'is-section', type === 'section' && color && `paper-${color}`)}
             onPointerDown={e => startDrag(e, id, title)}
@@ -130,11 +130,10 @@ export function TuckedTray() {
             }}
             tabIndex={i >= fit ? -1 : undefined}
             aria-hidden={i >= fit || undefined}
-            title={type === 'section' ? `The group "${title}", with what's in it: click to bring it back, or drag it onto the board` : `${title}: click to bring it back, or drag it onto the board`}
           >
             {type === 'section' && <SquareDashed className="size-3 shrink-0" strokeWidth={2} />}
             <span className="truncate">{title}</span>
-          </button>
+          </button></Tip>
         )
       })}
       {drag &&
@@ -153,10 +152,10 @@ export function TuckedTray() {
           }}
         >
           <PopoverTrigger asChild>
-            <button type="button" className="tuck-tab tuck-more" title="The rest of what's tucked away">
+            <Tip label="The rest of what's tucked away"><button type="button" className="tuck-tab tuck-more">
               {tucked.length - fit} more
               <ChevronDown className="size-3 shrink-0" strokeWidth={2} />
-            </button>
+            </button></Tip>
           </PopoverTrigger>
           <PopoverContent align="end" className="tuck-list w-72 p-1.5">
             {tucked.length - fit > 7 && (
@@ -170,8 +169,7 @@ export function TuckedTray() {
                 .map(t => {
                   const sticky = t.type === 'note' && !/^(journal|drafts)\//.test(t.ref)
                   return (
-                    <button
-                      key={t.id}
+                    <Tip label="Click to bring it back, or drag it onto the board" key={t.id}><button
                       type="button"
                       className={cn('tuck-row', drag?.id === t.id && 'is-dragging')}
                       // a row dragged out of the list comes out on the board where it's let go, as a tab does;
@@ -182,7 +180,6 @@ export function TuckedTray() {
                         board.untuck(t.id)
                         if (tucked.length - fit <= 1) setOpen(false)
                       }}
-                      title="Click to bring it back, or drag it onto the board"
                     >
                       {t.type === 'section' ? (
                         <SquareDashed className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -192,7 +189,7 @@ export function TuckedTray() {
                         <StickyNote className="size-3.5 shrink-0 opacity-0" />
                       )}
                       <span className="truncate">{t.title}</span>
-                    </button>
+                    </button></Tip>
                   )
                 })}
             </div>

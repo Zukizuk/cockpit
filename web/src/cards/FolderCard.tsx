@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { fileManager } from '../platform'
+import { Tip } from '../components/Tip'
 
 const ICONS: Record<string, LucideIcon> = {
   sheet: FileSpreadsheet, csv: FileSpreadsheet, docx: FileText, markdown: FileText, text: FileText, pdf: FileText,
@@ -176,7 +177,7 @@ export function FolderCard({ id, data, selected }: NodeProps<CardNode>) {
       born={data.born}
       icon={Folder}
       title={name}
-      subtitle={<span title={root}>{[placeOf(root), count ? `${count} item${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</span>}
+      subtitle={<Tip label={root}><span>{[placeOf(root), count ? `${count} item${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</span></Tip>}
       quick={
         <>
           <IconButton icon={RefreshCw} label="Look again" onClick={refresh} />

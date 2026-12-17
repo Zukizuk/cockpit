@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
 import { ChevronLeft, ChevronRight, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
-import { boxOf, contentsOf, foldNode, isSection, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
+import { boxOf, contentsOf, foldNode, isSection, settle, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
 import { findPassages } from '../marks'
@@ -21,6 +21,7 @@ import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { acceptTour, canSpeak, drawPdf, endTour, hush, say, sentencesOf, setVoicePrefs, stopSeconds, tourPlay, tourStopEnded, tourTo, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker, type TourRun } from '../tour'
+import { Tip } from '../components/Tip'
 
 type Rect = { x: number; y: number; w: number; h: number }
 /** What a stop points at, found in its card: words lit (ranges), or a ring (in the board's own units). */
@@ -318,9 +319,12 @@ function Playing({ run }: { run: TourRun }) {
     const missing = stop.cards.length - cards.length
     setGone(!cards.length ? "This stop's card isn't on the board now (taken off, put away, or in another board)." : missing ? 'One of its cards is no longer here.' : '')
     if (!cards.length) return
-    // a folded card opens for its stop, and folds again after it
+    // a folded card opens for its stop, and folds again after it. A folded section holds its cards (hidden, "inside"
+    // it) and lets them go when it opens: the same ones go back in when it folds again. (17 Dec: only the bar folded
+    // again, so the section said Empty and its cards lay loose over the board after the tour.)
     const folded = cards.filter(n => n.data.folded).map(n => n.id)
-    if (folded.length) rf.setNodes(ns => ns.map(n => (folded.includes(n.id) ? foldNode(n, false) : n)))
+    const held = new Map(folded.map(id => [id, rf.getNodes().filter(n => n.data.inside === id).map(n => n.id)]))
+    if (folded.length) rf.setNodes(ns => settle(ns.map(n => (folded.includes(n.id) ? foldNode(n, false) : n)), space))
     // a PDF it points into is drawn by pdf.js for the stop (its words can then be found)
     drawPdf(stop.point && 'text' in stop.point && cards[0].type === 'item' ? cards[0].data.ref : '')
     const box = unionRect(cards.map(n => boxOf(rf.getNode(n.id) ?? n)))
@@ -370,7 +374,18 @@ function Playing({ run }: { run: TourRun }) {
       cancelled = true
       cancelAnimationFrame(start)
       clearTimeout(timer)
-      if (folded.length) rf.setNodes(ns => ns.map(n => (folded.includes(n.id) && !n.data.folded ? foldNode(n, true) : n)))
+      if (!folded.length) return
+      const again = new Set(folded.filter(id => !rf.getNode(id)?.data.folded))
+      const back = new Map<string, string>()
+      for (const id of again) for (const c of held.get(id) ?? []) back.set(c, id)
+      rf.setNodes(ns =>
+        ns.map(n => {
+          if (again.has(n.id)) return foldNode(n, true)
+          const s = back.get(n.id)
+          // (one that was taken off or put away meanwhile stays as it is)
+          return s && !n.data.inside && !n.data.tucked && spaceOf(n) === space ? { ...n, hidden: true, selected: false, data: { ...n.data, inside: s } } : n
+        }),
+      )
     }
   }, [run.beat])
 
@@ -635,15 +650,15 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
               <Route className="size-3.5" strokeWidth={1.75} />
               {manual ? 'Your tour' : `Tour${tour.by ? ` · ${tour.by}` : ''}`}
             </span>
-            <button type="button" className="tour-x" aria-label="End the tour (Esc)" title="End the tour (Esc)" onClick={endTour}>
+            <Tip label="End the tour (Esc)"><button type="button" className="tour-x" aria-label="End the tour (Esc)" onClick={endTour}>
               <X className="size-4" strokeWidth={1.75} />
-            </button>
+            </button></Tip>
           </header>
           <h2 className="tour-title">{title}</h2>
           <div className="tour-progress" role="group" aria-label={`Stop ${at + 1} of ${stops.length}`}>
             <div className="tour-dots">
               {stops.map((s, i) => (
-                <button key={i} type="button" className={cn('tour-dot', i < at && 'is-done', i === at && 'is-now')} aria-label={`Stop ${i + 1}: ${s.label || ''}`} title={`${i + 1}. ${s.label || ''}`} onClick={() => go(i)} />
+                <Tip label={`${i + 1}. ${s.label || ''}`} key={i}><button type="button" className={cn('tour-dot', i < at && 'is-done', i === at && 'is-now')} aria-label={`Stop ${i + 1}: ${s.label || ''}`} onClick={() => go(i)} /></Tip>
               ))}
             </div>
             <span className="tour-count">
@@ -672,9 +687,9 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             {(roomy.length > 0 || cards.length > 0) && (
             <div className="tour-acts">
             {roomy.length > 0 && (
-              <button type="button" className="tour-ask" onClick={openFull} title="Opens it full screen. The tour waits, and comes back here when you close it (Esc)">
+              <Tip label="Opens it full screen. The tour waits, and comes back here when you close it (Esc)"><button type="button" className="tour-ask" onClick={openFull}>
                 <Maximize2 className="size-3.5" strokeWidth={1.75} /> Open full screen <kbd className="tour-kbd">F</kbd>
-              </button>
+              </button></Tip>
             )}
             {!!cards.length && (
               <button type="button" className="tour-ask" onClick={ask}>
@@ -685,32 +700,32 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             )}
           </div>
           <footer className="tour-controls">
-            <button type="button" className="tour-btn" aria-label="Back (←)" title="Back (←)" disabled={at === 0} onClick={() => go(at - 1)}>
+            <Tip label="Back (←)"><button type="button" className="tour-btn" aria-label="Back (←)" disabled={at === 0} onClick={() => go(at - 1)}>
               <ChevronLeft className="size-5" strokeWidth={1.75} />
-            </button>
+            </button></Tip>
             {!manual && (
-              <button type="button" className="tour-btn is-play" aria-label={pausable ? 'Pause (P)' : 'Play (P)'} title={pausable ? 'Pause (P)' : 'Play (P)'} onClick={toggle}>
+              <Tip label={pausable ? 'Pause (P)' : 'Play (P)'}><button type="button" className="tour-btn is-play" aria-label={pausable ? 'Pause (P)' : 'Play (P)'} onClick={toggle}>
                 {pausable ? <Pause className="size-5" strokeWidth={1.75} /> : <Play className="size-5" strokeWidth={1.75} />}
-              </button>
+              </button></Tip>
             )}
-            <button type="button" className={cn('tour-btn', last && 'is-done')} aria-label={last ? 'Done (Esc)' : 'Next (→ or Space)'} title={last ? 'Done (Esc)' : 'Next (→ or Space)'} onClick={() => go(at + 1)}>
+            <Tip label={last ? 'Done (Esc)' : 'Next (→ or Space)'}><button type="button" className={cn('tour-btn', last && 'is-done')} aria-label={last ? 'Done (Esc)' : 'Next (→ or Space)'} onClick={() => go(at + 1)}>
               {last ? <span className="px-1 text-[13px] font-medium">Done</span> : <ChevronRight className="size-5" strokeWidth={1.75} />}
-            </button>
+            </button></Tip>
             <span className="flex-1" />
             {/* the presenter's tools, on every tour (also L and D): a laser dot, and a pen whose strokes fade */}
-            <button type="button" className={cn('tour-btn tour-tool', laser && 'is-on')} aria-pressed={laser} aria-label="Laser pointer (L)" title={laser ? 'Laser pointer on (L)' : 'Laser pointer (L)'} onClick={() => setLaser(v => !v)}>
+            <Tip label={laser ? 'Laser pointer on (L)' : 'Laser pointer (L)'}><button type="button" className={cn('tour-btn tour-tool', laser && 'is-on')} aria-pressed={laser} aria-label="Laser pointer (L)" onClick={() => setLaser(v => !v)}>
               <Zap className="size-[18px]" strokeWidth={1.75} />
-            </button>
-            <button type="button" className={cn('tour-btn tour-tool', pen && 'is-on')} aria-pressed={pen} aria-label="Pen: draw on the board, the lines fade (D)" title={pen ? 'Pen on: drag on the board to draw (D)' : 'Pen: draw on the board, the lines fade (D)'} onClick={() => setPen(v => !v)}>
+            </button></Tip>
+            <Tip label={pen ? 'Pen on: drag on the board to draw (D)' : 'Pen: draw on the board, the lines fade (D)'}><button type="button" className={cn('tour-btn tour-tool', pen && 'is-on')} aria-pressed={pen} aria-label="Pen: draw on the board, the lines fade (D)" onClick={() => setPen(v => !v)}>
               <PenLine className="size-[18px]" strokeWidth={1.75} />
-            </button>
+            </button></Tip>
             {!manual && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice" title={prefs.on ? (voice ? `Voice: ${voice.name}` : 'No voice picked') : 'Voice off (M)'}>
+                <Tip label={prefs.on ? (voice ? `Voice: ${voice.name}` : 'No voice picked') : 'Voice off (M)'}><button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice">
                   {prefs.on && voice ? <Volume2 className="size-[18px]" strokeWidth={1.75} /> : <VolumeX className="size-[18px]" strokeWidth={1.75} />}
                   {prefs.rate !== 1 && <span className="tour-rate">{prefs.rate}×</span>}
-                </button>
+                </button></Tip>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="end" className="tour-voice-menu">
                 <DropdownMenuRadioGroup value={prefs.on ? 'on' : 'off'} onValueChange={v => setVoicePrefs({ on: v === 'on' })}>

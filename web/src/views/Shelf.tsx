@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { tuckedTitle } from './TuckedTray'
+import { Tip } from '../components/Tip'
 
 /** Puts these cards away on the shelf at once (until brought back); the toast's "Pick a day…" asks until when. */
 export const askPutAway = (ids: string[]) => ids.length && emit('shelf-ask', { ids })
@@ -185,11 +186,11 @@ export function ShelfCorner() {
       }}
     >
       <PopoverTrigger asChild>
-        <button type="button" className="shelf-corner corner-pill glass" title="The shelf: what you've put away for later">
+        <Tip label="The shelf: what you've put away for later"><button type="button" className="shelf-corner corner-pill glass">
           <Package className="size-[16px] shrink-0" strokeWidth={1.75} />
           Shelf
           <span className="shelf-count">{rows.length}</span>
-        </button>
+        </button></Tip>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" sideOffset={8} className="tuck-list w-80 p-1.5">
         <div className="shelf-head">On the shelf</div>
@@ -200,20 +201,18 @@ export function ShelfCorner() {
           {shown.map(r => {
             const sticky = r.type === 'note' && !/^(journal|drafts)\//.test(r.ref)
             return (
-              <button
-                key={r.id}
+              <Tip label="Bring it back to the board" key={r.id}><button
                 type="button"
                 className="tuck-row shelf-row"
                 onClick={() => {
                   board.untuck(r.id)
                   if (rows.length <= 1) setOpen(false)
                 }}
-                title="Bring it back to the board"
               >
                 {r.type === 'section' ? <SquareDashed className="size-3.5 shrink-0" strokeWidth={1.75} /> : <span className={cn('tuck-dot', sticky ? `paper-${r.color || board.prefs.stickyColor}` : 'is-plain')} />}
                 <span className="min-w-0 flex-1 truncate">{r.title}</span>
                 <span className="shelf-when">{r.until ? `back ${dayName(r.until)}` : since(r.at)}</span>
-              </button>
+              </button></Tip>
             )
           })}
           {!shown.length && <div className="shelf-none">Nothing on the shelf matches.</div>}

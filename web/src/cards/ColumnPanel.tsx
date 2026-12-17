@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { SHADES, SYMBOLS, TYPES, WHENS, ruleText, type ColumnSetting, type ColumnType, type Shade, type When } from '../lib/tableFormat'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 export function ColumnPanel({ name, setting, values, onChange, onClose }: { name: string; setting: ColumnSetting | null; values: string[]; onChange: (s: ColumnSetting) => void; onClose: () => void }) {
   const s: ColumnSetting = setting ?? {}
@@ -103,13 +104,13 @@ export function ColumnPanel({ name, setting, values, onChange, onClose }: { name
         {needsValue && <input aria-label="Value" value={value} onChange={e => setValue(e.target.value)} placeholder={type === 'date' ? '2026-12-31' : 'Enter a value'} />}
         <div className="col-shades" role="radiogroup" aria-label="Colour">
           {SHADES.map(c => (
-            <button key={c} type="button" role="radio" aria-checked={shade === c} aria-label={c} title={c} className={cn('col-swatch', `shade-${c}`, shade === c && 'is-on')} onClick={() => setShade(c)} />
+            <Tip label={c} key={c}><button type="button" role="radio" aria-checked={shade === c} aria-label={c} className={cn('col-swatch', `shade-${c}`, shade === c && 'is-on')} onClick={() => setShade(c)} /></Tip>
           ))}
         </div>
-        <label className="col-row" title="Colour the whole row, not only this cell">
+        <Tip label="Colour the whole row, not only this cell"><label className="col-row">
           <input type="checkbox" checked={wholeRow} onChange={e => setWholeRow(e.target.checked)} />
           Whole row
-        </label>
+        </label></Tip>
         <button type="submit" className="col-add" disabled={needsValue && !value.trim()}>
           <Plus className="size-3.5" strokeWidth={2} /> Add
         </button>

@@ -15,6 +15,7 @@ import { Markdown } from './Markdown'
 import { Marked } from './Marked'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { Tip } from './Tip'
 
 export type NoteMode = 'write' | 'split' | 'read'
 type Status = 'loading' | 'saved' | 'dirty' | 'saving' | 'conflict' | 'error'
@@ -423,10 +424,10 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
       {refs.length > 0 && (
         <div className="note-refs" aria-label="Notes this page refers to">
           {refs.map(r => (
-            <button key={r.path} type="button" className="note-ref-chip" title={`Open ${r.title || r.path}`} onClick={() => openNote(r.path)}>
+            <Tip label={`Open ${r.title || r.path}`} key={r.path}><button type="button" className="note-ref-chip" onClick={() => openNote(r.path)}>
               <NotebookPen className="size-3.5 shrink-0" strokeWidth={1.75} />
               <span className="truncate">{r.title || r.path}</span>
-            </button>
+            </button></Tip>
           ))}
         </div>
       )}

@@ -16,6 +16,7 @@ import { currentCaller } from '../agent/bridge'
 import { CardShell, IconButton, type CardAction } from './CardShell'
 import { dayLabel, dayOf, journalPages, openToday, useJournalSync, useTodayPage } from '../journal'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
@@ -220,10 +221,9 @@ export function TitleButton({ title, empty, always, onName }: { title: string; e
   // a card that was already selected renames it, as in Explorer (and F2 and the menu's Rename always do)
   const nodeId = useNodeId()
   return (
-    <button
+    <Tip label={title ? `${title}. Click again to rename (F2)` : undefined}><button
       type="button"
       className={cn('note-title', !title && 'is-empty', always && 'is-always')}
-      title={title ? `${title}. Click again to rename (F2)` : undefined}
       onPointerDown={e => {
         const n = nodeId ? document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"]`) : null
         if (nodeId) titlePress.set(nodeId, { x: e.clientX, y: e.clientY, was: !!n?.classList.contains('selected'), at: Date.now() })
@@ -242,7 +242,7 @@ export function TitleButton({ title, empty, always, onName }: { title: string; e
       onDoubleClick={() => window.clearTimeout(timer.current)}
     >
       {title || empty}
-    </button>
+    </button></Tip>
   )
 }
 

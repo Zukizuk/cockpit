@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import { useCommitOnce } from '../lib/useCommitOnce'
 import { openedOutside, readHere, readsHere } from '../lib/usualWay'
+import { Tip } from '../components/Tip'
 
 type Tab = LaterState | 'fav'
 const TABS: { value: Tab; label: string }[] = [
@@ -350,10 +351,10 @@ export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
         </form>
         <ToggleGroup type="single" value={tab} onValueChange={v => v && setTab(v as Tab)} variant="outline" size="sm" className="w-full">
           {TABS.map(t => (
-            <ToggleGroupItem key={t.value} value={t.value} className={cn('gap-1.5', t.value === 'fav' ? 'flex-none px-2.5' : 'flex-1 px-3')} aria-label={t.label} title={t.value === 'fav' ? 'Favourites' : undefined}>
+            <Tip label={t.value === 'fav' ? 'Favourites' : undefined} key={t.value}><ToggleGroupItem value={t.value} className={cn('gap-1.5', t.value === 'fav' ? 'flex-none px-2.5' : 'flex-1 px-3')} aria-label={t.label}>
               {t.value === 'fav' ? <Star className="size-[13px]" strokeWidth={1.75} /> : t.label}
               {counts[t.value] > 0 && <span className="text-muted-foreground tabular-nums">{counts[t.value]}</span>}
-            </ToggleGroupItem>
+            </ToggleGroupItem></Tip>
           ))}
         </ToggleGroup>
         {!rows.length && (

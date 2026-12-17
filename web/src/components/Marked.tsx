@@ -13,6 +13,7 @@ import { useBoardActions, useBoardData, type Expanded, type Shown } from '../boa
 import { cn } from '@/lib/utils'
 import { hasKeys } from '../layers'
 import { useSurface } from '../useSurface'
+import { Tip } from './Tip'
 
 /** The nearest box round `el` that scrolls its contents (a card's body, full screen's page). */
 const scrollerOf = (el: HTMLElement | null) => {
@@ -202,12 +203,12 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
       </div>
       {n > 0 && step === undefined && (
         <div className={cn('doc-marks-start nokey nodrag', compact && 'is-card')} data-no-marks>
-          <button type="button" onClick={() => (compact ? startWalk(opener, { type: kind, ref: id }) : walkTo(id, 0))} title="Go through what's marked, one passage at a time">
+          <Tip label="Go through what's marked, one passage at a time"><button type="button" onClick={() => (compact ? startWalk(opener, { type: kind, ref: id }) : walkTo(id, 0))}>
             <Highlighter size={14} strokeWidth={2} />
             <span>
               {n} marked · Walk through
             </span>
-          </button>
+          </button></Tip>
         </div>
       )}
       {guiding && step !== undefined && createPortal(
@@ -228,25 +229,25 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
                 )}
               </div>
             )}
-            <button type="button" className="doc-guide-close" aria-label="End the walk-through" title="End the walk-through (Esc)" onClick={() => endWalk(opener, id)}>
+            <Tip label="End the walk-through (Esc)"><button type="button" className="doc-guide-close" aria-label="End the walk-through" onClick={() => endWalk(opener, id)}>
               <X size={14} />
-            </button>
+            </button></Tip>
           </div>
           <p className="doc-guide-note">{mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}</p>
           <div className="doc-guide-nav">
-            <button type="button" className="is-back" aria-label="Back" title="Back (←)" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
+            <Tip label="Back (←)"><button type="button" className="is-back" aria-label="Back" disabled={step === 0} onClick={() => walkTo(id, step - 1)} aria-keyshortcuts="ArrowLeft">
               <ChevronLeft size={16} />
-            </button>
+            </button></Tip>
             <span className="doc-guide-keys" aria-hidden="true">
               <kbd>←</kbd>
               <kbd>→</kbd>
               <kbd>Esc</kbd>
             </span>
             {step < n - 1 ? (
-              <button type="button" className="is-main" title="Next (→ or Space)" onClick={() => walkTo(id, step + 1)} aria-keyshortcuts="ArrowRight Space" autoFocus>
+              <Tip label="Next (→ or Space)"><button type="button" className="is-main" onClick={() => walkTo(id, step + 1)} aria-keyshortcuts="ArrowRight Space" autoFocus>
                 Next
                 <ArrowRight size={15} />
-              </button>
+              </button></Tip>
             ) : (
               <button type="button" className="is-main" onClick={() => endWalk(opener, id)}>
                 Done

@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { mac, shortcut } from '../platform'
+import { Tip } from '../components/Tip'
 
 const SIDE_POS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const
 
@@ -391,13 +392,11 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
         <>
           <div className="sticky-swatches" role="group" aria-label="Colour">
             {STICKY_COLORS.map(c => (
-              <Item
-                key={c.value}
+              <Tip label={c.label} key={c.value}><Item
                 aria-label={c.label}
-                title={c.label}
                 className={cn('sticky-swatch', `paper-${c.value}`, !many && sticky === c.value && 'is-on')}
                 onSelect={() => (many ? pickedIds() : nodeId ? [nodeId] : []).forEach(id => board.setColor(id, c.value))}
-              />
+              /></Tip>
             ))}
           </div>
           <Sep />
@@ -462,7 +461,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       {nodeId && <BackTag nodeId={nodeId} back={node?.data.back} selected={selected} />}
       {/* a dot just outside each side, on hover: drag from it to another card for an arrow */}
       {(['top', 'right', 'bottom', 'left'] as const).map(side => (
-        <Handle key={side} id={side} type="source" position={SIDE_POS[side]} className={`link-handle link-${side}`} title="Drag to another card for an arrow" />
+        <Tip label="Drag to another card for an arrow" key={side}><Handle id={side} type="source" position={SIDE_POS[side]} className={`link-handle link-${side}`} /></Tip>
       ))}
       {locked || hug ? null : (
         <NodeResizer
@@ -520,7 +519,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
             )}
           >
             {bare ? (
-              <header className="card-head bare-label card-drag" onDoubleClick={folded ? toggleFold : undefined} title={folded ? 'Double-click to unfold' : 'Drag to move'}>
+              <Tip label={folded ? 'Double-click to unfold' : 'Drag to move'}><header className="card-head bare-label card-drag" onDoubleClick={folded ? toggleFold : undefined}>
                 <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
                 <div className="bare-title min-w-0">{title}</div>
                 {/* folded, a bare card (a table) is only its label: say what's in it, so it doesn't look gone */}
@@ -531,12 +530,11 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
                   {lockBadge}
                   {menu}
                 </div>
-              </header>
+              </header></Tip>
             ) : sticky ? (
-              <header
+              <Tip label={folded ? 'Double-click to unroll' : onExpand ? 'Double-click to open full screen' : undefined}><header
                 className="card-head sticky-strip card-drag"
                 onDoubleClick={folded ? toggleFold : onExpand}
-                title={folded ? 'Double-click to unroll' : onExpand ? 'Double-click to open full screen' : undefined}
               >
                 <span className="sticky-strip-text">{stripText}</span>
                 <div className="card-actions nodrag flex items-center gap-0.5">
@@ -547,12 +545,11 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
                   <IconButton icon={folded ? ChevronsUpDown : ChevronsDownUp} label={folded ? 'Unroll' : 'Roll up into its strip (F)'} onClick={toggleFold} />
                   {menu}
                 </div>
-              </header>
+              </header></Tip>
             ) : (
-              <header
+              <Tip label={folded ? 'Double-click to unfold' : onExpand ? 'Double-click to open full screen' : undefined}><header
                 className="card-head card-drag"
                 onDoubleClick={folded ? toggleFold : onExpand}
-                title={folded ? 'Double-click to unfold' : onExpand ? 'Double-click to open full screen' : undefined}
               >
                 <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
                 <div className="min-w-0 flex-1 leading-tight">
@@ -566,7 +563,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
                   <IconButton icon={folded ? ChevronsUpDown : ChevronsDownUp} label={folded ? 'Unfold' : 'Fold to its title'} onClick={toggleFold} />
                   {menu}
                 </div>
-              </header>
+              </header></Tip>
             )}
             {/* kept mounted while folded: a running command or a half-written note carries on */}
             <div className={cn('card-body nodrag nowheel nopan nokey', bodyClassName)} hidden={folded}>
@@ -601,16 +598,15 @@ export function BackTag({ nodeId, back, selected, inline }: { nodeId: string; ba
   }, [back, selected, nodeId, board])
   if (!back) return null
   return (
-    <button
+    <Tip label="You put this on the shelf until today. Click to take the tag off"><button
       type="button"
       className={cn('back-tag nodrag', inline && 'is-inline')}
-      title="You put this on the shelf until today. Click to take the tag off"
       onPointerDown={inline ? e => e.stopPropagation() : undefined}
       onDoubleClick={inline ? e => e.stopPropagation() : undefined}
       onClick={() => board.clearBack(nodeId)}
     >
       <CalendarClock className="size-[13px]" strokeWidth={2} aria-hidden />
       Back from the shelf
-    </button>
+    </button></Tip>
   )
 }

@@ -7,6 +7,7 @@ import { ago, onEvent } from '../lib'
 import { OnStack } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tip } from '../components/Tip'
 
 // (one empty list, so a card with no comments gives the same answer every time)
 const NONE: never[] = []
@@ -150,11 +151,10 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
       }}
     >
       <PopoverTrigger asChild>
-        <button
+        <Tip label={inReader ? (list.length ? 'Comments' : 'Comment') : list.length ? undefined : 'Add a comment'}><button
           type="button"
           className={cn(inReader ? 'reader-comments' : 'comment-bubble nodrag nopan', !list.length && 'is-empty', lastByClaude && 'is-claude', open && 'is-open')}
           aria-label={list.length ? `${list.length} comment${list.length === 1 ? '' : 's'}${lastByClaude ? ', the last from Claude' : ''}` : 'Add a comment'}
-          title={inReader ? (list.length ? 'Comments' : 'Comment') : list.length ? undefined : 'Add a comment'}
           onPointerEnter={peekIn}
           onPointerLeave={peekOut}
           // a click on a peek keeps it open (instead of closing what the pointer opened)
@@ -175,7 +175,7 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
           ) : (
             <Plus className="size-[11px]" strokeWidth={2.25} />
           )}
-        </button>
+        </button></Tip>
       </PopoverTrigger>
       {preview && !inReader && (
         <button
@@ -276,19 +276,18 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
                 Claude gets this
               </span>
             ) : (
-              <button
+              <Tip label={asking ? 'What you send goes to Claude, who answers here' : 'Turn on to send this to Claude'}><button
                 type="button"
                 role="switch"
                 aria-checked={asking}
                 className={cn('comment-ask', asking && 'is-on')}
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => setToClaude(!asking)}
-                title={asking ? 'What you send goes to Claude, who answers here' : 'Turn on to send this to Claude'}
               >
                 <span className="comment-switch" aria-hidden />
                 <Sparkles className="size-[12px]" strokeWidth={1.75} />
                 Send to Claude
-              </button>
+              </button></Tip>
             )}
           </div>
         </form>

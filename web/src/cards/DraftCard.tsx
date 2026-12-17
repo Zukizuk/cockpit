@@ -11,6 +11,7 @@ import { copy, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
 import { wordDiff, type DraftFields } from '../lib/draftText'
+import { Tip } from '../components/Tip'
 export { draftFromText } from '../lib/draftText'
 export type { DraftFields }
 
@@ -226,9 +227,9 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
           </div>
           {marked && pieces && !editing ? (
             // what Claude changed: added words lit, taken-out words struck through; a click goes back to typing
-            <div className="draft-text draft-marks nodrag nowheel" role="textbox" aria-label="Body" aria-readonly tabIndex={0} title="Click to edit" onClick={() => setEditing(true)} onKeyDown={e => e.key === 'Enter' && setEditing(true)}>
+            <Tip label="Click to edit"><div className="draft-text draft-marks nodrag nowheel" role="textbox" aria-label="Body" aria-readonly tabIndex={0} onClick={() => setEditing(true)} onKeyDown={e => e.key === 'Enter' && setEditing(true)}>
               {pieces.map((p, i) => (p.k === 'same' ? <span key={i}>{p.t}</span> : p.k === 'add' ? <ins key={i}>{p.t}</ins> : <del key={i}>{p.t}</del>))}
-            </div>
+            </div></Tip>
           ) : (
             <textarea className="draft-text nodrag nowheel" aria-label="Body" value={f.body} readOnly={locked} autoFocus={editing} placeholder={kind === 'email' ? 'Write the email…' : 'Write the message…'} onChange={e => change({ body: e.target.value })} onBlur={() => void save()} />
           )}
@@ -253,17 +254,17 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
               <span className="draft-say" aria-live="polite">
                 {locked ? 'Claude is writing…' : said || (waiting ? `Waiting for ${d.madeFor?.label || 'Claude'} to look` : dirty ? 'Saving…' : d.check?.told ? 'Claude has it' : '')}
               </span>
-              <button type="button" className="draft-chip" onClick={doCopy} title={kind === 'email' ? 'Copy the subject and the body' : 'Copy the message'}>
+              <Tip label={kind === 'email' ? 'Copy the subject and the body' : 'Copy the message'}><button type="button" className="draft-chip" onClick={doCopy}>
                 <Copy className="size-3.5" strokeWidth={2} /> Copy
-              </button>
+              </button></Tip>
               {kind === 'email' && (
-                <button type="button" className="draft-chip" onClick={() => void save().then(() => openInMail(cur.current.f))} title="Open it in your mail app, to send from there">
+                <Tip label="Open it in your mail app, to send from there"><button type="button" className="draft-chip" onClick={() => void save().then(() => openInMail(cur.current.f))}>
                   <Mail className="size-3.5" strokeWidth={2} /> Open in mail
-                </button>
+                </button></Tip>
               )}
-              <button type="button" className="draft-chip is-primary" onClick={() => setAsking('')} title="Ask Claude to look at it again (your edits are in it)">
+              <Tip label="Ask Claude to look at it again (your edits are in it)"><button type="button" className="draft-chip is-primary" onClick={() => setAsking('')}>
                 <SquarePen className="size-3.5" strokeWidth={2} /> Check it
-              </button>
+              </button></Tip>
             </div>
           )}
         </div>

@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { boardHasKeys, escFree } from '../layers'
 import { useSurface } from '../useSurface'
+import { Tip } from '../components/Tip'
 
 const KEY = 'cockpit.nav'
 const read = (): { map?: boolean; hinted?: boolean } => {
@@ -478,34 +479,34 @@ export function Navigator() {
     <>
       {map && (
         <div className="board-map-bar nokey">
-          <button type="button" className="board-map-step" title="Go part by part (Page Down); click a part on the map to go to it; G finds a card by name" onClick={() => stepTo(steps ? steps.at : 0)}>
+          <Tip label="Go part by part (Page Down); click a part on the map to go to it; G finds a card by name"><button type="button" className="board-map-step" onClick={() => stepTo(steps ? steps.at : 0)}>
             Step through
             <ChevronRight size={13} strokeWidth={2} />
-          </button>
-          <button type="button" className="board-map-x" aria-label="Close the map" title="Close the map (M or Esc)" onClick={() => showMap(false)}>
+          </button></Tip>
+          <Tip label="Close the map (M or Esc)"><button type="button" className="board-map-x" aria-label="Close the map" onClick={() => showMap(false)}>
             <X size={14} strokeWidth={2} />
-          </button>
+          </button></Tip>
         </div>
       )}
       {/* (offsetScale: room round the edge, so a section at the very top keeps its name on the map) */}
       {map && <MiniMap className="board-map" pannable zoomable offsetScale={16} ariaLabel="Map of this board" nodeComponent={MapNode} onNodeClick={(_, n) => goFromMap(n.id)} nodeColor={n => (isSection(n as CardNode) ? 'transparent' : 'oklch(0.7 0 0 / 0.55)')} nodeStrokeColor={n => (isSection(n as CardNode) ? 'oklch(0.7 0 0 / 0.5)' : 'transparent')} maskColor="oklch(0 0 0 / 0.55)" />}
       {steps && part && (
         <div className="step-bar nokey" role="toolbar" aria-label="Step through this board">
-          <button type="button" className={cn('step-btn', steps.at === 0 && 'is-end')} aria-label="The part before (Page Up)" title="The part before (Page Up)" onClick={() => stepTo(steps.at - 1, steps.parts)}>
+          <Tip label="The part before (Page Up)"><button type="button" className={cn('step-btn', steps.at === 0 && 'is-end')} aria-label="The part before (Page Up)" onClick={() => stepTo(steps.at - 1, steps.parts)}>
             <ChevronLeft size={16} strokeWidth={2} />
-          </button>
-          <button type="button" className="step-now" aria-haspopup="listbox" aria-expanded={outline} title="All the parts" onClick={() => setOutline(o => !o)}>
+          </button></Tip>
+          <Tip label="All the parts"><button type="button" className="step-now" aria-haspopup="listbox" aria-expanded={outline} onClick={() => setOutline(o => !o)}>
             <span className="step-count">
               {steps.at + 1} of {steps.parts.length}
             </span>
             <span className="step-title">{part.title}</span>
-          </button>
-          <button type="button" className={cn('step-btn', steps.at === steps.parts.length - 1 && 'is-end')} aria-label="The next part (Page Down)" title="The next part (Page Down)" onClick={() => stepTo(steps.at + 1, steps.parts)}>
+          </button></Tip>
+          <Tip label="The next part (Page Down)"><button type="button" className={cn('step-btn', steps.at === steps.parts.length - 1 && 'is-end')} aria-label="The next part (Page Down)" onClick={() => stepTo(steps.at + 1, steps.parts)}>
             <ChevronRight size={16} strokeWidth={2} />
-          </button>
-          <button type="button" className="step-btn step-x" aria-label="Close the step bar" title="Close (Esc takes you back to where you were)" onClick={() => setSteps(null)}>
+          </button></Tip>
+          <Tip label="Close (Esc takes you back to where you were)"><button type="button" className="step-btn step-x" aria-label="Close the step bar" onClick={() => setSteps(null)}>
             <X size={14} strokeWidth={2} />
-          </button>
+          </button></Tip>
           {outline && (
             <div className="step-list" role="listbox" aria-label="Parts of this board">
               {steps.parts.map((p, i) => (

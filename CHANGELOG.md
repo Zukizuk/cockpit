@@ -8,6 +8,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - What's new is easier to read. Every entry is rewritten in shorter, plainer sentences.
 - A new board's welcome notes show how to present with a tour, and what to ask an agent for.
 - A few messages are clearer, such as the one when something goes wrong.
+- Settings > Board has Tour voice: pick the voice every tour starts with, on this computer or online, and press Try it to hear it.
+- Hover text on buttons and marks uses Cockpit's own tooltip everywhere, not the browser's plain one. It never covers the next button or row, so a click always lands on what is under the pointer.
+
+**Fixed**
+- A tour that stops on a folded section folds it again afterwards with its cards inside. Before, the section said Empty and its cards were left lying over the board.
 
 ## 17 December 2026 (version 0.2.97)
 

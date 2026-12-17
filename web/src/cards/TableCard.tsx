@@ -23,6 +23,7 @@ import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, guessColum
 import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
 import { newChart, newGroupChart } from './ChartCard'
+import { Tip } from '../components/Tip'
 
 type Board = Pick<BoardActions, 'addCard' | 'toast'>
 
@@ -810,9 +811,9 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                 <span>
                   {guide.by} · step {guide.at + 1} of {guide.steps.length}
                 </span>
-                <button type="button" aria-label="End the walk-through" title="End the walk-through" onClick={() => tableLive.set(data.ref, { guide: undefined })}>
+                <Tip label="End the walk-through"><button type="button" aria-label="End the walk-through" onClick={() => tableLive.set(data.ref, { guide: undefined })}>
                   <X className="size-3.5" strokeWidth={2} />
-                </button>
+                </button></Tip>
               </div>
               <GuideLine step={step} />
               <div className="tbl-guide-nav">
@@ -826,12 +827,12 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
             </div>
           )}
           {/* a column and a row are added from the table's own edges */}
-          <button type="button" className="tbl-edge tbl-edge-col" aria-label="Add a column" title="Add a column" onClick={addCol}>
+          <Tip label="Add a column"><button type="button" className="tbl-edge tbl-edge-col" aria-label="Add a column" onClick={addCol}>
             <Plus className="size-3.5" strokeWidth={2} />
-          </button>
-          <button type="button" className="tbl-edge tbl-edge-row" aria-label="Add a row" title="Add a row" onClick={() => (addRow(), focusCell(rows.length, 0))}>
+          </button></Tip>
+          <Tip label="Add a row"><button type="button" className="tbl-edge tbl-edge-row" aria-label="Add a row" onClick={() => (addRow(), focusCell(rows.length, 0))}>
             <Plus className="size-3.5" strokeWidth={2} />
-          </button>
+          </button></Tip>
           <Popover open={formatCol !== null && formatCol < cols} onOpenChange={o => !o && setFormatCol(null)}>
             <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => headingOf(formatCol ?? 0)?.getBoundingClientRect() ?? new DOMRect() } }} />
             <PopoverContent

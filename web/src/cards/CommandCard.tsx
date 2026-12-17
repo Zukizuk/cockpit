@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { linux, mac, terminalApp } from '../platform'
 import { CardShell } from './CardShell'
+import { Tip } from '../components/Tip'
 
 const secs = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`)
 
@@ -141,7 +142,7 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
         <>
           <pre className="cmd-text">{command}</pre>
           <div className="flex flex-wrap items-center gap-2">
-            <Input value={cwd} onChange={e => setCwd(e.target.value)} className="h-8 min-w-[180px] flex-1 font-mono text-[12px]" title="Runs in this folder" aria-label="Folder" disabled={running} />
+            <Tip label="Runs in this folder"><Input value={cwd} onChange={e => setCwd(e.target.value)} className="h-8 min-w-[180px] flex-1 font-mono text-[12px]" aria-label="Folder" disabled={running} /></Tip>
             <ToggleGroup type="single" variant="outline" size="sm" value={shell} onValueChange={v => v && setShell(v as Shell)} disabled={running}>
               <ToggleGroupItem value="pwsh" className="px-2.5 text-[12px]" disabled={!info.shells.pwsh}>
                 PowerShell
@@ -161,9 +162,9 @@ export function CommandCard({ id, data, selected }: NodeProps<CardNode>) {
                 <Play className="size-3.5" strokeWidth={2} /> {run ? 'Run again' : 'Run'}
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={terminal} title="For commands that ask questions or need a login">
+            <Tip label="For commands that ask questions or need a login"><Button size="sm" variant="ghost" onClick={terminal}>
               <TerminalSquare className="size-3.5" strokeWidth={1.75} /> Terminal
-            </Button>
+            </Button></Tip>
             <span
               className={cn(
                 'ml-auto text-[12px] text-muted-foreground',

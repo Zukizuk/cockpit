@@ -13,6 +13,7 @@ import { emit, onEvent } from '../lib'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { useSurface } from '../useSurface'
+import { Tip } from '../components/Tip'
 
 const RECENT_KEY = 'cockpit.dictionary.recent'
 const MORE_AT = 5
@@ -148,9 +149,9 @@ function Pron({ entry }: { entry: DictEntry }) {
     <span className="dict-pron">
       {entry.ipa && <span>| {entry.ipa} |</span>}
       {canSpeak && (
-        <button type="button" className="dict-speak" aria-label={`Say "${entry.w}"`} title="Say it" onClick={() => speak(entry.w)}>
+        <Tip label="Say it"><button type="button" className="dict-speak" aria-label={`Say "${entry.w}"`} onClick={() => speak(entry.w)}>
           <Volume2 className="size-[15px]" strokeWidth={1.75} />
-        </button>
+        </button></Tip>
       )}
     </span>
   )
@@ -340,9 +341,9 @@ function DictionaryDialog({ open, setOpen, start }: { open: boolean; setOpen: (o
         <DialogDescription className="sr-only">Look up an English word.</DialogDescription>
         <div className="dict-bar">
           {trail.length > 0 ? (
-            <button type="button" className="dict-icon-btn" aria-label={`Back to "${trail.at(-1)}"`} title={`Back to "${trail.at(-1)}"`} onClick={back}>
+            <Tip label={`Back to "${trail.at(-1)}"`}><button type="button" className="dict-icon-btn" aria-label={`Back to "${trail.at(-1)}"`} onClick={back}>
               <ArrowLeft className="size-4" strokeWidth={1.75} />
-            </button>
+            </button></Tip>
           ) : (
             <Search className="mx-1.5 size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           )}

@@ -17,6 +17,7 @@ import { askPutAway } from '../views/Shelf'
 import { cn } from '@/lib/utils'
 import { boardPicture } from '../lib/boardPicture'
 import { copyPng } from '../lib/markup'
+import { Tip } from '../components/Tip'
 
 let counted: { nodes: unknown; byId: Map<string, number> } | null = null
 
@@ -73,9 +74,9 @@ export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubCont
   return (
     <>
       <div className="sticky-swatches" role="group" aria-label="Colour">
-        <Item aria-label="No colour" title="No colour" className={cn('sticky-swatch section-swatch-none', !data.color && 'is-on')} onSelect={() => setColor(null)} />
+        <Tip label="No colour"><Item aria-label="No colour" className={cn('sticky-swatch section-swatch-none', !data.color && 'is-on')} onSelect={() => setColor(null)} /></Tip>
         {STICKY_COLORS.map(c => (
-          <Item key={c.value} aria-label={c.label} title={c.label} className={cn('sticky-swatch', `paper-${c.value}`, data.color === c.value && 'is-on')} onSelect={() => setColor(c.value)} />
+          <Tip label={c.label} key={c.value}><Item aria-label={c.label} className={cn('sticky-swatch', `paper-${c.value}`, data.color === c.value && 'is-on')} onSelect={() => setColor(c.value)} /></Tip>
         ))}
       </div>
       <Separator />
@@ -258,10 +259,9 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
       <div className={cn('section', data.color && `section-tint paper-${data.color}`, selected && 'is-selected', locked && 'is-locked', folded && 'is-folded', dropTarget && 'is-drop')}>
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <div
+            <Tip label={locked ? 'Locked in place. Double-click to rename' : 'Drag to move it and what is in it. Double-click to rename'}><div
               className={cn('section-title card-drag', !data.title && 'is-empty', !data.title && data.madeBy && 'is-quiet')}
               style={{ scale: titleScale }}
-              title={locked ? 'Locked in place. Double-click to rename' : 'Drag to move it and what is in it. Double-click to rename'}
               onDoubleClick={() => setNaming(true)}
             >
               {locked && <Lock className="size-3 shrink-0" strokeWidth={2} />}
@@ -278,30 +278,29 @@ export function SectionCard({ id, data, selected }: NodeProps<CardNode>) {
               )}
               {/* at the end, out of the way of a grab at the title */}
               {!naming && (
-                <button
+                <Tip label={folded ? 'Open it' : 'Fold it to its bar'}><button
                   type="button"
                   className="section-fold nodrag"
                   aria-label={folded ? 'Open the group' : 'Fold the group to its bar'}
-                  title={folded ? 'Open it' : 'Fold it to its bar'}
                   onPointerDown={e => e.stopPropagation()}
                   onDoubleClick={e => e.stopPropagation()}
                   onClick={() => fold(!folded)}
                 >
                   {folded ? <ChevronRight className="size-3.5" strokeWidth={2} /> : <ChevronDown className="size-3.5" strokeWidth={2} />}
-                </button>
+                </button></Tip>
               )}
               {!naming && <BackTag nodeId={id} back={data.back} selected={selected} inline />}
-            </div>
+            </div></Tip>
           </ContextMenuTrigger>
           {menu}
         </ContextMenu>
         {folded && (
           <ContextMenu>
             <ContextMenuTrigger asChild>
-              <button type="button" className="section-bar nodrag" onClick={() => fold(false)} title="Open it">
+              <Tip label="Open it"><button type="button" className="section-bar nodrag" onClick={() => fold(false)}>
                 <span className="truncate">{count === 0 ? 'Empty' : count === 1 ? '1 card in it' : `${count} cards in it`}</span>
                 <span className="section-bar-open">Open</span>
-              </button>
+              </button></Tip>
             </ContextMenuTrigger>
             {menu}
           </ContextMenu>

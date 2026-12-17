@@ -12,6 +12,7 @@ import { COLORS, baseSize, drawMark, exportPng, imageUrl, loadImage, norm, rende
 import { cn } from '@/lib/utils'
 import { shortcut } from '../platform'
 import { useSurface } from '../useSurface'
+import { Tip } from '../components/Tip'
 
 type Tool = 'pen' | 'marker' | 'arrow' | 'box' | 'circle' | 'text' | 'blur' | 'crop'
 const TOOLS: { tool: Tool; label: string; icon: typeof Pencil; key: string }[] = [
@@ -255,24 +256,24 @@ export function ImageEditor() {
       <div className="img-editor-bar glass">
         <div className="img-editor-group" role="toolbar" aria-label="Tools">
           {TOOLS.map(t => (
-            <button key={t.tool} type="button" className={cn('img-tool', tool === t.tool && 'is-on')} aria-pressed={tool === t.tool} aria-label={t.label} title={`${t.label} (${t.key.toUpperCase()})`} onClick={() => setTool(t.tool)}>
+            <Tip label={`${t.label} (${t.key.toUpperCase()})`} key={t.tool}><button type="button" className={cn('img-tool', tool === t.tool && 'is-on')} aria-pressed={tool === t.tool} aria-label={t.label} onClick={() => setTool(t.tool)}>
               <t.icon className="size-[16px]" strokeWidth={1.75} />
-            </button>
+            </button></Tip>
           ))}
         </div>
         <span className="img-editor-sep" />
         <div className="img-editor-group" role="radiogroup" aria-label="Colour">
           {(Object.keys(COLORS) as ColorName[]).map(c => (
-            <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={c} title={c} className={cn('img-swatch', color === c && 'is-on')} style={{ background: COLORS[c] }} onClick={() => setColor(c)} />
+            <Tip label={c} key={c}><button type="button" role="radio" aria-checked={color === c} aria-label={c} className={cn('img-swatch', color === c && 'is-on')} style={{ background: COLORS[c] }} onClick={() => setColor(c)} /></Tip>
           ))}
         </div>
         <span className="img-editor-sep" />
-        <button type="button" className="img-tool" aria-label="Undo" title={`Undo (${shortcut('Ctrl+Z')})`} disabled={!past.length} onClick={undo}>
+        <Tip label={`Undo (${shortcut('Ctrl+Z')})`}><button type="button" className="img-tool" aria-label="Undo" disabled={!past.length} onClick={undo}>
           <Undo2 className="size-[16px]" strokeWidth={1.75} />
-        </button>
-        <button type="button" className="img-tool" aria-label="Redo" title={`Redo (${shortcut('Ctrl+Y')})`} disabled={!future.length} onClick={redo}>
+        </button></Tip>
+        <Tip label={`Redo (${shortcut('Ctrl+Y')})`}><button type="button" className="img-tool" aria-label="Redo" disabled={!future.length} onClick={redo}>
           <Redo2 className="size-[16px]" strokeWidth={1.75} />
-        </button>
+        </button></Tip>
         <span className="img-editor-fill" />
         <button type="button" className="img-btn" onClick={close}>
           <X className="size-[15px]" strokeWidth={1.75} />

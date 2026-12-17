@@ -3419,7 +3419,7 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   await api('/api/config', { method: 'POST', body: JSON.stringify({ extras: { cloud: false } }) })
   await page.reload()
   await page.locator('.space-switch').waitFor()
-  assert.ok(await until(async () => (await page.locator('.space-switch [title^="Cloud space paused"]').count()) === 1), 'the mark says paused')
+  assert.ok(await until(async () => (await page.locator('.space-switch [aria-label^="Cloud space paused"]').count()) === 1), 'the mark says paused')
   assert.ok(await until(async () => (await page.locator('.react-flow__node-note', { hasText: 'Cloud note' }).count()) === 1), 'its cards stay')
   await page.keyboard.press(',')
   await page.getByRole('button', { name: 'Add-ons', exact: true }).click()
@@ -3430,7 +3430,7 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   assert.equal(await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).count(), 0, 'no Sync now while paused')
   await page.getByRole('menuitem', { name: 'Syncing is paused: turn it on' }).click()
   assert.ok(await until(async () => (await api('/api/config')).extras?.cloud === true), 'on again')
-  assert.ok(await until(async () => (await page.locator('.space-switch [title="kept on the VPS too"]').count()) === 1), 'the mark says it syncs')
+  assert.ok(await until(async () => (await page.locator('.space-switch [aria-label="kept on the VPS too"]').count()) === 1), 'the mark says it syncs')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -6053,6 +6053,33 @@ test('a tour stop on a row wider than its table shows: the ring stays inside the
   await page.keyboard.press('Escape')
   await page.locator('.tour-panel').waitFor({ state: 'detached' })
   await dropTestSpace('Wide row e2e', [{ ref: 'Wide row', action: 'remove' }, { ref: 'Wide row e2e', action: 'remove' }])
+})
+
+test('a tour stop on a folded section opens it, and after the tour it is folded again with its cards back inside, none left loose', async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
+  await spaceForTest('Fold tour e2e')
+  const act = steps => agent('act', { steps })
+  for (const t of ['Fold A', 'Fold B', 'Fold first']) assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: [t] }])).output?.ok, false)
+  assert.equal((await act([{ ref: 'Board', action: 'addSection', args: ['Later bits', ['Fold A', 'Fold B']] }])).output.ok, true)
+  assert.equal((await act([{ ref: 'Board', action: 'foldSection', args: ['Later bits'] }])).output.ok, true)
+  const ids = async () => {
+    const cs = (await api('/api/board')).cards
+    const sec = cs.find(c => c.type === 'section' && c.title === 'Later bits')
+    return { sec, held: cs.filter(c => c.inside === sec?.id).length }
+  }
+  assert.ok(await until(async () => { const r = await ids(); return r.sec?.folded && r.held === 2 }), 'folded, holding its two cards')
+  const toured = await act([{ ref: 'Board', action: 'tour', args: ['Fold tour', [{ card: 'Fold first', say: 'First.' }, { card: 'Later bits', say: 'The folded part.' }]] }])
+  assert.notEqual(toured.output?.ok, false, JSON.stringify(toured.output).slice(0, 300))
+  await page.locator('.tour-offer').waitFor()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowRight')
+  // at its stop the section is open, its cards showing
+  assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: 'Fold A' }).count()) === 1 && (await page.locator('.react-flow__node', { hasText: 'Fold A' }).isVisible())), 'opened for its stop')
+  await page.keyboard.press('Escape')
+  await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  assert.ok(await until(async () => { const r = await ids(); return r.sec?.folded && r.held === 2 }), 'folded again, holding the same two cards')
+  assert.equal(await page.locator('.react-flow__node', { hasText: 'Fold A' }).filter({ visible: true }).count(), 0, 'none left loose on the board')
+  await dropTestSpace('Fold tour e2e', [{ ref: 'Fold tour', action: 'remove' }, { ref: 'Fold first', action: 'remove' }])
 })
 
 test('saving a link for later: the Later card is not put on the board; Saved to Later has Show, which brings it', async () => {

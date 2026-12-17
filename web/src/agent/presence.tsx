@@ -13,6 +13,7 @@ import { emit, onEvent } from '../lib'
 import { cn } from '@/lib/utils'
 import { CLEAR_OF_CONTROLS, useBoardData } from '../board'
 import { homeOf, onHomes, selectedTitles } from './bridge'
+import { Tip } from '../components/Tip'
 
 export type Verb = 'reading' | 'writing' | 'commenting' | 'arranging' | 'made' | 'removing' | 'rewriting'
 const SAY: Record<Verb, string> = { reading: 'reading', writing: 'writing', commenting: 'commenting', arranging: 'arranging', made: 'made this', removing: 'wants to remove', rewriting: 'wants to rewrite' }
@@ -243,9 +244,9 @@ export function AgentPill() {
       {((listening.length > 0 && s.phase !== 'busy') || telling) && <TellClaude who={lastHeard.current.who} to={lastHeard.current.to} onOpenChange={setTelling} />}
       {/* the chat stops listening (it's told not to start again unasked) */}
       {listening.length > 0 && s.phase !== 'busy' && !telling && (
-        <button type="button" className="tell-btn tell-stop" title={`${nameOf(listening[0])} stops listening for the board`} onClick={() => post('/api/agent/stop-listening', { to: listeners }).catch(() => {})}>
+        <Tip label={`${nameOf(listening[0])} stops listening for the board`}><button type="button" className="tell-btn tell-stop" onClick={() => post('/api/agent/stop-listening', { to: listeners }).catch(() => {})}>
           Stop listening
-        </button>
+        </button></Tip>
       )}
     </div>
   )
@@ -309,7 +310,7 @@ export function TellClaude({ who, about, text: preset, label = 'Tell Claude', to
   }
   if (sent) return <span className="tell-sent">{sent}</span>
   // a set message (the Questions card's "I've answered"): one click
-  if (preset) return <button type="button" className="tell-btn" title={`Wakes ${name} with: ${preset}`} onClick={() => send(preset)}>{label}</button>
+  if (preset) return <Tip label={`Wakes ${name} with: ${preset}`}><button type="button" className="tell-btn" onClick={() => send(preset)}>{label}</button></Tip>
   return open ? (
     <form
       className="tell-form"
@@ -337,22 +338,21 @@ export function TellClaude({ who, about, text: preset, label = 'Tell Claude', to
         <ArrowUp className="size-3.5" strokeWidth={2.25} />
       </button>
       {/* changed your mind: nothing is sent, and Tell Claude is there again for later */}
-      <button
+      <Tip label="Close without telling Claude (Esc)"><button
         type="button"
         className="tell-close"
         aria-label="Close without telling Claude"
-        title="Close without telling Claude (Esc)"
         onClick={() => {
           setOpen(false)
           setText('')
         }}
       >
         <X className="size-3.5" strokeWidth={2} />
-      </button>
+      </button></Tip>
     </form>
   ) : (
-    <button type="button" className="tell-btn" title={`Wakes ${name}, so it looks at the board`} onClick={() => setOpen(true)}>
+    <Tip label={`Wakes ${name}, so it looks at the board`}><button type="button" className="tell-btn" onClick={() => setOpen(true)}>
       {label}
-    </button>
+    </button></Tip>
   )
 }

@@ -62,6 +62,7 @@ import { CloudSync } from './cloud'
 import { Arrow } from './cards/Arrow'
 import { SectionCard, SectionMenuItems } from './cards/SectionCard'
 import { QuestionsCard } from './cards/QuestionsCard'
+import { Tip } from './components/Tip'
 
 /**
  * Where the board's agent components live: a place of their own at the end of the page. A dialog that's open (the
@@ -158,7 +159,7 @@ export function App() {
     )
   if (!board) return starting ? <div className="grid h-full place-items-center text-muted-foreground">Starting Cockpit…</div> : null
   return (
-    <TooltipProvider delayDuration={400} skipDelayDuration={600}>
+    <TooltipProvider delayDuration={400} skipDelayDuration={600} disableHoverableContent>
       <ReactFlowProvider>
         <BoardProvider initial={board}>
           <Canvas initial={board} />
@@ -1393,7 +1394,7 @@ function DrawingMenu() {
     <DropdownMenuContent align="start" className="min-w-56" aria-label="Drawing">
       <div className="sticky-swatches" role="group" aria-label="Colour">
         {DRAW_COLORS.map(c => (
-          <DropdownMenuItem key={c} aria-label={NAMES[c]} title={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} />
+          <Tip label={NAMES[c]} key={c}><DropdownMenuItem aria-label={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} /></Tip>
         ))}
       </div>
       {(held.length > 0 || one?.kind === 'text' || (one?.kind === 'box' && !held.length)) && <DropdownMenuSeparator />}
@@ -1584,10 +1585,9 @@ function Dock() {
       </DockButton>
       {/* a newer Cockpit downloaded ahead, quietly: one click restarts into it (as VS Code's and Chrome's) */}
       {update.data?.ready && !update.data.busy && (
-        <button
+        <Tip label={`Cockpit ${update.data.latest?.version} is downloaded. It restarts in about a minute, and your board stays as it is`}><button
           type="button"
           className="dock-update"
-          title={`Cockpit ${update.data.latest?.version} is downloaded. It restarts in about a minute, and your board stays as it is`}
           onClick={() =>
             post('/api/update/apply').then(
               () => (dispatchEvent(new CustomEvent('cockpit:update-started')), board.toast(`Updating to Cockpit ${update.data?.latest?.version}: back in about a minute`)),
@@ -1596,7 +1596,7 @@ function Dock() {
           }
         >
           Restart to update
-        </button>
+        </button></Tip>
       )}
       <DockButton label={update.data?.available ? `Settings: Cockpit ${update.data.latest?.version} is available` : 'Settings'} shortcut="," onClick={() => board.setSettingsOpen(true)}>
         <Settings2 className="size-[16px]" strokeWidth={1.75} />
@@ -1825,24 +1825,24 @@ function SelectionBar() {
   return (
     <div className="focus-bar select-bar glass whitespace-nowrap" role="toolbar" aria-label="The selected cards">
       <span className="text-muted-foreground">{ids.length} cards</span>
-      <button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)} title="Side by side, the rest folded away (Esc or Back to return)">
+      <Tip label="Side by side, the rest folded away (Esc or Back to return)"><button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)}>
         <Columns2 className="size-4" strokeWidth={1.75} /> Side by side
-      </button>
-      <button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)} title="In a row where they are, tops lined up (stays)">
+      </button></Tip>
+      <Tip label="In a row where they are, tops lined up (stays)"><button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)}>
         <AlignStartHorizontal className="size-4" strokeWidth={1.75} /> Line up
-      </button>
-      <button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })} title="A group round them, to move and fold together (Ctrl+Alt+G)">
+      </button></Tip>
+      <Tip label="A group round them, to move and fold together (Ctrl+Alt+G)"><button type="button" className="focus-bar-btn" onClick={() => board.addSection({ around: ids })}>
         <SquareDashed className="size-4" strokeWidth={1.75} /> Group
-      </button>
-      <button type="button" className="focus-bar-btn" onClick={() => board.makeTour(rf.getNodes().filter(n => n.selected && !n.hidden).map(n => n.id))} title="A tour of them, in reading order, to present with Next: put them in order and give them words on its card">
+      </button></Tip>
+      <Tip label="A tour of them, in reading order, to present with Next: put them in order and give them words on its card"><button type="button" className="focus-bar-btn" onClick={() => board.makeTour(rf.getNodes().filter(n => n.selected && !n.hidden).map(n => n.id))}>
         <Presentation className="size-4" strokeWidth={1.75} /> Tour
-      </button>
-      <button type="button" className="focus-bar-btn" onClick={fold} title="Fold them to their title bars, or open them (F)">
+      </button></Tip>
+      <Tip label="Fold them to their title bars, or open them (F)"><button type="button" className="focus-bar-btn" onClick={fold}>
         <ChevronsDownUp className="size-4" strokeWidth={1.75} /> Fold
-      </button>
-      <button type="button" className="focus-bar-btn text-muted-foreground" onClick={clear} aria-label="Clear the selection" title="Clear the selection (Esc)">
+      </button></Tip>
+      <Tip label="Clear the selection (Esc)"><button type="button" className="focus-bar-btn text-muted-foreground" onClick={clear} aria-label="Clear the selection">
         <X className="size-4" strokeWidth={1.75} />
-      </button>
+      </button></Tip>
     </div>
   )
 }

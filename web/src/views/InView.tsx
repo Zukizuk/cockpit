@@ -14,6 +14,7 @@ import { get, post, type LocalTask, type TodoState } from '../api'
 import { useBoardActions, useBoardData } from '../board'
 import { useData } from '../lib'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 const EVERY = 8000
 const HIDDEN_KEY = 'cockpit.inView.hiddenUntil'
@@ -114,13 +115,13 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
                   }}
                 />
               ) : (
-                <button type="button" className="inview-row-text" aria-label={`Change: ${line}`} title="Change it" onClick={() => setEditing({ i, text: line })}>
+                <Tip label="Change it"><button type="button" className="inview-row-text" aria-label={`Change: ${line}`} onClick={() => setEditing({ i, text: line })}>
                   {line}
-                </button>
+                </button></Tip>
               )}
-              <button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} title="Remove" onClick={() => void save({ lines: prefs.lines.filter((_, j) => j !== i) })}>
+              <Tip label="Remove"><button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} onClick={() => void save({ lines: prefs.lines.filter((_, j) => j !== i) })}>
                 <X strokeWidth={1.75} />
-              </button>
+              </button></Tip>
             </li>
           ))}
         </ul>
@@ -328,11 +329,10 @@ export function InView() {
       onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node | null) && (setFocused(false), showFor(LINGER))}
     >
       {/* folded away: a small mark in the corner; the pointer resting on it (not passing over it) brings the card back */}
-      <button
+      <Tip label="Always in view"><button
         type="button"
         className="inview-mark"
         aria-label="Show what's in view"
-        title="Always in view"
         tabIndex={visible ? -1 : 0}
         onPointerEnter={() => {
           window.clearTimeout(restTimer.current)
@@ -342,7 +342,7 @@ export function InView() {
         onClick={() => (setHeld(true), showFor(LINGER))}
       >
         <Quote strokeWidth={1.75} />
-      </button>
+      </button></Tip>
       <div className="inview-card glass">
         <div className="inview-head">
           {listing ? (
@@ -367,12 +367,12 @@ export function InView() {
             </button>
           ) : (
             <>
-              <button type="button" className="inview-btn" onClick={() => setListing(true)} aria-label="Change what's in view" title="All thoughts: add, change, remove">
+              <Tip label="All thoughts: add, change, remove"><button type="button" className="inview-btn" onClick={() => setListing(true)} aria-label="Change what's in view">
                 <Pencil strokeWidth={1.75} />
-              </button>
-              <button type="button" className="inview-btn" onClick={hideForAnHour} aria-label="Hide for an hour" title="Hide for an hour">
+              </button></Tip>
+              <Tip label="Hide for an hour"><button type="button" className="inview-btn" onClick={hideForAnHour} aria-label="Hide for an hour">
                 <EyeOff strokeWidth={1.75} />
-              </button>
+              </button></Tip>
             </>
           )}
         </div>

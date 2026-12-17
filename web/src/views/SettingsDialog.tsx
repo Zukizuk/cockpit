@@ -7,10 +7,12 @@ import { BookA, ChevronRight, Cloud, Inbox, ListChecks, MessageSquare, NotebookP
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
-import { setVoicePrefs, useVoicePrefs } from '../tour'
+import { canSpeak, say, setVoicePrefs, useVoicePrefs, useVoices, voiceChoices, voiceFor, voiceMaker } from '../tour'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
 import type { CaptionColor } from '../api'
+import { Tip } from '../components/Tip'
 
 const CAPTION_COLORS: { value: CaptionColor; label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -69,8 +71,9 @@ function OnOff({ on, onChange }: { on: boolean; onChange: (on: boolean) => void 
   )
 }
 
-// Claude's tours: whether its words are spoken, and how fast (on this computer; the voice itself is picked in a
-// tour's own panel, where it can be heard). A tour you make to present is never spoken.
+// Claude's tours: whether its words are spoken, how fast, and in which voice (on this computer). The voice picked here
+// is the one every tour starts with; a tour's own panel changes the same choice. A tour you make to present is never
+// spoken.
 const TOUR_SPEEDS = [
   { value: 0.9, label: 'Slower' },
   { value: 1, label: 'Normal' },
@@ -83,7 +86,8 @@ function TourVoiceRows() {
       <Row name="Tours speak" hint="Claude's tours read their words aloud (M in a tour)">
         <OnOff on={prefs.on} onChange={on => setVoicePrefs({ on })} />
       </Row>
-      <Row name="Tour speed" hint="How fast the words are read; the voice is picked in a tour">
+      <TourVoicePick />
+      <Row name="Tour speed" hint="How fast the words are read">
         <ToggleGroup type="single" variant="outline" size="sm" value={String(prefs.rate)} onValueChange={v => v && setVoicePrefs({ rate: Number(v) })}>
           {TOUR_SPEEDS.map(s => (
             <ToggleGroupItem key={s.value} value={String(s.value)} className="px-3">
@@ -93,6 +97,58 @@ function TourVoiceRows() {
         </ToggleGroup>
       </Row>
     </>
+  )
+}
+
+const AUTO_VOICE = 'auto'
+/** The voice tours speak in: the best on this computer, or one picked (online ones send the words to their maker). */
+function TourVoicePick() {
+  const prefs = useVoicePrefs()
+  const voices = useVoices()
+  const { here, online } = voiceChoices(voices)
+  if (!canSpeak() || !voices.length) return null
+  const picked = prefs.voice && voices.some(v => v.voiceURI === prefs.voice) ? prefs.voice : AUTO_VOICE
+  const short = (v: SpeechSynthesisVoice) => v.name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*Online\s*/i, ' ').replace(/\s+-\s+.*$/, '').trim()
+  const tryIt = () => {
+    const v = voiceFor({ ...prefs, on: true }, voices)
+    if (v) say(['This is how your tours will sound.'], 0, v, prefs.rate, { sentence: () => {}, done: () => {}, failed: () => {} })
+  }
+  return (
+    <Row name="Tour voice" hint={online.some(v => v.voiceURI === picked) ? `Online: the words are sent to ${voiceMaker(online[0])} to be spoken` : 'The voice every tour starts with'}>
+      <div className="flex items-center gap-2">
+        <Select value={picked} onValueChange={v => setVoicePrefs({ voice: v === AUTO_VOICE ? undefined : v })}>
+          <SelectTrigger size="sm" className="w-[210px]" aria-label="Tour voice">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={AUTO_VOICE}>The best on this {computer}</SelectItem>
+            {!!here.length && (
+              <SelectGroup>
+                <SelectLabel>On this {computer}</SelectLabel>
+                {here.map(v => (
+                  <SelectItem key={v.voiceURI} value={v.voiceURI}>
+                    {short(v)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+            {!!online.length && (
+              <SelectGroup>
+                <SelectLabel>Online ({voiceMaker(online[0])})</SelectLabel>
+                {online.map(v => (
+                  <SelectItem key={v.voiceURI} value={v.voiceURI}>
+                    {short(v)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+          </SelectContent>
+        </Select>
+        <Button variant="outline" size="sm" onClick={tryIt}>
+          Try it
+        </Button>
+      </div>
+    </Row>
   )
 }
 
@@ -180,7 +236,7 @@ export function SettingsDialog() {
             <span className="flex-1" />
             <p className="flex items-center gap-1.5 px-3 text-[11.5px] text-muted-foreground">
               Cockpit {cfg?.version}
-              <span className="rounded-full bg-amber-400/20 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300" title="Cockpit is in beta: it works day to day, and it's still changing fast">Beta</span>
+              <Tip label="Cockpit is in beta: it works day to day, and it's still changing fast"><span className="rounded-full bg-amber-400/20 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Beta</span></Tip>
             </p>
           </nav>
           <div className="relative flex min-w-0 flex-1 flex-col">
@@ -269,33 +325,29 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
       <Row name="New sticky notes" hint="Each note can still get its own colour">
         <div className="flex gap-2" role="radiogroup" aria-label="New sticky notes">
           {STICKY_COLORS.map(c => (
-            <button
-              key={c.value}
+            <Tip label={c.label} key={c.value}><button
               type="button"
               role="radio"
               aria-checked={cfg.stickyColor === c.value}
               aria-label={c.label}
-              title={c.label}
               className={cn('sticky-swatch', `paper-${c.value}`, cfg.stickyColor === c.value && 'is-on')}
               onClick={() => save({ stickyColor: c.value }, `New sticky notes are ${c.label.toLowerCase()}.`)}
-            />
+            /></Tip>
           ))}
         </div>
       </Row>
       <Row name="Captions" hint="The words above a card. Auto is white on a dark board, black on a light one">
         <div className="flex gap-2" role="radiogroup" aria-label="Captions">
           {CAPTION_COLORS.map(c => (
-            <button
-              key={c.value}
+            <Tip label={c.label} key={c.value}><button
               type="button"
               role="radio"
               aria-checked={(cfg.captionColor ?? 'auto') === c.value}
               aria-label={c.label}
-              title={c.label}
               data-caption-swatch={c.value}
               className={cn('sticky-swatch caption-swatch', (cfg.captionColor ?? 'auto') === c.value && 'is-on')}
               onClick={() => save({ captionColor: c.value }, `Captions are ${c.label.toLowerCase()}.`)}
-            />
+            /></Tip>
           ))}
         </div>
       </Row>
@@ -655,9 +707,9 @@ function TrackerList({ cfg, save }: { cfg: Config; save: Save }) {
                 <li key={t.file} className="group/row flex items-center gap-3 border-b border-ink/[0.06] py-2 last:border-0">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13.5px]">{t.name}</div>
-                    <div className="truncate text-[12px] text-muted-foreground" title={t.file}>
+                    <Tip label={t.file}><div className="truncate text-[12px] text-muted-foreground">
                       {t.ok ? `${t.open.length} open${t.counts.yours ? ` · ${t.counts.yours} for you` : ''}` : t.error} · {placeOf(t.file.replace(/[\\/]\.claude(?=[\\/][^\\/]*$)/, ''))}
-                    </div>
+                    </div></Tip>
                   </div>
                   <Button size="sm" variant="ghost" className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" onClick={() => remove(t)}>
                     Remove
@@ -787,10 +839,10 @@ function ConnectAgents() {
     <li key={h.id} className="flex items-center gap-3 border-b border-ink/[0.06] py-2 last:border-0">
       <span className="min-w-0 flex-1">
         <span className="block text-[13.5px]">{h.name}</span>
-        <span className={cn('block text-[12px] leading-snug', h.problem ? 'text-destructive' : 'text-muted-foreground')} title={h.file}>
+        <Tip label={h.file}><span className={cn('block text-[12px] leading-snug', h.problem ? 'text-destructive' : 'text-muted-foreground')}>
           {h.also ? `${h.also} · ` : ''}
           {harnessState(h)}
-        </span>
+        </span></Tip>
       </span>
       {h.connected === 'yes' ? (
         <Button size="sm" variant="ghost" disabled={busy === h.id || busy === 'all'} onClick={() => act(h, 'disconnect')}>

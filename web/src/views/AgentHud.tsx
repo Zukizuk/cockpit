@@ -37,6 +37,7 @@ import { OrbAnswer } from './OrbAnswer'
 import { quickStarts, type StartKind } from '../lib/quickStarts'
 import { CORNERS, cornerOf, isDrag, nearestCorner, type Corner } from '../lib/orbCorner'
 import { answeredAt, orbMood, turnEnd } from '../lib/orbMood'
+import { Tip } from '../components/Tip'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
@@ -624,9 +625,9 @@ export function AgentHud() {
           {asking.button}
         </button>
         {!asking.strict && (
-          <button type="button" onClick={asking.goAhead} title="This chat stops asking before it changes things (sharing is still asked); each change says so, with Undo">
+          <Tip label="This chat stops asking before it changes things (sharing is still asked); each change says so, with Undo"><button type="button" onClick={asking.goAhead}>
             Don't ask again
-          </button>
+          </button></Tip>
         )}
         <button type="button" onClick={asking.deny}>
           No
@@ -639,14 +640,13 @@ export function AgentHud() {
     <>
       <ContextMenu onOpenChange={o => o && loadPast()}>
         <ContextMenuTrigger asChild>
-          <button
+          <Tip label={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag it to another corner, or right-click for Move to`}><button
             ref={orbEl}
             type="button"
             className={cn('orb', `is-${mood}`, `is-${face}`, `at-${corner}`, open && 'is-open', dragAt && 'is-dragging')}
             style={dragAt ? { left: dragAt.x - 18, top: dragAt.y - 18, right: 'auto', bottom: 'auto' } : undefined}
             aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : moodWords}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
             aria-haspopup="menu"
-            title={open ? 'Fold away (Esc)' : `Talk to ${NAMES[agent]} (Enter). Drag it to another corner, or right-click for Move to`}
             onPointerDown={e => {
               if (e.button !== 0) return
               justDragged.current = false
@@ -681,7 +681,7 @@ export function AgentHud() {
               <i />
               <i />
             </span>
-          </button>
+          </button></Tip>
         </ContextMenuTrigger>
         <ContextMenuContent className="min-w-56" aria-label="The chat">
           <ContextMenuLabel>Answers</ContextMenuLabel>
@@ -711,9 +711,9 @@ export function AgentHud() {
             </ContextMenuSub>
           ))}
           <ContextMenuSeparator />
-          <ContextMenuLabel className="truncate font-normal text-muted-foreground" title={folderNow}>
+          <Tip label={folderNow}><ContextMenuLabel className="truncate font-normal text-muted-foreground">
             Works in {folderName(folderNow) || 'Cockpit'}
-          </ContextMenuLabel>
+          </ContextMenuLabel></Tip>
           <ContextMenuItem onSelect={() => void chooseFolder()}>Choose a folder…</ContextMenuItem>
           {!!settings?.cwd && <ContextMenuItem onSelect={() => void useFolder('')}>Back to the Cockpit folder</ContextMenuItem>}
           <ContextMenuSeparator />
@@ -782,18 +782,17 @@ export function AgentHud() {
                 {NAMES[who]} is {doing.words}
               </span>
               {took >= 10 && <span className="orb-took">{took} s</span>}
-              <button
+              <Tip label="Stop"><button
                 type="button"
                 className="orb-stop"
                 aria-label="Stop"
-                title="Stop"
                 onClick={e => {
                   e.stopPropagation()
                   void stop()
                 }}
               >
                 <Square className="size-2.5" fill="currentColor" />
-              </button>
+              </button></Tip>
             </span>
           )}
           {showAnswer && (
@@ -804,14 +803,14 @@ export function AgentHud() {
           {showAnswer && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (
             <span className="orb-ask-buttons" style={{ opacity: answerFade }} onClick={e => e.stopPropagation()}>
               {lastTurn.touched.length > 0 && (
-                <button type="button" onClick={showMe} title="Brings the cards it changed into view">
+                <Tip label="Brings the cards it changed into view"><button type="button" onClick={showMe}>
                   Show me
-                </button>
+                </button></Tip>
               )}
               {lastTurn.to > lastTurn.from && (
-                <button type="button" onClick={undoTurn} title="Takes back the cards it added, moved or took off (text it wrote stays)">
+                <Tip label="Takes back the cards it added, moved or took off (text it wrote stays)"><button type="button" onClick={undoTurn}>
                   Undo
-                </button>
+                </button></Tip>
               )}
             </span>
           )}
@@ -836,9 +835,9 @@ export function AgentHud() {
           }}
         >
           <div className="orb-input">
-            <span className="orb-who" title={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; Tab switches to the next agent' : ''}.`}>
+            <Tip label={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; Tab switches to the next agent' : ''}.`}><span className="orb-who">
               {NAMES[agent]}
-            </span>
+            </span></Tip>
             <textarea
               ref={box}
               rows={1}
@@ -866,40 +865,39 @@ export function AgentHud() {
                 }
               }}
             />
-            <button
+            <Tip label={`Works in ${folderNow || 'the Cockpit folder'}${newChatNext ? ' (your next message starts a new chat there)' : ''}. Click to choose another.`}><button
               type="button"
               className="orb-new"
               onClick={() => void chooseFolder()}
               aria-label="Choose the folder it works in"
-              title={`Works in ${folderNow || 'the Cockpit folder'}${newChatNext ? ' (your next message starts a new chat there)' : ''}. Click to choose another.`}
             >
               <Folder className="size-3.5" />
-            </button>
+            </button></Tip>
             {chat && (
-              <button type="button" className="orb-new" onClick={newChat} aria-label="New chat" title="New chat: clears this one away (it stays in Past chats, on the orb's right-click menu)">
+              <Tip label="New chat: clears this one away (it stays in Past chats, on the orb's right-click menu)"><button type="button" className="orb-new" onClick={newChat} aria-label="New chat">
                 <Plus className="size-3.5" />
-              </button>
+              </button></Tip>
             )}
           </div>
           {askView}
           {about.length > 0 && (
             <div className="orb-about" aria-label="The cards this message is about">
               {about.slice(0, about.length > 4 ? 3 : 4).map((t, i) => (
-                <span key={`${i}:${t}`} className="orb-chip" title={t}>
+                <Tip label={t} key={`${i}:${t}`}><span className="orb-chip">
                   <Paperclip className="size-3" strokeWidth={2} />
                   <span className="orb-chip-name">{t || 'Untitled'}</span>
-                  <button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`} title="Not about this card">
+                  <Tip label="Not about this card"><button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`}>
                     <X className="size-3" strokeWidth={2} />
-                  </button>
-                </span>
+                  </button></Tip>
+                </span></Tip>
               ))}
               {about.length > 4 && (
-                <span className="orb-chip is-more" title={about.slice(3).join('\n')}>
+                <Tip label={about.slice(3).join('\n')}><span className="orb-chip is-more">
                   +{about.length - 3} more
-                  <button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others" title="Not about these">
+                  <Tip label="Not about these"><button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others">
                     <X className="size-3" strokeWidth={2} />
-                  </button>
-                </span>
+                  </button></Tip>
+                </span></Tip>
               )}
             </div>
           )}
@@ -919,10 +917,8 @@ export function AgentHud() {
               }}
             >
               {quickStarts(startsFor).map(q => (
-                <button
-                  key={q.label}
+                <Tip label={q.prompt.trim()} key={q.label}><button
                   type="button"
-                  title={q.prompt.trim()}
                   onClick={() => {
                     // into the line, to send as it is (Enter) or finish first
                     setText(q.prompt)
@@ -936,7 +932,7 @@ export function AgentHud() {
                   }}
                 >
                   {q.label}
-                </button>
+                </button></Tip>
               ))}
             </div>
           )}
@@ -976,14 +972,13 @@ export function AgentHud() {
                     <div key={j} className="orb-said is-error">
                       <p>{plain(m.text)}</p>
                       {isSignInError(m.text) && <p className="orb-fix">{signInHelp(m.agent ?? who)}</p>}
-                      <button
+                      <Tip label="Copies the error with what Claude needs to fix it. Paste it to Claude (the app or Claude Code)"><button
                         type="button"
                         className="orb-fix-copy"
-                        title="Copies the error with what Claude needs to fix it. Paste it to Claude (the app or Claude Code)"
                         onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied. Paste it to Claude, and it can fix it with you')}
                       >
                         Copy for Claude
-                      </button>
+                      </button></Tip>
                     </div>
                   ) : (
                     <div key={j} className={cn('orb-said', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
@@ -1001,9 +996,9 @@ export function AgentHud() {
             ))}
             {/* a long chat: a way to clear it, at its end (it stays in Past chats, and the agent starts fresh) */}
             {turns.length >= CLEAR_AFTER && !working && (
-              <button type="button" className="orb-clear" onClick={newChat} title="Starts a new chat. This one stays in Past chats (right-click the orb)">
+              <Tip label="Starts a new chat. This one stays in Past chats (right-click the orb)"><button type="button" className="orb-clear" onClick={newChat}>
                 <Eraser className="size-3.5" strokeWidth={1.75} /> Clear the chat
-              </button>
+              </button></Tip>
             )}
           </div>
         </div>

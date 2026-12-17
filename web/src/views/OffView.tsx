@@ -7,6 +7,7 @@ import { useBoard, sectionOf, type CardNode } from '../board'
 import { useThrottledStore } from '../flowMemo'
 import { viewJump } from './Navigator'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react'
+import { Tip } from '../components/Tip'
 
 export type Side = 'top' | 'right' | 'bottom' | 'left'
 type Box = { id: string; x: number; y: number; w: number; h: number }
@@ -116,11 +117,11 @@ export function OffView() {
         // (with its whole edge covered by cards it stays in the middle, faint, and lets clicks through to the card)
         const style = d === null ? undefined : s === 'top' || s === 'bottom' ? { left: `calc(50% + ${d}px)` } : { top: `calc(50% + ${d}px)` }
         return (
-          <button key={s} type="button" className={`offview-chip offview-${s} glass${d === null ? ' offview-under' : ''}`} style={style} aria-label={`${n(k)} ${WHERE[s]}: go there`} title={`${n(k)} ${WHERE[s]}`} onClick={() => goTo(state.sides[s])}>
+          <Tip label={`${n(k)} ${WHERE[s]}`} key={s}><button type="button" className={`offview-chip offview-${s} glass${d === null ? ' offview-under' : ''}`} style={style} aria-label={`${n(k)} ${WHERE[s]}: go there`} onClick={() => goTo(state.sides[s])}>
             {(s === 'top' || s === 'left') && <Arrow aria-hidden />}
             <span>{k}</span>
             {(s === 'bottom' || s === 'right') && <Arrow aria-hidden />}
-          </button>
+          </button></Tip>
         )
       })}
       {state.inView === 0 && most && (

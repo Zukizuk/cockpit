@@ -9,6 +9,7 @@ import { SHAPE_COLORS, SHAPE_KINDS, type ShapeData, type ShapeKind } from '../ap
 import { useBoardActions, type CardNode } from '../board'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { cn } from '@/lib/utils'
+import { Tip } from '../components/Tip'
 
 const KIND_NAMES: Record<ShapeKind, string> = {
   rounded: 'Rounded box', rect: 'Box', pill: 'Pill', ellipse: 'Ellipse', diamond: 'Diamond', hexagon: 'Hexagon', parallelogram: 'Parallelogram',
@@ -159,7 +160,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
     <>
       {/* a dot just outside each side, on hover: drag from it to another card for an arrow */}
       {SIDES.map(([side, pos]) => (
-        <Handle key={side} id={side} type="source" position={pos} className={`link-handle link-${side}`} title="Drag to another card for an arrow" />
+        <Tip label="Drag to another card for an arrow" key={side}><Handle id={side} type="source" position={pos} className={`link-handle link-${side}`} /></Tip>
       ))}
       {!locked && <NodeResizer minWidth={24} minHeight={20} isVisible={!!selected && !editing} lineClassName="rz-line" handleClassName="rz-handle" onResizeStart={() => ((resizing.current = true), board.remember())} onResizeEnd={() => ((resizing.current = false), board.persist(), setSettled(t => t + 1))} />}
       <ContextMenu>
@@ -215,7 +216,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
             <>
               <div className="sticky-swatches" role="group" aria-label="Fill">
                 {SHAPE_COLORS.map(c => (
-                  <ContextMenuItem key={c} aria-label={COLOR_NAMES[c]} title={COLOR_NAMES[c]} className={cn('sticky-swatch', (shape.color ?? 'white') === c && !shape.hollow && 'is-on')} style={{ background: `var(--shape-${c})` }} onSelect={() => board.setShape(id, { color: c, hollow: undefined })} />
+                  <Tip label={COLOR_NAMES[c]} key={c}><ContextMenuItem aria-label={COLOR_NAMES[c]} className={cn('sticky-swatch', (shape.color ?? 'white') === c && !shape.hollow && 'is-on')} style={{ background: `var(--shape-${c})` }} onSelect={() => board.setShape(id, { color: c, hollow: undefined })} /></Tip>
                 ))}
               </div>
               <ContextMenuItem onSelect={() => board.setShape(id, { hollow: shape.hollow ? undefined : true })}>{shape.hollow ? 'Fill it' : 'Outline only'}</ContextMenuItem>

@@ -9,6 +9,7 @@ import { useBoard } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
 import { useCommitOnce } from '../lib/useCommitOnce'
+import { Tip } from '../components/Tip'
 
 export function SpaceSwitcher() {
   const board = useBoard()
@@ -88,12 +89,11 @@ export function SpaceSwitcher() {
             {s.agents === 'shared' && <Bot className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'private' && <ShieldOff className="opacity-50" strokeWidth={1.75} />}
             {/* starred: a card's menu offers it first when moving the card (a click here stars it, without going there) */}
-            <button
+            <Tip label={s.starred ? 'Starred. Offered first when you move a card. Click to unstar' : 'Star it: offered first when you move a card'}><button
               type="button"
               className={cn('space-star', s.starred && 'is-on')}
               aria-label={s.starred ? `Unstar ${s.name}` : `Star ${s.name}`}
               aria-pressed={!!s.starred}
-              title={s.starred ? 'Starred. Offered first when you move a card. Click to unstar' : 'Star it: offered first when you move a card'}
               onClick={e => {
                 e.preventDefault()
                 e.stopPropagation()
@@ -101,7 +101,7 @@ export function SpaceSwitcher() {
               }}
             >
               <Star strokeWidth={1.75} />
-            </button>
+            </button></Tip>
             {i < 9 && <DropdownMenuShortcut>Alt {i + 1}</DropdownMenuShortcut>}
           </DropdownMenuItem>
         ))}
@@ -198,8 +198,8 @@ function CloudMark({ synced, className }: { synced: boolean; className?: string 
   const say = synced ? 'kept on the VPS too' : 'Cloud space paused: syncing with the VPS is off (Settings > Add-ons)'
   const Icon = synced ? Cloud : CloudOff
   return (
-    <span className="inline-flex" title={say}>
+    <Tip label={say}><span className="inline-flex">
       <Icon className={className} strokeWidth={1.75} aria-label={say} />
-    </span>
+    </span></Tip>
   )
 }
