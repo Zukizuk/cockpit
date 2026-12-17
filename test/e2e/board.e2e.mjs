@@ -6455,6 +6455,20 @@ test('Recently removed: a group taken off comes back whole from Ctrl+K after a r
   assert.ok(await until(async () => (await note('Tickets').count()) > 0), 'Claude brought it back')
   const none = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack', args: ['No such thing'] }] })
   assert.match(none.output?.error?.message ?? "", /Nothing called "No such thing"/)
+  // a few words that fit more than one removal: never a guess, the ones that fit, newest first with when they went
+  for (const t of ['Tickets', 'Pack list']) {
+    const gone = agent('act', { steps: [{ ref: t, action: 'remove' }] })
+    await Promise.race([gone, allow.first().waitFor({ timeout: 10000 }).then(() => allow.last().click())]).catch(() => {})
+    assert.ok(await until(async () => (await note(t).count()) === 0), `${t} taken off`)
+  }
+  const both = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack', args: ['ck'] }] })
+  const msg = both.output?.error?.message ?? ''
+  // (other tests' removals may fit too: the two here are the newest)
+  assert.match(msg, /More than one removal fits "ck": "Pack list" \(just now\), "Tickets" \(just now\)/, msg)
+  assert.equal(await note('Tickets').count() + (await note('Pack list').count()), 0, 'neither brought back')
+  const one = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack', args: ['Pack list'] }] })
+  assert.notEqual(one.output?.ok, false, JSON.stringify(one.output).slice(0, 400))
+  assert.ok(await until(async () => (await note('Pack list').count()) > 0), 'named in full, it comes back')
   await page.keyboard.press('Escape')
   await dropTestSpace('Removed e2e', [])
 })

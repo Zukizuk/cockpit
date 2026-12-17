@@ -9,6 +9,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A long chat with the orb offers "Clear the chat" at its end. It starts a new chat; the old one stays in Past chats on the orb's right-click menu.
 
 **Fixed**
+- Claude bringing back something removed by a few of its words no longer guesses when more than one removal fits (asked for "Canada offices", it brought back a draft removed the day before). It lists the ones that fit, newest first with when each went, and brings one back once it's named in full.
 - An agent picked with Tab in the orb's line stays picked when you click on the board and come back. It went back to the one in Settings; it still does once the message is sent.
 
 ## 17 December 2026 (version 0.2.96)

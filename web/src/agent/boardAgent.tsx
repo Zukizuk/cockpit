@@ -33,7 +33,7 @@ import { currentCaller, hasLabel, lookDone, onCardFacts, onOwnSection, onShareAs
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
-import { appVersion, emit, onEvent, useData } from '../lib'
+import { ago, appVersion, emit, onEvent, useData } from '../lib'
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
@@ -1165,10 +1165,17 @@ export function BoardAgent() {
   /** Claude's Board.bringBack(name): a removal from Recently removed, only one of cards it could see when they went (one
    * with a private card in it is the user's, from Ctrl+K). */
   const bringBackRemoved = async (name: string) => {
-    const list = (await get<{ id: string; label: string; titles: string[]; seen?: boolean }[]>('/api/removed')).filter(r => r.seen)
+    // (newest first, each with how long ago it went: "the one I just removed" is told apart from one of yesterday's)
+    const list = (await get<{ id: string; label: string; titles: string[]; seen?: boolean; at?: number }[]>('/api/removed')).filter(r => r.seen).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    const named = (r: (typeof list)[number]) => `"${r.label}" (${ago(r.at)})`
     const want = name.toLowerCase()
-    const found = list.find(r => r.label.toLowerCase() === want) ?? list.find(r => r.titles.some(t => t.toLowerCase() === want)) ?? list.find(r => `${r.label} ${r.titles.join(' ')}`.toLowerCase().includes(want))
-    if (!found) throw new Error(`Nothing called "${name}" in Recently removed that you could see. ${list.length ? `There: ${list.slice(0, 8).map(r => `"${r.label}"`).join(', ')}.` : 'Nothing there you can bring back.'} The user can bring back anything removed in the last 30 days: Ctrl+K, Recently removed.`)
+    const exact = list.find(r => r.label.toLowerCase() === want) ?? list.find(r => r.titles.some(t => t.toLowerCase() === want))
+    // a few words that fit more than one removal: never a guess (17 Dec: "Canada offices" brought back a draft removed
+    // the day before, not the group just removed); one that fits alone is brought back
+    const loose = exact ? [] : list.filter(r => `${r.label} ${r.titles.join(' ')}`.toLowerCase().includes(want))
+    if (!exact && loose.length > 1) throw new Error(`More than one removal fits "${name}": ${loose.slice(0, 8).map(named).join(', ')}. Say which with its name in full (newest first here).`)
+    const found = exact ?? loose[0]
+    if (!found) throw new Error(`Nothing called "${name}" in Recently removed that you could see. ${list.length ? `There, newest first: ${list.slice(0, 8).map(named).join(', ')}.` : 'Nothing there you can bring back.'} The user can bring back anything removed in the last 30 days: Ctrl+K, Recently removed.`)
     const said = await board.restoreRemoved(found.id)
     if (!said.startsWith('Brought back') && !said.startsWith('Already')) throw new Error(said)
     return said
