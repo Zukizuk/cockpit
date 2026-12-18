@@ -280,6 +280,7 @@ function Canvas({ initial }: { initial: Board }) {
   // when the drag began, unless they're being dragged anyway or are locked in place.
   const store = useStoreApi()
   // a card being dragged: the section it began in, and the one it's over now (lit up), if another
+  const groupsWere = useRef(new Map<string, string | undefined>())
   const dropping = useRef<{ from?: string; over?: string } | null>(null)
   const carrying = useRef<{ leaders: Map<string, { x: number; y: number }>; items: Map<string, { x: number; y: number; leader: string }> } | null>(null)
   const startCarrying = (dragged: CardNode[]) => {
@@ -1272,6 +1273,9 @@ function Canvas({ initial }: { initial: Board }) {
           board.remember()
           startCarrying(dragged)
           dropping.current = { from: isSection(node) ? undefined : sectionOf(node, rf.getNodes())?.id, over: undefined }
+          // the group each dragged group was in before (a group dropped into another is said, with a way out)
+          const all = rf.getNodes() as CardNode[]
+          groupsWere.current = new Map(dragged.filter(isSection).map(n => [n.id, sectionOf(n, all.filter(x => x.id !== n.id))?.id]))
         }}
         // a card dragged over a section it isn't in yet: the section lights up (it joins it there)
         onNodeDrag={(_e, node, dragged) => {
@@ -1308,6 +1312,23 @@ function Canvas({ initial }: { initial: Board }) {
             }
             // (told where it went: the nodes may not have it yet when this runs, and WebKit is often that quick)
             setTimeout(() => board.growAround(cards, joined && cards.length === 1 ? joined : undefined, moved), 0)
+            // a group let go inside another it wasn't in: said, with Take it out (18 Dec: he put a group in another by
+            // mistake and had to ask Claude to undo it)
+            const was = groupsWere.current
+            groupsWere.current = new Map()
+            const moving = new Set(dragged.map(n => n.id))
+            for (const g of dragged.filter(isSection)) {
+              const all = rf.getNodes() as CardNode[]
+              const me = all.find(n => n.id === g.id)
+              const outer = me && sectionOf(me, all.filter(n => !moving.has(n.id)))
+              if (!me || !outer || outer.id === was.get(g.id)) continue
+              const name = (n: CardNode) => String(n.data.title || 'the group')
+              board.toast(`"${name(me)}" is now inside "${name(outer)}"`, {
+                label: 'Take it out',
+                run: () => board.takeOutOf(g.id, outer.id),
+              })
+              break
+            }
           }, 0)
         }}
         // the Delete key only (cards taken off in code are kept for Undo where that happens)

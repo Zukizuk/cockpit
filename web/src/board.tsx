@@ -484,6 +484,8 @@ interface Ctx {
   focusAside: (nodes?: CardNode[]) => AsideEntry[]
   /** In Focus: bring a card put aside (a diagram whole) beside the cards in focus; again, put it back aside. */
   bringBeside: (id: string) => void
+  /** a group taken out of the group it was dropped in: it and what is in it, just right of that group */
+  takeOutOf: (id: string, outer: string) => void
   /** Two cards full screen side by side, the one further left on the left. Only files, pages and notes open full screen. */
   compareCards: (ids: string[], inOrder?: boolean) => void
   /** Packs every card (but locked ones) from the top-left of the screen, sizes and order kept. */
@@ -2686,6 +2688,27 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf],
   )
   /** In Focus: a card put aside (a diagram whole) comes beside the cards in focus, open; again, it goes back aside. */
+  const takeOutOf = useCallback(
+    (id: string, outerId: string) => {
+      const all = rf.getNodes() as CardNode[]
+      const g = all.find(n => n.id === id)
+      const outer = all.find(n => n.id === outerId)
+      if (!g || !outer) return
+      const moving = new Set([g.id, ...contentsOf(g, all).map(n => n.id), ...heldBy(g.id, all).map(n => n.id)])
+      const gb = boxOf(g)
+      const ob = boxOf(outer)
+      const others = all.filter(n => !n.hidden && !moving.has(n.id) && spaceOf(n) === spaceOf(g))
+      // (its title stands 40 above it: room kept)
+      const spot = freeSpot({ x: ob.x + ob.w + 60, y: gb.y - 40 }, { w: gb.w, h: gb.h + 40 }, others)
+      const dx = spot.x - gb.x
+      const dy = spot.y + 40 - gb.y
+      remember()
+      rf.setNodes(ns => ns.map(n => (moving.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+      persist()
+      requestAnimationFrame(() => rf.fitView({ nodes: [{ id: outerId }, { id }], duration: 320, padding: 0.15, maxZoom: 1 }))
+    },
+    [rf, remember, persist],
+  )
   const bringBeside = useCallback(
     (id: string) => {
       const saved = focusSaved.current
@@ -3519,7 +3542,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
     addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, groupPackage, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-    setKeysOpen, toggleFocus, enterFocus, exitFocus, focusAside, bringBeside, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, focusAside, bringBeside, takeOutOf, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,

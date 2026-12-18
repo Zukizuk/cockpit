@@ -4737,6 +4737,48 @@ test('moveSection: Claude moves a group whole, what is in it and all, beside a c
   await dropTestSpace('Move group e2e', [])
 })
 
+test('a group dropped into another by hand is said, and Take it out puts it back beside that group (18 Dec)', async () => {
+  await page.keyboard.press('Escape')
+  await spaceForTest('Nest drop e2e')
+  const made = await agent('act', {
+    steps: [
+      ...['Outer one', 'Outer two', 'Outer three', 'Outer four'].map(t => ({ ref: 'Board', action: 'addSticky', args: [t] })),
+      { ref: 'Board', action: 'addSection', args: ['Outer box', ['Outer one', 'Outer two', 'Outer three', 'Outer four']] },
+      { ref: 'Board', action: 'addSticky', args: ['Small card'] },
+      { ref: 'Board', action: 'addSection', args: ['Small box', ['Small card']] },
+      { ref: 'Board', action: 'moveSection', args: ['Small box', 'Outer box', 'below'] },
+      { ref: 'Board', action: 'bringTogether' },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 400))
+  await page.waitForTimeout(900)
+  const section = t => page.locator('.react-flow__node-section', { hasText: t }).first()
+  const title = section('Small box').locator('.section-title')
+  const outer = await section('Outer box').boundingBox()
+  const t = await title.boundingBox()
+  const small = await section('Small box').boundingBox()
+  // dragged by its title so its middle lands in the middle of the big group
+  const to = { x: outer.x + outer.width / 2 - small.width / 2 + (t.x - small.x) + 20, y: outer.y + outer.height / 2 - small.height / 2 + (t.y - small.y) + t.height / 2 }
+  await page.mouse.move(t.x + 20, t.y + t.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(t.x + 24, t.y + t.height / 2 + 4)
+  await page.mouse.move(to.x, to.y, { steps: 12 })
+  await page.mouse.up()
+  const toast = page.getByRole('status').filter({ hasText: '"Small box" is now inside "Outer box"' }).first()
+  await toast.waitFor()
+  await toast.getByRole('button', { name: 'Take it out' }).click()
+  const box = async n => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === n)
+  assert.ok(
+    await until(async () => {
+      const o = await box('Outer box')
+      const sm = await box('Small box')
+      return sm.x >= o.x + o.w
+    }),
+    `beside it, outside: ${JSON.stringify([await box('Outer box'), await box('Small box')])}`,
+  )
+  await dropTestSpace('Nest drop e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null
