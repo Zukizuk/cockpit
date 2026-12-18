@@ -4767,6 +4767,7 @@ test('moveSection: Claude moves a group whole, what is in it and all, beside a c
   assert.equal(inG.filter(c => c.x >= g.x && c.y >= g.y && c.x + (c.w || 0) <= g.x + g.w && c.y + (c.h || 0) <= g.y + g.h).length, 2, 'its cards went with it')
   const bad = await agent('act', { steps: [{ ref: 'Board', action: 'moveSection', args: ['Moving group', 'Group card A'] }] })
   assert.match(JSON.stringify(bad.output), /inside the group/, 'not beside its own card')
+  await featureShot('move-group')
   await dropTestSpace('Move group e2e', [])
 })
 
@@ -4799,6 +4800,7 @@ test('a group dropped into another by hand is said, and Take it out puts it back
   await page.mouse.up()
   const toast = page.getByRole('status').filter({ hasText: '"Small box" is now inside "Outer box"' }).first()
   await toast.waitFor()
+  await featureShot('group-dropped-in-group')
   await toast.getByRole('button', { name: 'Take it out' }).click()
   const box = async n => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === n)
   assert.ok(
@@ -6508,6 +6510,7 @@ test("highlights: a risk lights up in its own colour and is named Watch out; mor
   assert.notEqual(added.output?.ok, false, JSON.stringify(added.output).slice(0, 300))
   assert.match(JSON.stringify(added.output), /3 in all/, JSON.stringify(added.output).slice(0, 300))
   assert.ok(await until(async () => { const s = await sizes(); return s.mark >= 2 && s.risk >= 1 }), `all lit: ${JSON.stringify(await sizes())}`)
+  await featureShot('highlights-added')
   await dropTestSpace('Highlights e2e', [{ ref: 'Terms tour', action: 'remove' }, { ref: 'Supply terms', action: 'remove' }])
 })
 
