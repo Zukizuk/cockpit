@@ -4708,6 +4708,35 @@ test('what Claude shows lands clear of a group in the middle of the view, not in
   await dropTestSpace('Show clear e2e', [])
 })
 
+test('moveSection: Claude moves a group whole, what is in it and all, beside a card, clear of what else is there (16 Dec)', async () => {
+  await page.keyboard.press('Escape')
+  await spaceForTest('Move group e2e')
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addSticky', args: ['Anchor card'] },
+      { ref: 'Board', action: 'addSticky', args: ['Group card A'] },
+      { ref: 'Board', action: 'addSticky', args: ['Group card B'] },
+      { ref: 'Board', action: 'addSection', args: ['Moving group', ['Group card A', 'Group card B']] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  await page.waitForTimeout(600)
+  const moved = await agent('act', { steps: [{ ref: 'Board', action: 'moveSection', args: ['Moving group', 'Anchor card', 'below'] }] })
+  assert.notEqual(moved.output?.ok, false, JSON.stringify(moved).slice(0, 300))
+  assert.match(JSON.stringify(moved.output), /Moved the group \\"Moving group\\" with the 2 things in it below/, JSON.stringify(moved.output).slice(0, 300))
+  let b, g
+  const sp = (await api('/api/board')).spaces.find(s => s.name === 'Move group e2e').id
+  await until(async () => { b = await api('/api/board'); g = b.cards.find(c => c.type === 'section' && c.title === 'Moving group'); return g && g.y > 600 }, 4000)
+  const notes = b.cards.filter(c => c.type === 'note' && c.space === sp).map(c => ({ ...c, text: fs.readFileSync(path.join(notesDir, c.ref), 'utf8') }))
+  const anchor = notes.find(c => /Anchor card/.test(c.text))
+  const inG = notes.filter(c => /Group card/.test(c.text))
+  assert.ok(g.y >= anchor.y + (anchor.h || 0), `below the anchor: ${JSON.stringify({ g, anchor })}`)
+  assert.equal(inG.filter(c => c.x >= g.x && c.y >= g.y && c.x + (c.w || 0) <= g.x + g.w && c.y + (c.h || 0) <= g.y + g.h).length, 2, 'its cards went with it')
+  const bad = await agent('act', { steps: [{ ref: 'Board', action: 'moveSection', args: ['Moving group', 'Group card A'] }] })
+  assert.match(JSON.stringify(bad.output), /inside the group/, 'not beside its own card')
+  await dropTestSpace('Move group e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null

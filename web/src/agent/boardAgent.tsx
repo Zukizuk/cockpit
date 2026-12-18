@@ -15,7 +15,7 @@ import { endWalk, startWalk } from '../components/Marked'
 import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
 import { offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
@@ -168,6 +168,8 @@ type BoardOptions = {
   onCompare?: (cards: string[]) => void
   onAddSection?: (title: string, cards: string[]) => void | Promise<void>
   onFitSection?: (section: string) => void
+  /** a section moved whole, with what is in it, beside a card or another section */
+  onMoveSection?: (section: string, other: string, side: Side) => string
   onRemoveSection?: (section: string, withCards: boolean) => void
   onFoldSection?: (section: string, fold: boolean) => void
   onTuckSection?: (section: string, tuck: boolean) => void
@@ -271,7 +273,7 @@ function draftOf(given: unknown, need: 'body' | 'any'): DraftGiven {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', onTour: 'action', onExplain: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onMoveSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', onTour: 'action', onExplain: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -371,6 +373,13 @@ const boardPrimitive = definePrimitive({
         // (its cards gathered first, into open ground: the section is made once they're there)
         if (made instanceof Promise) return track(made)
       },
+      // a section moved whole, what is in it and all, beside a card or another section (right, left, below or above)
+      moveSection: (section: string, nextTo: string, side?: string) => {
+        const sd = words(side) ? SIDES[words(side).toLowerCase()] : 'right'
+        if (!sd) throw new Error('A side is right, left, below or above.')
+        if (!words(nextTo)) throw new Error('Say what to put it beside: moveSection(section, card or section, side?).')
+        return call('onMoveSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), words(nextTo), sd)
+      },
       // a section made just big enough for what's in it
       fitSection: (section: string) => call('onFitSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section')),
       // a section taken off the board: its cards stay, unless withCards is true (it waits for the user's Allow)
@@ -434,7 +443,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'moveSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -2287,6 +2296,54 @@ export function BoardAgent() {
   // a card beside another (a gap between them), in that card's space; if something is already there, the nearest free
   // spot. Two cards with an arrow between them get a wider gap, so the arrow (and its label) shows. It can be undone
   // (Ctrl+Z) like any move.
+  /**
+   * A group moved whole: it and everything in it (open or folded, groups in it too) beside a card or another group, on
+   * the same board, clear of what else is there. Before, Claude moved cards one by one and tidied, and a tour ended up
+   * over a group's heading after seven rounds (16 Dec review).
+   */
+  const moveSection = (name: string, otherName: string, side: Side): string => {
+    const sec = sectionListRef.current.find(x => x.name === name)
+    const s = sec && (rf.getNode(sec.id) as CardNode | undefined)
+    if (!sec || !s) throw new Error(`No section "${name}".`)
+    if (s.data.tucked || s.data.shelf || s.data.inside) throw new Error(`The group "${name}" is put away: bring it back first (tuckSection("${name}", false)).`)
+    const there = spaceOf(s)
+    const all = rf.getNodes() as CardNode[]
+    const otherSec = sectionListRef.current.find(x => x.name.toLowerCase() === otherName.toLowerCase())
+    const otherCard = otherSec ? undefined : visible.find(c => c.title.toLowerCase() === otherName.toLowerCase() || c.id === otherName)
+    const o = (otherSec ? rf.getNode(otherSec.id) : otherCard ? rf.getNode(otherCard.id) : undefined) as CardNode | undefined
+    if (!o) throw new Error(`No card or group "${otherName}" to put it beside.`)
+    if (o.id === s.id) throw new Error('A group goes beside something else, not itself.')
+    if (spaceOf(o) !== there) throw new Error(`"${otherName}" is on another board ("${spaceName(spaceOf(o))}"): moveToSpace the cards there, or put the group beside something on its own board.`)
+    // what goes with it: what lies in it (as if shown, on a board out of sight), and what it holds folded
+    const lies = (n: CardNode) => spaceOf(n) === there && !n.data.tucked && !n.data.inside && !n.data.shelf && inSection(s, { ...n, hidden: false })
+    const moving = new Set<string>([s.id, ...all.filter(lies).map(n => n.id), ...heldBy(s.id, all).map(n => n.id)])
+    for (const n of all) if (moving.has(n.id) && isSection(n)) for (const x of [...all.filter(y => y.id !== n.id && spaceOf(y) === there && !y.data.tucked && !y.data.inside && inSection(n, { ...y, hidden: false })), ...heldBy(n.id, all)]) moving.add(x.id)
+    if (moving.has(o.id)) throw new Error(`"${otherName}" is inside the group "${name}": put it beside something outside it.`)
+    const GAP = 60
+    const box = (n: CardNode) => boxOf({ ...n, height: n.data.folded && n.data.openH ? Math.max(n.data.openH, n.height ?? 0) : n.height } as CardNode)
+    const sb = box(s)
+    // (a group's title stands above it: room kept for it, theirs and its own)
+    const ob = box(o)
+    const head = (n: CardNode) => (isSection(n) ? 40 : 0)
+    const want =
+      side === 'right' ? { x: ob.x + ob.w + GAP, y: ob.y - head(o) + head(s) }
+      : side === 'left' ? { x: ob.x - sb.w - GAP, y: ob.y - head(o) + head(s) }
+      : side === 'below' ? { x: ob.x, y: ob.y + ob.h + GAP + head(s) }
+      : { x: ob.x, y: ob.y - head(o) - sb.h - GAP }
+    // (everything else on its board is in the way, groups too: a group doesn't land in another)
+    const others = all.filter(n => !moving.has(n.id) && spaceOf(n) === there && !n.data.tucked && !n.data.inside && !n.data.shelf)
+    const spot = freeSpot({ x: want.x, y: want.y - head(s) }, { w: sb.w, h: sb.h + head(s) }, others)
+    const dx = Math.round(spot.x - sb.x)
+    const dy = Math.round(spot.y + head(s) - sb.y)
+    if (!dx && !dy) return `The group "${name}" is there already.`
+    board.remember()
+    rf.setNodes(ns => ns.map(n => (moving.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+    board.persist()
+    touchCard(s.id, 'arranging')
+    if (there === board.space) setTimeout(() => rf.fitView({ nodes: [{ id: s.id }, { id: o.id }], duration: 320, padding: 0.15, maxZoom: 1 }), 60)
+    said(`Claude moved the group "${name}" ${side === 'right' || side === 'left' ? `to the ${side} of` : side} ${otherName}`)
+    return `Moved the group "${name}" with the ${moving.size - 1} things in it ${side === 'right' || side === 'left' ? `to the ${side} of` : side} "${otherName}"${there !== board.space ? ` on the board "${spaceName(there)}"` : ''}.`
+  }
   const placeNextTo = (id: string, title: string, otherTitle: string, side: Side) => {
     const other = visible.find(c => c.title === otherTitle && c.id !== id)
     const a = rf.getNode(id)
@@ -3141,6 +3198,7 @@ export function BoardAgent() {
           else board.untuck(s.id)
           said(tuck ? `Claude tucked the group "${name}" away, with what's in it` : `Claude brought the group "${name}" back`)
         }}
+        onMoveSection={(name, other, side) => moveSection(name, other, side)}
         onFitSection={name => {
           const sec = sectionList.find(s => s.name === name)
           if (sec) shownOr(sec.spaceId, `The group "${name}"`)

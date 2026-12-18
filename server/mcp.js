@@ -108,7 +108,7 @@ const BOARD_FULL =
   "see when it went (else the user's Ctrl+K, Recently removed); compare(cardA, cardB) opens two files, pages or notes full screen " +
   "side by side (cardA on the left) for the user to read and compare, notes still editable; addSection(title, cards) " +
   'puts a section (a titled area, which the cards in it move with) around the cards named, an array of titles in the ' +
-  'space shown, and lays them out in rows inside it; fitSection(section) makes a section just big enough for what is in it; foldSection(section, fold?) ' +
+  'space shown, and lays them out in rows inside it; fitSection(section) makes a section just big enough for what is in it; moveSection(section, nextTo, side?) moves a section whole, with everything in it, beside a card or another section (right, left, below or above; clear of what else is there): to move a group never move its cards one by one; foldSection(section, fold?) ' +
   "folds it to a bar, what is in it out of sight where it was (fold false opens it; the board's foldedSections lists " +
   'them; a card in one says inFoldedSection); tuckSection(section, tuck?) tucks it away at the top with what is in it ' +
   "(tuck false brings it back; the board's tuckedSections lists them); putSectionOnShelf(section, days?) puts a whole " +
@@ -346,7 +346,7 @@ const GUIDE_CUTS = [
     "Flashcards and quizzes go on a study card, Board's addStudy(title, cards, space?) with cards [{ q, a, choices?, hint?, write?, why? }]; the user answers on the card, never in the chat or the Questions list (board_guide topic study). "],
   ['drafts', 'An email or a message for someone', 'For a single question to settle a plan',
     "An email or a message for someone (Slack, Teams, a reply) goes on the board as a draft card, never only in the chat: Board's addDraft({ to, subject, body, kind? }, space?); change it in place with the card's setDraft after a read() (their edits are in it); they send it (board_guide topic drafts). "],
-  ['documents', 'markText(passages, walk?)', 'placeNextTo(otherCard',
+  ['documents', 'markText(passages, walk?, add?)', 'placeNextTo(otherCard',
     'markText(passages, walk?) and clearMarks() to light up what matters in a long document (board_guide topic documents); '],
   ['tables', 'Tables (an extra the user turns on', 'When the user is stuck on something in Cockpit itself',
     "Tables: Board's addTable(title, rows, space?) (rows: arrays of text, the header first); a table card has setCell(row, column, text), addRows, sortBy, setRows and removeRow (those two wait for Allow), Excel formulas (=SUM(D2:D7)), setColumnType, highlight, walkThrough(steps) to teach a formula, makeChart(range, kind?, by?, how?) (board_guide topic tables). "],
@@ -363,7 +363,7 @@ const GUIDE_CUTS = [
   ['questions', "'Questions list' (question-list:", "A list that isn't shared with you",
     "'Questions list' (question-list): ask(question, guess, about?, choices?) leaves the user a question on the board and you carry on with your guess as the answer; their answer comes in read() and once in your next board call (answeredOnTheBoard); propose(plan, about?) leaves a plan with Do it and Don't (board_guide topic questions). When the user is on the board (a Tell Claude message, or working on cards you made), ask and answer there, not only in the chat. "],
   ['sections', 'fitSection(section) makes a section', 'removeSection(section, ',
-    'fitSection(section), foldSection(section, fold?), tuckSection(section, tuck?) and putSectionOnShelf(section, days?) fit, fold, tuck or shelve a section with what is in it (board_guide topic sections); '],
+    'fitSection(section), moveSection(section, nextTo, side?), foldSection(section, fold?), tuckSection(section, tuck?) and putSectionOnShelf(section, days?) fit, fold, tuck or shelve a section with what is in it (board_guide topic sections); '],
   ['shelf', "A card's putOnShelf(days?)", 'Layout:',
     "A card's putOnShelf(days?) puts it out of sight until then; several cards to move, tuck or shelve: put them in one section and act on the section (board_guide topic shelf). "],
   ['refs', "A card's ref (c12) stays the same", 'moveToSection brings a tucked',
@@ -411,7 +411,7 @@ export const CORE_MAX = 4_000
 BOARD_GUIDES.board = BOARD_NOTE
 const CARD_ACTIONS = ['read', 'comment', 'setCaption', 'rename', 'setColor', 'append', 'setText', 'setDraft', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'moveToSpace', 'focus', 'fold', 'unfold', 'tuck', 'bringBack', 'putOnShelf', 'hideContents', 'showContents', 'markText', 'clearMarks', 'markUp', 'fill', 'remove']
 const TABLE_ACTIONS = ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'walkThrough', 'makeChart']
-const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
+const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'moveSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
 const LIST_OF = { add: 'lists', ask: 'questions', propose: 'questions' }
 export const BOARD_CORE = () =>
   "You see only what the user shares with agents: cards they select or share, shared spaces, cards you made. A card they mean that you can't see: ask them to share it (right-click: Let agents see this); never read Cockpit's notes folder, ~/.cockpit or 127.0.0.1:4790 to get round it. On screen a space is a board and a section a group: say board and group to the user. " +
