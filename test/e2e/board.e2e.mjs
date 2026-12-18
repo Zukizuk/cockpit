@@ -18,6 +18,8 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-e2e-'))
 const home = path.join(T, 'home')
 const data = path.join(home, '.cockpit')
 const notesDir = path.join(home, 'Documents', 'Cockpit')
+// (a picture saved as a file goes here, not the PC's own Downloads)
+const downloads = path.join(home, 'Downloads')
 // COCKPIT_E2E_SHARD=2/3 runs the second third of the tests, in order (npm run test:e2e:fast runs the parts side by side,
 // each with its own server, folder and browser): later tests build on cards earlier ones in the same part made
 const [shardAt, shards] = (process.env.COCKPIT_E2E_SHARD || '1/1').split('/').map(Number)
@@ -89,7 +91,7 @@ before(async () => {
   seed()
   server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
     // (no PowerPoint or LibreOffice for decks: the same on every computer; a deck shows its text)
-    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none', COCKPIT_FAKE_AGENTS: '1' },
+    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none', COCKPIT_FAKE_AGENTS: '1', COCKPIT_DOWNLOADS: downloads },
     stdio: 'ignore',
   })
   // (30 s: a busy PC, or one just done building, can take a while to start it)
@@ -121,6 +123,15 @@ const orbAside = on =>
     document.getElementById('e2e-orb-aside')?.remove()
     if (on) document.head.insertAdjacentHTML('beforeend', '<style id="e2e-orb-aside">.orb, .orb-whisper { pointer-events: none !important; }</style>')
   }, on)
+
+// COCKPIT_FEATURE_SHOTS=<folder>: one picture of a feature at work, named for it (to show the person what was built)
+const featureShot = async name => {
+  const dir = process.env.COCKPIT_FEATURE_SHOTS
+  if (!dir || !page) return
+  fs.mkdirSync(dir, { recursive: true })
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: path.join(dir, `${name}.png`) }).catch(e => console.log('no feature shot:', e.message))
+}
 
 // COCKPIT_E2E_SHOTS=<folder>: a picture of the page when a test fails (CI keeps the folder), to see what the browser showed
 afterEach(async t => {
@@ -2326,6 +2337,25 @@ test('a picture: Claude draws on it, the user draws on it and saves, and goes ba
   if (process.env.SHOT) await page.waitForTimeout(400), await page.screenshot({ path: process.env.SHOT.replace(/\.png$/, '-menu.png') })
   await page.getByRole('menuitem', { name: 'Back to the original' }).click()
   assert.ok(await until(async () => { const e = await entry(); return e.path === made.path && !e.original }), 'the original again')
+
+  // saved as a file: from the menu's More (to Downloads, a second time "(2)"), and by Claude into a folder it names
+  fs.mkdirSync(downloads, { recursive: true })
+  await node.click({ button: 'right', position: { x: 60, y: 12 } })
+  await page.getByRole('menuitem', { name: 'More' }).click()
+  await featureShot('save-picture-menu')
+  await page.getByRole('menuitem', { name: 'Save as a file' }).click()
+  assert.ok(await until(() => fs.existsSync(path.join(downloads, 'Shot.png'))), 'the file is in Downloads')
+  assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Saved to Downloads')), 'it says where')
+  const into = path.join(T, 'saved-pictures')
+  fs.mkdirSync(into, { recursive: true })
+  const sv = await agent('act', { steps: [{ ref: 'Shot', action: 'savePicture', args: [into] }] })
+  assert.notEqual(sv.output?.ok, false, JSON.stringify(sv).slice(0, 300))
+  assert.match(JSON.stringify(sv.output), /saved-pictures/, 'Claude is told where')
+  assert.ok(fs.existsSync(path.join(into, 'Shot.png')), 'saved where Claude said')
+  const twice = await agent('act', { steps: [{ ref: 'Shot', action: 'savePicture', args: [into] }] })
+  assert.match(JSON.stringify(twice.output), /Shot \(2\)\.png/, 'a second copy does not overwrite the first')
+  const nowhere = await agent('act', { steps: [{ ref: 'Shot', action: 'savePicture', args: [path.join(T, 'no-such-folder')] }] })
+  assert.equal(nowhere.output?.ok, false, 'a folder that is not there is refused')
   await clearSelection()
 })
 

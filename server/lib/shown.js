@@ -3,6 +3,7 @@
 // writes here directly, so showing works even while the app is closed.
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import crypto from 'node:crypto'
 import { DATA_DIR, UserError, within, writeFileAtomic } from './config.js'
 import { CONTENT_EXT, TEXT_FORMATS, detect, looksLikeText } from './files.js'
@@ -527,4 +528,27 @@ export function resolveShownFile(entry, rel) {
   const target = path.resolve(dir, clean)
   if (!within(dir, target) || target === dir) throw new UserError('Outside the shown file\'s folder', 403)
   return target
+}
+
+/**
+ * A picture card's picture saved as a file: into the folder given (Downloads when none), named after the card, never
+ * over a file already there ("name (2).png"). Answers the path. 18 Dec: there was no way to keep one on disk.
+ */
+export function savePicture(id, { to, name } = {}) {
+  const e = getShown(id)
+  if (e.format !== 'image' || !e.path || !fs.existsSync(e.path)) throw new UserError('Only a picture card can be saved as a picture')
+  const dir = to && String(to).trim() ? path.resolve(String(to).trim()) : process.env.COCKPIT_DOWNLOADS || path.join(os.homedir(), 'Downloads')
+  let st
+  try {
+    st = fs.statSync(dir)
+  } catch {
+    throw new UserError(`No folder ${dir}`)
+  }
+  if (!st.isDirectory()) throw new UserError(`${dir} is not a folder`)
+  const ext = path.extname(e.path) || '.png'
+  const base = (String(name || e.title || path.basename(e.path, ext)).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim() || 'Picture').slice(0, 120)
+  let out = path.join(dir, base + ext)
+  for (let i = 2; fs.existsSync(out) && i < 1000; i++) out = path.join(dir, `${base} (${i})${ext}`)
+  fs.copyFileSync(e.path, out, fs.constants.COPYFILE_EXCL)
+  return { path: out }
 }

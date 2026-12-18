@@ -1396,6 +1396,8 @@ async function api(req, res, url) {
       broadcast('shown', { id: e.id })
       return json(res, 200, e)
     }
+    // a picture card's picture saved as a file (the card's Save as file, or Claude's savePicture)
+    if (a && b === 'save' && method === 'POST') return json(res, 200, shown.savePicture(a, await readBody(req)))
     if (a && b === 'original' && method === 'POST') {
       const e = shown.restoreOriginal(a)
       broadcast('shown', { id: e.id })

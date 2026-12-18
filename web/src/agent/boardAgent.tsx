@@ -567,6 +567,8 @@ type CardOptions = {
   onMoveToSection?: (section: string) => void | string | Promise<void | string>
   /** a picture: marks drawn on it (as the user's Draw on it) */
   onMarkUp?: (marks: unknown) => Promise<void>
+  /** a picture: a copy saved as a file (Downloads, or the folder given) */
+  onSavePicture?: (folder: string) => Promise<string>
   onFillPage?: (fields: unknown) => Promise<void>
   /** a document (Word, article, markdown): passages lit up, with notes, and maybe walked through */
   onMarkText?: (passages: unknown, walk?: boolean, add?: boolean) => Promise<string>
@@ -599,7 +601,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', onPlay: 'action', onCaption: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onSavePicture: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', onPlay: 'action', onCaption: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -695,6 +697,8 @@ const cardPrimitive = definePrimitive({
       disconnect: (other: string) => call('onDisconnect')(pick(context.options().others || [], other, x => x, x => x, 'card')),
       // a picture: arrows, boxes, circles, labels and blurs drawn on it (places as fractions of its width and height)
       markUp: (marks: unknown) => track(call('onMarkUp')(marks)),
+      // a picture: a copy saved as a file on the PC (Downloads, or the folder given: a full path); brings back where
+      savePicture: (folder?: string) => track(call('onSavePicture')(words(folder)).then(r => (resultLater('savePicture', r), r))),
       // a working page (a form Claude made): fill in its boxes as it is, no second copy. { "#id": text, "#box": true },
       // keys as read() gives them under typed.fields
       fill: (fields: unknown) => track(call('onFillPage')(fields)),
@@ -738,6 +742,7 @@ const cardPrimitive = definePrimitive({
       [o => !!o.onColor || !!o.onFill, ['setColor']],
       [o => !!o.onRename, ['rename']],
       [o => !!o.onMarkUp, ['markUp']],
+      [o => !!o.onSavePicture, ['savePicture']],
       [o => !!o.onFillPage, ['fill']],
       [o => !!o.onMarkText, ['markText', 'clearMarks']],
       [o => !!o.onPlay, ['play']],
@@ -765,7 +770,7 @@ const cardPrimitive = definePrimitive({
     return live as Partial<typeof api> as typeof api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'fill', 'markText', 'clearMarks', 'play', 'setCaption', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'savePicture', 'fill', 'markText', 'clearMarks', 'play', 'setCaption', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -3357,6 +3362,15 @@ export function BoardAgent() {
             }
             onFillPage={c.type === 'item' && /\.html?$/i.test(board.items.find(x => x.id === c.ref)?.path || '') ? f => (touchCard(c.id, 'writing'), fillPage(c, f)) : undefined}
             onMarkUp={c.value.image ? marks => (touchCard(c.id, 'writing'), markUp(c.ref, c.title, marks)) : undefined}
+            onSavePicture={
+              c.value.image
+                ? async folder => {
+                    const r = await post<{ path: string }>(`/api/shown/${c.ref}/save`, folder ? { to: folder } : {})
+                    said(`Claude saved ${c.title} as a file`)
+                    return `Saved a copy of "${c.title}" as ${r.path}.`
+                  }
+                : undefined
+            }
           />
         </div>
       ))}

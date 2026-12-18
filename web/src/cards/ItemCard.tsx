@@ -1,7 +1,7 @@
 // A file or link on the board, drawn in place. Expand for full screen; everything else is one click away.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, type NodeProps } from '@xyflow/react'
-import { Bookmark, Brush, ChartColumn, Check, Pencil, ClipboardCopy, Code2, Copy, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
+import { Bookmark, Brush, ChartColumn, Check, Pencil, ClipboardCopy, Code2, Copy, Download, ExternalLink, PenLine, FolderOpen, Globe, Maximize2, Pin, RefreshCw, Undo2, X } from 'lucide-react'
 import { get, keepRead, openOutside, post, type ShownEntry, type ShownRead } from '../api'
 import { ago, emit, onEvent } from '../lib'
 import { editImage } from '../imageEdit'
@@ -68,6 +68,16 @@ export function useItemActions(read: ShownRead | null, reload: () => void, nodeI
       (err: any) => board.toast(err?.message || "Couldn't copy the picture"),
     )
   }, [e, read, board])
+  // the picture kept as a file: in Downloads, named after the card (never over one there), with Show in folder
+  const savePicture = useCallback(async () => {
+    if (!e) return
+    try {
+      const r = await post<{ path: string }>(`/api/shown/${e.id}/save`, {})
+      board.toast(`Saved to Downloads: ${r.path.split(/[\\/]/).pop()}`, { label: 'Show in folder', run: () => void openOutside({ kind: 'path', path: r.path, how: 'reveal' }).catch(() => {}) })
+    } catch (err: any) {
+      board.toast(err?.message || "Couldn't save the picture")
+    }
+  }, [e, board])
   // a CSV or an Excel sheet: its rows into a table beside it, and a chart of them (totals by a column whose values repeat)
   const sheet = read?.sheets?.[read.sheet ?? 0]
   const chartRows = e?.format === 'csv' && read?.text ? () => parseCsv(read.text!, guessDelimiter(read.text!, e.path), 20000).rows : e?.format === 'sheet' && sheet?.rows?.length ? () => sheet.rows! : null
@@ -88,6 +98,7 @@ export function useItemActions(read: ShownRead | null, reload: () => void, nodeI
         // on the card's strip too (draw, open): those are under More in its menu; the rest are in the menu itself
         { label: 'Chart this', icon: ChartColumn, run: chartThis, hidden: !chartRows },
         { label: 'Copy the picture', icon: ClipboardCopy, run: copyPicture, hidden: e.format !== 'image', more: true },
+        { label: 'Save as a file', icon: Download, run: savePicture, hidden: e.format !== 'image', more: true },
         { label: 'Draw on it', icon: Brush, run: () => editImage(e.id), hidden: e.format !== 'image', more: true },
         { label: e.kind === 'link' ? 'Open in the browser' : 'Open in its own program', icon: ExternalLink, run: () => native('default'), more: e.kind !== 'content' },
         { label: 'Back to the original', icon: Undo2, run: backToOriginal, hidden: e.format !== 'image' || !e.original },

@@ -247,7 +247,7 @@ const BOARD_FULL =
   'x, y, text }, every place a fraction from 0 to 1 of the picture\'s width and height (0,0 its top-left), each with ' +
   'an optional color (red, yellow, green, blue, white or black; red if not given). Look at the picture first: read() ' +
   'on an image card brings the picture itself back in its answer (and its file path), so the marks land on what you mean; blur hides a name, number ' +
-  'or face before the user shares it. ' +
+  'or face before the user shares it. savePicture(folder?) saves a copy as a file (Downloads, or the full folder path given) and says where. ' +
   'Drawings: the user draws on the board itself (pen lines, boxes and text, behind the cards), and the board lists ' +
   'what is drawn on the space shown in drawings, in the order drawn. Each has a ref (d1, d2: it stays the same), kind ' +
   '(pen, box, text), color, and shape: loop (a closed pen stroke), line (an open one), box or text; text says the ' +
@@ -409,7 +409,7 @@ export { BOARD_NOTE }
 // topic board for all of it as it was before.
 export const CORE_MAX = 4_000
 BOARD_GUIDES.board = BOARD_NOTE
-const CARD_ACTIONS = ['read', 'comment', 'setCaption', 'rename', 'setColor', 'append', 'setText', 'setDraft', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'moveToSpace', 'focus', 'fold', 'unfold', 'tuck', 'bringBack', 'putOnShelf', 'hideContents', 'showContents', 'markText', 'clearMarks', 'markUp', 'fill', 'remove']
+const CARD_ACTIONS = ['read', 'comment', 'setCaption', 'rename', 'setColor', 'append', 'setText', 'setDraft', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'moveToSpace', 'focus', 'fold', 'unfold', 'tuck', 'bringBack', 'putOnShelf', 'hideContents', 'showContents', 'markText', 'clearMarks', 'markUp', 'savePicture', 'fill', 'remove']
 const TABLE_ACTIONS = ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'walkThrough', 'makeChart']
 const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'moveSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
 const LIST_OF = { add: 'lists', ask: 'questions', propose: 'questions' }
