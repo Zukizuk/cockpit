@@ -46,6 +46,8 @@ export async function refreshPack() {
     const [p, u] = await Promise.all([get<PackStatus>('/api/voice-pack'), get<ClipUsage>('/api/tour-audio')])
     pack = p
     usage = u
+    // (what the pack says of the maker is newer than what a tour's progress said)
+    if (p.maker) lastMaker = p.maker
   } catch {
     // (Cockpit restarting: asked again on the next look)
     asked = false
@@ -56,6 +58,9 @@ export async function refreshPack() {
   if (pack?.state === 'downloading') polling = window.setTimeout(refreshPack, 500)
   // (an earlier pack here: Cockpit gets the new one by itself a moment after it starts)
   else if (pack?.older && pack.state !== 'failed') polling = window.setTimeout(refreshPack, 5000)
+  // the natural voice failed (a busy computer, say): Cockpit tries it again after a few minutes, so look again now and
+  // then, and the cards go back to it by themselves
+  else if (pack?.state === 'ready' && maker()?.state === 'failed') polling = window.setTimeout(refreshPack, 60_000)
 }
 const take = (p: PackStatus) => {
   pack = p
@@ -98,6 +103,22 @@ export async function removePack() {
   lastMaker = undefined
   take(await post<PackStatus>('/api/voice-pack/remove'))
   await refreshPack()
+}
+/** Stop making audio: what waits is dropped (what is made stays); nothing is made by itself until asked again. */
+export async function stopMaking() {
+  try {
+    heard(await post<MakerStatus>('/api/tour-audio/stop'))
+  } catch {}
+  nudge()
+  changed()
+}
+/** The natural voice failed: try it again now. */
+export async function retryVoice() {
+  try {
+    heard(await post<MakerStatus>('/api/tour-audio/retry'))
+  } catch {}
+  await refreshPack()
+  nudge()
 }
 export async function clearClips() {
   mem.clear()

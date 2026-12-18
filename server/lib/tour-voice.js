@@ -27,6 +27,21 @@ let idle = 0
 let speed = 0
 let failure = '' // why the maker won't start here (cleared when the pack changes)
 let fails = 0
+// when it was found failing: a load that failed on a busy computer (CPU at 100%) is tried again when audio is next asked
+// for, a few minutes later, not given up on until Cockpit restarts (18 Dec: the Heart voice stopped at 3 of 24 and the
+// card went over to David for good)
+let failedAt = 0
+const RETRY_AFTER = 3 * 60_000
+// the person pressed Stop: nothing is made by itself (Make tour audio ahead) until they ask for audio again
+let paused = false
+/** A failure old enough is forgotten, so the next ask tries again. */
+const failureNow = () => {
+  if (failure && Date.now() - failedAt > RETRY_AFTER) {
+    failure = ''
+    fails = 0
+  }
+  return failure
+}
 let log = () => {}
 let seq = 0
 const lanes = { now: [], first: [], ahead: [] }
@@ -41,10 +56,12 @@ const clean = texts => [...new Set((Array.isArray(texts) ? texts : []).map(t => 
 
 /** Where the maker is: off (nothing to make), starting (loading its model), making, or failed (why). */
 export function status() {
+  failureNow()
   return {
     state: failure ? 'failed' : busy ? (maker?.loaded ? 'making' : 'starting') : maker ? 'idle' : 'off',
     ...(failure ? { error: failure } : {}),
-    queued: queued.size + (busy ? 1 : 0),
+    queued: queued.size + (busy && !busy.dropped ? 1 : 0),
+    ...(paused ? { paused: true } : {}),
     speed: Math.round((speed || FIRST_GUESS) * 100) / 100,
     measured: speed > 0,
   }
@@ -123,7 +140,7 @@ export function wantAll({ first = false } = {}) {
 
 /** With "Make tour audio ahead" on: every tour's audio asked for, by itself (as tours come, and when Cockpit starts). */
 export function autoMake() {
-  if (!loadConfig().tourVoice?.ahead || !voicepack.isReady() || failure) return
+  if (paused || !loadConfig().tourVoice?.ahead || !voicepack.isReady() || failureNow()) return
   try {
     wantAll()
   } catch (e) {
@@ -198,7 +215,9 @@ export function joined(voice, groups) {
 
 /** Queues the sentences not made yet. `first`: before the others waiting (in the order given). */
 export function want(voice, texts, { first = false } = {}) {
-  if (!known(voice) || !voicepack.isReady() || failure) return progress(voice, texts)
+  if (!known(voice) || !voicepack.isReady() || failureNow()) return progress(voice, texts)
+  // (asked for by the person, or for a card just made: Stop is over)
+  if (first) paused = false
   const list = clean(texts)
   const keys = list.map(t => keyOf(voice, t))
   const have = new Set(tourAudio.have(keys))
@@ -225,7 +244,8 @@ export function say(voice, text) {
   if (!known(voice)) return Promise.reject(new Error('Not a voice of the voice pack'))
   if (!t) return Promise.reject(new Error('Nothing to say'))
   if (!voicepack.isReady()) return Promise.reject(new Error("The voice pack isn't here"))
-  if (failure) return Promise.reject(new Error(failure))
+  if (failureNow()) return Promise.reject(new Error(failure))
+  paused = false
   const key = keyOf(voice, t)
   if (tourAudio.have([key]).length) return Promise.resolve(key)
   return new Promise((resolve, reject) => {
@@ -248,7 +268,7 @@ export function say(voice, text) {
 
 // (a test runs a stand-in that answers at once)
 let makerFile = () => appPath('server', 'lib', 'kokoro-maker.js')
-export const _test = { maker: file => (makerFile = () => file), idle: ms => (idleMs = ms) }
+export const _test = { maker: file => (makerFile = () => file), idle: ms => (idleMs = ms), failedAgo: ms => (failedAt = Date.now() - ms) }
 
 function startMaker() {
   const pack = voicepack.packDir()
@@ -291,9 +311,29 @@ function stopMaker() {
   clearTimeout(idle)
   const m = maker
   maker = null
+  if (m) m.stopped = true
   try {
     m?.child.kill()
   } catch {}
+}
+
+/** Stop: what is waiting is dropped and the maker stops; what was made stays. Nothing more is made by itself until
+ *  audio is asked for again. */
+export function stop() {
+  paused = true
+  if (busy) busy.dropped = true
+  drop(new Error('Stopped'))
+  stopMaker()
+  return status()
+}
+
+/** Try again (after the natural voice failed): the failure is forgotten and the maker starts anew when next asked. */
+export function retry() {
+  failure = ''
+  fails = 0
+  paused = false
+  autoMakeSoon(300)
+  return status()
 }
 
 const make = (m, job) =>
@@ -328,10 +368,12 @@ async function pump() {
   } catch (e) {
     for (const w of job.waiters) w.reject(e)
     // the maker won't start here (twice in a row): nothing more is tried until the pack changes
-    if (!m.loaded) {
+    // (a maker stopped on purpose, by Stop or the pack going, isn't failing)
+    if (!m.loaded && !m.stopped) {
       fails++
       if (fails >= 2) {
         failure = `Kokoro won't start on this computer: ${e.message}`
+        failedAt = Date.now()
         log(`voice pack: ${failure}`)
         drop(new Error(failure))
       }
@@ -354,6 +396,7 @@ export function reset() {
   stopMaker()
   failure = ''
   fails = 0
+  paused = false
 }
 
 export function setLog(fn) {

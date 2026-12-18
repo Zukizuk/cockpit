@@ -1267,6 +1267,9 @@ async function api(req, res, url) {
         throw new UserError(e.message)
       }
     }
+    // Stop making audio (what is made stays); Try again after the natural voice failed
+    if (a === 'stop' && method === 'POST') return json(res, 200, tourVoice.stop())
+    if (a === 'retry' && method === 'POST') return json(res, 200, tourVoice.retry())
     if (a === 'clear' && method === 'POST') {
       tourVoice.reset()
       return json(res, 200, tourAudio.clear())

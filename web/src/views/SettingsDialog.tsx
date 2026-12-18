@@ -8,7 +8,7 @@ import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
 import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName } from '../tour'
-import { aboutTime, cancelPack, clearClips, downloadPack, makeAll, refreshPack, removePack, setMakeAhead, useAllTours, useClipUsage, usePack, type MakerStatus } from '../kokoro'
+import { aboutTime, cancelPack, clearClips, downloadPack, makeAll, refreshPack, removePack, setMakeAhead, stopMaking, useAllTours, useClipUsage, usePack, type MakerStatus } from '../kokoro'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
@@ -448,7 +448,10 @@ function Maker({ m }: { m: MakerStatus }) {
   if (!m.queued) return null
   return (
     <p className="mt-1 text-[12.5px] text-muted-foreground" aria-live="polite">
-      {m.state === 'starting' ? 'Loading the natural voice to make tour audio…' : `Making tour audio: ${m.queued} sentence${m.queued === 1 ? '' : 's'} to go.`} It takes about 1 GB of memory while it works, and gives it back a minute after.
+      {m.state === 'starting' ? 'Loading the natural voice to make tour audio…' : `Making tour audio: ${m.queued} sentence${m.queued === 1 ? '' : 's'} to go.`} It takes about 1 GB of memory while it works, and gives it back a minute after.{' '}
+      <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void stopMaking()}>
+        Stop
+      </button>
     </p>
   )
 }

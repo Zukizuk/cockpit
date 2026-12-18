@@ -66,6 +66,14 @@ const silence = (n = 6000) => {
   return b
 }
 const SILENCE = silence()
+// COCKPIT_FEATURE_SHOTS=<folder>: one picture of a feature at work, named for it (to show the person what was built)
+const featureShot = async (page, name, el) => {
+  const dir = process.env.COCKPIT_FEATURE_SHOTS
+  if (!dir) return
+  fs.mkdirSync(dir, { recursive: true })
+  await page.waitForTimeout(400)
+  await (el ?? page).screenshot({ path: path.join(dir, `${name}.png`) }).catch(e => console.log('no feature shot:', e.message))
+}
 const VOICES = [
   { id: 'af_heart', name: 'Heart', accent: 'US', gender: 'woman' },
   { id: 'bm_george', name: 'George', accent: 'UK', gender: 'man' },
@@ -96,6 +104,15 @@ async function stubbedPage() {
   await page.route(/\/api\/tour-audio(\/|$)/, async route => {
     const url = new URL(route.request().url())
     const what = url.pathname.split('/')[3] || ''
+    // Stop: nothing waits any more; Try again: the natural voice starts again
+    if (what === 'stop') {
+      ctl.calls.push('stop')
+      ctl.asked = false
+    }
+    if (what === 'retry') {
+      ctl.calls.push('retry')
+      ctl.set({ ...ctl.state, maker: { state: 'idle', queued: 0 } })
+    }
     if (what === 'clear') {
       ctl.calls.push('clear')
       ctl.clips = { ...ctl.clips, bytes: 0, clips: 0 }
@@ -229,7 +246,7 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   await panel.getByRole('button', { name: 'Start now' }).waitFor()
   // the card says it too, with Make its audio; nothing is made by itself
   const card = page.locator('.react-flow__node', { hasText: 'Voice tour e2e' })
-  await card.getByText(/Heart's audio not made yet/).waitFor()
+  await card.getByText(/Audio in the Heart voice not made yet/).waitFor()
   assert.equal(await card.getByRole('button', { name: 'Make its audio' }).count(), 1)
   assert.ok(!ctl.calls.some(c => c.startsWith('make')), 'nothing asked for by itself')
   // Cockpit is told which voice tours speak in
@@ -250,11 +267,18 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   await panel.getByRole('button', { name: 'Start when ready' }).click()
   await panel.getByText(/Starts by itself/).waitFor()
   assert.ok(ctl.calls.includes('make first'), 'the tour waited for is asked for first')
-  await card.getByText(/Making Heart's audio: 0 of 3/).waitFor()
+  await card.getByText(/Making the audio in the Heart voice: 0 of 3/).waitFor()
   assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
+  // Stop: making stops (what is made stays), and Make its audio goes on from there
+  await card.getByRole('button', { name: 'Stop', exact: true }).click()
+  for (let i = 0; i < 60 && !ctl.calls.includes('stop'); i++) await page.waitForTimeout(50)
+  assert.ok(ctl.calls.includes('stop'), ctl.calls.join(', '))
+  await card.getByText(/Audio in the Heart voice not made yet/).waitFor()
+  await card.getByRole('button', { name: 'Make its audio' }).click()
+  await card.getByText(/Making the audio in the Heart voice: 0 of 3/).waitFor()
   ctl.allMade = true
   await page.locator('.tour-panel:not(.tour-offer)').waitFor({ timeout: 10000 })
-  await card.getByText("Audio ready in Heart's voice").waitFor({ timeout: 8000 })
+  await card.getByText('Audio ready in the Heart voice').waitFor({ timeout: 8000 })
   // paused, Next goes on and stays paused (nothing said, nothing timed)
   const play = panel.locator('.tour-btn.is-play')
   await page.keyboard.press('p')
@@ -283,6 +307,26 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   await page.close()
 })
 
+test('the natural voice failed: the card says so, which voice speaks instead and why, and Try again starts it again', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
+  ctl.set({ state: 'ready', onDisk: SIZE, maker: { state: 'failed', error: 'The natural voice took too long to start' } })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  const agent = steps => fetch(`${base}/api/agent/call`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: 'Claude · e2e' }) }).then(r => r.json())
+  const made = await agent([{ ref: 'Board', action: 'explainAloud', args: ['Voice failed e2e', [{ title: 'One', say: 'A sentence to hear.' }]] }])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = page.locator('.react-flow__node', { hasText: 'Voice failed e2e' })
+  await card.getByText(/The natural voice stopped, so .+ \(system voice\) speaks for now/).waitFor()
+  await featureShot(page, 'voice-failed-try-again', card)
+  await card.getByRole('button', { name: 'Try again' }).click()
+  for (let i = 0; i < 60 && !ctl.calls.includes('retry'); i++) await page.waitForTimeout(50)
+  assert.ok(ctl.calls.includes('retry'), ctl.calls.join(', '))
+  await card.getByText(/The natural voice stopped/).waitFor({ state: 'hidden', timeout: 8000 })
+  await page.close()
+})
+
 test('an explanation to listen to: Claude makes it in parts and its audio is asked for; Listen waits for it, then says it part by part with the sentence lit; Save as audio file gives one file; Claude reads it back', async t => {
   const stub = await stubbedPage()
   if (!stub) return t.skip(NOT_STUBBED)
@@ -305,7 +349,7 @@ test('an explanation to listen to: Claude makes it in parts and its audio is ask
   // made to be heard: its audio asked for at once, first
   for (let i = 0; i < 60 && !ctl.calls.includes('make first'); i++) await page.waitForTimeout(50)
   assert.ok(ctl.calls.includes('make first'), ctl.calls.join(', '))
-  await card.getByText(/Making Heart's audio: 0 of 4/).waitFor()
+  await card.getByText(/Making the audio in the Heart voice: 0 of 4/).waitFor()
   // Listen before it is made: it waits, then plays by itself
   await card.locator('.tour-play').click()
   await card.locator('.tour-play', { hasText: 'Plays when its audio is made · 0 of 4' }).waitFor()

@@ -285,6 +285,53 @@ test("tour voice: a maker that won't start (twice) says why, and nothing more is
   assert.equal(tv.status().state, 'off', 'the pack changed: it may try again')
 })
 
+test('tour voice: Stop drops what waits and stops the maker (what was made stays); nothing is made by itself until asked again; Try again and a few minutes forget a failure', async () => {
+  const tv = await import('../server/lib/tour-voice.js')
+  const dir = tmp()
+  vp._test.use(smallPack(), path.join(dir, 'pack'))
+  vp.download({ get: site({ 'one.bin': A, 'two.bin': B }).get, wait: 1 })
+  assert.equal((await settled()).state, 'ready')
+  ta._test.use(path.join(dir, 'clips'))
+  tv._test.maker(path.resolve('test/fixtures/fake-kokoro-maker.js'))
+  try {
+    const texts = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1}.`)
+    tv.want('af_heart', texts, { first: true })
+    for (let i = 0; i < 100 && tv.progress('af_heart', texts).ready < 2; i++) await new Promise(r => setTimeout(r, 20))
+    const st = tv.stop()
+    assert.equal(st.queued, 0, 'nothing waits')
+    assert.equal(st.paused, true)
+    const made = tv.progress('af_heart', texts).ready
+    assert.ok(made >= 2 && made < 12, `what was made stays (${made})`)
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal(tv.progress('af_heart', texts).ready, made, 'and nothing more is made')
+    assert.equal(tv.status().state, 'off', 'the maker stopped, not failed')
+    // asked again (Listen, Make its audio): it goes on
+    tv.want('af_heart', texts, { first: true })
+    assert.ok(!tv.status().paused)
+    for (let i = 0; i < 200 && tv.progress('af_heart', texts).ready < 12; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(tv.progress('af_heart', texts).ready, 12)
+
+    // failing twice: failed; Try again forgets it (the maker that was running stopped first)
+    tv.stop()
+    process.env.FAKE_MAKER_FAIL = '1'
+    await assert.rejects(tv.say('af_heart', 'One more.'), /no engine/)
+    await assert.rejects(tv.say('af_heart', 'And another.'), /no engine/)
+    for (let i = 0; i < 50 && tv.status().state !== 'failed'; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(tv.status().state, 'failed')
+    assert.notEqual(tv.retry().state, 'failed', 'Try again')
+    await assert.rejects(tv.say('af_heart', 'Third.'), /no engine/)
+    await assert.rejects(tv.say('af_heart', 'Fourth.'), /no engine/)
+    for (let i = 0; i < 50 && tv.status().state !== 'failed'; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(tv.status().state, 'failed')
+    // a few minutes later it is tried again by itself (a busy computer may have been why)
+    tv._test.failedAgo(4 * 60_000)
+    assert.notEqual(tv.status().state, 'failed')
+  } finally {
+    delete process.env.FAKE_MAKER_FAIL
+    tv.reset()
+  }
+})
+
 test('tour voice: every tour on every board made at once when asked, and by itself only with "Make tour audio ahead" on, in the voice the window chose', async () => {
   const tv = await import('../server/lib/tour-voice.js')
   const { saveConfig } = await import('../server/lib/config.js')

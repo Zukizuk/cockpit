@@ -14,7 +14,7 @@ import { emit, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
 import { acceptTour, endTour, KOKORO, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
-import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack, type ClipsReady, type PackStatus } from '../kokoro'
+import { aboutTime, keepsUp, makeAhead, retryVoice, stopMaking, useClipsReady, usePack, type ClipsReady, type PackStatus } from '../kokoro'
 import { SPEEDS, stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
@@ -219,24 +219,36 @@ export function VoiceLine({ on, speaker, pack, clips, onMake, onGet, noun = 'tou
   if (!speaker) return line(icon, 'No voice here: the words show')
   if (!speaker.kokoro) {
     const failed = pack?.state === 'ready' && pack.maker?.state === 'failed'
-    if (failed) return line(<TriangleAlert className="size-3.5 shrink-0" strokeWidth={1.75} />, <Tip label={pack?.maker?.error || "The natural voice won't start on this computer"}><span>The natural voice won't start here: {firstName(speaker)} speaks</span></Tip>)
+    // (said, with why and Try again: on 18 Dec the card went over to David with no word, and it looked like a setting
+    // had changed by itself. Cockpit tries again by itself a few minutes later too)
+    if (failed)
+      return line(
+        <TriangleAlert className="size-3.5 shrink-0" strokeWidth={1.75} />,
+        <Tip label={`${pack?.maker?.error || "The natural voice wouldn't start"}. A busy computer can do this; Cockpit tries again in a few minutes`}>
+          <span>The natural voice stopped, so {firstName(speaker)} (system voice) speaks for now</span>
+        </Tip>,
+        button('Try again', 'Starts the natural voice again and goes on making the audio', () => void retryVoice()),
+      )
     if (pack && pack.state !== 'ready' && pack.supported !== false) return line(icon, `${firstName(speaker)} speaks (system voice)`, button('Get natural voices', 'Natural voices sound like a person: a one-time download, about 345 MB, in Settings', onGet))
     return line(icon, `${firstName(speaker)} speaks (system voice)`)
   }
   const name = firstName(speaker)
-  if (!clips) return line(icon, `${name}'s voice`)
-  if (clips.ready === clips.total) return line(<Check className="size-3.5 shrink-0" strokeWidth={2} />, `Audio ready in ${name}'s voice`, undefined, true)
+  if (!clips) return line(icon, `The ${name} voice`)
+  if (clips.ready === clips.total) return line(<Check className="size-3.5 shrink-0" strokeWidth={2} />, `Audio ready in the ${name} voice`, undefined, true)
   if (clips.queued > 0)
     return line(
       icon,
       <>
-        Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
+        Making the audio in the {name} voice: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
       </>,
-      button('Make it first', `Makes this ${noun}'s audio before the others waiting. Cockpit carries on making it with this window closed`, onMake),
+      <>
+        {button('Make it first', `Makes this ${noun}'s audio before the others waiting. Cockpit carries on making it with this window closed`, onMake)}
+        {button('Stop', 'Stops making audio (what is made stays). Listen or Make its audio goes on from there', () => void stopMaking())}
+      </>,
     )
   return line(
     icon,
-    keepsUp() ? `${name}'s voice: made as it plays` : `${name}'s audio not made yet (${aboutTime(clips.left)})`,
+    keepsUp() ? `The ${name} voice: made as it plays` : `Audio in the ${name} voice not made yet (${aboutTime(clips.left)})`,
     button('Make its audio', `Makes this ${noun}'s audio now, so it plays at once. Cockpit carries on with this window closed`, onMake),
   )
 }
