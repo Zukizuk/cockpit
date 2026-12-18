@@ -176,6 +176,14 @@ export function cleanMarks(marks) {
     .filter(m => m.text.length >= 3)
     .slice(0, 60)
 }
+/** Marks already there with more added: one already marked (the same words) takes the new note and kind. */
+export function mergeMarks(had, more) {
+  const next = cleanMarks(Array.isArray(more) ? more : [])
+  const by = new Map(next.map(m => [m.text, m]))
+  const kept = (Array.isArray(had) ? had : []).map(m => by.get(m.text) ?? m)
+  const old = new Set(kept.map(m => m.text))
+  return cleanMarks([...kept, ...next.filter(m => !old.has(m.text))])
+}
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{16}$/
 const MAX_CONTENT = 5 * 1024 * 1024
 const MAX_TEXT_READ = 8 * 1024 * 1024
@@ -322,6 +330,10 @@ export function updateShown(id, patch) {
   // passages marked in a document (Claude's highlights, each with an optional note, in reading order); null or [] clears
   if (patch.marks === null || (Array.isArray(patch.marks) && !patch.marks.length)) delete entry.marks
   else if (Array.isArray(patch.marks)) entry.marks = cleanMarks(patch.marks)
+  // more passages, kept with those already there (a passage already marked takes its new note): 18 Dec, his "are you
+  // not able to update the highlights?" after Claude's marks replaced his earlier seven
+  if (Array.isArray(patch.addMarks)) entry.marks = mergeMarks(entry.marks, patch.addMarks)
+  if (entry.marks && !entry.marks.length) delete entry.marks
   // a note kept on Later is edited in place: its first line is its name
   if (typeof patch.text === 'string') {
     if (entry.kind !== 'content' || !entry.later) throw new UserError('Only notes kept on Later can be edited here')

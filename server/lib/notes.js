@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DATA_DIR, UserError, within, writeFileAtomic } from './config.js'
-import { cleanMarks } from './shown.js'
+import { cleanMarks, mergeMarks } from './shown.js'
 
 const NOTE_EXT = new Set(['.md', '.markdown', '.txt'])
 const MAX_DEPTH = 5
@@ -123,10 +123,11 @@ export function readNoteMarks() {
   }
 }
 /** Marks passages in a note, or (none) takes its marks away. */
-export function setNoteMarks(cfg, rel, marks) {
+export function setNoteMarks(cfg, rel, marks, add = false) {
   resolveNote(cfg, rel)
-  const list = Array.isArray(marks) ? cleanMarks(marks) : []
   const all = readNoteMarks()
+  // (add: kept with those already there, as a shown document's addMarks)
+  const list = add ? mergeMarks(all[rel], marks) : Array.isArray(marks) ? cleanMarks(marks) : []
   if (list.length) all[rel] = list
   else delete all[rel]
   writeFileAtomic(marksFile(), JSON.stringify(all, null, 2) + '\n')

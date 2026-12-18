@@ -6370,7 +6370,7 @@ test('opening an empty folded section keeps it: Claude takes off only a section 
   await dropTestSpace('Empty fold e2e', [{ ref: 'Lone folded card', action: 'remove' }])
 })
 
-test("highlights: a risk lights up in its own colour and is named Risk; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {
+test("highlights: a risk lights up in its own colour and is named Watch out; more can be added to those there; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
   await spaceForTest('Highlights e2e')
   const act = steps => agent('act', { steps })
@@ -6392,13 +6392,18 @@ test("highlights: a risk lights up in its own colour and is named Risk; a tour s
   await guide.waitFor()
   assert.match(await guide.innerText(), /When the money is due/)
   await page.keyboard.press('ArrowRight')
-  assert.ok(await until(async () => /Risk/.test(await guide.innerText()) && /adds up fast/.test(await guide.innerText())), 'the second is named Risk')
+  assert.ok(await until(async () => /Watch out/.test(await guide.innerText()) && /adds up fast/.test(await guide.innerText())), 'the second is named Watch out')
   // ended: the tour is back at its stop
   await page.keyboard.press('Escape')
   await guide.waitFor({ state: 'detached' })
   assert.ok(await until(async () => (await page.locator('.tour-panel').count()) === 1 && (await page.locator('.tour-panel').isVisible())), 'the tour is back')
   await page.keyboard.press('Escape')
   await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  // one more added: the two there stay (18 Dec: a new markText wiped his seven)
+  const added = await act([{ ref: 'Supply terms', action: 'markText', args: [[{ text: 'Either side can end it with notice.', note: 'How it ends.' }], false, true] }])
+  assert.notEqual(added.output?.ok, false, JSON.stringify(added.output).slice(0, 300))
+  assert.match(JSON.stringify(added.output), /3 in all/, JSON.stringify(added.output).slice(0, 300))
+  assert.ok(await until(async () => { const s = await sizes(); return s.mark >= 2 && s.risk >= 1 }), `all lit: ${JSON.stringify(await sizes())}`)
   await dropTestSpace('Highlights e2e', [{ ref: 'Terms tour', action: 'remove' }, { ref: 'Supply terms', action: 'remove' }])
 })
 

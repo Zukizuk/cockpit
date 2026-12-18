@@ -121,10 +121,10 @@ const BOARD_FULL =
   '(tables), how many comments it has, couldNotRead for a link whose page could not be read (say so, or remove the card), and its arrows to and from the cards you can see; actions read() for its contents (a note: its whole text; a file or link: its path or address and ' +
   'its text, a Word, Excel, PowerPoint, PDF (page by page) or web article included, up to 20,000 characters; ' +
   'a table: its rows; and its comments), comment(text), fold(), unfold(), focus() to bring it into view, moveToSpace(space), ' +
-  'markText(passages, walk?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, a CSV ' +
+  'markText(passages, walk?, add?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, a CSV ' +
   'file (a line of it marks that row, a value its cell), or a note, sticky notes too) to light up what matters in it, odd values in data too: when the user asks you to take them through, walk them through ' +
   'or go over a document (terms, a contract, a report, code), do it on that card itself, never as a new page, diagram or ' +
-  'note about it; passages [{ text, note, kind? }] in reading order (they replace the card\'s marks: to add one, send the ones already there with it), each text a ' +
+  'note about it; passages [{ text, note, kind? }] in reading order (they replace the card\'s marks; markText(passages, false, true) adds them to the marks already there, and a passage already marked takes its new note), each text a ' +
   'sentence or a few copied exactly from read(), each note what it does here and why it is written so (two or three lines, about ' +
   'this work, not what any reader of it knows already, like what a CSV is); kind: "risk" on a passage to watch out for (a ' +
   'clause that costs, a deadline, a catch: lit in its own colour and named Watch out), only where a review or a contract has ' +

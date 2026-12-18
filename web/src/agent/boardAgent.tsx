@@ -560,7 +560,7 @@ type CardOptions = {
   onMarkUp?: (marks: unknown) => Promise<void>
   onFillPage?: (fields: unknown) => Promise<void>
   /** a document (Word, article, markdown): passages lit up, with notes, and maybe walked through */
-  onMarkText?: (passages: unknown, walk?: boolean) => Promise<string>
+  onMarkText?: (passages: unknown, walk?: boolean, add?: boolean) => Promise<string>
   onClearMarks?: () => Promise<void>
   /** a tour card: played (from a stop, counted from 1) */
   onPlay?: (from: number) => string
@@ -691,7 +691,8 @@ const cardPrimitive = definePrimitive({
       fill: (fields: unknown) => track(call('onFillPage')(fields)),
       // a document: passages lit up where they are (words copied from read(), a sentence or a few each), each with an
       // optional note, in reading order; walk: true goes through them one by one with the person
-      markText: (passages: unknown, walk?: boolean) => track(Promise.resolve(call('onMarkText')(passages, walk)).then(r => (resultLater('markText', r), r))),
+      markText: (passages: unknown, walk?: unknown, add?: unknown) =>
+        track(Promise.resolve(call('onMarkText')(passages, walk === true || words(walk).toLowerCase() === 'true', add === true || words(add).toLowerCase() === 'true')).then(r => (resultLater('markText', r), r))),
       clearMarks: () => track(call('onClearMarks')()),
       // a tour card: takes the user through it again, from the start or from a stop (1 is the first)
       play: (from?: unknown) => call('onPlay')(Math.max(1, Math.round(Number(from)) || 1)),
@@ -2797,10 +2798,10 @@ export function BoardAgent() {
   const marksOf = (c: Built) => c.type === 'note' || !!board.items.find(x => x.id === c.ref)?.marks?.length
   const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf', 'csv'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
   /** Where a card's marks are kept: a note's beside the notes, anything else's with what it shows. */
-  const saveMarks = (c: Built, marks: unknown) =>
-    c.type === 'note' ? post('/api/notes/marks', { path: c.ref, marks }) : post(`/api/shown/${encodeURIComponent(c.ref)}`, { marks })
+  const saveMarks = (c: Built, marks: unknown, add = false) =>
+    c.type === 'note' ? post('/api/notes/marks', { path: c.ref, marks, add }) : post(`/api/shown/${encodeURIComponent(c.ref)}`, add ? { addMarks: marks } : { marks })
   // passages in a document lit up where they are, with notes; then, if asked, walked through one by one
-  const markText = async (c: Built, raw: unknown, walk?: boolean) => {
+  const markText = async (c: Built, raw: unknown, walk?: boolean, add?: boolean) => {
     const list = (Array.isArray(raw) ? raw : [raw])
       .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? (m as { text?: unknown; note?: unknown; kind?: unknown }) : null))
       .filter((m): m is { text?: unknown; note?: unknown; kind?: unknown } => !!m && typeof m.text === 'string' && m.text.trim().length >= 3)
@@ -2810,7 +2811,11 @@ export function BoardAgent() {
     if (!list.length)
       throw new Error('Give the passages as [{ text: "words exactly as read() gives them", note: "why it matters", kind?: "risk" }, ...], in reading order: a sentence or a few each.')
     const since = Date.now()
-    await saveMarks(c, list)
+    const saved = (await saveMarks(c, list, !!add)) as { marks?: unknown[]; entry?: { marks?: unknown[] } } | undefined
+    const all = (add ? (saved?.marks ?? saved?.entry?.marks ?? []) : list) as { text?: string }[]
+    const total = all.length
+    // (what the open card reports finding is the whole list it has: the ones there before too, when adding)
+    const texts = all.map(m => String(m.text ?? ''))
     // walked through: full screen, at the first passage
     if (walk) startWalk(board, { type: c.type === 'note' ? 'note' : 'item', ref: c.ref }, 0)
     said(`Claude marked ${list.length} passage${list.length === 1 ? '' : 's'} in ${c.title}`)
@@ -2818,16 +2823,16 @@ export function BoardAgent() {
     // (a PDF is opened and its words laid out first: longer)
     const pdf = c.type === 'item' && board.items.find(x => x.id === c.ref)?.format === 'pdf'
     for (let i = 0; i < (pdf ? 200 : 40); i++) {
-      const f = foundIn(c.ref, since, list.map(m => m.text))
+      const f = foundIn(c.ref, since, texts)
       // (a passage not found is said as the step failing; the rest stay marked)
       // (a passage there more than once: the first place is lit, and Claude is told, to give more words if it meant another)
       const twice = f?.repeats.length ? ` Found more than once, the first lit: ${f.repeats.map(r => `${JSON.stringify(r.text.slice(0, 60))} (${r.times} times)`).join('; ')}. To light another, give more of its words.` : ''
       if (f?.missing.length)
         throw new Error(`Marked ${f.count} of ${list.length}. Not found in the document's words (copy them again exactly from read(), or shorter): ${f.missing.map(m => JSON.stringify(m.slice(0, 80))).join('; ')}.${twice}`)
-      if (f) return `Marked all ${list.length}.${twice}`
+      if (f) return `Marked all ${list.length}${add ? `, kept with the others: ${total} in all` : ''}.${twice}`
       await new Promise(r => setTimeout(r, 100))
     }
-    return `Kept ${list.length} passages with the card; they light up when it is open (it is folded or out of sight now).`
+    return `Kept ${list.length} passages with the card${add ? `, with the others: ${total} in all` : ''}; they light up when it is open (it is folded or out of sight now).`
   }
   const markUp = async (ref: string, title: string, raw: unknown) => {
     const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []
@@ -3252,7 +3257,7 @@ export function BoardAgent() {
             onFill={c.type === 'shape' ? f => (touchCard(c.id, 'arranging'), board.setShape(c.id, { color: f as ShapeColor, hollow: undefined })) : undefined}
             others={titlesBut(c.id)}
             onPlaceNextTo={(other, side) => (touchCard(c.id, 'arranging'), placeNextTo(c.id, c.title, other, side))}
-            onMarkText={isDocument(c) ? (p, walk) => (touchCard(c.id, 'reading'), markText(c, p, walk)) : undefined}
+            onMarkText={isDocument(c) ? (p, walk, add) => (touchCard(c.id, 'reading'), markText(c, p, walk, add)) : undefined}
             onPlay={
               c.type === 'tour'
                 ? from => {

@@ -1647,7 +1647,7 @@ async function api(req, res, url) {
     // passages Claude marked in a note (its walk-through), or none to take them away
     if (a === 'marks' && method === 'POST') {
       const body = await readBody(req)
-      const r = notes.setNoteMarks(cfg, body.path, body.marks)
+      const r = notes.setNoteMarks(cfg, body.path, body.marks, body.add === true)
       broadcast('notes', { path: body.path })
       return json(res, 200, r)
     }
