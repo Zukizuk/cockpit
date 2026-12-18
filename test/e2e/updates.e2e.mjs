@@ -171,7 +171,7 @@ test('an install that took Cockpit down and stopped: the note waits through the 
   await page.close()
 })
 
-test('a finished install reloads into the new version', async t => {
+test('a finished install reloads into the new version, which then says Updated with What\'s new (not the page before it)', async t => {
   const stub = await stubbedPage()
   if (!stub) return t.skip(NOT_STUBBED)
   const { page, ctl } = stub
@@ -181,5 +181,15 @@ test('a finished install reloads into the new version', async t => {
   const reloaded = page.waitForEvent('load', { timeout: 10000 })
   ctl.set({ busy: '', step: undefined, current: '9.9.9', available: false })
   await reloaded
+  // (the page before the reload saw the new version answer first, said Updated there and noted it as seen: after the
+  // reload, nothing was said)
+  const toast = page.getByText('Updated to Cockpit 9.9.9')
+  await toast.waitFor({ timeout: 8000 })
+  assert.equal(await page.getByRole('button', { name: "What's new" }).count() > 0, true, "What's new on it")
+  // once: the next load says nothing
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  await page.waitForTimeout(2500)
+  assert.equal(await toast.count(), 0, 'said once')
   await page.close()
 })

@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- After an update, Cockpit says "Updated to Cockpit X" with What's new again, once it has restarted. It had been saying it in the window before the restart, for a moment, and then nothing after.
+
 ## 18 December 2026 (version 0.2.100)
 
 **Improved**

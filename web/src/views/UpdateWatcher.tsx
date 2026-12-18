@@ -32,11 +32,16 @@ export function UpdateWatcher() {
   }, [])
 
   // the first load after an update says so, once, with What's new (the update itself reloads the page without a word).
-  // The first version this window ever sees is only noted: a new install has nothing to compare with.
+  // The first version this window ever sees is only noted: a new install has nothing to compare with. Only the version
+  // a page loaded on counts: while an update installs, this page asks each second, so it heard the new version answer
+  // before it reloaded, said Updated then (just before the restart) and noted it as seen, and the page after the reload
+  // had nothing to say (18 Dec)
   const board = useBoard()
   const current = st?.current
+  const noted = useRef(false)
   useEffect(() => {
-    if (!current) return
+    if (!current || noted.current) return
+    noted.current = true
     const KEY = 'cockpit.seenVersion'
     let before: string | null = null
     try {
