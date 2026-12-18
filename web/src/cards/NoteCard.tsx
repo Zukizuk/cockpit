@@ -131,11 +131,12 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: own ? 'Rename' : 'Add a title', icon: Heading, run: () => setNaming(true), keys: 'F2' },
     ...(journal.enabled ? [{ label: 'Sync with Kokoro now', icon: RefreshCw, run: () => note.save().then(journal.syncNow).then(board.toast) }] : []),
     { label: 'Copy the text', icon: Copy, run: () => board.copy(note.text.trim(), 'Copied'), hidden: !note.text.trim() },
-    { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ note: data.ref, title }) },
+    { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ note: data.ref, title }), more: true },
     // a sticky's words on the Always in view line at the top of every board (with that add-on on)
     {
       label: 'Keep in view',
       icon: Quote,
+      more: true,
       hidden: !sticky || !note.text.trim() || !inViewOn,
       run: () =>
         keepInView(note.text, inViewLines).then(

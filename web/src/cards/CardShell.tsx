@@ -60,15 +60,15 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
         ? { label: 'Stop letting agents see this', icon: ShieldOff, run: () => setMark(null, "Agents don't see it now, unless you select it") }
         : { label: 'Let agents see this', icon: Bot, run: () => setMark('shared', 'Agents can see it now') },
     ],
-    // other spaces: out of view here, there when you go to that space. 2 in the menu itself (starred first, else the
-    // 2 gone to last); the rest, and a new board, in a side menu, however many boards there are
+    // other spaces: out of view here, there when you go to that space. One row, a side menu: the 2 starred (else the
+    // 2 gone to last) at its top, then the rest, then a new board. (The 2 were rows of the menu itself, and every
+    // starred board before that: the menu took most of the window, 18 Dec)
     [
-      ...top.map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
-      ...rest.map((x, i): CardAction => ({ label: x.name, icon: Layers, sub: 'Move to another board', gap: i === 0, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
+      ...[...top, ...rest].map((x, i): CardAction => ({ label: x.name, icon: Layers, sub: 'Move to another board', gap: i === top.length && i > 0, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
       {
-        label: rest.length ? 'A new board' : 'Move to a new board',
-        sub: rest.length ? 'Move to another board' : undefined,
-        gap: rest.length > 0,
+        label: top.length ? 'A new board' : 'Move to a new board',
+        sub: top.length ? 'Move to another board' : undefined,
+        gap: top.length > 0,
         icon: Plus,
         run: () => {
           if (!nodeId) return
@@ -292,7 +292,8 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     // (Comment is the bubble on the card's corner; a caption, its tab on the top edge, once there is one)
     [
       ...own,
-      { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true },
+      // (under More: a caption is added now and then, and once there its tab on the card opens it)
+      { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true, more: true },
     ],
     [
       // only what the card's own strip already has (fold, hide, full screen, open, draw) is
@@ -318,7 +319,8 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       },
     ],
     [
-      { label: locked ? 'Unlock' : 'Lock in place', icon: locked ? LockOpen : Lock, run: toggleLock, keys: 'Ctrl+Shift+L', hidden: focusing },
+      // (Lock under More, Ctrl+Shift+L still; Unlock, the way back out, in the menu itself)
+      { label: locked ? 'Unlock' : 'Lock in place', icon: locked ? LockOpen : Lock, run: toggleLock, keys: 'Ctrl+Shift+L', hidden: focusing, more: !locked },
       { label: veiled ? 'Show its contents' : 'Hide its contents', icon: veiled ? Eye : EyeOff, run: toggleVeil, keys: 'H', more: !veiled },
       // a copy beside it, contents and all (a sticky, a table, flashcards, a shape): files and pages show once
       { label: 'Duplicate', icon: Copy, run: () => nodeId && void board.duplicateCards([nodeId]), keys: 'Ctrl+D', more: true, hidden: !(sticky || (nodeId && ['table', 'study', 'shape'].includes(rf.getNode(nodeId)?.type || ''))) },

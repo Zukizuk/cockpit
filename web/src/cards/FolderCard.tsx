@@ -186,7 +186,7 @@ export function FolderCard({ id, data, selected }: NodeProps<CardNode>) {
       }
       actions={[
         { label: `Open in ${fileManager}`, icon: ExternalLink, run: () => outside({ name, path: root, dir: true, size: 0, mtime: 0, format: '' }, 'default') },
-        { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ path: root, title: name }) },
+        { label: 'Pin to Quick access', icon: Pin, run: () => board.pin({ path: root, title: name }), more: true },
         { label: 'Copy path', icon: File, run: () => board.copy(root, 'Path copied') },
         { label: 'Remove from board', icon: X, run: () => board.removeCard(id), gap: true },
       ]}
