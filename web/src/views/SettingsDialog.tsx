@@ -8,7 +8,7 @@ import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
 import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName } from '../tour'
-import { cancelPack, clearClips, downloadPack, refreshPack, removePack, useClipUsage, usePack, type MakerStatus } from '../kokoro'
+import { aboutTime, cancelPack, clearClips, downloadPack, makeAll, refreshPack, removePack, setMakeAhead, useAllTours, useClipUsage, usePack, type MakerStatus } from '../kokoro'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
@@ -139,7 +139,7 @@ function TourVoicePick() {
   const hint = online.some(v => v.voiceURI === picked)
     ? `Online: the words are sent to ${voiceMaker(online[0])} to be spoken`
     : speaker?.kokoro
-      ? 'From the voice pack (Kokoro): made on this computer, the words stay here'
+      ? 'A natural voice, made on this computer: the words stay here'
       : 'The voice every tour starts with'
   return (
     <Row name="Tour voice" hint={hint}>
@@ -149,10 +149,10 @@ function TourVoicePick() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={AUTO_VOICE}>{packVoices.length ? `Auto (voice pack: ${packVoices[0].name})` : `The best on this ${computer}`}</SelectItem>
+            <SelectItem value={AUTO_VOICE}>{packVoices.length ? `Auto (natural: ${packVoices[0].name})` : `The best on this ${computer}`}</SelectItem>
             {!!packVoices.length && (
               <SelectGroup>
-                <SelectLabel>Voice pack (Kokoro)</SelectLabel>
+                <SelectLabel>Natural voices</SelectLabel>
                 {packVoices.map(v => (
                   <SelectItem key={v.id} value={KOKORO + v.id}>
                     {v.name} ({v.accent})
@@ -425,7 +425,7 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
   )
 }
 
-/** Voice: how tours speak, and the voice pack (Kokoro, a more natural voice made on this computer), which nobody has
+/** Voice: how tours speak, and the natural voices (Kokoro, made on this computer), which nobody has
  *  unless they download it here, and which comes off again with Remove. */
 function VoiceSection() {
   return (
@@ -434,7 +434,7 @@ function VoiceSection() {
       <Group title="Tours">
         <TourVoiceRows />
       </Group>
-      <Group title="Voice pack">
+      <Group title="Natural voices">
         <VoicePack />
       </Group>
     </section>
@@ -444,11 +444,11 @@ function VoiceSection() {
 const mb = (n: number) => `${Math.max(0, Math.round(n / 1e5) / 10)}`
 /** What Cockpit's Kokoro is doing, under the voice pack: making tour audio (how many sentences wait), or why it won't. */
 function Maker({ m }: { m: MakerStatus }) {
-  if (m.state === 'failed') return <p className="mt-1 text-[12.5px] text-destructive">{m.error ?? "Kokoro won't start on this computer"}. Tours use the system's voice; removing the pack and downloading it again may help.</p>
+  if (m.state === 'failed') return <p className="mt-1 text-[12.5px] text-destructive">{m.error ?? "The natural voice won't start on this computer"}. Tours use the system's voice; removing the natural voices and getting them again may help.</p>
   if (!m.queued) return null
   return (
     <p className="mt-1 text-[12.5px] text-muted-foreground" aria-live="polite">
-      {m.state === 'starting' ? 'Loading Kokoro to make tour audio…' : `Making tour audio: ${m.queued} sentence${m.queued === 1 ? '' : 's'} to go.`} It takes about 1 GB of memory while it works, and gives it back a minute after.
+      {m.state === 'starting' ? 'Loading the natural voice to make tour audio…' : `Making tour audio: ${m.queued} sentence${m.queued === 1 ? '' : 's'} to go.`} It takes about 1 GB of memory while it works, and gives it back a minute after.
     </p>
   )
 }
@@ -476,7 +476,7 @@ function VoicePack() {
     if (was.current === 'downloading' && pack?.state === 'ready' && pack.voices[0]) setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })
     was.current = pack?.state
   }, [pack?.state]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!pack) return <div className="settings-row text-[12.5px] text-muted-foreground">Asking Cockpit about the voice pack…</div>
+  if (!pack) return <div className="settings-row text-[12.5px] text-muted-foreground">Asking Cockpit about the natural voices…</div>
   const act = async (what: string, fn: () => Promise<unknown>) => {
     setBusy(what)
     setError('')
@@ -495,37 +495,32 @@ function VoicePack() {
   const pct = p?.total ? Math.min(100, (p.received / p.total) * 100) : 0
   // which of its voices tours speak in (no voice picked: Auto, which is the pack's first), or none: another is picked
   const inUse = pack.state === 'ready' ? (prefs.voice ? pack.voices.find(v => v.id === kokoroVoiceOf(prefs.voice)) : pack.voices[0]) : undefined
+  const getting = pack.state === 'downloading' || (!!pack.older && pack.state === 'none')
   return (
     <>
       <div className="settings-row grid gap-3">
         <div>
           <p className="text-[14px] font-medium">
-            {pack.state === 'ready'
-              ? 'The voice pack is on this computer'
-              : pack.state === 'downloading'
-                ? 'Downloading the voice pack…'
-                : pack.older
-                  ? 'A faster voice pack is out'
-                  : 'A more natural voice, made on this computer'}
+            {pack.state === 'ready' ? 'Natural voices are on this computer' : getting ? (pack.older ? 'Getting the new natural voices…' : 'Getting the natural voices…') : 'Natural voices'}
           </p>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             {pack.supported === false
-              ? "Kokoro has no engine for this computer's processor, so tours use the system's voices here."
+              ? "The natural voices have no engine for this computer's processor, so tours use the system's voices here."
               : pack.state === 'ready'
-                ? `Kokoro, ${pack.voices.length} English voices (US and UK), ${total} MB. Cockpit makes each tour into audio as it comes on the board, and carries on with this window closed; a tour plays in this voice once made. The words never leave this computer.`
+                ? `${pack.voices.length} English voices (US and UK), ${total} MB, made on this computer: the words never leave it. Cockpit makes a tour's audio when you ask (on the tour card, or Make all below) and carries on with this window closed.`
                 : pack.older
-                  ? `Cockpit now makes the tour audio itself, about twice as fast, and carries on with the window closed. The update is ${total} MB in all; the voices you have aren't fetched again, and the old model is taken off once it's done.`
-                  : `Kokoro: ${pack.voices.length} English voices (US and UK), far less robotic than the system's. One download of ${total} MB. It runs on this computer, so the words never leave it. Remove it any time.`}
+                  ? `Cockpit is getting a newer, faster copy by itself (${total} MB in all; the voices you have aren't fetched again). Tours use the system's voice until it's done.`
+                  : `${pack.voices.length} English voices (US and UK) that sound like a person, far less robotic than the system's. One download of ${total} MB. They're made on this computer, so the words never leave it. Remove them any time.`}
           </p>
           {pack.state === 'ready' && pack.maker && <Maker m={pack.maker} />}
           {pack.state === 'ready' && (
             <p className="mt-1.5 text-[12.5px]">
               {inUse ? (
                 <>
-                  Tours speak in <b>{inUse.name}</b>, from the pack. Pick another of its voices under Tour voice above.
+                  Tours speak in <b>{inUse.name}</b>. Pick another under Tour voice above, or from a tour card's menu.
                 </>
               ) : (
-                'Tours use another voice now.'
+                'Tours use a system voice now.'
               )}
             </p>
           )}
@@ -534,7 +529,7 @@ function VoicePack() {
         </div>
         {pack.state === 'downloading' && p && (
           <div className="grid gap-1.5" aria-live="polite">
-            <div className="voice-progress" role="progressbar" aria-label="Voice pack download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+            <div className="voice-progress" role="progressbar" aria-label="Natural voices download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
               <span style={{ width: `${pct}%` }} />
             </div>
             <p className="text-[12px] text-muted-foreground tabular-nums">
@@ -549,38 +544,67 @@ function VoicePack() {
             </Button>
           ) : pack.supported === false ? null : pack.state !== 'ready' ? (
             <Button size="sm" disabled={!!busy} onClick={() => act('download', downloadPack)}>
-              {pack.state === 'failed' ? 'Try again' : pack.older ? `Update (${total} MB)` : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Download (${total} MB)`}
+              {pack.state === 'failed' ? 'Try again' : pack.older ? 'Get them now' : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Get natural voices (${total} MB)`}
             </Button>
           ) : !inUse && pack.voices[0] ? (
             <Button size="sm" disabled={!!busy} onClick={() => setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })}>
-              Use it for tours
+              Use them for tours
             </Button>
           ) : null}
           {(pack.state === 'ready' || partial) &&
+            pack.state !== 'downloading' &&
             (sure ? (
               <>
                 <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => act('remove', removePack)}>
                   {busy === 'remove' ? 'Removing…' : `Remove ${mb(pack.onDisk)} MB`}
                 </Button>
                 <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setSure(false)}>
-                  Keep it
+                  Keep them
                 </Button>
                 <span className="text-[12px] text-muted-foreground">Tours go back to the system's voice; the tour audio goes too.</span>
               </>
             ) : (
               <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setSure(true)}>
-                {pack.state === 'ready' ? 'Remove the voice pack' : pack.older ? 'Remove the old voice pack' : 'Remove what came'}
+                {pack.state === 'ready' || pack.older ? 'Remove the natural voices' : 'Remove what came'}
               </Button>
             ))}
         </div>
       </div>
+      {pack.state === 'ready' && <AllTours />}
       {(pack.state === 'ready' || !!clips?.clips) && clips && (
-        <Row name="Tour audio" hint={clips.clips ? `${mb(clips.bytes)} MB, ${clips.clips} sentence${clips.clips === 1 ? '' : 's'}. Kept up to ${Math.round(clips.cap / 1048576)} MB: past that, and after 60 days unplayed, the oldest go` : 'Nothing made yet: tours are made into audio when they come on the board'}>
+        <Row name="Audio kept" hint={clips.clips ? `${mb(clips.bytes)} MB, ${clips.clips} sentence${clips.clips === 1 ? '' : 's'}. Kept up to ${Math.round(clips.cap / 1048576)} MB: past that, and after 60 days unplayed, the oldest go` : 'Nothing made yet'}>
           <Button size="sm" variant="outline" disabled={!clips.clips || !!busy} onClick={() => act('clear', clearClips)}>
             Clear
           </Button>
         </Row>
       )}
+    </>
+  )
+}
+
+/** Every Claude tour on every board: how many are ready in the natural voice, Make all now, and whether Cockpit makes
+ *  them by itself as they come (off unless turned on: it takes about 1 GB of memory while it works). */
+function AllTours() {
+  const all = useAllTours()
+  const [busy, setBusy] = useState(false)
+  if (!all) return null
+  if (!all.voice) return null
+  const making = all.queued > 0
+  const what = !all.tours
+    ? 'No tours on your boards yet'
+    : all.ready === all.tours
+      ? `All ${all.tours} tour${all.tours === 1 ? '' : 's'} ready to play`
+      : `${all.ready} of ${all.tours} tours ready. ${making ? `Making the rest: ${all.sentences} sentence${all.sentences === 1 ? '' : 's'}, ${aboutTime(all.left)} more` : `${all.sentences} sentence${all.sentences === 1 ? '' : 's'} to make, ${aboutTime(all.left)}`}`
+  return (
+    <>
+      <Row name="Tours' audio" hint={what}>
+        <Button size="sm" variant="outline" disabled={busy || !all.sentences || all.queued >= all.sentences} onClick={() => (setBusy(true), void makeAll().finally(() => setBusy(false)))}>
+          {making && all.queued >= all.sentences ? 'Making…' : 'Make all now'}
+        </Button>
+      </Row>
+      <Row name="Make tour audio ahead" hint="Every tour Claude makes, on every board, is made into audio by itself as it comes, so it plays at once. Off: only when you ask. It takes about 1 GB of memory while it works">
+        <OnOff on={all.ahead} onChange={on => void setMakeAhead(on)} />
+      </Row>
     </>
   )
 }

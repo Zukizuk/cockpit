@@ -30,7 +30,7 @@ type Pointer = { ranges?: Range[]; ring?: Rect; kind: 'text' | 'cells' | 'chart'
 
 const nodeEl = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)
 const screenRect = (r: DOMRect | Rect): Rect => ('width' in r ? { x: r.x, y: r.y, w: r.width, h: r.height } : r)
-const SPEEDS = [0.8, 0.9, 1, 1.15, 1.3, 1.5]
+export const SPEEDS = [0.8, 0.9, 1, 1.15, 1.3, 1.5]
 
 /** What a stop shows, named short: its card's title as the card shows it now (else as it was when the tour was made),
  *  and how many more cards when it shows several. */
@@ -155,28 +155,7 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 
 export function TourPlayer() {
   const run = useTourRun()
-  useToursMadeAhead()
   return run ? run.offered ? <Offer key={`offer:${run.id}`} run={run} /> : <Playing key={run.id} run={run} /> : null
-}
-
-/** With the voice pack's voice speaking, the tours on the board (Claude's: one of your own isn't spoken) are made
- *  into audio ahead, in the background, a few seconds after they come or change: they play at once when started. */
-function useToursMadeAhead() {
-  const speaker = useSpeaker()
-  const prefs = useVoicePrefs()
-  // (every tour's words as one text: it changes only when some tour's words do)
-  const words = useStore(s =>
-    s.nodes
-      .filter(n => n.type === 'tour' && (n.data as CardNode['data']).tour?.by !== 'you')
-      .map(n => ((n.data as CardNode['data']).tour?.stops ?? []).map(x => x.say).join('\n'))
-      .join('\n'),
-  )
-  const voice = speaker?.kokoro && prefs.on ? speaker.id.slice(KOKORO.length) : ''
-  useEffect(() => {
-    if (!voice || !words.trim()) return
-    const t = window.setTimeout(() => void makeAhead(voice, sentencesOf(words).map(spoken)), 4000)
-    return () => clearTimeout(t)
-  }, [words, voice])
 }
 
 /** A tour offered: its title, how many stops and how long, Start and Not now (Enter and Esc). */
@@ -190,12 +169,9 @@ function Offer({ run }: { run: TourRun }) {
   const voice = prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : ''
   const clips = useClipsReady(voice, said)
   const making = !!clips && clips.ready < clips.total && !keepsUp()
-  // this tour's audio made before any other's, while it's offered (and the model loaded, for its first sentence)
-  useEffect(() => {
-    if (voice && said.length) void makeAhead(voice, said, true)
-  }, [voice, said])
-  // Start when it's ready: waits here, and starts by itself once the last sentence is made
+  // Start when it's ready: its audio made before any other tour's, and the tour starts by itself once the last sentence is
   const [waiting, setWaiting] = useState(false)
+  const waitForIt = () => (setWaiting(true), void makeAhead(voice, said, true))
   useEffect(() => {
     if (waiting && clips && clips.ready === clips.total) acceptTour()
   }, [waiting, clips])
@@ -224,12 +200,14 @@ function Offer({ run }: { run: TourRun }) {
         <div className="tour-audio" aria-live="polite">
           <p>
             {waiting ? `Starts by itself when ${speaker.name.replace(/ \(.*\)$/, '')}'s audio is made: ` : `${speaker.name.replace(/ \(.*\)$/, '')}'s audio for this tour: `}
-            {clips.ready} of {clips.total} sentences made, {aboutTime(clips.left)} more.
+            {clips.queued || waiting ? `${clips.ready} of ${clips.total} sentences made, ${aboutTime(clips.left)} more.` : `not made yet (${aboutTime(clips.left)}).`}
             {!waiting && ' Start now and the system voice speaks it.'}
           </p>
-          <div className="voice-progress" role="progressbar" aria-label="This tour's audio" aria-valuemin={0} aria-valuemax={clips.total} aria-valuenow={clips.ready}>
-            <span style={{ width: `${(clips.ready / clips.total) * 100}%` }} />
-          </div>
+          {(!!clips.queued || waiting) && (
+            <div className="voice-progress" role="progressbar" aria-label="This tour's audio" aria-valuemin={0} aria-valuemax={clips.total} aria-valuenow={clips.ready}>
+              <span style={{ width: `${(clips.ready / clips.total) * 100}%` }} />
+            </div>
+          )}
         </div>
       )}
       <div className="tour-offer-buttons">
@@ -243,7 +221,7 @@ function Offer({ run }: { run: TourRun }) {
               <Play className="size-4" strokeWidth={1.75} /> {making ? 'Start now' : 'Start'}
             </button>
             {making && (
-              <button type="button" onClick={() => setWaiting(true)}>
+              <button type="button" onClick={waitForIt}>
                 Start when ready
               </button>
             )}
@@ -860,7 +838,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 </DropdownMenuRadioGroup>
                 {!!(kokoroVoices.length || choices.here.length || choices.online.length) && <DropdownMenuSeparator />}
                 <DropdownMenuRadioGroup value={speaker0?.id ?? ''} onValueChange={v => (setVoiceFailed(false), setVoicePrefs({ voice: v, on: true }))}>
-                  {!!kokoroVoices.length && <DropdownMenuLabel>Voice pack (Kokoro)</DropdownMenuLabel>}
+                  {!!kokoroVoices.length && <DropdownMenuLabel>Natural voices</DropdownMenuLabel>}
                   {kokoroVoices.map(v => (
                     <DropdownMenuRadioItem key={v.id} value={KOKORO + v.id}>
                       {v.name} ({v.accent})

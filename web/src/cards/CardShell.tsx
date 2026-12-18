@@ -3,16 +3,16 @@
 // A sticky note gets a paper frame instead: a slim strip to drag it by, the rest is writing.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Handle, NodeResizer, Position, useNodeId, useNodesData, useReactFlow, useStore } from '@xyflow/react'
-import { Archive, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen, Plus, Copy } from 'lucide-react'
+import { Archive, Check, Ellipsis, Package, ChevronsDownUp, ChevronsUpDown, Focus, Lock, LockOpen, MoreHorizontal, Shrink, type LucideIcon, Layers, Eye, EyeOff, ArrowUpToLine, SquareSplitHorizontal, Bot, ShieldOff, SquareDashed, X, CalendarClock, NotebookPen, Plus, Copy } from 'lucide-react'
 import type { CardType, StickyColor } from '../api'
 import { canCaption, foldNode, minSize, resizingRef, useBoardActions, useBoardData, type BoardActions, type BoardData, type CardNode } from '../board'
 import { pickedOf } from '../flowMemo'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { CardComments } from './CardComments'
 import { CardCaption } from './CardCaption'
 import { emit } from '../lib'
 import { askPutAway } from '../views/Shelf'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { mac, shortcut } from '../platform'
@@ -20,7 +20,7 @@ import { Tip } from '../components/Tip'
 
 const SIDE_POS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const
 
-export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean; /** it opens a text box: the menu, closing, leaves the cursor there (not on its button) */ typing?: boolean; /** in a side menu of this name, with the others of that name (where the first of them is) */ sub?: string }
+export type CardAction = { label: string; icon: LucideIcon; run: () => void; danger?: boolean; gap?: boolean; hidden?: boolean; keys?: string; /** only in the right-click menu (about what was right-clicked) */ context?: boolean; /** under More, a side menu: used now and then */ more?: boolean; /** it opens a text box: the menu, closing, leaves the cursor there (not on its button) */ typing?: boolean; /** in a side menu of this name, with the others of that name (where the first of them is) */ sub?: string; /** one of a few to pick from: a check on the one picked (in place of its icon) */ on?: boolean; /** a heading above it in its menu (a group in a side menu) */ head?: string }
 
 /** The text box (or editor) that something is in, if it is in one. */
 const inField = (el: EventTarget) => (el as HTMLElement).closest?.('input, textarea, [contenteditable="true"]')
@@ -355,6 +355,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     const Sub = context ? ContextMenuSub : DropdownMenuSub
     const SubTrigger = context ? ContextMenuSubTrigger : DropdownMenuSubTrigger
     const SubContent = context ? ContextMenuSubContent : DropdownMenuSubContent
+    const Label = context ? ContextMenuLabel : DropdownMenuLabel
     // right-click on a table's cell: only the cell, its row and its column; anywhere else the card's own menu
     const cell = context && here.length > 0
     const list = shown.filter(a => !!a.context === cell)
@@ -365,6 +366,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     const row = (a: CardAction, i: number, inMore = false) => (
       <Fragment key={a.label}>
         {a.gap && i > 0 && <Sep />}
+        {a.head && <Label className="text-xs font-normal text-muted-foreground">{a.head}</Label>}
         <Item
           variant={a.danger ? 'destructive' : 'default'}
           onSelect={() => {
@@ -372,7 +374,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
             a.run()
           }}
         >
-          <a.icon strokeWidth={1.75} />
+          {a.on === undefined ? <a.icon strokeWidth={1.75} /> : <Check strokeWidth={2} className={cn(!a.on && 'invisible')} aria-hidden />}
           {a.label}
           {a.keys && !inMore && <Keys>{shortcut(a.keys)}</Keys>}
         </Item>

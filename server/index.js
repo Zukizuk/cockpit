@@ -1210,7 +1210,7 @@ async function api(req, res, url) {
   // the voice pack (Kokoro, on this computer): its state (and what its maker is doing), Download, Cancel, Remove
   if (area === 'voice-pack') {
     if (!a && method === 'GET') return json(res, 200, { ...voicepack.status(), maker: tourVoice.status() })
-    if (a === 'download' && method === 'POST') return json(res, 200, voicepack.download({ log }))
+    if (a === 'download' && method === 'POST') return json(res, 200, voicepack.download({ log, onReady: tourVoice.autoMake }))
     if (a === 'cancel' && method === 'POST') return json(res, 200, voicepack.cancel())
     if (a === 'remove' && method === 'POST') {
       tourVoice.reset()
@@ -1226,6 +1226,9 @@ async function api(req, res, url) {
       const body = await readBody(req)
       return json(res, 200, tourVoice.want(String(body.voice || ''), body.texts, { first: !!body.first }))
     }
+    // every tour on every board: how far its audio is; Make all now
+    if (a === 'all' && method === 'GET') return json(res, 200, tourVoice.allProgress())
+    if (a === 'all' && method === 'POST') return json(res, 200, tourVoice.wantAll({ first: true }))
     if (a === 'progress' && method === 'POST') {
       const body = await readBody(req)
       return json(res, 200, tourVoice.progress(String(body.voice || ''), body.texts))
@@ -1281,6 +1284,8 @@ async function api(req, res, url) {
         }
       }
       if (typeof body.todoistToken === 'string') todoist.forgetCache()
+      // a tour voice picked, or Make tour audio ahead turned on: the tours' audio is asked for, when it's made ahead
+      if (body.tourVoice) tourVoice.autoMakeSoon(500)
       return json(res, 200, { ...publicConfig(next), mcpScript: path.join(here, 'mcp.js') })
     }
   }
@@ -1563,6 +1568,8 @@ async function api(req, res, url) {
       if (r.conflict) return json(res, 409, { error: 'The board was changed in another window', board: r.board })
       // other windows take it up at once (the one that saved knows its own rev)
       broadcast('board', { rev: r.rev })
+      // (a tour that came or changed: its audio made ahead, when that's on)
+      tourVoice.autoMakeSoon()
       return json(res, 200, r)
     }
   }
@@ -2092,6 +2099,12 @@ export function start() {
     log(`Cockpit ${VERSION} on http://${HOST}:${PORT} (pid ${process.pid})`)
     // which agents are installed and signed in, looked up now, behind the scenes: the orb asks as the page opens
     setTimeout(() => void chats.agentStatus().catch(() => {}), 500).unref()
+    // the voice pack: an earlier one, chosen before, is brought up to date by itself (its voices aren't fetched again);
+    // then, with Make tour audio ahead on, the tours' audio missing is asked for
+    setTimeout(() => {
+      if (voicepack.status().older) voicepack.download({ log, onReady: tourVoice.autoMake })
+      else tourVoice.autoMake()
+    }, 15_000).unref()
   })
   return server
 }

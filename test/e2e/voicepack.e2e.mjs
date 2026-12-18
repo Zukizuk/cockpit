@@ -100,16 +100,37 @@ async function stubbedPage() {
       ctl.calls.push('clear')
       ctl.clips = { ...ctl.clips, bytes: 0, clips: 0 }
     }
-    // Cockpit's Kokoro, played back: nothing is made until allMade, then every sentence asked about is
-    const maker = { state: ctl.allMade ? 'idle' : 'making', queued: ctl.allMade ? 0 : 3, speed: 0.7, measured: true }
+    // Cockpit's Kokoro, played back: nothing is made until asked for, nor ready until allMade, then every sentence is
+    const maker = { state: ctl.allMade ? 'idle' : ctl.asked ? 'making' : 'off', queued: ctl.allMade || !ctl.asked ? 0 : 3, speed: 0.7, measured: true }
     if (what === 'make' || what === 'progress') {
       const texts = route.request().postDataJSON()?.texts ?? []
-      if (what === 'make') ctl.calls.push(`make${route.request().postDataJSON()?.first ? ' first' : ''}`)
-      return route.fulfill({ json: { keys: texts.map((_, i) => `${i}`.padStart(32, 'a')), ready: ctl.allMade ? texts.length : 0, total: texts.length, left: ctl.allMade ? 0 : 130, maker } })
+      if (what === 'make') {
+        ctl.calls.push(`make${route.request().postDataJSON()?.first ? ' first' : ''}`)
+        ctl.asked = true
+      }
+      return route.fulfill({ json: { keys: texts.map((_, i) => `${i}`.padStart(32, 'a')), ready: ctl.allMade ? texts.length : 0, total: texts.length, queued: ctl.allMade || !ctl.asked ? 0 : texts.length, left: ctl.allMade ? 0 : 130, maker } })
+    }
+    if (what === 'all') {
+      if (route.request().method() === 'POST') {
+        ctl.calls.push('all')
+        ctl.asked = true
+      }
+      return route.fulfill({ json: { voice: ctl.voice ?? '', ahead: !!ctl.ahead, tours: 1, ready: ctl.allMade ? 1 : 0, sentences: ctl.allMade ? 0 : 3, queued: ctl.allMade || !ctl.asked ? 0 : 3, left: ctl.allMade ? 0 : 130, maker } })
     }
     if (what === 'say') return ctl.allMade ? route.fulfill({ json: { key: 'b'.repeat(32) } }) : route.fulfill({ status: 400, json: { error: 'not yet' } })
     if (/^[0-9a-f]{32}$/.test(what)) return route.fulfill({ body: SILENCE, contentType: 'audio/wav' })
     return route.fulfill({ json: ctl.clips })
+  })
+  // (the voice tours speak in, and whether they're made ahead, go on to Cockpit: kept here to look at)
+  await page.route(/\/api\/config$/, async route => {
+    const tv = route.request().method() === 'POST' ? route.request().postDataJSON()?.tourVoice : null
+    if (tv) {
+      ctl.calls.push(`config ${JSON.stringify(tv)}`)
+      if ('ahead' in tv) ctl.ahead = tv.ahead
+      if ('voice' in tv) ctl.voice = tv.voice
+      return route.fulfill({ json: {} })
+    }
+    return route.continue()
   })
   await page.goto(base + '/')
   await page.locator('.react-flow').waitFor()
@@ -137,11 +158,11 @@ test('Settings > Voice: the voice pack downloads with progress, cancels keeping 
   if (!stub) return t.skip(NOT_STUBBED)
   const { page, ctl } = stub
   await openSettings(page, 'Voice')
-  const download = page.getByRole('button', { name: 'Download (119.3 MB)' })
+  const download = page.getByRole('button', { name: 'Get natural voices (119.3 MB)' })
   await download.waitFor()
   await page.getByText('Tours speak').waitFor()
   await download.click()
-  await page.getByRole('progressbar', { name: 'Voice pack download' }).waitFor()
+  await page.getByRole('progressbar', { name: 'Natural voices download' }).waitFor()
   await page.getByText('45 of 119.3 MB · connection dropped, trying again (try 2)').waitFor()
   await page.getByRole('button', { name: 'Cancel' }).click()
   // what came is kept: the next press carries on, or it can be removed
@@ -149,22 +170,22 @@ test('Settings > Voice: the voice pack downloads with progress, cancels keeping 
   await carry.waitFor()
   await page.getByRole('button', { name: 'Remove what came' }).waitFor()
   await carry.click()
-  await page.getByRole('progressbar', { name: 'Voice pack download' }).waitFor()
+  await page.getByRole('progressbar', { name: 'Natural voices download' }).waitFor()
   // done: tours speak in the pack's voice from now on
   ctl.set({ state: 'ready', onDisk: SIZE })
-  await page.getByText('The voice pack is on this computer').waitFor({ timeout: 4000 })
+  await page.getByText('Natural voices are on this computer').waitFor({ timeout: 4000 })
   assert.equal(await until(() => page.evaluate(() => JSON.parse(localStorage.getItem('cockpit.tour.voice') || '{}').voice === 'kokoro:af_heart')), true, 'the pack voice is picked')
   await page.getByText('3.4 MB, 42 sentences').waitFor()
   await page.getByRole('button', { name: 'Clear' }).click()
   await page.getByText('Nothing made yet').waitFor()
   // Remove asks once more, and Keep it leaves it
-  await page.getByRole('button', { name: 'Remove the voice pack' }).click()
-  await page.getByRole('button', { name: 'Keep it' }).click()
+  await page.getByRole('button', { name: 'Remove the natural voices' }).click()
+  await page.getByRole('button', { name: 'Keep them' }).click()
   assert.equal(ctl.calls.includes('remove'), false)
-  await page.getByRole('button', { name: 'Remove the voice pack' }).click()
+  await page.getByRole('button', { name: 'Remove the natural voices' }).click()
   await page.getByRole('button', { name: 'Remove 119.3 MB' }).click()
   await download.waitFor()
-  assert.deepEqual(ctl.calls.filter(c => !c.startsWith('make')), ['download', 'cancel', 'download', 'clear', 'remove'])
+  assert.deepEqual(ctl.calls.filter(c => !c.startsWith('make') && !c.startsWith('config')), ['download', 'cancel', 'download', 'clear', 'remove'])
   await page.close()
 })
 
@@ -173,17 +194,19 @@ test('Settings: wider, sections with icons, Board settings grouped (Look, Workin
   if (!stub) return t.skip(NOT_STUBBED)
   const { page } = stub
   await openSettings(page)
-  const box = await page.locator('.settings').boundingBox()
+  // (measured once it has opened: it zooms in from a little smaller)
+  let box = null
+  for (let i = 0; i < 20 && !(box && box.width >= 860 && box.height >= 660); i++) box = (await page.waitForTimeout(50), await page.locator('.settings').boundingBox())
   assert.ok(box && box.width >= 860 && box.height >= 660, `roomy (${box?.width}×${box?.height})`)
   assert.equal(await page.locator('.settings-tab svg').count(), await page.locator('.settings-tab').count(), 'every section has its icon')
   assert.deepEqual(await page.locator('.settings h4').allTextContents(), ['Look', 'Working'])
   assert.equal(await page.getByText('Tours speak').count(), 0, 'not under Board')
   await page.locator('.settings-tab', { hasText: 'Voice' }).click()
-  assert.deepEqual(await page.locator('.settings h4').allTextContents(), ['Tours', 'Voice pack'])
+  assert.deepEqual(await page.locator('.settings h4').allTextContents(), ['Tours', 'Natural voices'])
   await page.close()
 })
 
-test("a tour in the voice pack's voice: the offer says how far its audio is and can wait for it, starting by itself; paused, Next stays paused; sound has its own button", async t => {
+test("a tour in a natural voice: nothing made until asked; its card says so and holds sound, voice and speed; the offer can wait for its audio, starting by itself; paused, Next stays paused; sound has its own button", async t => {
   const stub = await stubbedPage()
   if (!stub) return t.skip(NOT_STUBBED)
   const { page, ctl } = stub
@@ -198,17 +221,33 @@ test("a tour in the voice pack's voice: the offer says how far its audio is and 
   ])
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
   const panel = page.locator('.tour-panel')
-  await panel.locator('.tour-audio').getByText(/0 of 3 sentences made/).waitFor()
+  await panel.locator('.tour-audio').getByText(/not made yet \(about 2 min\)/).waitFor()
   await panel.getByRole('button', { name: 'Start now' }).waitFor()
-  // the card says it too, with Make it first
+  // the card says it too, with Make its audio; nothing is made by itself
   const card = page.locator('.react-flow__node', { hasText: 'Voice tour e2e' })
-  await card.getByText(/Making Heart's audio: 0 of 3/).waitFor()
-  assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
-  assert.ok(ctl.calls.includes('make first'), 'the offered tour is asked for first')
-  assert.match(await panel.locator('.tour-audio').innerText(), /about 2 min more/)
-  // wait for it: it starts by itself once the audio is made
+  await card.getByText(/Heart's audio not made yet/).waitFor()
+  assert.equal(await card.getByRole('button', { name: 'Make its audio' }).count(), 1)
+  assert.ok(!ctl.calls.some(c => c.startsWith('make')), 'nothing asked for by itself')
+  // Cockpit is told which voice tours speak in
+  for (let i = 0; i < 60 && !ctl.calls.includes('config {"voice":"af_heart"}'); i++) await page.waitForTimeout(50)
+  assert.ok(ctl.calls.includes('config {"voice":"af_heart"}'), ctl.calls.join(', '))
+  // its menu: start from a stop, sound, voice (one for every tour, with the one picked checked), speed
+  await card.locator('.tour-play').click({ button: 'right' })
+  const menu = page.getByRole('menu').first()
+  await menu.getByRole('menuitem', { name: 'Turn sound off' }).waitFor()
+  await menu.getByRole('menuitem', { name: 'Start from a stop' }).waitFor()
+  await menu.getByRole('menuitem', { name: 'Voice' }).hover()
+  await page.getByText('Natural voices', { exact: true }).waitFor()
+  await page.getByRole('menuitem', { name: 'George (UK)' }).waitFor()
+  await menu.getByRole('menuitem', { name: 'Speed' }).click()
+  await page.getByRole('menuitem', { name: '1.15×' }).click()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cockpit.tour.voice') || '{}').rate), 1.15)
+  // wait for it: its audio is asked for first, and it starts by itself once made
   await panel.getByRole('button', { name: 'Start when ready' }).click()
   await panel.getByText(/Starts by itself/).waitFor()
+  assert.ok(ctl.calls.includes('make first'), 'the tour waited for is asked for first')
+  await card.getByText(/Making Heart's audio: 0 of 3/).waitFor()
+  assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
   ctl.allMade = true
   await page.locator('.tour-panel:not(.tour-offer)').waitFor({ timeout: 10000 })
   await card.getByText("Audio ready in Heart's voice").waitFor({ timeout: 8000 })
@@ -240,15 +279,30 @@ test("a tour in the voice pack's voice: the offer says how far its audio is and 
   await page.close()
 })
 
-test('Settings > Voice: an earlier voice pack offers the update; the pack says what its maker is doing, or why it will not start; a computer it has no engine for gets no Download', async t => {
+test('Settings > Voice: an earlier pack is replaced by itself (no Update to press); Make all now and Make tour audio ahead; what the maker is doing, or why it will not start; no engine: nothing to get', async t => {
   const stub = await stubbedPage()
   if (!stub) return t.skip(NOT_STUBBED)
   const { page, ctl } = stub
   ctl.set({ state: 'none', older: true, onDisk: 116e6 })
   await openSettings(page, 'Voice')
-  await page.getByText('A faster voice pack is out').waitFor()
-  await page.getByRole('button', { name: 'Update (119.3 MB)' }).waitFor()
-  await page.getByRole('button', { name: 'Remove the old voice pack' }).waitFor()
+  await page.getByText('Getting the new natural voices…').waitFor()
+  await page.getByText(/Cockpit is getting a newer, faster copy by itself/).waitFor()
+  assert.equal(await page.getByRole('button', { name: /^Update \(/ }).count(), 0)
+  ctl.set({ state: 'ready', onDisk: SIZE })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  await openSettings(page, 'Voice')
+  // every tour on every board: Make all now; and made by itself only when turned on
+  await page.getByText(/0 of 1 tours ready\. 3 sentences to make, about 2 min/).waitFor()
+  await page.getByRole('button', { name: 'Make all now' }).click()
+  assert.ok(ctl.calls.includes('all'))
+  await page.getByText(/Making the rest: 3 sentences/).waitFor()
+  const ahead = page.locator('.settings-row', { hasText: 'Make tour audio ahead' })
+  assert.equal(await ahead.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked'), 'true', 'off by default')
+  await ahead.getByRole('radio', { name: 'On' }).click()
+  for (let i = 0; i < 40 && !ctl.calls.includes('config {"ahead":true}'); i++) await page.waitForTimeout(50)
+  assert.ok(ctl.calls.includes('config {"ahead":true}'), ctl.calls.join(', '))
+  await ahead.locator('[aria-checked="true"]', { hasText: 'On' }).waitFor()
   ctl.set({ state: 'ready', onDisk: SIZE, maker: { state: 'making', queued: 7, speed: 0.7, measured: true } })
   await page.reload()
   await page.locator('.react-flow').waitFor()
@@ -261,6 +315,6 @@ test('Settings > Voice: an earlier voice pack offers the update; the pack says w
   await page.locator('.react-flow').waitFor()
   await openSettings(page, 'Voice')
   await page.getByText(/no engine for this computer's processor/).waitFor()
-  assert.equal(await page.getByRole('button', { name: /^Download/ }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: /^Get natural voices/ }).count(), 0)
   await page.close()
 })

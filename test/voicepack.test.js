@@ -7,6 +7,10 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
+// (its own Cockpit folder: the tours on every board and the voice setting are read from there)
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-vpt-'))
+process.env.COCKPIT_HOME = HOME
+process.env.COCKPIT_DATA = path.join(HOME, 'data')
 const vp = await import('../server/lib/voicepack.js')
 const ta = await import('../server/lib/tour-audio.js')
 
@@ -279,4 +283,54 @@ test("tour voice: a maker that won't start (twice) says why, and nothing more is
     tv.reset()
   }
   assert.equal(tv.status().state, 'off', 'the pack changed: it may try again')
+})
+
+test('tour voice: every tour on every board made at once when asked, and by itself only with "Make tour audio ahead" on, in the voice the window chose', async () => {
+  const tv = await import('../server/lib/tour-voice.js')
+  const { saveConfig } = await import('../server/lib/config.js')
+  const { saveBoard } = await import('../server/lib/board.js')
+  const dir = tmp()
+  vp._test.use(smallPack(), path.join(dir, 'pack'))
+  vp.download({ get: site({ 'one.bin': A, 'two.bin': B }).get, wait: 1 })
+  assert.equal((await settled()).state, 'ready')
+  ta._test.use(path.join(dir, 'clips'))
+  tv._test.maker(path.resolve('test/fixtures/fake-kokoro-maker.js'))
+  tv._test.idle(200)
+  const tour = (id, space, by, ...says) => ({ id, type: 'tour', ref: '', space, tour: { by, stops: says.map((say, i) => ({ cards: [`c${i}`], say })) } })
+  saveBoard({
+    cards: [
+      tour('t1', 'one', 'Claude', 'First tour, stop one.', 'Stop two.'),
+      tour('t2', 'two', 'Claude', 'Second tour here.'),
+      // (a tour you made to present isn't spoken)
+      tour('t3', 'two', 'you', 'Mine.'),
+    ],
+  })
+  const ready = async n => {
+    for (let i = 0; i < 100 && tv.allProgress().ready < n; i++) await new Promise(r => setTimeout(r, 30))
+    return tv.allProgress()
+  }
+  try {
+    // no voice chosen from the pack: nothing to make in
+    assert.deepEqual([tv.allProgress().voice, tv.allProgress().tours], ['', 2])
+    saveConfig({ tourVoice: { voice: 'af_heart' } })
+    let p = tv.allProgress()
+    assert.deepEqual([p.voice, p.tours, p.ready, p.sentences], ['af_heart', 2, 0, 3])
+    assert.ok(p.left > 0, 'about how long')
+    // off (the default): nothing is made by itself
+    tv.autoMake()
+    assert.equal(tv.status().queued, 0)
+    tv.wantAll()
+    p = await ready(2)
+    assert.deepEqual([p.ready, p.sentences, p.left], [2, 0, 0])
+    // a new tour, with "ahead" on: made by itself
+    saveConfig({ tourVoice: { ahead: true } })
+    saveBoard({ cards: [tour('t1', 'one', 'Claude', 'First tour, stop one.', 'Stop two.'), tour('t4', 'one', 'Claude', 'A new one.')] })
+    assert.equal(tv.allProgress().ready, 1)
+    tv.autoMake()
+    p = await ready(2)
+    assert.deepEqual([p.tours, p.ready], [2, 2])
+    assert.throws(() => saveConfig({ tourVoice: { voice: 'Not a voice!' } }), /voice/)
+  } finally {
+    tv.reset()
+  }
 })

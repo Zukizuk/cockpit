@@ -257,7 +257,7 @@ async function fetchFile(f, { get, tries, wait, stall, signal, onBytes }) {
  * Downloads what of the pack isn't there yet, one file after another, and answers at once: status() shows the
  * progress, then ready or failed. A file already there and checked isn't fetched again.
  */
-export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, log = () => {} } = {}) {
+export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, log = () => {}, onReady = () => {} } = {}) {
   if (state?.state === 'downloading') return status()
   if (pack.supported === false) return status()
   if (isReady()) return status()
@@ -286,6 +286,7 @@ export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, 
       tidy()
       log(`voice pack: ready (${pack.id})`)
       state = null
+      onReady()
     } catch (e) {
       if (signal.aborted) {
         log('voice pack: download cancelled')

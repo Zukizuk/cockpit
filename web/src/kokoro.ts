@@ -1,8 +1,8 @@
 // The voice pack in the window: whether it's there (and its download's progress), Download / Cancel / Remove, and the
 // clips Kokoro makes. A clip is one sentence in one voice, made once by Cockpit (server/lib/tour-voice.js, which runs
-// Kokoro in a process of its own) and kept (server/lib/tour-audio.js), so a tour plays at once. A tour's clips are asked
-// for as soon as the tour is on the board, and Cockpit carries on making them with the window closed; a sentence needed
-// now goes before those.
+// Kokoro in a process of its own) and kept (server/lib/tour-audio.js), so a tour plays at once. A tour's clips are made
+// when asked for (Make its audio on its card, Start when ready, Make all in Settings; or every tour by itself with "Make
+// tour audio ahead" on), and Cockpit carries on making them with the window closed; a sentence needed now goes first.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { get, post } from './api'
 
@@ -54,6 +54,8 @@ export async function refreshPack() {
   // while it downloads: its progress, twice a second
   clearTimeout(polling)
   if (pack?.state === 'downloading') polling = window.setTimeout(refreshPack, 500)
+  // (an earlier pack here: Cockpit gets the new one by itself a moment after it starts)
+  else if (pack?.older && pack.state !== 'failed') polling = window.setTimeout(refreshPack, 5000)
 }
 const take = (p: PackStatus) => {
   pack = p
@@ -104,7 +106,17 @@ export async function clearClips() {
 }
 
 // ---- clips, made by Cockpit -----------------------------------------------------------------------------------------
-type Progress = { keys: string[]; ready: number; total: number; left: number; maker: MakerStatus }
+type Progress = { keys: string[]; ready: number; total: number; queued: number; left: number; maker: MakerStatus }
+export type ClipsReady = { ready: number; total: number; queued: number; left: number }
+
+// asked for something to be made: whoever shows how far it is looks again at once
+let nudged = 0
+const nudgeSubs = new Set<() => void>()
+const nudge = () => {
+  nudged++
+  for (const f of nudgeSubs) f()
+}
+const useNudged = () => useSyncExternalStore(fn => (nudgeSubs.add(fn), () => void nudgeSubs.delete(fn)), () => nudged)
 
 /** Kokoro makes speech faster than it's said here, so a sentence not made yet is made while the one before plays.
  *  (Not known until it has made some; a slower computer makes tours ahead instead, and they play in Kokoro once made.) */
@@ -143,6 +155,7 @@ export async function makeAhead(voice: string, texts: string[], first = false) {
   if (!list.length) return
   try {
     heard((await post<Progress>('/api/tour-audio/make', { voice, texts: list, first })).maker)
+    nudge()
   } catch {
     // (Cockpit restarting: asked again when the tour is next looked at)
   }
@@ -150,10 +163,12 @@ export async function makeAhead(voice: string, texts: string[], first = false) {
 /** A time to make, said: "under a minute", "about 4 min". */
 export const aboutTime = (seconds: number) => (seconds < 50 ? 'under a minute' : `about ${Math.max(1, Math.round(seconds / 60))} min`)
 
-/** How many of these sentences Cockpit has made (asked again every few seconds until all are): null until known. */
-export function useClipsReady(voice: string, texts: string[]): { ready: number; total: number; left: number } | null {
-  const [got, setGot] = useState<{ ready: number; total: number; left: number } | null>(null)
+/** How many of these sentences Cockpit has made, and how many wait to be (asked again every few seconds while some are
+ *  being made, now and then while nobody asked): null until known. */
+export function useClipsReady(voice: string, texts: string[]): ClipsReady | null {
+  const [got, setGot] = useState<ClipsReady | null>(null)
   const key = texts.join('\u0001')
+  const again = useNudged()
   useEffect(() => {
     setGot(null)
     if (!voice || !texts.length) return
@@ -168,17 +183,73 @@ export function useClipsReady(voice: string, texts: string[]): { ready: number; 
       if (p) {
         heard(p.maker)
         // (left: about how many seconds making the rest takes, with what's made before it)
-        setGot({ ready: p.ready, total: p.total, left: p.left })
+        setGot({ ready: p.ready, total: p.total, queued: p.queued ?? 0, left: p.left })
       }
-      if (!p || (p.ready < p.total && p.maker.state !== 'failed')) t = window.setTimeout(check, 3000)
+      if (!p || (p.ready < p.total && p.maker.state !== 'failed')) t = window.setTimeout(check, p?.queued ? 3000 : 20000)
     }
     void check()
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [voice, key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [voice, key, again]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (a new voice or other words: not known again until asked; the same, asked again: the last answer stays meanwhile)
   return got
+}
+
+// ---- every tour, on every board -------------------------------------------------------------------------------------
+/** Every Claude tour's audio on every board, in the voice tours speak in: how many tours, how many are ready, the
+ *  sentences left and how many of them wait to be made, about how long; and whether tours are made ahead by themselves. */
+export type AllTours = { voice: string; ahead: boolean; tours: number; ready: number; sentences: number; queued: number; left: number; maker: MakerStatus }
+export function useAllTours(): AllTours | null {
+  const [got, setGot] = useState<AllTours | null>(null)
+  const again = useNudged()
+  useEffect(() => {
+    let live = true
+    let t = 0
+    const check = async () => {
+      let p: AllTours | null = null
+      try {
+        p = await get<AllTours>('/api/tour-audio/all')
+      } catch {}
+      if (!live) return
+      if (p) {
+        heard(p.maker)
+        setGot(p)
+      }
+      t = window.setTimeout(check, p?.queued ? 3000 : 15000)
+    }
+    void check()
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [again])
+  return got
+}
+/** Every tour's audio made now, before anything else waiting. */
+export async function makeAll() {
+  heard((await post<AllTours>('/api/tour-audio/all')).maker)
+  nudge()
+}
+/** Whether Cockpit makes every tour's audio by itself, as tours come. */
+export async function setMakeAhead(ahead: boolean) {
+  await post('/api/config', { tourVoice: { ahead } })
+  nudge()
+}
+/** The voice pack's voice tours speak in, told to Cockpit (it makes tours ahead in it): '' when a system voice speaks. */
+let told: string | null = null
+export async function tellVoice(voice: string) {
+  if (told === voice) return
+  told = voice
+  try {
+    const now = (await get<AllTours>('/api/tour-audio/all')).voice
+    if (now !== voice) await post('/api/config', { tourVoice: { voice } })
+    nudge()
+  } catch {
+    // (Cockpit restarting: told again next time)
+    told = null
+  }
 }
 
 // ---- saying sentences ------------------------------------------------------------------------------------------

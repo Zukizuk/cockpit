@@ -3,7 +3,7 @@
 // playing (one tour at a time), and the voice: Kokoro when the user downloaded the voice pack (kokoro.ts), else the
 // browser's own (speechSynthesis), a voice on this computer unless the user picks one that speaks online.
 import { useMemo, useSyncExternalStore } from 'react'
-import { DEFAULT_KOKORO, kokoroSay, packReady, stopAll as stopKokoro, usePack, type PackStatus } from './kokoro'
+import { DEFAULT_KOKORO, kokoroSay, tellVoice, packReady, stopAll as stopKokoro, usePack, type PackStatus } from './kokoro'
 
 /** The tour playing: its card, the stop shown, and whether it goes on by itself (after the words are said). `beat`
  *  changes each time a stop starts or starts again, so the player moves the view and speaks again. */
@@ -93,8 +93,14 @@ export function setVoicePrefs(change: Partial<VoicePrefs>) {
   } catch {}
   prefsVersion++
   changed()
+  void tellVoice(packVoiceOf(next))
   return next
 }
+/** The voice pack's voice tours speak in, for these prefs: the one picked, else Heart when none is; '' when a system
+ *  voice is picked. (Cockpit makes tours' audio in it, with the window closed too.) */
+export const packVoiceOf = (p: VoicePrefs) => kokoroVoiceOf(p.voice) ?? (p.voice ? '' : DEFAULT_KOKORO)
+// (told once the page is open: the pick lives in this window, the making in Cockpit)
+if (typeof window !== 'undefined') window.setTimeout(() => void tellVoice(packVoiceOf(voicePrefs())), 1500)
 let prefsVersion = 0
 export function useVoicePrefs(): VoicePrefs {
   useSyncExternalStore(subscribe, () => prefsVersion)
@@ -149,34 +155,8 @@ export function voiceChoices(list = voices) {
   return { here: en.filter(v => v.localService), online: en.filter(v => !v.localService) }
 }
 
-/** Splits words to say into sentences (a line is one too), each kept as written. */
-export function sentencesOf(text: string): string[] {
-  const out: string[] = []
-  for (const line of text.split(/\n+/)) {
-    const parts = line.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) ?? []
-    let carry = ''
-    for (const p of parts) {
-      const s = carry + p
-      // (an abbreviation or a number doesn't end a sentence: "e.g. this", "3.5 days")
-      if (/\b(e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|No|approx)\.\s*$/i.test(s) || /\d\.$/.test(s.trim())) {
-        carry = s
-        continue
-      }
-      carry = ''
-      if (s.trim()) out.push(s.trim())
-    }
-    if (carry.trim()) out.push(carry.trim())
-  }
-  return out.length ? out : [text.trim()]
-}
-
-/** What the voice says for some words: Markdown marks and arrows aren't read out. */
-export const spoken = (s: string) =>
-  s
-    .replace(/[*_`#>]/g, '')
-    .replace(/→/g, ' to ')
-    .replace(/\s+/g, ' ')
-    .trim()
+export { sentencesOf, spoken, tourSentences } from '../../server/lib/tour-words.js'
+import { spoken } from '../../server/lib/tour-words.js'
 
 let speaking = 0
 /** the utterance being said, held (read by nothing: Chromium can drop one nothing holds, and its end never comes) */

@@ -1,15 +1,19 @@
 // Tour audio made by Cockpit: the voice pack's Kokoro (kokoro-maker.js, a process of its own) turns each sentence of a
-// tour into a clip, kept by tour-audio.js, so the tour plays at once. The window asks for a tour's sentences as soon as
-// the tour is on the board; they are made here one after another, carrying on after the window is closed.
+// tour into a clip, kept by tour-audio.js, so the tour plays at once. Made when asked: a tour's (Make its audio now on
+// its card, Start when ready), or every tour's on every board (Make all now in Settings); or, with "Make tour audio
+// ahead" on, every Claude tour's by itself, as tours come and when Cockpit starts. It carries on with the window closed.
 //
-// What goes first: a sentence a tour needs to say now, then a tour asked for first (the one offered or playing, or Make
-// it first on its card), then the others in the order they came. The maker starts when there is something to make
+// What goes first: a sentence a tour needs to say now, then a tour asked for first (Make its audio now, Start when
+// ready), then the others in the order they came. The maker starts when there is something to make
 // (its model takes a few seconds to load) and stops a minute after the last clip, giving back the memory it took.
 import crypto from 'node:crypto'
 import { fork } from 'node:child_process'
 import path from 'node:path'
 import { appPath } from './app-root.js'
+import { readBoard } from './board.js'
+import { loadConfig } from './config.js'
 import * as tourAudio from './tour-audio.js'
+import { tourSentences } from './tour-words.js'
 import * as voicepack from './voicepack.js'
 
 let idleMs = 60_000
@@ -64,7 +68,71 @@ export function progress(voice, texts) {
   }
   const rate = speed || FIRST_GUESS
   const loading = left.length && !maker?.loaded ? 8 : 0
-  return { keys, ready: keys.length - left.length, total: keys.length, left: left.length ? Math.round(loading + (before + speechIn(left)) / rate) : 0, maker: status() }
+  // (queued: how many of its sentences wait to be made, or are being made; none while nobody asked)
+  const waits = keys.filter(k => queued.has(k) || busy?.key === k).length
+  return { keys, ready: keys.length - left.length, total: keys.length, queued: waits, left: left.length ? Math.round(loading + (before + speechIn(left)) / rate) : 0, maker: status() }
+}
+
+/** The pack's voice tours speak in now (as the window last said), or none when they speak in another. */
+export function voiceNow() {
+  const v = loadConfig().tourVoice?.voice
+  return known(v) ? v : ''
+}
+
+/** Claude's tours on every board, with what each says (a tour you made to present isn't spoken). */
+export function tours() {
+  return readBoard()
+    .cards.filter(c => c?.type === 'tour' && c.tour?.by !== 'you')
+    .map(c => ({ id: c.id, space: c.space, texts: tourSentences(c.tour?.stops) }))
+    .filter(t => t.texts.length)
+}
+
+/** Every tour's audio, on every board: how many tours there are, how many are ready, and the sentences left (about
+ *  how long they take). */
+export function allProgress() {
+  const voice = voiceNow()
+  const all = tours()
+  const ahead = !!loadConfig().tourVoice?.ahead
+  if (!voice) return { voice, ahead, tours: all.length, ready: 0, sentences: 0, queued: 0, left: 0, maker: status() }
+  const keyed = all.map(t => t.texts.map(x => ({ key: keyOf(voice, x), text: x })))
+  const have = new Set(tourAudio.have(keyed.flat().map(k => k.key)))
+  const missing = new Map()
+  for (const t of keyed) for (const k of t) if (!have.has(k.key)) missing.set(k.key, k.text)
+  const rate = speed || FIRST_GUESS
+  return {
+    voice,
+    ahead,
+    tours: all.length,
+    ready: keyed.filter(t => t.every(k => have.has(k.key))).length,
+    sentences: missing.size,
+    queued: [...missing.keys()].filter(k => queued.has(k) || busy?.key === k).length,
+    left: missing.size ? Math.round((maker?.loaded ? 0 : 8) + speechIn([...missing.values()]) / rate) : 0,
+    maker: status(),
+  }
+}
+
+/** Every tour's audio asked for, on every board (first: before the others waiting). */
+export function wantAll({ first = false } = {}) {
+  const voice = voiceNow()
+  if (voice) want(voice, tours().flatMap(t => t.texts), { first })
+  return allProgress()
+}
+
+/** With "Make tour audio ahead" on: every tour's audio asked for, by itself (as tours come, and when Cockpit starts). */
+export function autoMake() {
+  if (!loadConfig().tourVoice?.ahead || !voicepack.isReady() || failure) return
+  try {
+    wantAll()
+  } catch (e) {
+    log(`voice pack: making tours ahead: ${e.message}`)
+  }
+}
+let soon = 0
+/** autoMake a moment from now (a board saved again and again asks once). */
+export function autoMakeSoon(ms = 5000) {
+  clearTimeout(soon)
+  soon = setTimeout(autoMake, ms)
+  soon.unref?.()
 }
 
 /** Queues the sentences not made yet. `first`: before the others waiting (in the order given). */

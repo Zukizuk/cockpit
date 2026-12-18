@@ -2,6 +2,20 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- A tour card's right-click menu has the tour's own controls: Start from a stop, sound on or off, Voice, Speed, and Make its audio now. The voice and speed you pick there are used for every tour.
+- Settings > Voice has Make all now, which makes the audio of every tour on every board, and says how many tours are ready. Make tour audio ahead (off unless you turn it on) makes each new tour's audio by itself, as Claude makes it.
+
+**Improved**
+- A tour Claude made always says under Take the tour which voice speaks it and where its audio stands: ready, being made (how far, and about how long more), not made yet (Make its audio), sound off (Turn on), or the system voice (Get natural voices).
+- Tour audio is made only when you ask: on the card, with Start when ready, with Make all now, or by itself with Make tour audio ahead on. It no longer starts by itself whenever a tour comes on the board, and Cockpit makes it in the voice you picked, even with the window closed.
+- The voice pack is now called Natural voices everywhere. If you have the earlier one, Cockpit gets the new one by itself: there's no Update to press and no old pack to remove.
+
+**Fixed**
+- Tooltips show above the tour panel instead of behind it.
+
 ## 18 December 2026 (version 0.2.101)
 
 **Improved**

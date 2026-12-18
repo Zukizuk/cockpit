@@ -2,18 +2,20 @@
 // the selected cards or the whole board). Take the tour plays it: a panel beside the board shows each stop's words
 // (Claude's said aloud if the voice is on, and moving on by itself; the user's wait for Next) while the view moves from
 // card to card; a click on a stop starts there. Edit stops puts them in order, changes their words, adds the selected
-// cards. The stops are kept in the card itself, saved with the board.
-import { useEffect, useMemo, useState } from 'react'
+// cards. The stops are kept in the card itself, saved with the board. A tour Claude made says, under Take the tour, which
+// voice speaks it and whether its audio is made (Make its audio); its menu holds the sound, voice and speed (one choice
+// for every tour) and starting from a stop.
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { ArrowDown, ArrowUp, AudioLines, Check, Heading, ListPlus, Pencil, Play, Presentation, Route, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, AudioLines, AudioWaveform, Check, Download, Gauge, Heading, ListOrdered, ListPlus, Pencil, Play, Presentation, Route, Square, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react'
 import { useBoardActions, type CardNode } from '../board'
 import type { TourStop } from '../api'
-import { onEvent } from '../lib'
+import { emit, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { acceptTour, endTour, KOKORO, sentencesOf, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs } from '../tour'
-import { aboutTime, makeAhead, useClipsReady } from '../kokoro'
-import { stopLabel } from '../views/TourPlayer'
+import { acceptTour, endTour, KOKORO, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
+import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack, type ClipsReady, type PackStatus } from '../kokoro'
+import { SPEEDS, stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
 import { Tip } from '../components/Tip'
@@ -64,12 +66,45 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   }
   const play = (at: number) => (playing ? tourTo(at) : startTour(id, at))
   const press = () => (offered ? acceptTour() : playing ? endTour() : startTour(id, 0))
-  const actions: CardAction[] = [
-    { label: mine ? 'Present' : 'Take the tour', icon: mine ? Presentation : Play, run: () => startTour(id, 0) },
-    { label: 'Edit stops', icon: Pencil, run: () => setEditing(true) },
-    { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2' },
-    { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },
+  // its voice: who speaks it (one choice for every tour), and how far its audio is in the voice pack's voice
+  const prefs = useVoicePrefs()
+  const speaker = useSpeaker()
+  const pack = usePack()
+  const voices = useVoices()
+  const said = useMemo(() => (mine ? [] : stops.flatMap(x => sentencesOf(x.say).map(spoken))), [stops, mine])
+  const kokoro = prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : ''
+  const clips = useClipsReady(kokoro, said)
+  const makeIt = () => void makeAhead(kokoro, said, true)
+  const getVoices = () => {
+    board.setSettingsOpen(true)
+    setTimeout(() => emit('settings-section', { section: 'voice' }), 0)
+  }
+  const natural = pack?.state === 'ready' ? pack.voices : []
+  const systemVoices = voiceChoices(voices).here
+  const voiceItems: CardAction[] = [
+    ...natural.map((v, i): CardAction => ({ label: `${v.name} (${v.accent})`, icon: AudioLines, sub: 'Voice', head: i === 0 ? 'Natural voices' : undefined, on: speaker?.id === KOKORO + v.id, run: () => setVoicePrefs({ voice: KOKORO + v.id, on: true }) })),
+    ...systemVoices.map((v, i): CardAction => ({ label: voiceName(v), icon: AudioLines, sub: 'Voice', head: i === 0 ? (natural.length ? 'System voices' : 'Voices on this computer') : undefined, gap: i === 0 && natural.length > 0, on: speaker?.id === v.voiceURI, run: () => setVoicePrefs({ voice: v.voiceURI, on: true }) })),
+    { label: 'Get natural voices…', icon: Download, sub: 'Voice', gap: true, hidden: !!natural.length || pack?.supported === false, run: getVoices },
   ]
+  const actions: CardAction[] = mine
+    ? [
+        { label: 'Present', icon: Presentation, run: () => startTour(id, 0) },
+        ...stops.map((st, i): CardAction => ({ label: `${i + 1}. ${stopLabel(st) || st.label || `Stop ${i + 1}`}`, icon: ListOrdered, sub: 'Start from a stop', hidden: stops.length < 2, run: () => play(i) })),
+        { label: 'Edit stops', icon: Pencil, run: () => setEditing(true), gap: true },
+        { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2', more: true },
+        { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },
+      ]
+    : [
+        { label: 'Take the tour', icon: Play, run: () => startTour(id, 0) },
+        ...stops.map((st, i): CardAction => ({ label: `${i + 1}. ${stopLabel(st) || st.label || `Stop ${i + 1}`}`, icon: ListOrdered, sub: 'Start from a stop', hidden: stops.length < 2, run: () => play(i) })),
+        { label: prefs.on ? 'Turn sound off' : 'Turn sound on', icon: prefs.on ? VolumeX : Volume2, run: () => setVoicePrefs({ on: !prefs.on }), gap: true },
+        ...voiceItems,
+        ...SPEEDS.map((r): CardAction => ({ label: r === 1 ? 'Normal' : `${r}×`, icon: Gauge, sub: 'Speed', on: prefs.rate === r, run: () => setVoicePrefs({ rate: r }) })),
+        { label: 'Make its audio now', icon: AudioWaveform, run: makeIt, hidden: !kokoro || !clips || clips.ready === clips.total || clips.queued > 0 },
+        { label: 'Edit stops', icon: Pencil, run: () => setEditing(true), more: true },
+        { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2', more: true },
+        { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },
+      ]
   return (
     <CardShell
       selected={!!selected}
@@ -129,7 +164,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
           {playing ? <Square className="size-3.5" strokeWidth={2} /> : mine ? <Presentation className="size-4" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
           {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : offered ? 'Start the tour' : mine ? 'Present' : 'Take the tour'}
         </button>
-        {!mine && <TourAudio stops={stops} />}
+        {!mine && !!said.length && <VoiceLine on={prefs.on} speaker={speaker} pack={pack} clips={clips} onMake={makeIt} onGet={getVoices} />}
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
             <li key={i}>
@@ -154,36 +189,54 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   )
 }
 
-/** In the voice pack's voice (Kokoro, made on this computer, slower than it plays on most): whether this tour's audio
- *  is made, or how far it is and how long more, and Make it first to put it before the other tours waiting. */
-function TourAudio({ stops }: { stops: TourStop[] }) {
-  const prefs = useVoicePrefs()
-  const speaker = useSpeaker()
-  const voice = prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : ''
-  const said = useMemo(() => stops.flatMap(x => sentencesOf(x.say).map(spoken)), [stops])
-  const clips = useClipsReady(voice, said)
-  const [first, setFirst] = useState(false)
-  if (!voice || !clips || !clips.total || !speaker) return null
-  const name = speaker.name.replace(/ \(.*\)$/, '')
-  if (clips.ready === clips.total)
-    return (
-      <p className="tour-audio-line is-ready">
-        <Check className="size-3.5" strokeWidth={2} /> Audio ready in {name}'s voice
-      </p>
-    )
-  return (
-    <div className="tour-audio-line">
-      <AudioLines className="size-3.5 shrink-0" strokeWidth={1.75} />
-      <span className="min-w-0 flex-1">
-        Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
-      </span>
-      {!first && (
-        <Tip label="Makes this tour's audio before the other tours waiting. Cockpit carries on making it with this window closed">
-          <button type="button" className="tour-audio-first" onClick={() => (setFirst(true), void makeAhead(voice, said, true))}>
-            Make it first
-          </button>
-        </Tip>
-      )}
+const firstName = (sp: Speaker) => sp.name.replace(/ \(.*\)$/, '').replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s+-\s+.*$/, '')
+/** Under Take the tour: which voice speaks it, and in the voice pack's voice (Kokoro, made by Cockpit, with this window
+ *  closed too) whether its audio is made, how far it is and about how long more, with Make its audio; sound off, or
+ *  the natural voices not here (Get natural voices), or being got. */
+function VoiceLine({ on, speaker, pack, clips, onMake, onGet }: { on: boolean; speaker: Speaker | null; pack: PackStatus | null; clips: ClipsReady | null; onMake: () => void; onGet: () => void }) {
+  const line = (icon: ReactNode, text: ReactNode, button?: ReactNode, ready = false) => (
+    <div className={cn('tour-audio-line', ready && 'is-ready')} aria-live="polite">
+      {icon}
+      <span className="min-w-0 flex-1">{text}</span>
+      {button}
     </div>
+  )
+  const icon = <AudioLines className="size-3.5 shrink-0" strokeWidth={1.75} />
+  const button = (label: string, tip: string, run: () => void) => (
+    <Tip label={tip}>
+      <button type="button" className="tour-audio-first" onClick={run}>
+        {label}
+      </button>
+    </Tip>
+  )
+  if (!on) return line(<VolumeX className="size-3.5 shrink-0" strokeWidth={1.75} />, 'Sound off: the words show', button('Turn on', 'Reads the tours aloud again (M while one plays)', () => setVoicePrefs({ on: true })))
+  // (the natural voices on their way: the first time, or the newer pack Cockpit gets by itself)
+  if (pack?.state === 'downloading' || (pack?.older && pack.state === 'none')) {
+    const p = pack.progress
+    const pct = p?.total ? Math.floor((p.received / p.total) * 100) : 0
+    return line(icon, `Getting the natural voices${pack.state === 'downloading' ? `: ${pct}%` : '…'}${speaker && !speaker.kokoro ? ` ${firstName(speaker)} speaks meanwhile` : ''}`)
+  }
+  if (!speaker) return line(icon, 'No voice here: the words show')
+  if (!speaker.kokoro) {
+    const failed = pack?.state === 'ready' && pack.maker?.state === 'failed'
+    if (failed) return line(<TriangleAlert className="size-3.5 shrink-0" strokeWidth={1.75} />, <Tip label={pack?.maker?.error || "The natural voice won't start on this computer"}><span>The natural voice won't start here: {firstName(speaker)} speaks</span></Tip>)
+    if (pack && pack.state !== 'ready' && pack.supported !== false) return line(icon, `${firstName(speaker)} speaks (system voice)`, button('Get natural voices', 'Natural voices sound like a person: a one-time download, about 345 MB, in Settings', onGet))
+    return line(icon, `${firstName(speaker)} speaks (system voice)`)
+  }
+  const name = firstName(speaker)
+  if (!clips) return line(icon, `${name}'s voice`)
+  if (clips.ready === clips.total) return line(<Check className="size-3.5 shrink-0" strokeWidth={2} />, `Audio ready in ${name}'s voice`, undefined, true)
+  if (clips.queued > 0)
+    return line(
+      icon,
+      <>
+        Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
+      </>,
+      button('Make it first', 'Makes this tour\'s audio before the other tours waiting. Cockpit carries on making it with this window closed', onMake),
+    )
+  return line(
+    icon,
+    keepsUp() ? `${name}'s voice: made as it plays` : `${name}'s audio not made yet (${aboutTime(clips.left)})`,
+    button('Make its audio', "Makes this tour's audio now, so it plays at once. Cockpit carries on with this window closed", onMake),
   )
 }

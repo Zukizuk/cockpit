@@ -52,6 +52,9 @@ export const AGENT_ACCESS = ['off', 'shared', 'all']
 /** The agents told apart: Claude Code (its MCP server runs with CLAUDECODE set), and any other. */
 export const AGENTS = ['claude-code', 'other']
 
+/** A voice pack voice's id (af_heart, bm_george), or empty. */
+const TOUR_VOICE = /^([a-z]{2}_[a-z]{2,20})?$/
+
 export function defaults() {
   return {
     // its own folder, so Cockpit never mixes with notes kept elsewhere (set another one in Settings)
@@ -72,6 +75,9 @@ export function defaults() {
     stickyColor: 'ink',
     /** A caption's paper (auto: white on a dark board, black on a light one). */
     captionColor: 'auto',
+    /** Claude's tours in a natural voice (the voice pack): which of its voices (the window's choice, '' when tours
+     *  speak in another), and whether Cockpit makes every tour's audio by itself, on every board (off: only when asked). */
+    tourVoice: { voice: '', ahead: false },
     /** Single-letter shortcuts on the board (N, L, T…); off leaves only Ctrl combinations. */
     singleKeys: true,
     /** Now and then a short tip in the top right (a few, each once); off: none. */
@@ -159,6 +165,10 @@ export function loadConfig() {
   for (const k of EXTRAS) if (typeof raw.extras?.[k] === 'boolean') cfg.extras[k] = raw.extras[k]
   for (const k of AGENTS) if (AGENT_ACCESS.includes(raw.agentAccess?.[k])) cfg.agentAccess[k] = raw.agentAccess[k]
   if (typeof raw.agentFence === 'boolean') cfg.agentFence = raw.agentFence
+  if (raw.tourVoice && typeof raw.tourVoice === 'object') {
+    if (typeof raw.tourVoice.voice === 'string' && TOUR_VOICE.test(raw.tourVoice.voice)) cfg.tourVoice.voice = raw.tourVoice.voice
+    if (typeof raw.tourVoice.ahead === 'boolean') cfg.tourVoice.ahead = raw.tourVoice.ahead
+  }
   if (raw.inView && typeof raw.inView === 'object') cfg.inView = inViewOf(raw.inView)
   if (raw.chat && typeof raw.chat === 'object') {
     if (CHAT_AGENTS.includes(raw.chat.agent)) cfg.chat.agent = raw.chat.agent
@@ -288,6 +298,19 @@ export function saveConfig(patch) {
     if (c.allTools !== undefined) {
       if (typeof c.allTools !== 'boolean') throw new UserError('chat.allTools is true or false')
       raw.chat.allTools = c.allTools
+    }
+  }
+  if (patch.tourVoice !== undefined) {
+    const t = patch.tourVoice
+    if (!t || typeof t !== 'object') throw new UserError('tourVoice is { voice, ahead }')
+    raw.tourVoice = typeof raw.tourVoice === 'object' && raw.tourVoice ? raw.tourVoice : {}
+    if (t.voice !== undefined) {
+      if (typeof t.voice !== 'string' || !TOUR_VOICE.test(t.voice)) throw new UserError("tourVoice.voice is a voice pack voice's id (af_heart), or empty")
+      raw.tourVoice.voice = t.voice
+    }
+    if (t.ahead !== undefined) {
+      if (typeof t.ahead !== 'boolean') throw new UserError('tourVoice.ahead is true or false')
+      raw.tourVoice.ahead = t.ahead
     }
   }
   if (patch.theme !== undefined) {
