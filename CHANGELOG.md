@@ -5,9 +5,12 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **Improved**
+- Long lists in menus no longer take the whole window: the tour voice list, the list of boards and side menus stop at about a dozen rows and scroll. A card's menu offers 2 boards to move to at most; the rest are under Move to another board.
+- It's clearer that the voice pack is Kokoro and how to use it: the voice list calls it Voice pack (Kokoro), Settings > Voice says which of its voices tours speak in, and if you picked another voice, Use it for tours switches back. Online voices show their country (Neerja (India)) instead of a row of "(Natural)".
 - When a passage Claude highlights appears more than once in a document, Claude is told the first one is lit, so it can give more of the words to light another.
 
 **Fixed**
+- One Escape closes an open menu even while a tooltip is showing over it (on its ⋮ button, or a board's star in the board list). The tooltip took that Escape and the menu stayed open.
 - A page card now shows in Copy as picture and in what Claude sees when it looks at the board, drawings on the page included. It used to be a blank frame.
 - A page that keeps something in the browser's storage works, instead of stopping with an error.
 

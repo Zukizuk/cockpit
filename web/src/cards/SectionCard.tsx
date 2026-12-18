@@ -165,7 +165,7 @@ export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubCont
           <Layers strokeWidth={1.75} />
           Move to another board
         </SubTrigger>
-        <SubContent className="min-w-52 max-h-[60vh] overflow-y-auto">
+        <SubContent className="min-w-52">
           {(({ top, rest }) => [...top, ...rest])(boardsFirst(spaces, space)).map(x => (
             <Item key={x.id} onSelect={() => board.moveToSpace(moving(), x.id)}>
               <Layers strokeWidth={1.75} />

@@ -45,6 +45,13 @@ function TooltipContent({
           className
         )}
         {...props}
+        // a tooltip over an open menu (its button's, or one in it, like a board's star) took the Escape meant for the
+        // menu, which stayed open: the tooltip goes, and the Escape is passed on to the menu
+        onEscapeKeyDown={e => {
+          props.onEscapeKeyDown?.(e)
+          if (document.querySelector('[role=menu][data-state=open]'))
+            setTimeout(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+        }}
       >
         {children}
         <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />

@@ -6941,7 +6941,7 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 .tour-btn.tour-tool.is-on { background: oklch(0.63 0.22 27 / 0.16); color: oklch(0.63 0.22 27); }
 .tour-voice.is-off { color: var(--muted-foreground); }
 .tour-rate { font-size: 11px; font-variant-numeric: tabular-nums; }
-.tour-voice-menu { max-height: min(70vh, 560px); overflow-y: auto; min-width: 250px; }
+.tour-voice-menu { max-height: min(70vh, 24rem); overflow-y: auto; min-width: 250px; }
 .tour-online-label span { display: block; font-weight: 400; color: var(--muted-foreground); font-size: 11.5px; }
 .tour-keys { margin: 8px 0 0; font-size: 11.5px; color: var(--muted-foreground); text-align: center; }
 /* a narrow window: the panel along the bottom, the board above it */

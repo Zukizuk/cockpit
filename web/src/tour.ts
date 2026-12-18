@@ -133,6 +133,16 @@ export function voiceFor(prefs: VoicePrefs, list = voices): SpeechSynthesisVoice
   return here.sort((a, b) => score(b) - score(a))[0] ?? null
 }
 /** The voices to offer: English ones, those on this computer first. */
+/** A voice's name, said short: "David", and for an online one its country ("Neerja (India)"): there are often two of
+ *  one name, an Indian and a US English, and every one was "(Natural)". */
+export function voiceName(v: SpeechSynthesisVoice) {
+  const name = v.name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*Online\s*/i, ' ').replace(/\s*\(Natural\)/i, '').replace(/\s+-\s+.*$/, '').trim()
+  if (v.localService) return name
+  const where = v.name.match(/-\s*English\s*\(([^)]+)\)/i)?.[1] ?? v.lang.split('-')[1]
+  const short = where === 'United States' ? 'US' : where === 'United Kingdom' ? 'UK' : where
+  return short ? `${name} (${short})` : name
+}
+
 export function voiceChoices(list = voices) {
   const en = list.filter(english)
   return { here: en.filter(v => v.localService), online: en.filter(v => !v.localService) }

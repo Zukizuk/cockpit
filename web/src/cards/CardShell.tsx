@@ -34,11 +34,13 @@ export function inGroups(groups: CardAction[][]): CardAction[] {
     .flatMap((g, i) => g.map((a, j) => ({ ...a, gap: j === 0 ? i > 0 : !!a.gap })))
 }
 
-/** The boards a card's menu offers first: the starred ones, or with none starred the 2 gone to last; and the rest. */
+/** The boards a card's menu offers first: 2 at most, the starred ones (gone to last first), else the 2 gone to last; and
+ *  the rest. (Every starred board was in the menu itself: with many starred, the menu took the window's height.) */
 export function boardsFirst<S extends { id: string; starred?: boolean; seen?: number }>(spaces: S[], here: string): { top: S[]; rest: S[] } {
   const others = spaces.filter(x => x.id !== here)
-  const starred = others.filter(x => x.starred)
-  const top = starred.length ? starred : [...others].sort((a, b) => (b.seen ?? 0) - (a.seen ?? 0)).slice(0, 2)
+  const last = (a: S, b: S) => (b.seen ?? 0) - (a.seen ?? 0)
+  const starred = others.filter(x => x.starred).sort(last)
+  const top = (starred.length ? starred : [...others].sort(last)).slice(0, 2)
   return { top, rest: others.filter(x => !top.includes(x)) }
 }
 
@@ -58,8 +60,8 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
         ? { label: 'Stop letting agents see this', icon: ShieldOff, run: () => setMark(null, "Agents don't see it now, unless you select it") }
         : { label: 'Let agents see this', icon: Bot, run: () => setMark('shared', 'Agents can see it now') },
     ],
-    // other spaces: out of view here, there when you go to that space. The starred ones in the menu itself (with none
-    // starred, the 2 gone to last); the rest, and a new board, in a side menu, however many boards there are
+    // other spaces: out of view here, there when you go to that space. 2 in the menu itself (starred first, else the
+    // 2 gone to last); the rest, and a new board, in a side menu, however many boards there are
     [
       ...top.map((x): CardAction => ({ label: `Move to ${x.name}`, icon: Layers, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
       ...rest.map((x, i): CardAction => ({ label: x.name, icon: Layers, sub: 'Move to another board', gap: i === 0, run: () => void (nodeId && board.moveToSpace(ids(), x.id)) })),
@@ -415,7 +417,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
                       <a.icon strokeWidth={1.75} />
                       {a.sub}
                     </SubTrigger>
-                    <SubContent className="min-w-52 max-h-[60vh] overflow-y-auto">{main.filter(b => b.sub === a.sub).map((b, j) => row({ ...b, gap: !!b.gap && j > 0 }, j, true))}</SubContent>
+                    <SubContent className="min-w-52">{main.filter(b => b.sub === a.sub).map((b, j) => row({ ...b, gap: !!b.gap && j > 0 }, j, true))}</SubContent>
                   </Sub>
                 </>
               )}

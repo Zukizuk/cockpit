@@ -480,7 +480,7 @@ function MoreMenu({ actions, open, onOpenChange }: { actions: CardAction[]; open
                   <a.icon strokeWidth={1.75} />
                   {a.sub}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="min-w-52 max-h-[60vh] overflow-y-auto">{actions.filter(b => b.sub === a.sub).map((b, j) => item(b, !!b.gap && j > 0))}</DropdownMenuSubContent>
+                <DropdownMenuSubContent className="min-w-52">{actions.filter(b => b.sub === a.sub).map((b, j) => item(b, !!b.gap && j > 0))}</DropdownMenuSubContent>
               </DropdownMenuSub>
             </Fragment>
           )

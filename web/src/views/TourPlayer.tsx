@@ -20,7 +20,7 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, type TourRun } from '../tour'
+import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type TourRun } from '../tour'
 import { keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
@@ -820,7 +820,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 </DropdownMenuRadioGroup>
                 {!!(kokoroVoices.length || choices.here.length || choices.online.length) && <DropdownMenuSeparator />}
                 <DropdownMenuRadioGroup value={speaker0?.id ?? ''} onValueChange={v => (setVoiceFailed(false), setVoicePrefs({ voice: v, on: true }))}>
-                  {!!kokoroVoices.length && <DropdownMenuLabel>Voice pack</DropdownMenuLabel>}
+                  {!!kokoroVoices.length && <DropdownMenuLabel>Voice pack (Kokoro)</DropdownMenuLabel>}
                   {kokoroVoices.map(v => (
                     <DropdownMenuRadioItem key={v.id} value={KOKORO + v.id}>
                       {v.name} ({v.accent})
@@ -829,7 +829,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                   {!!choices.here.length && <DropdownMenuLabel>{kokoroVoices.length ? 'System voices' : 'Voices on this computer'}</DropdownMenuLabel>}
                   {choices.here.map(v => (
                     <DropdownMenuRadioItem key={v.voiceURI} value={v.voiceURI}>
-                      {v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')}
+                      {voiceName(v)}
                     </DropdownMenuRadioItem>
                   ))}
                   {!!choices.online.length && (
@@ -839,7 +839,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                   )}
                   {choices.online.slice(0, 24).map(v => (
                     <DropdownMenuRadioItem key={v.voiceURI} value={v.voiceURI}>
-                      {v.name.replace(/^Microsoft /, '').replace(/ Online \(Natural\)/, ' (natural)').replace(/ - .*$/, '')}
+                      {voiceName(v)}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>

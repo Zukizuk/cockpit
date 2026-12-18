@@ -7,7 +7,7 @@ import { Activity, AudioLines, Blocks, BookA, Bot, ChevronRight, Cloud, Download
 import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
-import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker } from '../tour'
+import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName } from '../tour'
 import { cancelPack, clearClips, downloadPack, refreshPack, removePack, useClipUsage, usePack } from '../kokoro'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
@@ -129,7 +129,6 @@ function TourVoicePick() {
   if (!packVoices.length && (!canSpeak() || !voices.length)) return null
   const k = kokoroVoiceOf(prefs.voice)
   const picked = k && packVoices.some(v => v.id === k) ? prefs.voice! : prefs.voice && voices.some(v => v.voiceURI === prefs.voice) ? prefs.voice : AUTO_VOICE
-  const short = (v: SpeechSynthesisVoice) => v.name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*Online\s*/i, ' ').replace(/\s+-\s+.*$/, '').trim()
   const tryIt = () => {
     stopTry.current()
     if (!speaker) return
@@ -140,7 +139,7 @@ function TourVoicePick() {
   const hint = online.some(v => v.voiceURI === picked)
     ? `Online: the words are sent to ${voiceMaker(online[0])} to be spoken`
     : speaker?.kokoro
-      ? 'The voice pack: made on this computer, the words stay here'
+      ? 'From the voice pack (Kokoro): made on this computer, the words stay here'
       : 'The voice every tour starts with'
   return (
     <Row name="Tour voice" hint={hint}>
@@ -153,7 +152,7 @@ function TourVoicePick() {
             <SelectItem value={AUTO_VOICE}>{packVoices.length ? `Auto (voice pack: ${packVoices[0].name})` : `The best on this ${computer}`}</SelectItem>
             {!!packVoices.length && (
               <SelectGroup>
-                <SelectLabel>Voice pack</SelectLabel>
+                <SelectLabel>Voice pack (Kokoro)</SelectLabel>
                 {packVoices.map(v => (
                   <SelectItem key={v.id} value={KOKORO + v.id}>
                     {v.name} ({v.accent})
@@ -166,7 +165,7 @@ function TourVoicePick() {
                 <SelectLabel>{packVoices.length ? 'System voices' : `On this ${computer}`}</SelectLabel>
                 {here.map(v => (
                   <SelectItem key={v.voiceURI} value={v.voiceURI}>
-                    {short(v)}
+                    {voiceName(v)}
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -176,7 +175,7 @@ function TourVoicePick() {
                 <SelectLabel>Online ({voiceMaker(online[0])})</SelectLabel>
                 {online.map(v => (
                   <SelectItem key={v.voiceURI} value={v.voiceURI}>
-                    {short(v)}
+                    {voiceName(v)}
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -447,6 +446,7 @@ const mb = (n: number) => `${Math.max(0, Math.round(n / 1e5) / 10)}`
  *  next Download carries on from there), tried again by itself when the connection drops, each file checked. */
 function VoicePack() {
   const pack = usePack()
+  const prefs = useVoicePrefs()
   const clips = useClipUsage()
   const [busy, setBusy] = useState('')
   const [sure, setSure] = useState(false)
@@ -477,6 +477,8 @@ function VoicePack() {
   const partial = pack.state !== 'ready' && pack.state !== 'downloading' && pack.onDisk > 0
   const p = pack.progress
   const pct = p?.total ? Math.min(100, (p.received / p.total) * 100) : 0
+  // which of its voices tours speak in (no voice picked: Auto, which is the pack's first), or none: another is picked
+  const inUse = pack.state === 'ready' ? (prefs.voice ? pack.voices.find(v => v.id === kokoroVoiceOf(prefs.voice)) : pack.voices[0]) : undefined
   return (
     <>
       <div className="settings-row grid gap-3">
@@ -489,6 +491,17 @@ function VoicePack() {
               ? `Kokoro, ${pack.voices.length} English voices (US and UK), ${total} MB. Tours are made into audio in the background as they come on the board, and play in this voice once made; the words never leave this computer.`
               : `Kokoro: ${pack.voices.length} English voices (US and UK), far less robotic than the system's. One download of ${total} MB. It runs on this computer, so the words never leave it. Remove it any time.`}
           </p>
+          {pack.state === 'ready' && (
+            <p className="mt-1.5 text-[12.5px]">
+              {inUse ? (
+                <>
+                  Tours speak in <b>{inUse.name}</b>, from the pack. Pick another of its voices under Tour voice above.
+                </>
+              ) : (
+                'Tours use another voice now.'
+              )}
+            </p>
+          )}
           {pack.state === 'failed' && <p className="mt-1 text-[12.5px] text-destructive">{pack.error}. What came is kept: Try again carries on from there.</p>}
           {error && <p className="mt-1 text-[12.5px] text-destructive">{error}</p>}
         </div>
@@ -510,6 +523,10 @@ function VoicePack() {
           ) : pack.state !== 'ready' ? (
             <Button size="sm" disabled={!!busy} onClick={() => act('download', downloadPack)}>
               {pack.state === 'failed' ? 'Try again' : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Download (${total} MB)`}
+            </Button>
+          ) : !inUse && pack.voices[0] ? (
+            <Button size="sm" disabled={!!busy} onClick={() => setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })}>
+              Use it for tours
             </Button>
           ) : null}
           {(pack.state === 'ready' || partial) &&

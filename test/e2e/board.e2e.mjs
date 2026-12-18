@@ -5790,7 +5790,7 @@ test('at the 20 spaces there can be, an agent is told none was made, and the spa
   assert.equal((await api('/api/board')).spaces.some(s => s.name.startsWith('Filler')), false, 'the fillers gone again')
 })
 
-test("moving a card to another board: the starred boards in the menu itself (with none starred, the 2 gone to last), the rest in a side menu", async () => {
+test("moving a card to another board: 2 starred boards in the menu itself (with none starred, the 2 gone to last), the rest in a side menu", async () => {
   // three boards of its own (room made first: on a board as full as this file leaves it, 20 is the most there can be)
   let b = await api('/api/board')
   if (b.spaces.length > 17) await dropEmptySpaces(() => true, b.spaces.length - 17)
@@ -5837,11 +5837,28 @@ test("moving a card to another board: the starred boards in the menu itself (wit
   await page.getByRole('button', { name: /^Board: Main/ }).click()
   await page.getByRole('button', { name: 'Star Stars A' }).click()
   await page.getByRole('button', { name: 'Unstar Stars A' }).waitFor()
+  // one Escape closes the list, though the star's tooltip is showing (the tooltip took it, and the list stayed open)
   await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('[role=menu]').count()) === 0), 'one Escape closes the board list')
   assert.ok(await until(async () => (await api('/api/board')).spaces.find(s => s.name === 'Stars A')?.starred === true), 'the star is kept')
   l = await menuOf()
   assert.ok(l.includes('Move to Stars A'), `the starred board in the menu itself: ${l}`)
   assert.ok(!l.includes('Move to Stars D'), `with one starred, only that: ${l}`)
+  await page.keyboard.press('Escape')
+  // all three starred: still 2 in the menu itself (it took the window's height with many starred), the third aside
+  const starAll = async on => {
+    const now = await api('/api/board')
+    await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...now, spaces: now.spaces.map(s => (s.name === 'Stars C' || s.name === 'Stars D' ? { ...s, starred: on || undefined } : s)) }) })
+    await page.reload()
+    await card.waitFor()
+    await page.waitForTimeout(400)
+  }
+  await starAll(true)
+  l = await menuOf()
+  assert.equal(l.filter(t => t.startsWith('Move to ') && t !== 'Move to another board').length, 2, `2 starred boards in the menu itself: ${l}`)
+  await page.keyboard.press('Escape')
+  await starAll(false)
+  l = await menuOf()
   // a board from the side menu (D, no longer offered first once A is starred)
   await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
   await page.getByRole('menuitem', { name: 'Stars D', exact: true }).click()
