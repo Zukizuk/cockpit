@@ -73,7 +73,7 @@ function Pieces({ t, from }: { t: string; from: number }) {
   return <>{out}</>
 }
 
-export function NoteLite({ text, placeholder, onWake }: { text: string; placeholder: string; onWake: (at: number) => void }) {
+export function NoteLite({ text, placeholder, onWake }: { text: string; placeholder: string; onWake: (at: number, to?: number) => void }) {
   const downAt = useRef<number | null>(null)
   const lines = useMemo(() => {
     let from = 0
@@ -100,7 +100,11 @@ export function NoteLite({ text, placeholder, onWake }: { text: string; placehol
         }}
         onClick={e => {
           if (e.button !== 0) return
-          onWake(downAt.current ?? offsetAt(e, text))
+          // (dragged across some words: the editor comes with them selected)
+          const up = offsetAt(e, text)
+          const from = downAt.current ?? up
+          if (up !== from) onWake(from, up)
+          else onWake(from)
           downAt.current = null
         }}
       >

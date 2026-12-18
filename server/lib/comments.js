@@ -7,6 +7,7 @@ import { DATA_DIR, UserError, writeFileAtomic } from './config.js'
 
 const file = () => path.join(DATA_DIR, 'comments.json')
 const MAX_TEXT = 4000
+const MAX_QUOTE = 600
 const MAX_PER_CARD = 200
 const BY = new Set(['you', 'Claude'])
 
@@ -22,11 +23,18 @@ function readAll() {
 const save = all => writeFileAtomic(file(), JSON.stringify(all, null, 1) + '\n')
 const cardId = c => (typeof c === 'string' && /^[\w.:-]{1,80}$/.test(c) ? c : '')
 
-/** Every card's thread: { cards: { [cardId]: [{ id, by, text, at }] } }. */
+/** Every card's thread: { cards: { [cardId]: [{ id, by, text, at, quote?, edited? }] } }. */
 export const listComments = () => readAll()
 
-/** toClaude: the user sent it to Claude (the comment box's switch), without @Claude in its words. */
-export function addComment({ card, text, by = 'you', toClaude = false }, now = new Date()) {
+/** The words of the card a comment is about (selected, then Comment), as kept: on one line, not too long. */
+const quoteOf = q => {
+  const t = String(q ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > MAX_QUOTE ? `${t.slice(0, MAX_QUOTE - 1)}…` : t
+}
+
+/** toClaude: the user sent it to Claude (the comment box's switch), without @Claude in its words. quote: the words of
+ *  the card it is about. */
+export function addComment({ card, text, by = 'you', toClaude = false, quote = '' }, now = new Date()) {
   const id = cardId(card)
   if (!id) throw new UserError('Which card?')
   const words = String(text ?? '').trim()
@@ -35,10 +43,29 @@ export function addComment({ card, text, by = 'you', toClaude = false }, now = n
   const thread = (all.cards[id] ||= [])
   const c = { id: crypto.randomUUID().slice(0, 12), by: BY.has(by) ? by : 'you', text: words.slice(0, MAX_TEXT), at: now.toISOString() }
   if (toClaude === true && c.by === 'you') c.to = 'Claude'
+  if (quoteOf(quote)) c.quote = quoteOf(quote)
   thread.push(c)
   if (thread.length > MAX_PER_CARD) thread.splice(0, thread.length - MAX_PER_CARD)
   save(all)
   return c
+}
+
+/** The user's own comment, written again (Claude's stay as Claude wrote them). */
+export function editComment(commentId, text, now = new Date()) {
+  const words = String(text ?? '').trim()
+  if (!words) throw new UserError('Write something first, or delete the comment')
+  const all = readAll()
+  for (const thread of Object.values(all.cards)) {
+    const c = thread.find(x => x.id === commentId)
+    if (!c) continue
+    if (c.by !== 'you') throw new UserError("Only your own comments can be changed")
+    if (c.text === words.slice(0, MAX_TEXT)) return c
+    c.text = words.slice(0, MAX_TEXT)
+    c.edited = now.toISOString()
+    save(all)
+    return c
+  }
+  throw new UserError('That comment is gone')
 }
 
 export function removeComment(commentId) {

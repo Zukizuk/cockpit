@@ -759,6 +759,10 @@ export interface CardComment {
   at: string
   /** sent to Claude with the comment box's switch (no @Claude in its words) */
   to?: 'Claude'
+  /** the words of the card it is about (selected, then Comment) */
+  quote?: string
+  /** when the user wrote it again */
+  edited?: string
 }
 
 export type CaptionColor = 'auto' | 'yellow' | 'green' | 'pink' | 'blue'

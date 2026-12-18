@@ -172,7 +172,7 @@ const BOARD_FULL =
   'it; a change to a draft card with setDraft needs no propose, since the user keeps or undoes it on the card); for anything beyond the board (files, commands, messages, other apps), write your plan in the chat in one ' +
   "line and wait for the user's yes there first. " +
   "Notes (sticky notes, journal): read() gives a note's whole text; change it with the card's append(text), or " +
-  "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you, above all one that names you (@Claude): answer with the card's comment(). " +
+  "setText(text) to write it all anew (that waits for the user's Allow), not by editing its file. The user's comments on a card may be for you, above all one that names you (@Claude): answer with the card's comment(). A comment with quote is about those words of the card (the user selected them, then Comment): answer about them. " +
   "Every removal waits for the user to allow it in Cockpit. If 'Today's tasks' is missing, the Today card is not on " +
   'the board. ' +
   "Tables (an extra the user turns on in Settings > Add-ons): Board's addTable(title, rows, space?) puts a new table on the " +

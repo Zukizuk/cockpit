@@ -156,6 +156,27 @@ test('approvals: Do it goes to the agent that proposed the plan, not to every li
   })
 })
 
+test('listeners: one a chat; a second started while the first runs ends at once (an older script waits quietly), and a board message wakes the chat once (18 Dec)', async () => {
+  await withServer(async ({ post, get }) => {
+    const wait = q => get('/api/agent/wait?label=' + encodeURIComponent('Claude · twice') + '&chat=run-77' + q)
+    const first = wait('&v=2').then(r => r.json())
+    await new Promise(r => setTimeout(r, 200))
+    assert.deepEqual(await wait('&v=2').then(r => r.json()), { already: true }, 'the second one is told and ends')
+    // an older listener (no v=2) for the same chat is held, not answered and not told anything
+    let oldAnswered = false
+    const old = wait('').then(r => r.json()).then(j => ((oldAnswered = true), j), () => null)
+    old.catch(() => {})
+    await new Promise(r => setTimeout(r, 200))
+    const listening = await get('/api/agent/listening').then(r => r.json())
+    assert.equal(listening.listeners.filter(l => l.chat === 'run-77').length, 1, 'one listener shows for the chat')
+    const told = await post('/api/agent/ping', { text: 'once please', to: [{ label: 'Claude · twice', chat: 'run-77' }] }).then(r => r.json())
+    assert.equal((await first).ping.text, 'once please')
+    await new Promise(r => setTimeout(r, 200))
+    assert.equal(oldAnswered, false, 'the held one was not woken with it too')
+    assert.ok(told)
+  })
+})
+
 test('answers: a chat with several questions open hears its answers once, together, when the last is answered (or on Send answers now)', async () => {
   await withServer(async ({ post, get }) => {
     const ask = (question, chat = 'run-7') => post('/api/questions', { question, guess: 'x', by: 'Claude', label: 'Claude · picks', chat }).then(r => r.json())

@@ -47,6 +47,7 @@ import { looksSecret } from './cards/SnippetsCard'
 import { AgentFrames, AgentPill } from './agent/presence'
 import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit, toShape } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
+import { SelectComment } from './views/SelectComment'
 import { fileManager, letterOf, mac, shortcut } from './platform'
 import { KeyCaps } from './components/KeyCaps'
 import { TableCard, rowsFromText } from './cards/TableCard'
@@ -209,6 +210,7 @@ export function App() {
           )}
           <AgentPill />
           <DictionaryExtra />
+          <SelectComment />
           <Toast />
           <Badge />
           <FailureToasts />
@@ -260,6 +262,8 @@ function Canvas({ initial }: { initial: Board }) {
       const bigger = changes.flatMap(c => {
         if (c.type !== 'dimensions' || !c.dimensions || c.resizing) return []
         const n = rf.getNode(c.id)
+        // (a card in Focus's side column is drawn there to fit it: the groups there stay as Focus drew them)
+        if (n?.className?.includes('is-aside')) return []
         const was = n?.measured
         if (!was?.width || !was.height) return n && n.height === undefined && !n.hidden ? [c.id] : []
         return c.dimensions.width > was.width + 1 || c.dimensions.height > was.height + 1 ? [c.id] : []

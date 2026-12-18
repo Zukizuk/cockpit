@@ -135,6 +135,8 @@ interface Props {
   autoFocus?: boolean
   /** Put the cursor here (a character offset) as soon as it's there: a click on the note's stand-in before the editor was up. */
   at?: number
+  /** With at: the words from at to here selected (dragged across on the stand-in). */
+  to?: number
   /** Text typed on the stand-in before the editor was up: goes in at the cursor. */
   typed?: string
   /** A "note-focus" event with this id puts the cursor at the end (typing on a selected note card). */
@@ -146,7 +148,7 @@ interface Props {
   onBlur?: (e: FocusEvent) => void
 }
 
-export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, typed, focusId, notes, onOpenNote, onBlur }: Props) {
+export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, to, typed, focusId, notes, onOpenNote, onBlur }: Props) {
   const notesRef = useRef(notes)
   const openRef = useRef(onOpenNote)
   notesRef.current = notes
@@ -226,7 +228,7 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
     if (autoFocus || at !== undefined || typed !== undefined) {
       const pos = Math.min(at ?? v.state.doc.length, v.state.doc.length)
       // (scrolled to the cursor: a click low in a long formatted note lands below where the editor opens)
-      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length }, scrollIntoView: true } : { selection: { anchor: pos }, scrollIntoView: at !== undefined })
+      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length }, scrollIntoView: true } : { selection: { anchor: pos, ...(to !== undefined ? { head: Math.min(to, v.state.doc.length) } : {}) }, scrollIntoView: at !== undefined })
       v.focus()
       // (woken by a click on the plain text: the board gives its card the focus as that click ends, after this; the
       // cursor goes back in, so Esc and typing are the note's, as when the editor was there before the click)

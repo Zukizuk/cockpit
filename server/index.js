@@ -1050,6 +1050,19 @@ async function api(req, res, url) {
   // up on an answer after 5).
   if (area === 'agent' && a === 'wait' && method === 'GET') {
     const w = { res, label: String(url.searchParams.get('label') || 'Claude').slice(0, 120), from: String(url.searchParams.get('from') || '').slice(0, 120), chat: String(url.searchParams.get('chat') || '').slice(0, 80), since: Date.now() }
+    // One listener a chat: a second one started while the first still runs hears nothing of its own (18 Dec: two ran in
+    // one chat, and each woke it). A listener that knows (v=2) is told so and ends; an older one is kept waiting quietly
+    // and asks again in 4 minutes, as it always does, never in a tight loop.
+    if (w.chat && [...pingWaiters].some(o => o.chat === w.chat)) {
+      if (url.searchParams.get('v') === '2') return json(res, 200, { already: true })
+      const park = setTimeout(() => {
+        try {
+          json(res, 200, { again: true })
+        } catch {}
+      }, 4 * 60_000)
+      req.on('close', () => clearTimeout(park))
+      return
+    }
     // something sent in the gap since this agent's last listener ended: it gets that now
     const waiting = takeQueued(w)
     if (waiting) {
@@ -1750,8 +1763,13 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, comments.listComments())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const c = comments.addComment({ card: body.card, text: body.text, by: body.by, toClaude: body.toClaude === true })
-      broadcast('comments', { card: body.card, by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}) })
+      const c = comments.addComment({ card: body.card, text: body.text, by: body.by, toClaude: body.toClaude === true, quote: body.quote })
+      broadcast('comments', { card: body.card, by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}), ...(c.quote ? { quote: c.quote } : {}) })
+      return json(res, 200, c)
+    }
+    if (a && b === 'edit' && method === 'POST') {
+      const c = comments.editComment(a, (await readBody(req)).text)
+      broadcast('comments', {})
       return json(res, 200, c)
     }
     if (a && b === 'remove' && method === 'POST') {

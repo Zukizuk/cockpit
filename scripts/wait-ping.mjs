@@ -60,8 +60,12 @@ for (;;) {
     process.exit(0)
   }
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(from)}&chat=${encodeURIComponent(chat)}`, { headers: { 'X-Cockpit': '1', 'X-Cockpit-Key': key() } })
+    const r = await fetch(`http://127.0.0.1:${port}/api/agent/wait?label=${encodeURIComponent(label)}&from=${encodeURIComponent(from)}&chat=${encodeURIComponent(chat)}&v=2`, { headers: { 'X-Cockpit': '1', 'X-Cockpit-Key': key() } })
     const j = await r.json()
+    if (j?.already) {
+      console.log('This chat is already listening for the Cockpit board (another listener is running), so this one stopped. Nothing to do: the one running goes on.')
+      process.exit(0)
+    }
     if (j?.stopped) {
       console.log("The user pressed Stop listening on the Cockpit board. Don't start listening again unless they ask you to.")
       process.exit(0)

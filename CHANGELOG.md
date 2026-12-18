@@ -5,10 +5,23 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **New**
+- Select some words on a card, or in a card open full screen, and a Comment button shows just above them. The comment box opens with those words quoted over it, and the comment keeps them, so you and Claude both see which words it is about. Take the quote off with its ×.
+- Your own comments can be edited: the pencil beside Delete. An edited comment says so.
 - Claude can explain something for you to listen to: ask it to talk you through what was done, what was found and why, and it puts a listen card on the board, a story told in parts. Listen says it in the voice your tours use, with its words on the card and the sentence being said lit; a click on a part or a sentence plays from there. Its audio is made in the natural voice as Claude makes it, and Save as audio file in its menu gives one file to listen to away from the board.
+
+**Improved**
+- In a walk-through, a risk's step in the bar, and the bar's edge while you're on it, are in the risk's own colour, as in the text, instead of yellow for every step.
+- A click beside a card open full screen no longer closes it: Esc or × closes it.
+- Dragging across the words of a note you aren't writing in selects them, instead of only putting the cursor there.
+- Focus's side column keeps your groups: each group shows there with its name, its own cards inside it, in the order they are on the board, the loose cards first. Every card in the column is one width, a table's name included, and past the height of the card in focus a second column starts further left. Before, the cards were in one long mixed list and the groups were hidden.
+- In Focus a diagram is one line in the side column, under its first block's words, instead of a line for every block with its heading in big type. Arrows and pen drawings are out of sight while Focus is on. All of it is back where it was with Bring everything back.
+- A folded group is a short bar, only as long as its words, instead of a thin strip as wide as the group is open.
+- Claude adds cards much faster on a busy board. After each card it waited up to 6 seconds to be sure it could name it, and kept the window busy checking, so the board lagged, full screen too, while Claude worked. A sticky took about 12 seconds on a big board; it takes about 5 now on the same busy test PC.
 
 **Fixed**
 - The buttons under "Start the tour?" no longer wrap onto two lines.
+- A group could be gone after Bring everything back. When Claude turned Focus on, a group it had made looked empty while its cards were in the side column, so Claude took it off. A group is never taken off as empty in Focus now, and its cards stay inside it in the column.
+- A chat that started listening for the board twice heard everything twice. The second listener now stops at once and says the first one is still running.
 - Opening a folded group no longer takes in what sits under its bar. A group or card in the way moves down below it, with what is under it, instead of becoming part of the group and getting dragged along with it from then on.
 
 ## 18 December 2026 (version 0.2.102)

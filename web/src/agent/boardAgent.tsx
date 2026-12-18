@@ -526,7 +526,7 @@ export type CardContent = {
   to?: string
   subject?: string
   body?: string
-  comments?: { by: string; text: string }[]
+  comments?: { by: string; text: string; to?: string; quote?: string }[]
   /** its caption: words about it for people, the first line on a tab above it */
   caption?: string
 }
@@ -1131,7 +1131,7 @@ export function BoardAgent() {
         ...(url ? { url } : {}),
         ...(peek ? { peek: peek.length > PEEK ? `${peek.slice(0, PEEK)}…` : peek } : {}),
         ...(caption ? { caption: caption.text } : {}),
-        ...(thread?.length ? { comments: thread.slice(-20).map(c => ({ by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}) })) } : {}),
+        ...(thread?.length ? { comments: thread.slice(-20).map(c => ({ by: c.by, text: c.text, ...(c.to ? { to: c.to } : {}), ...(c.quote ? { quote: c.quote } : {}) })) } : {}),
       }
       if (type === 'study') {
         const d = decks.data?.find(x => x?.path === ref)
@@ -1269,10 +1269,10 @@ export function BoardAgent() {
   forComments.current = { board, access }
   useEffect(
     () =>
-      onEvent('comments', (d: { card?: string; by?: string; text?: string; to?: string }) => {
+      onEvent('comments', (d: { card?: string; by?: string; text?: string; to?: string; quote?: string }) => {
         if (d.by !== 'you' || !d.card || !d.text || !(d.to === 'Claude' || mentionsAgent(d.text))) return
         const c = seenNow.current.find(x => x.id === d.card)
-        if (c) return send(c, d.card, d.text)
+        if (c) return send(c, d.card, d.text, d.quote)
         // a card Claude may not see: said, not dropped, with the way to let it see the card and send it there and then
         const { board: b, access: acc } = forComments.current
         if (acc === 'off') return b.toast("Claude can't see your board, so it didn't get that (Settings > Agents)")
@@ -1285,7 +1285,7 @@ export function BoardAgent() {
             b.setCardAgents([card], 'shared')
             for (let t = 0; t < 40; t++) {
               const now = seenNow.current.find(x => x.id === card)
-              if (now) return (send(now, card, text), b.toast('Sent to Claude'))
+              if (now) return (send(now, card, text, d.quote), b.toast('Sent to Claude'))
               await new Promise(r => setTimeout(r, 100))
             }
             b.toast("Claude still can't see it: its board is kept private from agents")
@@ -1295,12 +1295,16 @@ export function BoardAgent() {
     [],
   )
   /** A comment to Claude goes to a chat listening, with the user's other comments on the card since Claude last spoke. */
-  function send(c: { title: string; ref: string }, card: string, last: string) {
+  function send(c: { title: string; ref: string }, card: string, last: string, quote?: string) {
     const thread = threads.current[card] ?? []
     const lastAgent = thread.map(m => m.by).lastIndexOf('Claude')
-    const since = thread.slice(lastAgent + 1).filter(m => m.by === 'you').map(m => m.text)
-    const said = since.length > 1 && since[since.length - 1] === last ? since : [...since.filter(t => t !== last), last]
-    const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}": ${last}`
+    // (a comment on words of the card says which: "on the words …")
+    const line = (m: { text: string; quote?: string }) => (m.quote ? `on the words "${m.quote}": ${m.text}` : m.text)
+    const mine = thread.slice(lastAgent + 1).filter(m => m.by === 'you')
+    const lastOne: { text: string; quote?: string } = { text: last, ...(quote ? { quote } : {}) }
+    const since = mine.map(line)
+    const said = since.length > 1 && mine[mine.length - 1]?.text === last ? since : [...mine.filter(m => m.text !== last).map(line), line(lastOne)]
+    const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}" ${lastOne.quote ? `on the words "${lastOne.quote}"` : ''}: ${last}`.replace(' :', ':')
     void post('/api/agent/ping', { text, about: c.title, card: c.ref }).catch(() => {})
   }
   // the spaces it may name: not private; with "what I share", a shared one or one with a card it can see

@@ -1,7 +1,7 @@
 // A card's comments: a count in its header (shown once there is one, or while the card is hovered) that opens the
 // thread. The user and Claude both write here; Claude reads them through Cockpit's board tools.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { MessageSquare, Plus, Sparkles, X } from 'lucide-react'
+import { MessageSquare, Pencil, Plus, Quote, Sparkles, X } from 'lucide-react'
 import { useBoardActions, useBoardData } from '../board'
 import { ago, onEvent } from '../lib'
 import { OnStack } from '../useSurface'
@@ -27,6 +27,10 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
   const list = useBoardData(d => d.comments[nodeId]) || NONE
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  // the words of the card the comment is about (selected on the card, then Comment): shown over the box, sent with it
+  const [quote, setQuote] = useState('')
+  // one of the user's own comments being written again
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   // "@" typed: @Claude offered under the caret's word, picked with Enter, Tab or a click; Esc puts it away
@@ -62,11 +66,16 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
   const openedAt = useRef(0)
   useEffect(
     () =>
-      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean; inReader?: boolean }) => {
+      onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean; inReader?: boolean; quote?: string }) => {
         if (d.id !== nodeId || !!d.inReader !== !!inReader) return
         openedAt.current = Date.now()
         peeking.current = false
         setOpen(true)
+        // a comment on words of the card: they show over the box, and go with it
+        if (d.quote) {
+          setQuote(d.quote)
+          setTimeout(() => input.current?.focus(), 80)
+        }
         // C on the selected card: the box ready to type in
         if (d.focus) setTimeout(() => input.current?.focus(), 80)
         // opened to ask Claude (a tour's Ask Claude): the switch on, the box ready to type in
@@ -136,9 +145,19 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
   const send = async () => {
     const t = text.trim()
     if (!t) return
+    const q = quote
     setText('')
+    setQuote('')
     setMention(null)
-    await board.addComment(nodeId, t, 'you', { toClaude: asking && !callsAgent(t) }).catch(() => setText(t))
+    await board.addComment(nodeId, t, 'you', { toClaude: asking && !callsAgent(t), ...(q ? { quote: q } : {}) }).catch(() => (setText(t), setQuote(q)))
+  }
+  const saveEdit = async () => {
+    if (!editing) return
+    const t = editing.text.trim()
+    const was = list.find(c => c.id === editing.id)
+    setEditing(null)
+    if (!t || t === was?.text) return
+    await board.editComment(editing.id, t).catch(() => setEditing({ id: editing.id, text: t }))
   }
 
   return (
@@ -148,6 +167,7 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
         setOpen(o)
         if (!o) setToClaude(null)
         if (!o) peeking.current = false
+        if (!o) setEditing(null)
       }}
     >
       <PopoverTrigger asChild>
@@ -211,12 +231,48 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
               <div className="comment-by">
                 {c.by === 'Claude' && <Sparkles className="size-[12px]" strokeWidth={1.75} />}
                 {c.by === 'Claude' ? 'Claude' : c.to === 'Claude' ? 'You, to Claude' : 'You'}
-                <span className="text-muted-foreground"> · {ago(c.at)}</span>
-                <button type="button" className="comment-x" aria-label="Delete comment" onClick={() => board.removeComment(c.id)}>
+                <span className="text-muted-foreground"> · {ago(c.at)}{c.edited ? ' · edited' : ''}</span>
+                {c.by === 'you' && editing?.id !== c.id && (
+                  <Tip label="Edit"><button type="button" className="comment-x comment-edit" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, text: c.text })}>
+                    <Pencil className="size-[11px]" strokeWidth={1.75} />
+                  </button></Tip>
+                )}
+                <Tip label="Delete"><button type="button" className={cn('comment-x', c.by === 'you' && editing?.id !== c.id && 'is-next')} aria-label="Delete comment" onClick={() => board.removeComment(c.id)}>
                   <X className="size-[12px]" strokeWidth={1.75} />
-                </button>
+                </button></Tip>
               </div>
-              <p className="comment-text">{c.text}</p>
+              {c.quote && <blockquote className="comment-quote">{c.quote}</blockquote>}
+              {editing?.id === c.id ? (
+                <div className="comment-editing">
+                  <textarea
+                    className="comment-input"
+                    aria-label="Edit comment"
+                    autoFocus
+                    rows={2}
+                    value={editing.text}
+                    onFocus={e => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+                    onChange={e => setEditing({ id: c.id, text: e.target.value })}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        void saveEdit()
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setEditing(null)
+                      }
+                    }}
+                  />
+                  <div className="comment-edit-foot">
+                    <span>Enter saves · Esc cancels</span>
+                    <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+                    <button type="button" className="is-main" onClick={() => void saveEdit()}>Save</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="comment-text">{c.text}</p>
+              )}
             </div>
           ))}
           <div ref={end} />
@@ -228,6 +284,15 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
             send()
           }}
         >
+          {quote && (
+            <div className="comment-quoting">
+              <Quote className="size-[12px] shrink-0" strokeWidth={1.75} aria-hidden />
+              <span>{quote}</span>
+              <Tip label="Comment on the whole card instead"><button type="button" aria-label="Take the quote off" onClick={() => setQuote('')}>
+                <X className="size-[12px]" strokeWidth={1.75} />
+              </button></Tip>
+            </div>
+          )}
           {mention && (
             <div className="comment-mention" role="listbox" aria-label="Mention">
               <button type="button" role="option" aria-selected="true" className="comment-mention-item" onMouseDown={e => e.preventDefault()} onClick={addClaude}>
@@ -265,7 +330,7 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
               }
             }}
             rows={2}
-            placeholder={asking ? 'Ask Claude about this card' : 'Write a comment'}
+            placeholder={quote ? (asking ? 'Ask Claude about these words' : 'Comment on these words') : asking ? 'Ask Claude about this card' : 'Write a comment'}
             aria-label="New comment"
             className="comment-input"
           />

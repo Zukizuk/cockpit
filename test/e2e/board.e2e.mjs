@@ -1067,6 +1067,39 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   await page.keyboard.press('Escape')
 })
 
+test('words selected on a card: Comment opens its thread with them quoted, the comment keeps them; your own comment can be edited (17 Dec)', async () => {
+  await clearSelection()
+  const thread = async () => (await api('/api/comments')).cards?.plain || []
+  // (dragged across, as a person selects: a note's words are in its editor)
+  const words = await page.locator('.react-flow__node[data-id="plain"]').getByText('Plain list').first().boundingBox()
+  // (the note isn't being written in: the drag brings its editor with the words selected)
+  await page.mouse.move(words.x + 1, words.y + words.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(words.x + words.width - 1, words.y + words.height / 2, { steps: 6 })
+  await page.mouse.up()
+  const chip = page.locator('.select-comment')
+  await chip.waitFor()
+  await chip.click()
+  await page.locator('.comment-quoting', { hasText: 'Plain list' }).waitFor()
+  const box = page.getByRole('textbox', { name: 'New comment' })
+  assert.equal(await box.getAttribute('placeholder'), 'Comment on these words')
+  await box.pressSequentially('Rename this?')
+  await box.press('Enter')
+  assert.ok(await until(async () => (await thread()).some(c => c.text === 'Rename this?' && c.quote === 'Plain list')), 'kept with its words')
+  await page.locator('.comment-quote', { hasText: 'Plain list' }).waitFor()
+  assert.equal(await page.locator('.comment-quoting').count(), 0, 'the next comment is on the whole card')
+  // edited in place: Enter saves, and it says so
+  await page.locator('.comment', { hasText: 'Rename this?' }).hover()
+  await page.getByRole('button', { name: 'Edit comment' }).click()
+  const edit = page.getByRole('textbox', { name: 'Edit comment' })
+  await edit.fill('Rename it to Shopping?')
+  await edit.press('Enter')
+  assert.ok(await until(async () => (await thread()).some(c => c.text === 'Rename it to Shopping?' && c.edited && c.quote === 'Plain list')), 'saved, quote kept')
+  await page.locator('.comment', { hasText: 'Rename it to Shopping?' }).getByText(/edited/).waitFor()
+  for (const c of await thread()) await api(`/api/comments/${c.id}/remove`, { method: 'POST', body: '{}' })
+  await page.keyboard.press('Escape')
+})
+
 test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send to Claude switch sends it without @Claude in it', async () => {
   await clearSelection()
   // (with no comments its + shows while the card is hovered)
@@ -2599,9 +2632,9 @@ test('while Focus is on: no Focus, Lock, Tuck or Shelf in a card menu, no Tidy o
   await page.getByRole('menuitem', { name: 'Focus on this card' }).click()
   const back = page.getByRole('button', { name: 'Bring everything back' })
   await back.waitFor()
-  // the sections are out of sight while Focus is on
-  const sectionsShown = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node-section')].filter(s => getComputedStyle(s).visibility !== 'hidden').length)
-  assert.ok(await until(async () => (await sectionsShown()) === 0, 2000), `no section shows in Focus (${await sectionsShown()} do)`)
+  // no group is left behind where it was while Focus is on: each one shows in the side column (18 Dec)
+  const sectionsShown = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node-section:not(.is-aside)')].filter(s => getComputedStyle(s).visibility !== 'hidden').length)
+  assert.ok(await until(async () => (await sectionsShown()) === 0, 2000), `no section left in place in Focus (${await sectionsShown()} are)`)
   const items = async () => (await page.locator('[role=menu]').last().locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
   await page.waitForTimeout(800)
   const now = await where(card)
@@ -4887,6 +4920,53 @@ test('in Focus, an agent switching or making a space is told to bring everything
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus')
 })
 
+test('in Focus a group goes to the side column whole, its cards in its frame; Claude turning Focus on takes no group off; Bring back puts all where it was (18 Dec)', async () => {
+  await clearSelection()
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addSticky', args: ['Column card A\n\none'] },
+      { ref: 'Board', action: 'addSticky', args: ['Column card B\n\ntwo'] },
+      { ref: 'Board', action: 'addSticky', args: ['Focus lead card\n\nthe one in focus'] },
+      { ref: 'Board', action: 'addSection', args: ['Column group', ['Column card A', 'Column card B']] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  await page.waitForTimeout(800)
+  const where = async () => {
+    const b = await api('/api/board')
+    const group = b.cards.find(c => c.type === 'section' && c.title === 'Column group')
+    return { group, cards: Object.fromEntries(b.cards.filter(c => c.type !== 'section').map(c => [c.id, `${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.w)}`])) }
+  }
+  const before = await where()
+  assert.ok(before.group, 'the group is made')
+  // Claude turns Focus on (its own call: what it looks like after it must not count the group as emptied)
+  const on = await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Focus lead card']] }] })
+  assert.notEqual(on.output?.ok, false, JSON.stringify(on).slice(0, 300))
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 1), 'in Focus')
+  assert.doesNotMatch(JSON.stringify(on.output), /removedEmpty|nothing left/, 'no group taken off or said to be empty')
+  // the group in the column, shown, its two cards inside its frame, all as wide as the rest of the column
+  const frame = page.locator('.react-flow__node-section.is-aside', { hasText: 'Column group' })
+  await frame.waitFor()
+  assert.ok(await frame.isVisible(), 'the group shows in the column')
+  const fb = await frame.boundingBox()
+  for (const t of ['Column card A', 'Column card B']) {
+    const cb = await page.locator('.react-flow__node.is-aside', { hasText: t }).first().boundingBox()
+    assert.ok(cb.x >= fb.x - 1 && cb.x + cb.width <= fb.x + fb.width + 1 && cb.y >= fb.y - 1 && cb.y + cb.height <= fb.y + fb.height + 1, `${t} sits in its group's frame`)
+  }
+  const widths = await page.locator('.react-flow__node.is-aside:not(.react-flow__node-section)').evaluateAll(ns => [...new Set(ns.map(n => Math.round(n.getBoundingClientRect().width)))])
+  assert.equal(widths.length, 1, `one width in the column: ${widths}`)
+  assert.ok((await api('/api/board')).cards.some(c => c.type === 'section' && c.title === 'Column group'), 'the group is still there')
+  const back = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  assert.notEqual(back.output?.ok, false, JSON.stringify(back).slice(0, 300))
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus')
+  await page.waitForTimeout(800)
+  const after = await where()
+  assert.ok(after.group, 'the group came back')
+  assert.deepEqual([after.group.x, after.group.y, after.group.w, after.group.h].map(Math.round), [before.group.x, before.group.y, before.group.w, before.group.h].map(Math.round), 'the group where it was')
+  for (const [id, at] of Object.entries(before.cards)) if (after.cards[id]) assert.equal(after.cards[id], at, `card ${id} where it was`)
+  assert.equal(await page.locator('.react-flow__node.is-aside').count(), 0, 'nothing left looking like the column')
+})
+
 test('full screen: Ctrl+F finds in the text (across bold and links, é for e), Enter steps, Esc closes only the find; the star makes a favourite', async () => {
   await clearSelection()
   const file = path.join(T, 'find-me.md')
@@ -6156,8 +6236,9 @@ test("a card Claude adds keeps out of a folded section's ground, so opening the 
 test('opening an empty folded section keeps it: Claude takes off only a section its own change emptied', async () => {
   await spaceForTest('Empty fold e2e')
   const act = steps => agent('act', { steps })
-  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Lone card'] }])).output?.ok, false)
-  assert.equal((await act([{ ref: 'Board', action: 'addSection', args: ['Kept group', ['Lone card']] }])).output.ok, true)
+  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Lone folded card'] }])).output?.ok, false)
+  const grouped = await act([{ ref: 'Board', action: 'addSection', args: ['Kept group', ['Lone folded card']] }])
+  assert.equal(grouped.output?.ok, true, JSON.stringify(grouped).slice(0, 400))
   const sec = async () => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === 'Kept group')
   // folded with nothing held (as a tour used to leave one): its card let go by hand, the section still folded
   let s0
@@ -6172,7 +6253,7 @@ test('opening an empty folded section keeps it: Claude takes off only a section 
   assert.ok(!JSON.stringify(opened.output).includes('taken off'), JSON.stringify(opened.output).slice(0, 300))
   await page.waitForTimeout(500)
   assert.ok(await sec(), 'the opened group is still on the board')
-  await dropTestSpace('Empty fold e2e', [{ ref: 'Lone card', action: 'remove' }])
+  await dropTestSpace('Empty fold e2e', [{ ref: 'Lone folded card', action: 'remove' }])
 })
 
 test("highlights: a risk lights up in its own colour and is named Risk; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {

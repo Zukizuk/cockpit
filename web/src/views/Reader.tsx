@@ -58,7 +58,8 @@ export function Reader() {
   const main: Shown = { type: target.type, ref: target.ref }
   if (target.beside) return <Split left={main} right={target.beside} />
   return (
-    <div className="reader" role="dialog" aria-modal="true" onMouseDown={e => e.target === e.currentTarget && board.expand(null)}>
+    // (a click beside the page leaves it open: Esc or the close button closes it)
+    <div className="reader" role="dialog" aria-modal="true">
       <SideContext.Provider value={{ close: () => board.expand(null), replace: t => board.expand(t), compare: () => setPicking(true) }}>
         <Page t={main} />
       </SideContext.Provider>
@@ -498,6 +499,7 @@ function Bar({ kicker, title, menu, cardId, children }: { kicker: string; title:
   return (
     <header
       className="reader-bar glass"
+      data-card-id={cardId}
       onContextMenu={e => {
         if (!menu?.length) return
         e.preventDefault()

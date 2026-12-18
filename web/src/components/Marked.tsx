@@ -273,7 +273,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
         </div>
       )}
       {guiding && step !== undefined && createPortal(
-        <div className={cn('doc-guide is-bar nokey nodrag', dock && 'is-docked')} style={dock ?? undefined} role="group" aria-label="Walk-through" data-no-marks>
+        <div className={cn('doc-guide is-bar nokey nodrag', dock && 'is-docked', mark?.kind === 'risk' && 'is-risk')} style={dock ?? undefined} role="group" aria-label="Walk-through" data-no-marks>
           <div className="doc-guide-top">
             <span className="doc-guide-count">
               <Highlighter size={13} strokeWidth={2.2} aria-hidden="true" />
@@ -284,7 +284,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
             {n > 1 && (
               <div className="doc-guide-progress" aria-hidden="true">
                 {n <= 14 ? (
-                  list.map((_, i) => <button key={i} type="button" tabIndex={-1} className={cn(i < step && 'is-past', i === step && 'is-on')} onClick={() => walkTo(id, i)} />)
+                  list.map((_, i) => <button key={i} type="button" tabIndex={-1} className={cn(i < step && 'is-past', i === step && 'is-on', list[i]?.kind === 'risk' && 'is-risk')} onClick={() => walkTo(id, i)} />)
                 ) : (
                   <span className="doc-guide-fill" style={{ width: `${((step + 1) / n) * 100}%` }} />
                 )}

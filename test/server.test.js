@@ -2066,6 +2066,20 @@ test('comments: a thread per card, yours and Claude\'s; one can be deleted', asy
   assert.throws(() => c.removeComment(mine.id), /gone/)
 })
 
+test('comments: one on words of the card keeps them (on one line, not too long); your own can be written again, Claude\'s not', async () => {
+  const c = await import('../server/lib/comments.js')
+  const q = c.addComment({ card: 'note-9', text: 'Is this right?', quote: '  The match\n  rate is 82%  ' })
+  assert.equal(q.quote, 'The match rate is 82%')
+  assert.equal(c.addComment({ card: 'note-9', text: 'Long', quote: 'x'.repeat(900) }).quote.length, 600)
+  assert.equal('quote' in c.addComment({ card: 'note-9', text: 'No words picked' }), false)
+  const ed = c.editComment(q.id, ' Is 82% right? ')
+  assert.deepEqual([ed.text, ed.quote, !!ed.edited], ['Is 82% right?', 'The match rate is 82%', true])
+  assert.throws(() => c.editComment(q.id, ' '), /Write something/)
+  const theirs = c.addComment({ card: 'note-9', text: 'Yes.', by: 'Claude' })
+  assert.throws(() => c.editComment(theirs.id, 'No.'), /your own/)
+  assert.throws(() => c.editComment('nope', 'x'), /gone/)
+})
+
 test('images drawn on: the edit shown, the first original kept, an edit of an edit replaced, back to the original, originals kept in Cockpit tidied after 30 days, yours never', () => {
   // a tiny PNG (1x1)
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='

@@ -182,10 +182,15 @@ function stayUnfrozen() {
 }
 
 let snapshot: (() => unknown) | null = null
-/** Whether the agent can name a card by this label now (what UI SDK has registered, a moment after the board shows it). */
+/** Whether the agent can name a card by this label now (what UI SDK has registered, a moment after the board shows it).
+ *  A snapshot lists only the first 100 things on the page: on a busy board a new card isn't in it, so that can't be told
+ *  there and the answer is yes (the card is drawn by then; a step naming it finds it by searching). Before, each card
+ *  Claude made on a busy board waited the whole 6 s for it, building a snapshot of the page 20 times a second (18 Dec:
+ *  a sticky took 12 s, and the board lagged while Claude worked). */
 export const hasLabel = (label: string) => {
   try {
-    return !!snapshot && (snapshot() as { label?: string }[]).some(c => c.label === label)
+    const page = (snapshot?.() ?? []) as { component?: string; label?: string }[]
+    return page.some(c => c.component === 'more' || c.label === label)
   } catch {
     return false
   }
@@ -369,7 +374,7 @@ export function startAgentBridge(asker: Ask) {
    */
   // (setCaption: a pinned caption takes room above its card; makeChart: a chart card comes beside its table)
   const ARRANGING = new Set(['addSection', 'tidy', 'placeNextTo', 'moveToSection', 'fitSection', 'addTable', 'addSticky', 'show', 'addPage', 'bringBack', 'unfold', 'tuckSection', 'foldSection', 'setRows', 'addRows', 'setCaption', 'makeChart'])
-  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[]; foldedSections?: string[]; tuckedSections?: string[]; space?: string; spaces?: { name: string }[] } }
+  type Comp = { component?: string; ref?: string; label?: string; value?: { overlapping?: string[]; stickingOut?: string[]; section?: string; sections?: string[]; emptySections?: string[]; focus?: string[]; foldedSections?: string[]; tuckedSections?: string[]; space?: string; spaces?: { name: string }[] } }
   const boardOf = () => (agent.snapshot() as Comp[]).find(c => c.component === 'board')?.value
   /**
    * Cards on top of each other inside a group this change touched (a table that grew with addRows over the card under
@@ -422,6 +427,9 @@ export function startAgentBridge(asker: Ask) {
    * the user made is said, so no empty group stays behind (14 Dec 2026: Claude emptied a group and left it there).
    */
   const emptied = async (filled: string[]) => {
+    // (in Focus a group's cards may wait in the side column, its frame left as it was: that is not emptied. 18 Dec
+    // 2026: Claude turned Focus on, the groups it had made looked empty and were taken off, and Bring back had none.)
+    if (boardOf()?.focus) return {}
     const now = boardOf()?.emptySections ?? []
     const gone = now.filter(s => filled.includes(s))
     const removed: string[] = []

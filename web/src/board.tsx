@@ -85,6 +85,85 @@ export const STICKY_FOLDED_H = 36
 /** How tall a card is folded: its title line; a sticky note, its strip. */
 /** A folded section is a bar under its title. */
 export const SECTION_FOLDED_H = 44
+// ---- Focus's side column ----------------------------------------------------------------------------------------
+// In Focus every other card folds to its title in a column beside the cards in focus, all the same width. On a board
+// with groups the column keeps them: each group a frame round its own cards with its name on it, in reading order,
+// the cards in no group first; past the height of the cards in focus a new column starts further left. (18 Dec: one
+// long mixed column, the groups left behind as empty frames and wide folded tables running under the card in focus.)
+export const ASIDE_W = 280
+export const ASIDE_PAD = 12
+// a group's name sits above its box: the room it takes there
+const ASIDE_NAME = 34
+const ASIDE_GAP = 8
+type AsideSpot = { x: number; y: number; w: number; h: number; frame?: boolean; gone?: boolean }
+/** How tall a card is in the side column: its title line (a table there is one line too). */
+const asideH = (n: CardNode) => (n.type === 'table' ? STICKY_FOLDED_H : foldedH(n.type, n.data.ref))
+export function focusColumn(nodes: CardNode[], targets: CardNode[]): Map<string, AsideSpot> {
+  const out = new Map<string, AsideSpot>()
+  const lead = targets[0]
+  const focused = new Set(targets.map(n => n.id))
+  const reading = (a: CardNode, b: CardNode) => a.position.y - b.position.y || a.position.x - b.position.x
+  const sections = nodes.filter(n => isSection(n) && !n.hidden)
+  // a group stays where it is when it holds a locked card or one in focus (a locked card stays put; so does a card in focus)
+  const stays = new Set(sections.filter(s => !!s.data.locked || contentsOf(s, nodes).some(n => n.data.locked || focused.has(n.id))).map(s => s.id))
+  const framed = sections.filter(s => !s.data.folded && !stays.has(s.id)).sort(reading)
+  const framedIds = new Set(framed.map(s => s.id))
+  // each card goes with the smallest group it is in, if that one is framed; else with no group
+  const groupOf = (n: CardNode) => {
+    const g = sectionOf(n, nodes)
+    return g && framedIds.has(g.id) ? g.id : ''
+  }
+  const all = nodes.filter(n => !focused.has(n.id) && !n.data.locked && !n.hidden && !stays.has(n.id) && (!isSection(n) || !!n.data.folded)).sort(reading)
+  // a diagram is one line in the column, its first piece (its title, at the top): the rest wait out of sight under it
+  // (18 Dec: each block of a diagram had a line of its own, its arrows looping between them, its heading in big type)
+  const standsFor = new Map<string, string>()
+  const firstOf = new Map<string, string>()
+  for (const n of all) {
+    const d = n.data.diagram
+    if (!d) continue
+    if (!firstOf.has(d)) firstOf.set(d, n.id)
+    else standsFor.set(n.id, firstOf.get(d)!)
+  }
+  const items = all.filter(n => !standsFor.has(n.id))
+  const blocks: { frame?: CardNode; items: CardNode[] }[] = [{ items: items.filter(n => !groupOf(n)) }, ...framed.map(f => ({ frame: f, items: items.filter(n => groupOf(n) === f.id) }))]
+  const tall = Math.max(640, lead.height ?? lead.measured?.height ?? SIZES[lead.type as CardType]?.h ?? 0)
+  const colW = ASIDE_W + ASIDE_PAD * 2 + 32
+  const right = lead.position.x - ASIDE_W - 64
+  let col = 0
+  let y = lead.position.y
+  // a folded group in the list: its name above its bar
+  const above = (n: CardNode) => (isSection(n) ? ASIDE_NAME : 0)
+  for (const b of blocks) {
+    // (a group with nothing left to frame shows as its bar)
+    if (b.frame && !b.items.length) {
+      blocks.push({ items: [b.frame] })
+      continue
+    }
+    if (!b.items.length) continue
+    const inner = b.items.reduce((h, n) => h + above(n) + asideH(n), 0) + ASIDE_GAP * (b.items.length - 1)
+    // a frame: its name above it, then its cards inside with a little room round them
+    const h = b.frame ? ASIDE_NAME + ASIDE_PAD + inner + ASIDE_PAD : inner
+    if (y > lead.position.y && y + h > lead.position.y + tall) {
+      col++
+      y = lead.position.y
+    }
+    const x = right - col * colW
+    let at = y + (b.frame ? ASIDE_NAME + ASIDE_PAD : 0)
+    if (b.frame) out.set(b.frame.id, { x: x - ASIDE_PAD, y: y + ASIDE_NAME, w: ASIDE_W + ASIDE_PAD * 2, h: h - ASIDE_NAME, frame: true })
+    for (const n of b.items) {
+      at += above(n)
+      out.set(n.id, { x, y: at, w: ASIDE_W, h: asideH(n) })
+      at += asideH(n) + ASIDE_GAP
+    }
+    y += h + (b.frame ? 20 : ASIDE_GAP + 12)
+  }
+  for (const [id, first] of standsFor) {
+    const at = out.get(first)
+    if (at) out.set(id, { x: at.x, y: at.y, w: at.w, h: at.h, gone: true })
+  }
+  return out
+}
+
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
@@ -571,7 +650,8 @@ interface Ctx {
   clearDrawings: () => void
   /** Comments on cards, by card id. */
   comments: Record<string, CardComment[]>
-  addComment: (card: string, text: string, by?: 'you' | 'Claude', opts?: { toClaude?: boolean }) => Promise<void>
+  addComment: (card: string, text: string, by?: 'you' | 'Claude', opts?: { toClaude?: boolean; quote?: string }) => Promise<void>
+  editComment: (id: string, text: string) => Promise<void>
   removeComment: (id: string) => Promise<void>
   /** Tucks cards away: tabs at the top edge of the screen, off the board, until brought back. */
   /** Tucks cards away at the top; with `shelf`, puts them away on the shelf instead (until a day, if given). */
@@ -1661,8 +1741,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (inFocus && !moving) {
         const lead = rf.getNode([inFocus.focus].flat()[0])
         if (lead) {
-          const shelfX = lead.position.x - 280 - 64
-          const below = rf.getNodes().filter(n => !n.hidden && n.id !== id && Math.abs(n.position.x - shelfX) < 2)
+          const shelfX = lead.position.x - ASIDE_W - 64
+          // (at the foot of the column next to the cards in focus, below its groups too)
+          const below = rf.getNodes().filter(n => !n.hidden && n.id !== id && n.position.x >= shelfX - ASIDE_PAD - 2 && n.position.x <= shelfX + 2)
           const y = below.length ? Math.max(...below.map(n => n.position.y + (n.height ?? n.measured?.height ?? FOLDED_H))) + 10 : lead.position.y
           inFocus.cards[id] = { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false }
           try {
@@ -1670,7 +1751,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           } catch {
             // only in memory
           }
-          rf.setNodes(ns => ns.map(n => (n.id === id ? { ...foldNode({ ...n, width: 280 }, true), position: { x: shelfX, y } } : n)))
+          rf.setNodes(ns => ns.map(n => (n.id === id ? { ...foldNode({ ...n, width: ASIDE_W }, true), position: { x: shelfX, y }, className: 'is-aside' } : n)))
           persist()
           if (!opts.quiet) toast('In the side column (Focus is on). It opens where it belongs when everything comes back')
           return id
@@ -2609,7 +2690,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             const s = saved.cards[n.id]
             if (!s) return n
             const { folded, openH, ...data } = n.data
-            const moved = { ...n, position: { x: s.x, y: s.y } }
+            const { className: _aside, ...was } = n
+            const moved = { ...was, position: { x: s.x, y: s.y } }
             if (focused.includes(n.id)) return moved // a focused card keeps any resizing done while focused
             if (s.folded) return { ...moved, width: s.w, height: foldedH(n.type, n.data.ref), data: { ...data, folded: true, openH: s.openH } }
             // a card as tall as its content stays that way (a fixed height would cut it off)
@@ -2643,13 +2725,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         nodes.map(n => [n.id, { x: n.position.x, y: n.position.y, ...sizeOf(n), folded: !!n.data.folded, ...(n.data.openH ? { openH: n.data.openH } : {}) }]),
       )
       setFocus({ focus: targets.length > 1 ? targets.map(n => n.id) : target.id, cards })
-      const SHELF_W = 280
-      const shelfX = target.position.x - SHELF_W - 64
-      // locked cards stay where they are
-      const focused = new Set(targets.map(n => n.id))
-      // (sections stay where they are, behind)
-      const others = nodes.filter(n => !focused.has(n.id) && !n.data.locked && !isSection(n)).sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
-      const spot = new Map(others.map((n, i) => [n.id, { x: shelfX, y: target.position.y + i * (FOLDED_H + 10) }]))
+      const spot = focusColumn(nodes, targets)
       // the focused cards in a row, tops lined up, a gap between them
       const row = new Map<string, { x: number; y: number }>()
       let x = target.position.x
@@ -2663,7 +2739,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           row.has(n.id)
             ? { ...foldNode(n, false), position: row.get(n.id)!, selected: true }
             : spot.has(n.id)
-              ? { ...foldNode(n, true), width: SHELF_W, position: spot.get(n.id)!, selected: false }
+              ? (() => {
+                  const s = spot.get(n.id)!
+                  // a group framing its cards in the column: open, as tall as they need
+                  // a diagram's other pieces, out of sight under its line (their size kept)
+                  if (s.gone) return { ...n, position: { x: s.x, y: s.y }, className: 'is-aside-gone', selected: false }
+                  if (s.frame) return { ...n, position: { x: s.x, y: s.y }, width: s.w, height: s.h, className: 'is-aside', selected: false, data: { ...n.data, folded: false } }
+                  return { ...foldNode(n, true), width: s.w, height: s.h, position: { x: s.x, y: s.y }, className: 'is-aside', selected: false }
+                })()
               : n,
         ),
       )
@@ -2824,9 +2907,22 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // ---- comments -------------------------------------------------------------------------------------------------
   const commentsData = useData(() => get<{ cards: Record<string, CardComment[]> }>('/api/comments'), [], { refreshOn: ['comments'] })
   const addComment = useCallback(
-    async (card: string, text: string, by: 'you' | 'Claude' = 'you', opts: { toClaude?: boolean } = {}) => {
+    async (card: string, text: string, by: 'you' | 'Claude' = 'you', opts: { toClaude?: boolean; quote?: string } = {}) => {
       try {
-        await post('/api/comments', { card, text, by, ...(opts.toClaude ? { toClaude: true } : {}) })
+        await post('/api/comments', { card, text, by, ...(opts.toClaude ? { toClaude: true } : {}), ...(opts.quote ? { quote: opts.quote } : {}) })
+        commentsData.reload()
+      } catch (err: any) {
+        toast(err.message)
+        throw err
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toast],
+  )
+  const editComment = useCallback(
+    async (id: string, text: string) => {
+      try {
+        await post(`/api/comments/${id}/edit`, { text })
         commentsData.reload()
       } catch (err: any) {
         toast(err.message)
@@ -3451,7 +3547,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
-    addComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
+    addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

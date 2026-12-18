@@ -929,8 +929,12 @@
 .section-fold:active {
   scale: 0.96;
 }
-/* folded: a bar under its title saying how much it holds; a click opens it */
+/* folded: a short bar under its title saying how much it holds; a click opens it. Only as long as its words, not as
+   wide as the group is open (18 Dec: a folded group was a long thin strip across the board). The group still keeps the
+   ground it opens onto, so nothing is put where it would open. */
 .section.is-folded {
+  right: auto;
+  width: min(100%, 300px);
   border-radius: 12px;
 }
 .section-bar {
@@ -3815,6 +3819,27 @@ table.data tbody tr:hover td {
   background: oklch(var(--contrast) / 0.08);
 }
 
+/* your own comment: Edit beside Delete */
+.comment-x.is-next { margin-left: 0; }
+.comment:hover .comment-edit, .comment-edit:focus-visible { opacity: 1; }
+/* the words of the card a comment is about */
+.comment-quote { margin: 4px 0 0; padding: 1px 0 1px 8px; border-left: 2px solid oklch(var(--contrast) / 0.2); font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.comment-quoting { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding: 6px 6px 6px 8px; border-radius: 8px; background: oklch(var(--contrast) / 0.05); font-size: 12.5px; line-height: 1.4; color: var(--muted-foreground); }
+.comment-quoting svg { margin-top: 2px; }
+.comment-quoting span { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.comment-quoting button { display: grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; border-radius: 6px; }
+.comment-quoting button:hover { background: oklch(var(--contrast) / 0.08); color: var(--foreground); }
+.comment-editing { margin-top: 4px; }
+.comment-edit-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; color: var(--muted-foreground); }
+.comment-edit-foot span { flex: 1; }
+.comment-edit-foot button { height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--foreground); background: oklch(var(--contrast) / 0.06); }
+.comment-edit-foot button:hover { background: oklch(var(--contrast) / 0.12); }
+.comment-edit-foot button.is-main { background: var(--foreground); color: var(--background); }
+/* words selected on a card: Comment, just above them */
+.select-comment { position: fixed; z-index: 70; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 9px; background: var(--popover); color: var(--foreground); border: 1px solid oklch(var(--contrast) / 0.12); box-shadow: 0 6px 20px oklch(0 0 0 / 0.18); font-size: 12.5px; font-weight: 500; transform: translate(-50%, calc(-100% - 8px)); animation: select-comment-in 120ms ease-out; }
+.select-comment:hover { background: color-mix(in oklab, var(--popover) 88%, var(--foreground)); }
+@keyframes select-comment-in { from { opacity: 0; translate: 0 3px; } }
+
 .comment-text {
   margin-top: 3px;
   font-size: 13px;
@@ -5256,7 +5281,7 @@ body.col-resizing .reader-divider::after {
 
 /* Focus: the sections are out of sight (their frames round empty space only got in the way) while their cards wait in
    the column on the left; Bring back puts both back as they were. (React Flow sets each node's visibility inline.) */
-.is-focusing .react-flow__node-section {
+.is-focusing .react-flow__node-section:not(.is-aside) {
   opacity: 0;
   visibility: hidden !important;
   pointer-events: none;
@@ -6002,6 +6027,12 @@ body.orb-dragging iframe { pointer-events: none; }
 .doc-guide-progress button.is-past { background: oklch(0.78 0.15 78 / 0.45); }
 .doc-guide-progress button.is-on { background: var(--amber); box-shadow: 0 0 8px 0 oklch(0.78 0.15 78 / 0.55); }
 .doc-guide-progress button:hover:not(.is-on) { background: oklch(var(--contrast) / 0.3); }
+/* a risk's step in its own colour (as it is lit in the text), ahead, past and now; the bar's edge too while on one */
+.doc-guide-progress button.is-risk { background: oklch(0.72 0.15 22 / 0.45); }
+.doc-guide-progress button.is-risk.is-past { background: oklch(0.72 0.15 22 / 0.6); }
+.doc-guide-progress button.is-risk.is-on { background: oklch(0.72 0.17 22); box-shadow: 0 0 8px 0 oklch(0.72 0.17 22 / 0.55); }
+.doc-guide.is-risk::before { background: oklch(0.72 0.17 22); box-shadow: 0 0 12px 0 oklch(0.72 0.17 22 / 0.6); }
+.doc-guide.is-risk .doc-guide-count svg { color: oklch(0.72 0.17 22); }
 .doc-guide-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--amber); transition: width 220ms var(--ease-out); }
 .doc-guide-progress:has(.doc-guide-fill) { background: oklch(var(--contrast) / 0.14); }
 .doc-guide-close { display: grid; flex: none; place-items: center; width: 26px; height: 26px; margin: -4px -4px -4px auto; border-radius: 8px; color: var(--muted-foreground); transition: background-color 150ms ease-out, color 150ms ease-out; }
@@ -7185,3 +7216,28 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
    out, over the next row in a list or the next button). */
 [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) { pointer-events: none; }
 [data-slot="tooltip-content"] { pointer-events: none; }
+
+/* Focus's side column: every card there alike, a title row of one width (a bare table or a dark sticky too), no
+   caption tabs or comment counts sticking out, its words cut short rather than running under the card in focus */
+.react-flow__node.is-aside:not(.react-flow__node-section) .card,
+.react-flow__node.is-aside .card.is-bare { background: var(--card); box-shadow: var(--ring-1); border-radius: 12px; overflow: hidden; }
+.react-flow__node.is-aside .card.is-bare .bare-label { height: 100%; padding: 0 10px; }
+/* a table there is one line as wide as the rest (it is its grid's width on the board) */
+.react-flow__node-table.is-aside { width: 280px !important; height: 36px !important; }
+.react-flow__node.is-aside .card.is-hug { width: 100%; height: 100%; }
+.react-flow__node.is-aside .caption-tab,
+.react-flow__node.is-aside .comment-bubble,
+.react-flow__node.is-aside .comment-preview,
+.react-flow__node.is-aside .bare-sub { display: none; }
+.react-flow__node.is-aside .card-head,
+.react-flow__node.is-aside .bare-label { min-width: 0; overflow: hidden; }
+.react-flow__node.is-aside .card-head *,
+.react-flow__node.is-aside .bare-label * { min-width: 0; }
+.react-flow__node.is-aside:not(.react-flow__node-section):not(:hover):not(.selected) { opacity: 0.88; }
+/* a diagram's other pieces wait out of sight under its one line; arrows and pen drawings are out of sight too while
+   Focus is on (they ran over the column and the card in focus), all back with Bring back */
+.react-flow__node.is-aside-gone { visibility: hidden; pointer-events: none; }
+.is-focusing .react-flow__edges,
+.is-focusing .react-flow__edge,
+.is-focusing [data-testid="drawings"],
+.is-focusing [data-testid="drawings-over"] { visibility: hidden; }

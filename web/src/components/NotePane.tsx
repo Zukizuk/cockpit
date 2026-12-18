@@ -320,7 +320,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   const refs = journal ? refsIn(note.text) : []
   // The editor comes up when the note is first written in (a click, Tab, typing on the selected card), is open in
   // full screen, or was just made; then it stays for this card.
-  const [wake, setWake] = useState<{ at?: number; typed?: string } | null>(null)
+  const [wake, setWake] = useState<{ at?: number; to?: number; typed?: string } | null>(null)
   // (a note just made has the cursor at once; a formatted sticky goes back to formatted once the cursor leaves it)
   const [rested, setRested] = useState(false)
   const live = !!wake || !compact || (!!autoFocus && !rested)
@@ -395,6 +395,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
                   placeholder={hint}
                   autoFocus={autoFocus}
                   at={wake?.at}
+                  to={wake?.to}
                   typed={wake?.typed}
                   focusId={focusId}
                   notes={journal ? choices : undefined}
@@ -405,7 +406,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
             ) : rich ? (
               <NoteRich text={note.text} resolveAsset={resolveAsset} onNoteLink={openNote} onWake={at => flushSync(() => setWake(w => w ?? { at }))} />
             ) : (
-              <NoteLite text={note.text} placeholder={hint} onWake={at => flushSync(() => setWake(w => w ?? { at }))} />
+              <NoteLite text={note.text} placeholder={hint} onWake={(at, to) => flushSync(() => setWake(w => w ?? { at, ...(to !== undefined ? { to } : {}) }))} />
             )}
           </div>
         )}
