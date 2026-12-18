@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- Claude finds a card by what it says, not only by its title: asked for "the note about Julie", it finds a sticky whose title is something else but whose text mentions Julie, and is shown the line the words are in. It only finds cards it is allowed to see.
+
+**Fixed**
+- On a crowded board, a diagram Claude drew could land thousands of pixels above everything, out of sight. New work now goes beside or below what's there, never further than just to the right of it.
+- A page or file Claude shows no longer lands inside, or half across, a group in the middle of your view. It goes beside the group; Claude puts it into a group only when it means to.
+
 ## 18 December 2026 (version 0.2.103)
 
 **New**

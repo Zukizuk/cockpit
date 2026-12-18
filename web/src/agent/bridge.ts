@@ -5,7 +5,7 @@
 // removal waits for the person to allow it.
 // Experimental (spike/ui-sdk-today).
 import { createAgent } from '@ui-sdk/react/agent'
-import { post, type AgentAccess } from '../api'
+import { get, post, type AgentAccess } from '../api'
 import { agentView, setAgentAccess } from './view'
 import { emit, lastEvent, onEvent } from '../lib'
 import { awake } from './awake'
@@ -142,16 +142,47 @@ async function findEvery(query: (input: QueryInput) => Promise<unknown>, input: 
   const here = (list: unknown[]) => list.filter((c): c is { ref: string } => !!c && typeof c === 'object' && typeof (c as { ref?: unknown }).ref === 'string' && !(c as { offPage?: unknown }).offPage)
   if (!input.text || input.within || input.closed || !Array.isArray(found) || here(found).length) return found
   const words = [...new Set(String(input.text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !SMALL.has(w)))]
-  if (words.length < 2) return found
-  let keep = new Map<string, unknown>()
-  for (const [i, w] of words.entries()) {
-    const each = await query({ ...input, text: w })
-    if (!Array.isArray(each)) return found
-    const by = new Map<string, unknown>(here(each).map(c => [c.ref, c]))
-    keep = i === 0 ? by : new Map([...keep].filter(([ref]) => by.has(ref)))
-    if (!keep.size) return found
+  if (words.length >= 2) {
+    let keep = new Map<string, unknown>()
+    for (const [i, w] of words.entries()) {
+      const each = await query({ ...input, text: w })
+      if (!Array.isArray(each)) break
+      const by = new Map<string, unknown>(here(each).map(c => [c.ref, c]))
+      keep = i === 0 ? by : new Map([...keep].filter(([ref]) => by.has(ref)))
+      if (!keep.size) break
+    }
+    if (keep.size) return [...keep.values()]
   }
-  return [...keep.values()]
+  return (await inTheText(query, input)) ?? found
+}
+
+/**
+ * The words in what a card says, not only its title: a sticky's body, a page's or a file's text (Cockpit's own search,
+ * Ctrl+K's Inside), each hit found again on the page by its title, so only cards the agent may see come back, with the
+ * line the words are in. Before, "Julie" in the body of the sticky "Meriplex" found nothing (15 Dec review).
+ */
+async function inTheText(query: (input: QueryInput) => Promise<unknown>, input: QueryInput): Promise<unknown[] | null> {
+  let hits: { title?: string; snippet?: string }[] = []
+  try {
+    hits = await get<{ title?: string; snippet?: string }[]>(`/api/search?q=${encodeURIComponent(String(input.text))}`)
+  } catch {
+    return null
+  }
+  // (Cockpit's search leaves out one-letter words: "Budget 3" mustn't find "Budget 2", so those are looked for here)
+  const short = String(input.text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length === 1 && !SMALL.has(w))
+  const holds = (h: { title?: string; snippet?: string }) => {
+    const said = new Set(`${h.title ?? ''} ${h.snippet ?? ''}`.toLowerCase().split(/[^\p{L}\p{N}]+/u))
+    return short.every(w => said.has(w))
+  }
+  const out = new Map<string, unknown>()
+  for (const h of (Array.isArray(hits) ? hits : []).slice(0, 10)) {
+    if (!h.title || !holds(h)) continue
+    const each = await query({ ...input, text: h.title })
+    if (!Array.isArray(each)) continue
+    for (const c of each as { ref?: unknown; label?: unknown; component?: unknown; offPage?: unknown }[])
+      if (c && typeof c.ref === 'string' && !c.offPage && c.component === 'card' && c.label === h.title && !out.has(c.ref)) out.set(c.ref, { ...c, foundIn: h.snippet })
+  }
+  return out.size ? [...out.values()] : null
 }
 
 let started = false

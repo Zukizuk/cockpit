@@ -2106,7 +2106,9 @@ export function BoardAgent() {
     // (only one just made: a card already there, shown again, stays where the user put it)
     if (!me || me.hidden || !me.data.born || Date.now() - me.data.born > 30_000) return
     const size = { w: me.measured?.width ?? me.width ?? 400, h: me.measured?.height ?? me.height ?? 300 }
-    const others = rf.getNodes().filter(n => n.id !== id && !n.hidden && spaceOf(n) === spaceOf(me) && !n.data.tucked && inTheWay(n))
+    // (a group counts as in the way too: what Claude shows or makes goes into a group only when it says so, with
+    // moveToSection; it landed in, or half across, whatever group lay in the middle of the view, 16 Dec)
+    const others = rf.getNodes().filter(n => n.id !== id && !n.hidden && spaceOf(n) === spaceOf(me) && !n.data.tucked && (inTheWay(n) || isSection(n)))
     const pos = freeSpot(me.position, size, others)
     if (pos.x === me.position.x && pos.y === me.position.y) return
     rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, position: pos } : n)))

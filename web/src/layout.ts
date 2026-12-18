@@ -125,3 +125,29 @@ export function gatherStrays<C extends Placed & { space?: string; inside?: strin
   }
   return moved.size ? cards.map(c => (moved.has(c.id) ? { ...c, ...moved.get(c.id)! } : c)) : cards
 }
+
+/**
+ * The nearest spot to pos where something of this size touches none of these boxes (28 apart). Rings round pos, the
+ * nearest first, with going up or left counting twice as far; and never further than just right of what lies across
+ * its rows. Before, on a crowded board the first free spot in any direction won, so a diagram landed 7,000 px above
+ * everything (a session of his, 16 Dec): new work goes to the right of or below what's there.
+ */
+export function freeSpotAmong(pos: Spot, size: { w: number; h: number }, boxes: Omit<Box, 'id'>[]): Spot {
+  const GAP = 28
+  const clear = (p: Spot) => boxes.every(b => p.x + size.w + GAP <= b.x || b.x + b.w + GAP <= p.x || p.y + size.h + GAP <= b.y || b.y + b.h + GAP <= p.y)
+  if (clear(pos)) return pos
+  const far = (dx: number, dy: number) => Math.hypot(dx < 0 ? dx * 2 : dx, dy < 0 ? dy * 2 : dy)
+  // just right of everything lying across its rows: always clear, and the furthest it need go
+  const across = boxes.filter(b => b.y < pos.y + size.h + GAP && pos.y < b.y + b.h + GAP)
+  const right = { x: Math.max(pos.x, ...across.map(b => b.x + b.w + GAP)), y: pos.y }
+  const limit = far(right.x - pos.x, 0)
+  const step = 120
+  for (let ring = 1; ring <= 40 && ring * step < limit; ring++) {
+    const spots: (Spot & { d: number })[] = []
+    for (let i = -ring; i <= ring; i++) for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) spots.push({ x: pos.x + dx * step, y: pos.y + dy * step, d: far(dx, dy) })
+    spots.sort((a, b) => a.d - b.d)
+    const found = spots.find(s => s.d * step < limit && clear(s))
+    if (found) return { x: found.x, y: found.y }
+  }
+  return right
+}

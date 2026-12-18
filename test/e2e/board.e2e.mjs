@@ -4683,6 +4683,31 @@ test("a chat working on a board the user isn't reading: a card goes into a group
   await dropTestSpace('Away groups e2e', [])
 })
 
+test('what Claude shows lands clear of a group in the middle of the view, not in it or half across it (16 Dec)', async () => {
+  await page.keyboard.press('Escape')
+  await spaceForTest('Show clear e2e')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Held one'] }, { ref: 'Board', action: 'addSection', args: ['Busy group', ['Held one']] }, { ref: 'Held one', action: 'focus' }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  await page.waitForTimeout(800)
+  const file = path.join(T, 'show-clear.md')
+  fs.writeFileSync(file, '# Show clear\n\nA page Claude shows.\n')
+  const shown = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [file] }] })
+  assert.notEqual(shown.output?.ok, false, JSON.stringify(shown).slice(0, 300))
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  let b, g, c
+  assert.ok(
+    await until(async () => {
+      b = await api('/api/board')
+      g = b.cards.find(x => x.type === 'section' && x.title === 'Busy group')
+      c = b.cards.find(x => x.type === 'item' && x.space === g?.space && String(x.ref || '').length && b.items?.find?.(i => i.id === x.ref)?.title === 'show-clear.md')
+      c ??= b.cards.filter(x => x.type === 'item' && x.space === g?.space).pop()
+      return !!g && !!c && !overlaps({ x: c.x, y: c.y, w: c.w || 400, h: c.h || 300 }, { x: g.x, y: g.y - 40, w: g.w, h: g.h + 40 })
+    }, 6000),
+    `clear of the group: ${JSON.stringify({ g, c })}`,
+  )
+  await dropTestSpace('Show clear e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null
@@ -5197,6 +5222,12 @@ test('board_query finds a card by its words in any run; bringBack says when noth
   // 13 Dec: these words in another run found nothing
   assert.deepEqual(await found('Budget 2 review suggestions'), [title])
   assert.ok(!(await found('Budget 3 review suggestions')).includes(title), 'not with a word it does not hold')
+  // words in what a sticky says, not its title, find it too, with the line they are in (15 Dec: "Julie" in a sticky's body)
+  const body = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Partner call\n\nAsk Quillon about the renewal date'] }] })
+  assert.notEqual(body.output?.ok, false, JSON.stringify(body).slice(0, 300))
+  let hit
+  assert.ok(await until(async () => { const out = (await agent('query', { text: 'Quillon renewal' })).output; hit = Array.isArray(out) && out.find(c => c.label === 'Partner call'); return !!hit }), 'found by its words')
+  assert.match(String(hit.foundIn), /Quillon about the renewal/, `with the line: ${JSON.stringify(hit).slice(0, 300)}`)
   // on a card in sight, and with Focus off, nothing comes back, and Claude hears so (5 Dec: "done" after a removal)
   const none = await agent('act', { steps: [{ ref: title, action: 'bringBack' }, { ref: 'Board', action: 'bringBack' }] })
   assert.match(String(none.output?.steps?.[0]?.result), /^Nothing to bring back: it is on the board, not tucked away/, JSON.stringify(none).slice(0, 400))
@@ -5207,7 +5238,7 @@ test('board_query finds a card by its words in any run; bringBack says when noth
   assert.ok(!/Nothing/.test(String(back.output.steps[1].result ?? '')), 'it came back')
   const card = (await agent('query', { text: title })).output.find(c => c.label === title)
   assert.ok(card && !card.value?.tucked, `on the board again: ${JSON.stringify(card).slice(0, 300)}`)
-  await dropTestSpace('Find e2e', [{ ref: title, action: 'remove' }])
+  await dropTestSpace('Find e2e', [{ ref: title, action: 'remove' }, { ref: 'Partner call', action: 'remove' }])
 })
 
 test("an answer says where each new card went (its board, its group, whether it's the board shown); show can name another board", async () => {

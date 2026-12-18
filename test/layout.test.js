@@ -75,3 +75,21 @@ test('a card stranded far from the rest of its space comes back beside them; sho
   assert.equal(gatherStrays(two), two, 'nothing lost: the same cards back')
   assert.equal(strayIds([{ id: 'x', x: 1e6, y: 0, w: 1, h: 1 }, { id: 'y', x: -1e6, y: 0, w: 1, h: 1 }]).size, 1, 'two far apart: one is the rest')
 })
+
+test('a free spot on a crowded board: right of or below what is there, never thousands of px above it (16 Dec)', async () => {
+  const { freeSpotAmong } = await import('../web/src/layout.ts')
+  // a wall of cards 6,000 px wide, 3,000 tall, with free board above it: the old search went up
+  const wall = []
+  for (let r = 0; r < 10; r++) for (let c = 0; c < 20; c++) wall.push({ x: c * 300, y: r * 300, w: 280, h: 280 })
+  const size = { w: 1200, h: 800 }
+  const at = freeSpotAmong({ x: 2000, y: 1000 }, size, wall)
+  const clear = wall.every(b => at.x + size.w + 28 <= b.x || b.x + b.w + 28 <= at.x || at.y + size.h + 28 <= b.y || b.y + b.h + 28 <= at.y)
+  assert.ok(clear, `clear of every card: ${JSON.stringify(at)}`)
+  assert.ok(at.y >= -size.h - 300, `just above at most, not far above the board: ${JSON.stringify(at)}`)
+  assert.ok(at.x <= 6000 + 28 && at.y <= 3000 + 28, `beside or below it, not beyond: ${JSON.stringify(at)}`)
+  // a free spot close by is still taken, whichever side
+  const gap = freeSpotAmong({ x: 0, y: 0 }, { w: 100, h: 100 }, [{ x: 0, y: 0, w: 200, h: 200 }])
+  assert.ok(Math.hypot(gap.x, gap.y) <= 400, `near: ${JSON.stringify(gap)}`)
+  // nothing in the way: where it was asked
+  assert.deepEqual(freeSpotAmong({ x: 5, y: 7 }, { w: 10, h: 10 }, []), { x: 5, y: 7 })
+})

@@ -15,7 +15,7 @@ import { readHere } from './lib/usualWay'
 import { did } from './lib/did'
 import { agentSeen } from './agent/seen'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type ListenData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
-import { pack } from './layout'
+import { freeSpotAmong, pack } from './layout'
 import { mergeBoards } from './boardMerge'
 
 /** Keys sorted, so two boards with the same contents read the same whatever order their fields came in. */
@@ -338,21 +338,7 @@ const openBox = (n: CardNode): Box =>
 export const inTheWay = (n: CardNode) => !isSection(n) || !!n.data.diagram || !!n.data.folded
 /** The nearest spot to pos where a card of this size touches none of these cards, in rings around it. */
 export function freeSpot(pos: { x: number; y: number }, size: { w: number; h: number }, nodes: CardNode[]) {
-  const GAP = 28
-  const boxes: Box[] = nodes.map(openBox)
-  const clear = (p: { x: number; y: number }) =>
-    boxes.every(b => p.x + size.w + GAP <= b.x || b.x + b.w + GAP <= p.x || p.y + size.h + GAP <= b.y || b.y + b.h + GAP <= p.y)
-  if (clear(pos)) return pos
-  const step = 120
-  for (let ring = 1; ring <= 40; ring++) {
-    const spots: { x: number; y: number; d: number }[] = []
-    for (let i = -ring; i <= ring; i++)
-      for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) spots.push({ x: pos.x + dx * step, y: pos.y + dy * step, d: Math.hypot(dx, dy) })
-    spots.sort((a, b) => a.d - b.d)
-    const found = spots.find(clear)
-    if (found) return { x: found.x, y: found.y }
-  }
-  return pos
+  return freeSpotAmong(pos, size, nodes.map(openBox))
 }
 
 /**
