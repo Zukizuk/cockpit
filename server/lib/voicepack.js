@@ -1,7 +1,11 @@
-// The voice pack: Kokoro, a voice that runs on this computer (in Cockpit's window, see web/src/kokoro.worker.ts), so a
-// tour's words can be made into audio ahead and kept. Nobody gets it unless they ask for it (Settings > Voice): then its
-// files come down once, each checked against the size and SHA-256 pinned here, and it can be taken off again at any
-// time, with the audio it made.
+// The voice pack: Kokoro, a voice that runs on this computer, in Cockpit (server/lib/tour-voice.js and kokoro-maker.js),
+// so a tour's words can be made into audio ahead and kept, even with Cockpit's window closed. Nobody gets it unless they
+// ask for it (Settings > Voice): then its files come down once, each checked against the size and SHA-256 pinned here,
+// and it can be taken off again at any time, with the audio it made.
+//
+// What comes: the model (full precision, which runs twice as fast as the small quantized one on a laptop's processor),
+// the voices, and onnxruntime's native engine for this computer only (its npm package's own files; the JavaScript part
+// is in Cockpit, server/vendor/onnxruntime-node).
 //
 // The download is built like the app's update (updates.js): a dropped or stalled connection is tried again and carries
 // on where it stopped (a Range request, from the part file kept on disk, so even a restart of Cockpit resumes it); a file
@@ -14,10 +18,38 @@ import { DATA_DIR } from './config.js'
 import { netProblem } from './updates.js'
 
 const MODEL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231'
-// (what runs it in the window: kokoro-js's self-contained web build, and the onnxruntime-web 1.22.0-dev.20250409 it
-// was built with, as @huggingface/transformers 3.8.1 ships it: the same engine, so these two files go together)
-const KOKORO_JS = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js'
-const ENGINE = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist'
+// onnxruntime-node 1.21.0's native engine, from its npm package (unpkg serves a package's files one by one): the binding
+// and the onnxruntime library it loads, for each computer Cockpit runs on (DirectML, for graphics cards, isn't needed)
+const ORT = 'https://unpkg.com/onnxruntime-node@1.21.0/bin/napi-v3'
+const NATIVE = {
+  'win32-x64': [
+    ['onnxruntime_binding.node', 280632, '05c102e658b33f0d8294b11ded5a53d4c3266182cf27eee60742e42ddf5c9462'],
+    ['onnxruntime.dll', 16021504, 'cf96b2b7de5328adafe79f9b1d818abdc04931cbcb39c6a6c9ae2ddc872ef63b'],
+  ],
+  'win32-arm64': [
+    ['onnxruntime_binding.node', 361520, '60668d9f47896692d3336e5520332c4767d3762c55aec40d09561c4d0866603d'],
+    ['onnxruntime.dll', 16823296, '8252109df07494085ae818df7f79a67d562b74b9eede9d6a6aad2b02475f6d88'],
+  ],
+  'darwin-arm64': [
+    ['onnxruntime_binding.node', 233685, '8ad39fe71b4e4683ae5ae7b5edb8f4d2fb47f58dc139c68a2a14d3977281b9a5'],
+    ['libonnxruntime.1.21.0.dylib', 31847304, '1bce2d05d778282c912e7fab6d5dfc5fa851f5797e8d0914a62d4adeb1d4d82b'],
+  ],
+  'darwin-x64': [
+    ['onnxruntime_binding.node', 233520, 'a87a5f6b21777c733ce3b8cfb45e806d2e72b7331fe80e39fc22cec746dab1af'],
+    ['libonnxruntime.1.21.0.dylib', 35619040, 'eadc928764eff24f8b2f332d51a6aa03d82abe6febf0fb5016f2c42dea43c8e1'],
+  ],
+  'linux-x64': [
+    ['onnxruntime_binding.node', 347368, '02f47073236ef20db4c27e1923cd601d21d8ac730a80efb656a7241643ad1e07'],
+    ['libonnxruntime.so.1', 21914784, '05bfddeefc536a44478c20226218dae8853995518bb2a994b4fa15a996f5f412'],
+  ],
+  'linux-arm64': [
+    ['onnxruntime_binding.node', 392760, '29f5a0b8e5a794736890c8c737592f503269fc00bdac352245b80e983a79bb2d'],
+    ['libonnxruntime.so.1', 17446360, '36671b53885a8433882c4db360138bd060f3580f7d7cb6578050e755e83b6128'],
+  ],
+}
+const native = NATIVE[`${process.platform}-${process.arch}`] ?? []
+/** The native engine's binding, in the pack (what kokoro-maker.js loads). */
+export const BINDING = 'ort/onnxruntime_binding.node'
 
 /** The voices in the pack: English ones, US and UK, each a small file. */
 export const VOICES = [
@@ -39,16 +71,16 @@ const VOICE_SUMS = {
 
 /** Every file of the pack: where it is kept (path), where it comes from, its size and SHA-256. */
 export const PACK = {
-  id: 'kokoro-82m-q8-2',
+  id: 'kokoro-82m-fp32-3',
+  // (no native engine for this computer: the pack can't be used here)
+  supported: native.length > 0,
   files: [
     { path: 'kokoro/config.json', url: `${MODEL}/config.json`, size: 44, sha256: 'df34b4f930b23447cd4dc410fabfb42eb3f24e803e6c3f97d618fb359380a36f' },
     { path: 'kokoro/tokenizer.json', url: `${MODEL}/tokenizer.json`, size: 3497, sha256: '77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34' },
     { path: 'kokoro/tokenizer_config.json', url: `${MODEL}/tokenizer_config.json`, size: 113, sha256: 'be1cb066d6ef6b074b3f15e6a6dd21ac88ff3cdaedf325f0aaed686c70f75d20' },
     ...VOICES.map(v => ({ path: `voices/${v.id}.bin`, url: `${MODEL}/voices/${v.id}.bin`, size: 522240, sha256: VOICE_SUMS[v.id] })),
-    { path: 'engine/kokoro.web.js', url: KOKORO_JS, size: 2135146, sha256: '6067712fe4c43cdb36c762f860a5ab8d96ea1d9c8882466438eb9f3d0d20be8f' },
-    { path: 'ort/ort-wasm-simd-threaded.jsep.mjs', url: `${ENGINE}/ort-wasm-simd-threaded.jsep.mjs`, size: 44484, sha256: '08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9' },
-    { path: 'ort/ort-wasm-simd-threaded.jsep.wasm', url: `${ENGINE}/ort-wasm-simd-threaded.jsep.wasm`, size: 21596019, sha256: 'c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39' },
-    { path: 'kokoro/onnx/model_quantized.onnx', url: `${MODEL}/onnx/model_quantized.onnx`, size: 92361116, sha256: 'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478' },
+    ...native.map(([name, size, sha256]) => ({ path: `ort/${name}`, url: `${ORT}/${process.platform}/${process.arch}/${name}`, size, sha256 })),
+    { path: 'kokoro/onnx/model.onnx', url: `${MODEL}/onnx/model.onnx`, size: 325532232, sha256: '8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb' },
   ],
 }
 
@@ -103,10 +135,21 @@ function onDisk() {
   return n
 }
 
+/** An earlier voice pack is here (ready then, not this one): Settings offers to bring it up to date. */
+function older() {
+  try {
+    return JSON.parse(fs.readFileSync(readyFile(), 'utf8')).id !== pack.id
+  } catch {
+    return false
+  }
+}
+
 export function status() {
   const ready = isReady()
   return {
     id: pack.id,
+    supported: pack.supported !== false,
+    ...(!ready && older() ? { older: true } : {}),
     size: totalSize(),
     voices: VOICES.map(v => ({ ...v })),
     state: state?.state === 'downloading' ? 'downloading' : ready ? 'ready' : state?.state === 'failed' ? 'failed' : 'none',
@@ -216,6 +259,7 @@ async function fetchFile(f, { get, tries, wait, stall, signal, onBytes }) {
  */
 export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, log = () => {} } = {}) {
   if (state?.state === 'downloading') return status()
+  if (pack.supported === false) return status()
   if (isReady()) return status()
   ctl = new AbortController()
   const signal = ctl.signal
@@ -239,6 +283,7 @@ export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, 
         state.received = base()
       }
       fs.writeFileSync(readyFile(), JSON.stringify({ id: pack.id, at: new Date().toISOString() }))
+      tidy()
       log(`voice pack: ready (${pack.id})`)
       state = null
     } catch (e) {
@@ -254,6 +299,27 @@ export function download({ get = fetch, tries = 5, wait = 2000, stall = 45_000, 
     }
   })()
   return status()
+}
+
+/** Takes off what an earlier pack left that this one doesn't use (its model, the engine it ran in the window). */
+function tidy() {
+  const keep = new Set([...pack.files.map(f => path.normalize(f.path)), 'ready.json'])
+  const walk = (d, rel) => {
+    let es = []
+    try {
+      es = fs.readdirSync(d, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of es) {
+      const r = rel ? path.join(rel, e.name) : e.name
+      if (e.isDirectory()) {
+        walk(path.join(d, e.name), r)
+        if (!fs.readdirSync(path.join(d, e.name)).length) fs.rmSync(path.join(d, e.name), { recursive: true, force: true })
+      } else if (!keep.has(r)) fs.rmSync(path.join(d, e.name), { force: true })
+    }
+  }
+  walk(root(), '')
 }
 
 /** Stops a download now; what came is kept, so Download again carries on from there. */
@@ -274,7 +340,7 @@ export async function remove() {
   return status()
 }
 
-/** A file of the pack, for the window to load (only once the pack is ready, and only the pack's own files). */
+/** Where a file of the pack is, once the pack is ready (only the pack's own files). */
 export function fileOf(rel) {
   const f = pack.files.find(x => x.path === rel)
   if (!f || !isReady()) return null

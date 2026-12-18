@@ -1,0 +1,10 @@
+{
+  "name": "onnxruntime-web",
+  "version": "1.22.0-cockpit",
+  "private": true,
+  "description": "Nothing: transformers.js asks for onnxruntime-web only in a browser, and Cockpit runs it in Node (see ../onnxruntime-node)",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "license": "MIT"
+}

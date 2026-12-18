@@ -1,13 +1,22 @@
 // The voice pack in the window: whether it's there (and its download's progress), Download / Cancel / Remove, and the
-// clips Kokoro makes. A clip is one sentence in one voice, made once (kokoro.worker.ts) and kept by Cockpit
-// (server/lib/tour-audio.js), so a tour plays at once the next time. A tour's clips are made ahead, in the background,
-// as soon as the tour is on the board; a sentence needed now goes before those.
+// clips Kokoro makes. A clip is one sentence in one voice, made once by Cockpit (server/lib/tour-voice.js, which runs
+// Kokoro in a process of its own) and kept (server/lib/tour-audio.js), so a tour plays at once. A tour's clips are asked
+// for as soon as the tour is on the board, and Cockpit carries on making them with the window closed; a sentence needed
+// now goes before those.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { get, post } from './api'
 
 export type PackVoice = { id: string; name: string; accent: string; gender: string }
+/** What Cockpit's Kokoro is doing: off (nothing to make), starting (loading its model), making, idle, or failed (why);
+ *  how many sentences wait; seconds of speech it makes a second here (a guess until it has made some). */
+export type MakerStatus = { state: 'off' | 'starting' | 'making' | 'idle' | 'failed'; error?: string; queued: number; speed: number; measured: boolean }
 export type PackStatus = {
   id: string
+  /** false: Kokoro has no engine for this computer */
+  supported?: boolean
+  /** an earlier voice pack is here: this one is to be downloaded (what's the same isn't fetched again) */
+  older?: boolean
+  maker?: MakerStatus
   size: number
   voices: PackVoice[]
   state: 'none' | 'downloading' | 'ready' | 'failed'
@@ -67,201 +76,81 @@ export function useClipUsage(): ClipUsage | null {
   useSyncExternalStore(subscribe, () => version)
   return usage
 }
-export const packReady = () => pack?.state === 'ready' && !broken
+/** The pack is there and Kokoro runs here. */
+export const packReady = () => pack?.state === 'ready' && maker()?.state !== 'failed'
+/** What Cockpit's Kokoro is doing, as last heard (from the pack's state or a tour's progress). */
+const maker = () => lastMaker ?? pack?.maker
+let lastMaker: MakerStatus | undefined
+const heard = (m?: MakerStatus) => {
+  if (!m) return
+  const was = lastMaker?.state === 'failed'
+  lastMaker = m
+  if (was !== (m.state === 'failed')) changed()
+}
 
 export const downloadPack = async () => take(await post<PackStatus>('/api/voice-pack/download'))
 export const cancelPack = async () => take(await post<PackStatus>('/api/voice-pack/cancel'))
 export async function removePack() {
   stopAll()
-  worker?.terminate()
-  worker = null
-  warm = null
   mem.clear()
-  broken = false
+  lastMaker = undefined
   take(await post<PackStatus>('/api/voice-pack/remove'))
   await refreshPack()
 }
 export async function clearClips() {
-  ahead.length = 0
   mem.clear()
   usage = await post<ClipUsage>('/api/tour-audio/clear')
   changed()
 }
 
-// ---- making clips ------------------------------------------------------------------------------------------------
-let worker: Worker | null = null
-let warm: Promise<void> | null = null
-/** Kokoro wouldn't start here (the pack's files, or this window can't run it): the system voice speaks instead. */
-let broken = false
-let seq = 0
-const waiting = new Map<number, { resolve: (wav: ArrayBuffer) => void; reject: (e: Error) => void }>()
-function theWorker() {
-  if (worker) return worker
-  worker = new Worker(new URL('./kokoro.worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = e => {
-    const { id, wav, error } = e.data || {}
-    const w = waiting.get(id)
-    if (!w) return
-    waiting.delete(id)
-    if (error) w.reject(new Error(error))
-    else w.resolve(wav)
-  }
-  worker.onerror = e => {
-    for (const w of waiting.values()) w.reject(new Error(e.message || 'The voice stopped'))
-    waiting.clear()
-    worker = null
-    warm = null
-  }
-  return worker
-}
-const ask = (text: string, voice: string) =>
-  new Promise<ArrayBuffer>((resolve, reject) => {
-    const id = ++seq
-    waiting.set(id, { resolve, reject })
-    theWorker().postMessage({ id, text, voice })
-  })
-/** Loads the model (a few seconds, once a window): the first sentence then comes sooner. */
-export function warmUp() {
-  if (!warm)
-    warm = ask('', DEFAULT_KOKORO).then(
-      () => {},
-      e => {
-        broken = true
-        warm = null
-        changed()
-        throw e
-      },
-    )
-  return warm
-}
+// ---- clips, made by Cockpit -----------------------------------------------------------------------------------------
+type Progress = { keys: string[]; ready: number; total: number; left: number; maker: MakerStatus }
 
-/** A clip's name: the pack, the voice and the words (the speed is the player's, so it isn't in it). */
-async function keyOf(voice: string, text: string) {
-  const bytes = new TextEncoder().encode(`${pack?.id ?? 'kokoro'}|${voice}|${text}`)
-  const sum = await crypto.subtle.digest('SHA-256', bytes)
-  return [...new Uint8Array(sum)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)
-}
-const base64 = (buf: ArrayBuffer) => {
-  const b = new Uint8Array(buf)
-  let s = ''
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
-  return btoa(s)
-}
-const keep = (key: string, wav: ArrayBuffer) =>
-  fetch(`/api/tour-audio/${key}`, { method: 'PUT', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ data: base64(wav) }) }).catch(() => {})
-
-// one sentence made at a time: those needed now first, then the ones made ahead
-type Job = { key: string; text: string; voice: string; done: (wav: ArrayBuffer | null, error?: Error) => void }
-const now: Job[] = []
-const ahead: Job[] = []
-let busy = false
-async function pump() {
-  if (busy) return
-  const job = now.shift() ?? ahead.shift()
-  if (!job) return
-  busy = true
-  try {
-    await warmUp()
-    const t0 = performance.now()
-    const wav = await ask(job.text, job.voice)
-    // how fast this computer makes speech: seconds of audio a second (16-bit at 24 kHz: 48,000 bytes a second)
-    const made = (wav.byteLength - 44) / 48000 / Math.max(0.05, (performance.now() - t0) / 1000)
-    speed = speed ? speed * 0.7 + made * 0.3 : made
-    // (what the clips take, shown in Settings: asked again a moment after the last one kept)
-    void keep(job.key, wav.slice(0)).then(() => {
-      clearTimeout(recount)
-      recount = window.setTimeout(refreshPack, 1500)
-    })
-    job.done(wav)
-  } catch (e: any) {
-    job.done(null, e)
-    // (Kokoro won't start here: nothing more is made ahead)
-    if (broken) for (const j of ahead.splice(0)) j.done(null, e)
-  } finally {
-    busy = false
-    void pump()
-  }
-}
-let recount = 0
-let speed = 0
 /** Kokoro makes speech faster than it's said here, so a sentence not made yet is made while the one before plays.
- *  (Not known until it has made one; a slow computer makes tours ahead instead, and they play in Kokoro once made.) */
-export const keepsUp = () => speed >= 1.3
+ *  (Not known until it has made some; a slower computer makes tours ahead instead, and they play in Kokoro once made.) */
+export const keepsUp = () => !!maker()?.measured && (maker()?.speed ?? 0) >= 1.3
 
-// clips heard lately, kept in this window (a tour played twice doesn't ask Cockpit again)
+// clips asked for lately in this window, by voice and words: where Cockpit keeps them
 const mem = new Map<string, string>()
-const remember = (key: string, blob: Blob) => {
-  const url = URL.createObjectURL(blob)
-  mem.set(key, url)
-  if (mem.size > 120) {
-    const [old, oldUrl] = mem.entries().next().value as [string, string]
-    mem.delete(old)
-    URL.revokeObjectURL(oldUrl)
-  }
-  return url
-}
 const making = new Map<string, Promise<string>>()
 
-/** A sentence as a clip to play: kept in this window, or kept by Cockpit, or made now (before anything made ahead). */
-export async function clipFor(voice: string, text: string): Promise<string> {
-  const key = await keyOf(voice, text)
-  const had = mem.get(key)
-  if (had) return had
-  const on = making.get(key)
+/** A sentence's clip to play: Cockpit's, made now if it isn't yet (before anything made ahead). */
+export function clipFor(voice: string, text: string): Promise<string> {
+  const id = `${voice}|${text}`
+  const had = mem.get(id)
+  if (had) return Promise.resolve(had)
+  const on = making.get(id)
   if (on) return on
-  const p = (async () => {
-    const r = await fetch(`/api/tour-audio/${key}`).catch(() => null)
-    if (r?.ok) return remember(key, await r.blob())
-    // (it may be waiting to be made ahead: made now instead)
-    const i = ahead.findIndex(j => j.key === key)
-    const wav = await new Promise<ArrayBuffer>((resolve, reject) => {
-      const job: Job = { key, text, voice, done: (w, e) => (w ? resolve(w) : reject(e)) }
-      if (i >= 0) ahead.splice(i, 1)
-      now.push(job)
-      void pump()
-    })
-    return remember(key, new Blob([wav], { type: 'audio/wav' }))
-  })()
-  making.set(key, p)
+  const p = post<{ key: string }>('/api/tour-audio/say', { voice, text }).then(({ key }) => {
+    const url = `/api/tour-audio/${key}`
+    mem.set(id, url)
+    if (mem.size > 400) mem.delete(mem.keys().next().value as string)
+    return url
+  })
+  making.set(id, p)
   p.then(
-    () => making.delete(key),
-    () => making.delete(key),
+    () => making.delete(id),
+    () => making.delete(id),
   )
   return p
 }
 
-/** Makes a tour's sentences ahead, in the background, skipping those Cockpit already keeps. `first`: before the rest
+/** Asks Cockpit to make a tour's sentences ahead (those it has already are skipped). `first`: before the rest
  *  waiting (the tour offered or playing, or one asked for from its card), in the order given. */
 export async function makeAhead(voice: string, texts: string[], first = false) {
   if (!packReady()) return
-  const unique = [...new Set(texts.filter(Boolean))]
-  const keys = await Promise.all(unique.map(t => keyOf(voice, t)))
-  let have: string[] = []
+  const list = [...new Set(texts.filter(Boolean))]
+  if (!list.length) return
   try {
-    have = (await post<{ have: string[] }>('/api/tour-audio/have', { keys })).have
+    heard((await post<Progress>('/api/tour-audio/make', { voice, texts: list, first })).maker)
   } catch {
-    return
+    // (Cockpit restarting: asked again when the tour is next looked at)
   }
-  const wanted = unique.map((text, i) => ({ text, key: keys[i] })).filter(x => !have.includes(x.key) && !mem.has(x.key) && !now.some(j => j.key === x.key))
-  if (!wanted.length) return
-  const jobs = wanted.map(x => ahead.find(j => j.key === x.key) ?? { key: x.key, text: x.text, voice, done: () => {} })
-  if (first) {
-    // (taken out from wherever they waited, and put at the front)
-    const mine = new Set(jobs.map(j => j.key))
-    for (let i = ahead.length - 1; i >= 0; i--) if (mine.has(ahead[i].key)) ahead.splice(i, 1)
-    ahead.unshift(...jobs)
-  } else for (const j of jobs) if (!ahead.includes(j)) ahead.push(j)
-  void pump()
 }
-/** Seconds of speech in these words (about 2.6 words a second at normal speed). */
-const speechIn = (texts: string[]) => texts.join(' ').split(/\s+/).filter(Boolean).length / 2.6
-/** About how long making these sentences takes here: from how fast this computer has made speech (a guess of a third
- *  of real time until it has made some). Seconds. */
-export const timeToMake = (texts: string[]) => speechIn(texts) / (speed || 0.3)
 /** A time to make, said: "under a minute", "about 4 min". */
 export const aboutTime = (seconds: number) => (seconds < 50 ? 'under a minute' : `about ${Math.max(1, Math.round(seconds / 60))} min`)
 
-/** How many of these sentences are made (asked again every few seconds until all are): null until known. */
+/** How many of these sentences Cockpit has made (asked again every few seconds until all are): null until known. */
 export function useClipsReady(voice: string, texts: string[]): { ready: number; total: number; left: number } | null {
   const [got, setGot] = useState<{ ready: number; total: number; left: number } | null>(null)
   const key = texts.join('\u0001')
@@ -271,18 +160,17 @@ export function useClipsReady(voice: string, texts: string[]): { ready: number; 
     let live = true
     let t = 0
     const check = async () => {
-      const unique = [...new Set(texts.filter(Boolean))]
-      const keys = await Promise.all(unique.map(x => keyOf(voice, x)))
-      let have: string[] = []
+      let p: Progress | null = null
       try {
-        have = (await post<{ have: string[] }>('/api/tour-audio/have', { keys })).have
+        p = await post<Progress>('/api/tour-audio/progress', { voice, texts: [...new Set(texts.filter(Boolean))] })
       } catch {}
       if (!live) return
-      const made = (k: string) => have.includes(k) || mem.has(k)
-      const ready = keys.filter(made).length
-      // (left: about how many seconds making the rest takes)
-      setGot({ ready, total: keys.length, left: Math.round(timeToMake(unique.filter((_, i) => !made(keys[i])))) })
-      if (ready < keys.length) t = window.setTimeout(check, 3000)
+      if (p) {
+        heard(p.maker)
+        // (left: about how many seconds making the rest takes, with what's made before it)
+        setGot({ ready: p.ready, total: p.total, left: p.left })
+      }
+      if (!p || (p.ready < p.total && p.maker.state !== 'failed')) t = window.setTimeout(check, 3000)
     }
     void check()
     return () => {

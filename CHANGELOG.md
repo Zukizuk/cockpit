@@ -5,6 +5,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **Improved**
+- Cockpit makes tour audio itself now, not the window, about three times as fast, using every core of the processor at low priority. It carries on with the window closed, so a tour Claude makes is usually ready by the time you open it. While it works it takes about 1 GB of memory, and it gives it back a minute after. If you already have the voice pack, Settings > Voice offers the update (345 MB); the voices you have aren't downloaded again, and the old model is removed once the update is done. Settings > Voice also shows how many sentences are left to make.
 - A tour has a sound button of its own, beside the voice menu (M still works). Turn it off and the words just show.
 - Paused, Next and Back go through a tour at your pace: the stop shows, and nothing is said or timed until you press Play.
 - Tours in the voice pack's voice say how far their audio is. The tour card shows "Audio ready", or how many sentences are made and about how long more, with Make it first to do that tour before the others. Starting a tour whose audio isn't made offers Start now (the system voice speaks it) or Start when ready, which waits and starts by itself.

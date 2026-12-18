@@ -1,0 +1,13 @@
+{
+  "name": "onnxruntime-node",
+  "version": "1.21.0-cockpit",
+  "private": true,
+  "description": "Cockpit's stand-in for onnxruntime-node: the same JavaScript API, with the native engine loaded from the voice pack (see index.js)",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "license": "MIT",
+  "dependencies": {
+    "onnxruntime-common": "1.21.0"
+  }
+}

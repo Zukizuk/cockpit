@@ -34,8 +34,12 @@
     "@ui-sdk/react": "^0.1.0-beta.23",
     "html-to-image": "^1.11.13",
     "jszip": "^3.10.2",
+    "kokoro-js": "1.2.1",
     "linkedom": "^0.18.15",
     "mammoth": "^1.13.0",
+    "onnxruntime-node": "file:server/vendor/onnxruntime-node",
+    "onnxruntime-web": "file:server/vendor/onnxruntime-web",
+    "sharp": "file:server/vendor/sharp",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },
@@ -89,5 +93,10 @@
     "url": "https://github.com/Zukizuk/cockpit"
   },
   "homepage": "https://github.com/Zukizuk/cockpit",
-  "bugs": "https://github.com/Zukizuk/cockpit/issues"
+  "bugs": "https://github.com/Zukizuk/cockpit/issues",
+  "overrides": {
+    "onnxruntime-node": "$onnxruntime-node",
+    "onnxruntime-web": "$onnxruntime-web",
+    "sharp": "$sharp"
+  }
 }

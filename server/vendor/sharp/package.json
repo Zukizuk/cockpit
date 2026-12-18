@@ -1,0 +1,10 @@
+{
+  "name": "sharp",
+  "version": "0.34.0-cockpit",
+  "private": true,
+  "description": "Nothing: transformers.js reads images with sharp, and Cockpit only makes speech with it",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "license": "MIT"
+}

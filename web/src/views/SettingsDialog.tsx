@@ -8,7 +8,7 @@ import type { AgentAccess, AgentLogEntry, AgentName } from '../api'
 import { EDITORS, get, post, type ClaudeLink, type Config, type TelemetryStatus, type TodoState, type Tracker, type UpdateStatus } from '../api'
 import { useBoard } from '../board'
 import { canSpeak, KOKORO, kokoroVoiceOf, setVoicePrefs, useSpeaker, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName } from '../tour'
-import { cancelPack, clearClips, downloadPack, refreshPack, removePack, useClipUsage, usePack } from '../kokoro'
+import { cancelPack, clearClips, downloadPack, refreshPack, removePack, useClipUsage, usePack, type MakerStatus } from '../kokoro'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { describeActivity } from './activity'
 import { STICKY_COLORS } from '../cards/CardShell'
@@ -442,6 +442,16 @@ function VoiceSection() {
 }
 
 const mb = (n: number) => `${Math.max(0, Math.round(n / 1e5) / 10)}`
+/** What Cockpit's Kokoro is doing, under the voice pack: making tour audio (how many sentences wait), or why it won't. */
+function Maker({ m }: { m: MakerStatus }) {
+  if (m.state === 'failed') return <p className="mt-1 text-[12.5px] text-destructive">{m.error ?? "Kokoro won't start on this computer"}. Tours use the system's voice; removing the pack and downloading it again may help.</p>
+  if (!m.queued) return null
+  return (
+    <p className="mt-1 text-[12.5px] text-muted-foreground" aria-live="polite">
+      {m.state === 'starting' ? 'Loading Kokoro to make tour audio…' : `Making tour audio: ${m.queued} sentence${m.queued === 1 ? '' : 's'} to go.`} It takes about 1 GB of memory while it works, and gives it back a minute after.
+    </p>
+  )
+}
 /** The voice pack's download, built like the app's update: progress as it comes, Cancel (what came is kept, and the
  *  next Download carries on from there), tried again by itself when the connection drops, each file checked. */
 function VoicePack() {
@@ -454,6 +464,12 @@ function VoicePack() {
   useEffect(() => {
     void refreshPack()
   }, [])
+  // (while it's there: what its maker is doing, every few seconds)
+  useEffect(() => {
+    if (pack?.state !== 'ready') return
+    const t = window.setInterval(() => void refreshPack(), 4000)
+    return () => clearInterval(t)
+  }, [pack?.state])
   // just downloaded: tours speak in the pack's voice from now on (the voice can still be changed above)
   const was = useRef(pack?.state)
   useEffect(() => {
@@ -484,13 +500,24 @@ function VoicePack() {
       <div className="settings-row grid gap-3">
         <div>
           <p className="text-[14px] font-medium">
-            {pack.state === 'ready' ? 'The voice pack is on this computer' : pack.state === 'downloading' ? 'Downloading the voice pack…' : 'A more natural voice, made on this computer'}
+            {pack.state === 'ready'
+              ? 'The voice pack is on this computer'
+              : pack.state === 'downloading'
+                ? 'Downloading the voice pack…'
+                : pack.older
+                  ? 'A faster voice pack is out'
+                  : 'A more natural voice, made on this computer'}
           </p>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-            {pack.state === 'ready'
-              ? `Kokoro, ${pack.voices.length} English voices (US and UK), ${total} MB. Tours are made into audio in the background as they come on the board, and play in this voice once made; the words never leave this computer.`
-              : `Kokoro: ${pack.voices.length} English voices (US and UK), far less robotic than the system's. One download of ${total} MB. It runs on this computer, so the words never leave it. Remove it any time.`}
+            {pack.supported === false
+              ? "Kokoro has no engine for this computer's processor, so tours use the system's voices here."
+              : pack.state === 'ready'
+                ? `Kokoro, ${pack.voices.length} English voices (US and UK), ${total} MB. Cockpit makes each tour into audio as it comes on the board, and carries on with this window closed; a tour plays in this voice once made. The words never leave this computer.`
+                : pack.older
+                  ? `Cockpit now makes the tour audio itself, about twice as fast, and carries on with the window closed. The update is ${total} MB in all; the voices you have aren't fetched again, and the old model is taken off once it's done.`
+                  : `Kokoro: ${pack.voices.length} English voices (US and UK), far less robotic than the system's. One download of ${total} MB. It runs on this computer, so the words never leave it. Remove it any time.`}
           </p>
+          {pack.state === 'ready' && pack.maker && <Maker m={pack.maker} />}
           {pack.state === 'ready' && (
             <p className="mt-1.5 text-[12.5px]">
               {inUse ? (
@@ -520,9 +547,9 @@ function VoicePack() {
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('cancel', cancelPack)}>
               Cancel
             </Button>
-          ) : pack.state !== 'ready' ? (
+          ) : pack.supported === false ? null : pack.state !== 'ready' ? (
             <Button size="sm" disabled={!!busy} onClick={() => act('download', downloadPack)}>
-              {pack.state === 'failed' ? 'Try again' : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Download (${total} MB)`}
+              {pack.state === 'failed' ? 'Try again' : pack.older ? `Update (${total} MB)` : partial ? `Carry on (${mb(pack.onDisk)} of ${total} MB here)` : `Download (${total} MB)`}
             </Button>
           ) : !inUse && pack.voices[0] ? (
             <Button size="sm" disabled={!!busy} onClick={() => setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })}>
@@ -542,7 +569,7 @@ function VoicePack() {
               </>
             ) : (
               <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setSure(true)}>
-                {pack.state === 'ready' ? 'Remove the voice pack' : 'Remove what came'}
+                {pack.state === 'ready' ? 'Remove the voice pack' : pack.older ? 'Remove the old voice pack' : 'Remove what came'}
               </Button>
             ))}
         </div>

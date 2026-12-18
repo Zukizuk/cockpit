@@ -178,7 +178,7 @@ function TourAudio({ stops }: { stops: TourStop[] }) {
         Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
       </span>
       {!first && (
-        <Tip label="Makes this tour's audio before the other tours waiting. It is made while Cockpit is open">
+        <Tip label="Makes this tour's audio before the other tours waiting. Cockpit carries on making it with this window closed">
           <button type="button" className="tour-audio-first" onClick={() => (setFirst(true), void makeAhead(voice, said, true))}>
             Make it first
           </button>

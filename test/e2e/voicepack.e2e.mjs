@@ -48,6 +48,24 @@ after(async () => {
 })
 
 const SIZE = 119273859
+/** A quarter of a second of silence, as a clip (16-bit at 24 kHz). */
+const SILENCE = (() => {
+  const n = 6000
+  const b = Buffer.alloc(44 + n * 2)
+  b.write('RIFF', 0, 'ascii')
+  b.writeUInt32LE(36 + n * 2, 4)
+  b.write('WAVEfmt ', 8, 'ascii')
+  b.writeUInt32LE(16, 16)
+  b.writeUInt16LE(1, 20)
+  b.writeUInt16LE(1, 22)
+  b.writeUInt32LE(24000, 24)
+  b.writeUInt32LE(48000, 28)
+  b.writeUInt16LE(2, 32)
+  b.writeUInt16LE(16, 34)
+  b.write('data', 36, 'ascii')
+  b.writeUInt32LE(n * 2, 40)
+  return b
+})()
 const VOICES = [
   { id: 'af_heart', name: 'Heart', accent: 'US', gender: 'woman' },
   { id: 'bm_george', name: 'George', accent: 'UK', gender: 'man' },
@@ -82,8 +100,15 @@ async function stubbedPage() {
       ctl.calls.push('clear')
       ctl.clips = { ...ctl.clips, bytes: 0, clips: 0 }
     }
-    // (allMade: every clip asked about is made)
-    if (what === 'have') return route.fulfill({ json: { have: ctl.allMade ? route.request().postDataJSON()?.keys ?? [] : [] } })
+    // Cockpit's Kokoro, played back: nothing is made until allMade, then every sentence asked about is
+    const maker = { state: ctl.allMade ? 'idle' : 'making', queued: ctl.allMade ? 0 : 3, speed: 0.7, measured: true }
+    if (what === 'make' || what === 'progress') {
+      const texts = route.request().postDataJSON()?.texts ?? []
+      if (what === 'make') ctl.calls.push(`make${route.request().postDataJSON()?.first ? ' first' : ''}`)
+      return route.fulfill({ json: { keys: texts.map((_, i) => `${i}`.padStart(32, 'a')), ready: ctl.allMade ? texts.length : 0, total: texts.length, left: ctl.allMade ? 0 : 130, maker } })
+    }
+    if (what === 'say') return ctl.allMade ? route.fulfill({ json: { key: 'b'.repeat(32) } }) : route.fulfill({ status: 400, json: { error: 'not yet' } })
+    if (/^[0-9a-f]{32}$/.test(what)) return route.fulfill({ body: SILENCE, contentType: 'audio/wav' })
     return route.fulfill({ json: ctl.clips })
   })
   await page.goto(base + '/')
@@ -139,7 +164,7 @@ test('Settings > Voice: the voice pack downloads with progress, cancels keeping 
   await page.getByRole('button', { name: 'Remove the voice pack' }).click()
   await page.getByRole('button', { name: 'Remove 119.3 MB' }).click()
   await download.waitFor()
-  assert.deepEqual(ctl.calls, ['download', 'cancel', 'download', 'clear', 'remove'])
+  assert.deepEqual(ctl.calls.filter(c => !c.startsWith('make')), ['download', 'cancel', 'download', 'clear', 'remove'])
   await page.close()
 })
 
@@ -163,14 +188,6 @@ test("a tour in the voice pack's voice: the offer says how far its audio is and 
   if (!stub) return t.skip(NOT_STUBBED)
   const { page, ctl } = stub
   ctl.set({ state: 'ready', onDisk: SIZE })
-  // (Kokoro itself never answers here: nothing is made but what the stub says is)
-  await page.addInitScript(() => {
-    window.Worker = class {
-      postMessage() {}
-      terminate() {}
-      addEventListener() {}
-    }
-  })
   await page.reload()
   await page.locator('.react-flow').waitFor()
   const agent = steps => fetch(`${base}/api/agent/call`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: 'Claude · e2e' }) }).then(r => r.json())
@@ -187,6 +204,8 @@ test("a tour in the voice pack's voice: the offer says how far its audio is and 
   const card = page.locator('.react-flow__node', { hasText: 'Voice tour e2e' })
   await card.getByText(/Making Heart's audio: 0 of 3/).waitFor()
   assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
+  assert.ok(ctl.calls.includes('make first'), 'the offered tour is asked for first')
+  assert.match(await panel.locator('.tour-audio').innerText(), /about 2 min more/)
   // wait for it: it starts by itself once the audio is made
   await panel.getByRole('button', { name: 'Start when ready' }).click()
   await panel.getByText(/Starts by itself/).waitFor()
@@ -218,5 +237,30 @@ test("a tour in the voice pack's voice: the offer says how far its audio is and 
   await page.getByRole('menu').waitFor({ state: 'hidden' })
   assert.equal(await play.getAttribute('aria-label'), 'Pause (P)', 'still playing')
   await page.keyboard.press('Escape')
+  await page.close()
+})
+
+test('Settings > Voice: an earlier voice pack offers the update; the pack says what its maker is doing, or why it will not start; a computer it has no engine for gets no Download', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
+  ctl.set({ state: 'none', older: true, onDisk: 116e6 })
+  await openSettings(page, 'Voice')
+  await page.getByText('A faster voice pack is out').waitFor()
+  await page.getByRole('button', { name: 'Update (119.3 MB)' }).waitFor()
+  await page.getByRole('button', { name: 'Remove the old voice pack' }).waitFor()
+  ctl.set({ state: 'ready', onDisk: SIZE, maker: { state: 'making', queued: 7, speed: 0.7, measured: true } })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  await openSettings(page, 'Voice')
+  await page.getByText(/Making tour audio: 7 sentences to go/).waitFor()
+  ctl.set({ state: 'ready', onDisk: SIZE, maker: { state: 'failed', error: "Kokoro won't start on this computer: no engine", queued: 0, speed: 0.6, measured: false } })
+  await page.getByText(/no engine\. Tours use the system's voice/).waitFor({ timeout: 8000 })
+  ctl.set({ state: 'none', supported: false, onDisk: 0 })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  await openSettings(page, 'Voice')
+  await page.getByText(/no engine for this computer's processor/).waitFor()
+  assert.equal(await page.getByRole('button', { name: /^Download/ }).count(), 0)
   await page.close()
 })

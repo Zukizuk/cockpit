@@ -196,3 +196,87 @@ test('tour audio: past its cap the clips used longest ago go first; long-unused 
   assert.equal(ta.prune({ now: t + 61 * 86_400_000 }), 2)
   assert.equal(ta.usage().clips, 0)
 })
+
+test('voice pack: says an earlier pack is here (to update), and takes off what the earlier pack left once this one is ready', async () => {
+  const dir = tmp()
+  vp._test.use(smallPack(), dir)
+  fs.mkdirSync(path.join(dir, 'engine'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'engine', 'kokoro.web.js'), 'old')
+  fs.writeFileSync(path.join(dir, 'model_quantized.onnx'), 'old model')
+  fs.writeFileSync(path.join(dir, 'ready.json'), JSON.stringify({ id: 'an-older-pack' }))
+  assert.equal(vp.status().older, true)
+  vp.download({ get: site({ 'one.bin': A, 'two.bin': B }).get, wait: 1 })
+  const s = await settled()
+  assert.equal(s.state, 'ready')
+  assert.equal(s.older, undefined)
+  assert.equal(fs.existsSync(path.join(dir, 'engine')), false, 'the old engine is gone')
+  assert.equal(fs.existsSync(path.join(dir, 'model_quantized.onnx')), false, 'the old model is gone')
+  assert.ok(fs.existsSync(path.join(dir, 'a/one.bin')))
+  // a computer the pack has no engine for: nothing comes down
+  vp._test.use({ ...smallPack(), supported: false }, tmp())
+  assert.equal(vp.status().supported, false)
+  assert.equal(vp.download({ get: () => assert.fail('nothing is fetched') }).state, 'none')
+})
+
+test('tour voice: Cockpit makes the sentences asked for, one sentence needed now first, then a tour asked for first, then the rest; says how far they are', async () => {
+  const tv = await import('../server/lib/tour-voice.js')
+  const dir = tmp()
+  vp._test.use(smallPack(), path.join(dir, 'pack'))
+  vp.download({ get: site({ 'one.bin': A, 'two.bin': B }).get, wait: 1 })
+  assert.equal((await settled()).state, 'ready')
+  ta._test.use(path.join(dir, 'clips'))
+  tv._test.maker(path.resolve('test/fixtures/fake-kokoro-maker.js'))
+  tv._test.idle(200)
+  const order = path.join(dir, 'order.log')
+  process.env.FAKE_MAKER_LOG = order
+  try {
+    const tourA = ['A one.', 'A two.', 'A three.', 'A four.']
+    const p0 = tv.want('af_heart', tourA)
+    assert.deepEqual([p0.ready, p0.total], [0, 4])
+    assert.ok(p0.left > 0, 'about how long')
+    tv.want('af_heart', ['B one.', 'B two.'], { first: true })
+    const key = await tv.say('af_heart', 'Needed now.')
+    assert.equal(key, tv.keyOf('af_heart', 'Needed now.'))
+    assert.ok(ta.get(key), 'its clip is kept')
+    for (let i = 0; i < 100 && tv.progress('af_heart', tourA).ready < 4; i++) await new Promise(r => setTimeout(r, 30))
+    const p = tv.progress('af_heart', tourA)
+    assert.deepEqual([p.ready, p.total, p.left], [4, 4, 0])
+    // (the first sentence of A was being made already when the others were asked for)
+    assert.deepEqual(fs.readFileSync(order, 'utf8').trim().split('\n'), ['A one.', 'Needed now.', 'B one.', 'B two.', 'A two.', 'A three.', 'A four.'])
+    // made once: asking again makes nothing
+    tv.want('af_heart', tourA)
+    assert.equal(tv.status().queued, 0)
+    assert.ok(tv.status().measured, 'how fast it makes speech is known')
+    // nothing to make: the maker stops
+    for (let i = 0; i < 50 && tv.status().state !== 'off'; i++) await new Promise(r => setTimeout(r, 30))
+    assert.equal(tv.status().state, 'off')
+    await assert.rejects(tv.say('nobody', 'Hi.'), /Not a voice/)
+  } finally {
+    delete process.env.FAKE_MAKER_LOG
+    tv.reset()
+  }
+})
+
+test("tour voice: a maker that won't start (twice) says why, and nothing more is tried until the pack changes", async () => {
+  const tv = await import('../server/lib/tour-voice.js')
+  const dir = tmp()
+  vp._test.use(smallPack(), path.join(dir, 'pack'))
+  vp.download({ get: site({ 'one.bin': A, 'two.bin': B }).get, wait: 1 })
+  assert.equal((await settled()).state, 'ready')
+  ta._test.use(path.join(dir, 'clips'))
+  tv._test.maker(path.resolve('test/fixtures/fake-kokoro-maker.js'))
+  process.env.FAKE_MAKER_FAIL = '1'
+  try {
+    await assert.rejects(tv.say('af_heart', 'One.'), /no engine/)
+    await assert.rejects(tv.say('af_heart', 'Two.'), /no engine/)
+    for (let i = 0; i < 50 && tv.status().state !== 'failed'; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(tv.status().state, 'failed')
+    assert.match(tv.status().error, /won't start on this computer: no engine/)
+    await assert.rejects(tv.say('af_heart', 'Three.'), /won't start/)
+    assert.equal(tv.want('af_heart', ['Four.']).maker.state, 'failed')
+  } finally {
+    delete process.env.FAKE_MAKER_FAIL
+    tv.reset()
+  }
+  assert.equal(tv.status().state, 'off', 'the pack changed: it may try again')
+})
