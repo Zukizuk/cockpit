@@ -18,9 +18,14 @@ export function checkSize(file) {
 export async function docxToHtml(file) {
   checkSize(file)
   const { default: mammoth } = await import('mammoth')
-  const r = await mammoth.convertToHtml({ path: file })
+  const r = await mammoth.convertToHtml({ path: file }, { styleMap: HIGHLIGHTS })
   return r.value
 }
+
+// Word's own highlighting (the marker pen in Word) kept, as <mark class="wh-yellow"> and so on: mammoth drops it unless
+// asked (18 Dec: passages highlighted in the .docx showed plain on the card and full screen)
+export const WORD_HIGHLIGHTS = ['yellow', 'green', 'cyan', 'magenta', 'blue', 'red', 'darkBlue', 'darkCyan', 'darkGreen', 'darkMagenta', 'darkRed', 'darkYellow', 'darkGray', 'lightGray', 'black']
+const HIGHLIGHTS = [...WORD_HIGHLIGHTS.map(c => `highlight[color='${c}'] => mark.wh-${c.toLowerCase()}`), 'highlight => mark.wh-yellow']
 
 export async function readSheets(file) {
   checkSize(file)

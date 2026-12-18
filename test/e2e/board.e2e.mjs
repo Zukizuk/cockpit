@@ -3571,7 +3571,7 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   const docx = new JSZip()
   docx.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   docx.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-  docx.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Invoices are paid within 30 days.</w:t></w:r></w:p></w:body></w:document>')
+  docx.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Invoices are paid within 30 days.</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Late fees: </w:t></w:r><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>2% a month, highlighted in Word.</w:t></w:r></w:p></w:body></w:document>')
   const file = path.join(T, 'Contract.docx')
   fs.writeFileSync(file, await docx.generateAsync({ type: 'nodebuffer' }))
   await clearSelection()
@@ -3596,6 +3596,9 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   assert.equal(twoMarks.output?.ok, false, 'a passage not found fails the step')
   assert.match(JSON.stringify(twoMarks.output), /Marked 1 of 2.*not in it at all/, JSON.stringify(twoMarks.output).slice(0, 400))
   assert.ok(await until(async () => (await markedOf()) === 1), 'one passage lit up')
+  // what was highlighted in Word itself shows on the card too, in its colour
+  assert.ok(await until(async () => (await card.locator('mark.wh-yellow').innerText().catch(() => '')).includes('2% a month')), "Word's own highlight on the card")
+  await featureShot('word-highlights-on-card')
   // walked through: the file opens full screen, the note beside the passage says where and why, Done ends it and
   // takes the person back to the board
   const walked = await agent('act', { steps: [{ ref: 'Contract.docx', action: 'markText', args: [[{ text: 'invoices are PAID   within 30 days', note: 'When you get paid' }], true] }] })

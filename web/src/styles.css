@@ -2920,6 +2920,58 @@ table.data tbody tr:hover td {
   font-size: 16px;
 }
 
+/* Word's own highlighting, kept from the .docx (mammoth: mark.wh-<colour>), see-through so text reads in both themes */
+.docx mark[class^='wh-'] {
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.docx mark.wh-yellow {
+  background: rgb(255 230 0 / .45);
+}
+.docx mark.wh-green {
+  background: rgb(0 200 80 / .35);
+}
+.docx mark.wh-cyan {
+  background: rgb(0 200 230 / .35);
+}
+.docx mark.wh-magenta {
+  background: rgb(230 0 200 / .3);
+}
+.docx mark.wh-blue {
+  background: rgb(40 110 255 / .3);
+}
+.docx mark.wh-red {
+  background: rgb(255 40 40 / .3);
+}
+.docx mark.wh-darkblue {
+  background: rgb(0 0 160 / .3);
+}
+.docx mark.wh-darkcyan {
+  background: rgb(0 128 128 / .35);
+}
+.docx mark.wh-darkgreen {
+  background: rgb(0 128 0 / .35);
+}
+.docx mark.wh-darkmagenta {
+  background: rgb(128 0 128 / .35);
+}
+.docx mark.wh-darkred {
+  background: rgb(160 0 0 / .35);
+}
+.docx mark.wh-darkyellow {
+  background: rgb(170 150 0 / .4);
+}
+.docx mark.wh-darkgray {
+  background: rgb(110 110 110 / .4);
+}
+.docx mark.wh-lightgray {
+  background: rgb(190 190 190 / .45);
+}
+.docx mark.wh-black {
+  background: rgb(0 0 0 / .35);
+}
+
 .md > :first-child {
   margin-top: 0;
 }
