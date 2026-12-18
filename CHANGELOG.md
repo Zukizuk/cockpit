@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 18 December 2026 (version 0.2.100)
 
 **Improved**
 - Long lists in menus no longer take the whole window: the tour voice list, the list of boards and side menus stop at about a dozen rows and scroll.
