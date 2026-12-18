@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 18 December 2026 (version 0.2.103)
 
 **New**
 - Select some words on a card, or in a card open full screen, and a Comment button shows just above them. The comment box opens with those words quoted over it, and the comment keeps them, so you and Claude both see which words it is about. Take the quote off with its ×.
