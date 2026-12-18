@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 18 December 2026 (version 0.2.104)
 
 **New**
 - A card for each chat: when a chat you started by the orb changes the board, a card for it comes up in an empty spot in view. It shows what you asked, the step it is on, a Stop button while it works, and its answer when it's done, with Open the chat. One card per chat; remove it and it doesn't come back.
