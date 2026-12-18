@@ -330,6 +330,18 @@ export function startAgentBridge(asker: Ask) {
   snapshot = () => agent.snapshot()
 
   /**
+   * Every ref seen and what it is called: the snapshot lists only the first 100 components, so a card past those (one an
+   * earlier call made, "appeared", or one that changed since) is known by its ref from here. Refs are numbered again
+   * when the page reloads, and this starts empty again with it. (18 Dec 2026: a tour stop named c130 on a board of 150
+   * cards was "No card": its ref was never put as its title.)
+   */
+  const refLabels = new Map<string, string>()
+  const learnRefs = (cs: unknown) => {
+    if (Array.isArray(cs)) for (const c of cs as { ref?: string; label?: string }[]) if (c?.ref && c.label) refLabels.set(c.ref, c.label)
+  }
+  agent.subscribe(ch => learnRefs([ch]))
+
+  /**
    * A card named by its ref (c18) where an action wants another card (placeNextTo, connectTo, focusOn, compare,
    * addSection's cards): put as its title, which is what those take. A ref works for the step's own component already.
    */
@@ -341,7 +353,8 @@ export function startAgentBridge(asker: Ask) {
     const NAMING = ['around', 'from', 'to', 'at', 'card', 'cards']
     const naming = (v: unknown): boolean => (Array.isArray(v) ? v.some(naming) : isRef(v) || (!!v && typeof v === 'object' && NAMING.some(k => naming((v as Record<string, unknown>)[k]))))
     if (!steps.some(s => Array.isArray(s?.args) && s.args.some(naming))) return input
-    const label = new Map((agent.snapshot() as { ref?: string; label?: string }[]).filter(c => c.ref && c.label).map(c => [c.ref!, c.label!]))
+    learnRefs(agent.snapshot())
+    const label = refLabels
     const swap = (v: unknown): unknown =>
       Array.isArray(v)
         ? v.map(swap)
@@ -687,7 +700,9 @@ export function startAgentBridge(asker: Ask) {
             later = {}
             const filled = filledNow()
             const homed = toHome(c, withTitles(c.input))
-            output = await withReceipt(await withLayout(explainRefusal(trimAct(await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal }), steps)), steps, filled))
+            const acted = await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal })
+            learnRefs((acted as { appeared?: unknown } | null)?.appeared)
+            output = await withReceipt(await withLayout(explainRefusal(trimAct(acted, steps)), steps, filled))
             if (homed.home && output && typeof output === 'object')
               output = { ...(output as object), placed: `New cards went to "${homed.home}", the board this chat works on; the user is looking at "${homed.shown}" and stays there. Name a board in the step to put one elsewhere.` }
             noteHome(c, steps, output)

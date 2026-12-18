@@ -500,6 +500,7 @@ export function ChartCard({ id, data, selected }: NodeProps<CardNode>) {
       label: 'Show the table',
       icon: Table2,
       gap: true,
+      more: true,
       run: () => board.addCard('table', path, { near: id }),
     },
     { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },

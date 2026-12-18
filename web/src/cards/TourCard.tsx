@@ -100,7 +100,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
         { label: prefs.on ? 'Turn sound off' : 'Turn sound on', icon: prefs.on ? VolumeX : Volume2, run: () => setVoicePrefs({ on: !prefs.on }), gap: true },
         ...voiceItems,
         ...SPEEDS.map((r): CardAction => ({ label: r === 1 ? 'Normal' : `${r}×`, icon: Gauge, sub: 'Speed', on: prefs.rate === r, run: () => setVoicePrefs({ rate: r }) })),
-        { label: 'Make its audio now', icon: AudioWaveform, run: makeIt, hidden: !kokoro || !clips || clips.ready === clips.total || clips.queued > 0 },
+        { label: 'Make its audio now', icon: AudioWaveform, run: makeIt, hidden: !kokoro || !clips || clips.ready === clips.total || clips.queued > 0, more: true },
         { label: 'Edit stops', icon: Pencil, run: () => setEditing(true), more: true },
         { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2', more: true },
         { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },

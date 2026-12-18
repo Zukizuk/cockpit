@@ -579,7 +579,8 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2' },
     { label: 'Copy the table', icon: Copy, run: copy },
     { label: 'Open in Excel', icon: ExternalLink, run: () => save().then(() => openOutside({ kind: 'table', path: data.ref, how: 'default' })).catch(e => board.toast(e.message)), more: true },
-    { label: 'Filter rows', icon: Filter, run: openFilter, hidden: !!filters },
+    // (under More: a cell's own menu filters by its column, and the filter row is on the table once open)
+    { label: 'Filter rows', icon: Filter, run: openFilter, hidden: !!filters, more: true },
     { label: 'Clear the filter', icon: FilterX, run: () => setFilters(null), hidden: !filters },
     {
       label: 'Delete table',

@@ -292,10 +292,14 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
     // (Comment is the bubble on the card's corner; a caption, its tab on the top edge, once there is one)
     [
       ...own,
-      // (under More: a caption is added now and then, and once there its tab on the card opens it)
-      { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true, more: true },
+      // Add a caption in the menu itself: nothing on the card offers it (18 Dec, his ask: it was under More). Once there,
+      // its tab on the card opens it, so Edit caption is under More
+      { label: caption ? 'Edit caption' : 'Add a caption', icon: NotebookPen, run: () => emit('caption-open', { id: nodeId, edit: true }), hidden: !captionable || veiled, typing: true, more: !!caption },
     ],
     [
+      // A card's menu is at most 12 rows (More and Remove counted, a sticky's colours not): past that, the card's own
+      // rarest actions go under More (a table's Filter rows, flashcards' Clear results, a chart's Show the table, a
+      // draft's Make it a message, a tour's Make its audio now, which its card has a button for). 18 Dec review.
       // only what the card's own strip already has (fold, hide, full screen, open, draw) is
       // under More, and fitting, which is rarely wanted; everything else stays in the menu itself. The way back out
       // of a state is never under More: a folded card's Unfold, a hidden one's Show its contents. A table (bare) has
@@ -323,7 +327,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       { label: locked ? 'Unlock' : 'Lock in place', icon: locked ? LockOpen : Lock, run: toggleLock, keys: 'Ctrl+Shift+L', hidden: focusing, more: !locked },
       { label: veiled ? 'Show its contents' : 'Hide its contents', icon: veiled ? Eye : EyeOff, run: toggleVeil, keys: 'H', more: !veiled },
       // a copy beside it, contents and all (a sticky, a table, flashcards, a shape): files and pages show once
-      { label: 'Duplicate', icon: Copy, run: () => nodeId && void board.duplicateCards([nodeId]), keys: 'Ctrl+D', more: true, hidden: !(sticky || (nodeId && ['table', 'study', 'shape'].includes(rf.getNode(nodeId)?.type || ''))) },
+      { label: 'Duplicate', icon: Copy, run: () => nodeId && void board.duplicateCards([nodeId]), keys: 'Ctrl+D', more: !sticky, hidden: !(sticky || (nodeId && ['table', 'study', 'shape'].includes(rf.getNode(nodeId)?.type || ''))) },
     ],
     // sharing with agents and moving to another space: in the menu itself
     ...agentAndSpaceActions(board, markIds, nodeId, mark),

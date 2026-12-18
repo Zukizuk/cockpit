@@ -10,14 +10,20 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Claude can explain something for you to listen to: ask it to talk you through what was done, what was found and why, and it puts a listen card on the board, a story told in parts. Listen says it in the voice your tours use, with its words on the card and the sentence being said lit; a click on a part or a sentence plays from there. Its audio is made in the natural voice as Claude makes it, and Save as audio file in its menu gives one file to listen to away from the board.
 
 **Improved**
-- In a walk-through, a risk's step in the bar, and the bar's edge while you're on it, are in the risk's own colour, as in the text, instead of yellow for every step.
+- In a walk-through, a Watch out step in the bar, and the bar's edge while you're on it, are in that mark's own colour, as in the text, instead of yellow for every step.
 - A click beside a card open full screen no longer closes it: Esc or × closes it.
 - Dragging across the words of a note you aren't writing in selects them, instead of only putting the cursor there.
 - Focus is calmer: only the cards in focus show. Every other card, group, arrow and pen drawing is out of sight where it is, and nothing moves. Put aside on the Focus bar lists them, each group's cards under its name and a diagram as one line, with a box to find one on a big board. Click one to bring it beside the cards in focus, open; click it again to put it back. Bring everything back puts it all where it was. Before, every other card was folded into a busy column at the side.
+- Claude's strongest marks on a document now say Watch out instead of Risk, which read as too alarming, and a walk-through says "Watch out" when it gets to one.
+- Card menus are shorter: 12 rows at most. Add a caption is in the menu itself, since nothing on a card offers it until it has a caption. The rarer items moved under More: a table's Filter rows (a cell's menu still has it), Clear results on flashcards, a chart's Show the table, a draft's Make it a message or Make it an email, and a tour's Make its audio now (its card has a button for it). A sticky note's Duplicate is in the menu itself.
+- Claude can focus on a group by its title (its cards, in reading order), and can bring back a group it took off.
+- When Cockpit is stuck, Claude says so ("isn't answering: it isn't running, or it's stuck and restarting itself") instead of saying it isn't running while its window is open.
 - A folded group is a short bar, only as long as its words, instead of a thin strip as wide as the group is open.
 - Claude adds cards much faster on a busy board. After each card it waited up to 6 seconds to be sure it could name it, and kept the window busy checking, so the board lagged, full screen too, while Claude worked. A sticky took about 12 seconds on a big board; it takes about 5 now on the same busy test PC.
 
 **Fixed**
+- A Cockpit that stopped answering while its window stayed open (Claude kept saying it wasn't running) is now stopped by the next start, which takes over, so it comes back by itself. Cockpit also notes when it was stuck and on what, to find out why.
+- On a busy board, Claude's tour could fail on a card it had just made ("No card c130"), as Claude only knew the first 100 cards' names. It knows every card it made or saw now.
 - The buttons under "Start the tour?" no longer wrap onto two lines.
 - A group could be gone after Bring everything back. When Claude turned Focus on, a group it had made looked empty while its cards were moved aside, so Claude took it off. A group is never taken off as empty in Focus now.
 - A chat that started listening for the board twice heard everything twice. The second listener now stops at once and says the first one is still running.

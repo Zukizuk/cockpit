@@ -163,7 +163,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
     { label: 'Copy', icon: Copy, run: doCopy },
     { label: 'Open in mail', icon: Mail, run: () => openInMail(f), hidden: kind !== 'email' },
     { label: 'Ask Claude to check it', icon: Send, run: () => setAsking('') },
-    { label: kind === 'email' ? 'Make it a message' : 'Make it an email', icon: kind === 'email' ? MessageSquare : Mail, run: () => put<DraftData>('/api/drafts', { path: ref, kind: kind === 'email' ? 'message' : 'email' }).then(setD, (e: Error) => board.toast(e.message)) },
+    { label: kind === 'email' ? 'Make it a message' : 'Make it an email', icon: kind === 'email' ? MessageSquare : Mail, run: () => put<DraftData>('/api/drafts', { path: ref, kind: kind === 'email' ? 'message' : 'email' }).then(setD, (e: Error) => board.toast(e.message)), more: true },
     {
       label: 'Delete draft',
       icon: Trash2,

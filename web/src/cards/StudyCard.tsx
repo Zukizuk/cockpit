@@ -190,7 +190,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
   const actions: CardAction[] = [
     { label: draft ? 'Done editing' : 'Edit cards', icon: Pencil, run: () => (draft ? saveDraft() : edit()) },
     { label: 'Start again', icon: RotateCcw, run: () => start(null), hidden: !!draft },
-    { label: 'Clear results', icon: Eraser, run: () => post('/api/study/reset', { path: data.ref }).catch((e: Error) => board.toast(e.message)), hidden: !!draft },
+    { label: 'Clear results', icon: Eraser, run: () => post('/api/study/reset', { path: data.ref }).catch((e: Error) => board.toast(e.message)), hidden: !!draft, more: true },
     { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2' },
     {
       label: 'Delete deck',

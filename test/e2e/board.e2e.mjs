@@ -388,7 +388,9 @@ test("a card's menu: everything it does, with only what its strip has too under 
   for (const l of ['Open full screen', 'Roll up into its strip', 'Hide its contents']) assert.ok(at(l) < 0, `${l} is under More`)
   for (const l of ['Copy the text']) assert.ok(at(l) >= 0, `${l} is in the menu`)
   // trimmed (18 Dec: the menu took most of the window): what's rarely used, or only adds, is under More
-  for (const l of ['Pin to Quick access', 'Lock in place', 'Add a caption']) assert.ok(at(l) < 0, `${l} is under More`)
+  for (const l of ['Pin to Quick access', 'Lock in place']) assert.ok(at(l) < 0, `${l} is under More`)
+  // a sticky's copy is in the menu itself (it is what people copy most); a sticky has its title, no caption
+  assert.ok(at('Duplicate') >= 0 && at('Add a caption') < 0, `Duplicate in the menu, no caption: ${labels}`)
   assert.ok(labels.length <= 12, `at most 12 rows: ${labels}`)
   for (const l of order) assert.ok(at(l) >= 0, `${l} is in the menu`)
   assert.deepEqual([...order].sort((a, b) => at(a) - at(b)), order, 'in this order')
@@ -2577,7 +2579,10 @@ test("a table's menus: a cell's is only about the cell, its row and column; the 
   await card.locator('.bare-label').click({ button: 'right', position: { x: 30, y: 10 } })
   await page.locator('[role=menu]').last().waitFor()
   const title = await items()
-  for (const l of ['Rename', 'Copy the table', 'Filter rows', 'Fold to its title', 'Delete table']) assert.ok(title.includes(l), `${l} is in the title's menu: ${title}`)
+  // Add a caption in the menu itself: nothing on the card offers it until it has one (18 Dec)
+  for (const l of ['Rename', 'Copy the table', 'Add a caption', 'Fold to its title', 'Delete table']) assert.ok(title.includes(l), `${l} is in the title's menu: ${title}`)
+  assert.ok(title.length <= 12, `at most 12 rows: ${title}`)
+  assert.ok(!title.includes('Filter rows') && title.includes('More'), `Filter rows is under More (a cell's menu has it): ${title}`)
   assert.ok(!title.some(l => /^Sort by|^Insert a|^Delete this|Markdown|Excel$/.test(l) && l !== 'Open in Excel'), `no cell items or Markdown: ${title}`)
   assert.deepEqual(title.slice(-2), ['Delete table', 'Remove from board'])
   await page.keyboard.press('Escape')
@@ -2589,7 +2594,7 @@ test("a table's menus: a cell's is only about the cell, its row and column; the 
   await card.getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('[role=menu]').last().waitFor()
   const dots = await items()
-  assert.ok(dots.includes('Filter rows') && dots.includes('Rename') && !dots.some(l => l.startsWith('Sort by')), `the ⋮ menu is the table's: ${dots}`)
+  assert.ok(dots.includes('Rename') && dots.includes('Copy the table') && !dots.some(l => l.startsWith('Sort by')), `the ⋮ menu is the table's: ${dots}`)
   await page.keyboard.press('Escape')
 
   // the cell with the cursor in it gets the browser's own menu (Cut, Copy, Paste): the page doesn't stop it
@@ -4956,6 +4961,7 @@ test('in Focus the rest is put aside out of sight, listed by group; a click brin
   // a click brings one beside the card in focus, open, to its right; again puts it back out of sight
   await group.locator('.focus-aside-item', { hasText: 'Aside card A' }).click()
   assert.ok(await until(async () => await node('Aside card A').isVisible()), 'brought beside')
+  await page.waitForTimeout(700) // (the view fits them in: measured once it has settled)
   const lead = await node('Focus lead card').boundingBox()
   const a = await node('Aside card A').boundingBox()
   assert.ok(a.x > lead.x + lead.width - 1 && Math.abs(a.y - lead.y) < 4, `to the right of the card in focus, tops lined up (${JSON.stringify({ lead, a })})`)
@@ -4976,6 +4982,12 @@ test('in Focus the rest is put aside out of sight, listed by group; a click brin
   assert.deepEqual([after.group.x, after.group.y, after.group.w, after.group.h].map(Math.round), [before.group.x, before.group.y, before.group.w, before.group.h].map(Math.round), 'the group where it was')
   for (const [id, at] of Object.entries(before.cards)) if (after.cards[id]) assert.equal(after.cards[id], at, `card ${id} where it was`)
   assert.equal(await page.locator('.react-flow__node.is-aside-gone').count(), 0, 'nothing left out of sight')
+  // Claude focusing on a group by its title: its cards, in reading order (it was "No card" before, 18 Dec review)
+  const grp = await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Aside group']] }] })
+  assert.notEqual(grp.output?.ok, false, JSON.stringify(grp).slice(0, 300))
+  assert.ok(await until(async () => (await node('Aside card A').isVisible()) && (await node('Aside card B').isVisible()) && !(await node('Focus lead card').isVisible())), "the group's cards in focus, the rest aside")
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus again')
 })
 
 test('full screen: Ctrl+F finds in the text (across bold and links, é for e), Enter steps, Esc closes only the find; the star makes a favourite', async () => {

@@ -101,7 +101,7 @@ const BOARD_FULL =
   "sections named), only what you may see in it: to check how what you made looks, or what is on their screen; it costs " +
   "far more than a snapshot, so only when the text can't tell you; turnOn(extra) turns on an " +
   "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
-  "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
+  "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order; a group's title: its cards) " +
   "in focus, every other card put aside out of sight (the user can bring one beside), and bringBack() puts everything back where it was " +
   "(the board's focus lists the cards in focus); bringBack(name) brings back something removed in the last 30 days " +
   "as it was (a group with its cards, arrows and captions, where it was), named as it was called; only what you could " +
@@ -124,10 +124,10 @@ const BOARD_FULL =
   'markText(passages, walk?) on a document card (a Word file, a PDF, an article, markdown, a code or text file, a diff, a CSV ' +
   'file (a line of it marks that row, a value its cell), or a note, sticky notes too) to light up what matters in it, odd values in data too: when the user asks you to take them through, walk them through ' +
   'or go over a document (terms, a contract, a report, code), do it on that card itself, never as a new page, diagram or ' +
-  'note about it; passages [{ text, note, kind? }] in reading order, each text a ' +
+  'note about it; passages [{ text, note, kind? }] in reading order (they replace the card\'s marks: to add one, send the ones already there with it), each text a ' +
   'sentence or a few copied exactly from read(), each note what it does here and why it is written so (two or three lines, about ' +
   'this work, not what any reader of it knows already, like what a CSV is); kind: "risk" on a passage to watch out for (a ' +
-  'clause that costs, a deadline, a catch: lit in its own colour and named Risk), only where a review or a contract has ' +
+  'clause that costs, a deadline, a catch: lit in its own colour and named Watch out), only where a review or a contract has ' +
   'some, never on every passage; walk: true opens it full screen and ' +
   'steps the user through them, each note beside its passage, with Next (the user can have each passage and its note ' +
   'read aloud, so write the note to be heard too); a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +
@@ -658,7 +658,7 @@ const READ_WAIT = 15_000
 
 /** Set once this process has started the server and it hasn't answered yet: "starting", not "isn't running". */
 let starting = null
-const STARTING_FOR = 20_000
+const STARTING_FOR = 40_000
 export const isStarting = () => !!starting && Date.now() - starting.at < STARTING_FOR
 
 /** Starts the app server in the background when it isn't answering. */
@@ -677,8 +677,9 @@ export async function ensureServer() {
       } catch {
         return false
       }
-      // a cold start (antivirus scanning Node, a slow disk) can take several seconds
-      for (let i = 0; i < 40; i++) {
+      // a cold start (antivirus scanning Node, a slow disk) can take several seconds; taking over from an earlier copy
+      // that is stuck holding the port, about 20 s more (index.js waits 15 s for it to answer before stopping it)
+      for (let i = 0; i < 140; i++) {
         await sleep(250)
         if (await health(500)) return true
       }
@@ -831,7 +832,7 @@ export async function callTool(name, args = {}, signal) {
   }
   if (name.startsWith('board_')) {
     try {
-      if (!(await ensureServer())) throw new Error(isStarting() ? 'Cockpit is still starting up. Try again in a few seconds.' : "Cockpit isn't running.")
+      if (!(await ensureServer())) throw new Error(isStarting() ? 'Cockpit is still starting up. Try again in a few seconds.' : "Cockpit isn't answering: it isn't running, or it's stuck and restarting itself. Try again in half a minute.")
       // a query written as a step ({ ref, action: "read" }) is what act does: it goes there
       if (name === 'board_query' && args?.action && args?.ref) name = 'board_act'
       if (name === 'board_query') args = queryArgs(args)

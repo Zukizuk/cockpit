@@ -1223,8 +1223,6 @@ export function BoardAgent() {
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
-  // (what Recently removed keeps notes, so Claude brings back only what it could see)
-  agentSeen.ids = visibleIds
   // What the user is looking at, for the chat hook (server/claude/board-hook.js): it comes with each message they type
   // to a chat, so "this card" and "here" need no explaining. Only what agents may see: the board shown (not named when
   // it's private), the cards selected that are shared, the one open full screen if it is.
@@ -1461,6 +1459,9 @@ export function BoardAgent() {
         return { id, name: k === 1 ? t : `${t} (${k})`, spaceId: sp, state, shelf }
       })
   }, [sectionsKey, openSpaces, shownOnly, board.space])
+  // (what Recently removed keeps notes, so Claude brings back only what it could see: the cards, and the groups on the
+  // boards it may see. 18 Dec: a group taken off as empty could never be brought back by Claude, a group not being a card)
+  agentSeen.ids = new Set([...visibleIds, ...sectionList.map(s => s.id)])
   // Where things lie on the space shown, so an agent can tell what the user sees: cards on top of each other, and cards
   // sticking out of their section. (Boxes rounded, so this only changes when something really moves.)
   const boxesKey = useThrottledStore(s =>
@@ -2991,7 +2992,15 @@ export function BoardAgent() {
         }}
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
-          const ids = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)
+          // a group named puts its cards in focus (18 Dec: Claude named a group twice and got "No card")
+          const ids = titles.flatMap(t => {
+            const sec = sectionList.find(x => x.spaceId === board.space && x.name.toLowerCase() === t.toLowerCase())
+            const node = sec && rf.getNode(sec.id)
+            if (!node) return [pick(visible, t, c => c.id, c => c.title, 'card').id]
+            const inside = contentsOf(node, rf.getNodes()).filter(n => !isSection(n) && !n.hidden && visibleIds.has(n.id))
+            if (!inside.length) throw new Error(`The group "${sec.name}" has no card you can see in it to focus on.`)
+            return inside.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x).map(n => n.id)
+          })
           // (put back first and after, never a toggle: whatever happened meanwhile, it ends in focus on these)
           if (board.focusing) {
             board.exitFocus()

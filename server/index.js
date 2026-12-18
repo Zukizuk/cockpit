@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appPath } from './lib/app-root.js'
+import { holderOf, isSameServer } from './lib/takeover.js'
 import { AGENTS, DATA_DIR, HOST, PORT, VERSION, UserError, loadConfig, publicConfig, saveConfig, settleJournalExtra, within } from './lib/config.js'
 import { checkApiRequest, checkHost } from './lib/security.js'
 import { admit, apiKey } from './lib/access.js'
@@ -2071,9 +2072,9 @@ async function handle(req, res) {
   }
 }
 
-function isCockpitRunning() {
+function isCockpitRunning(timeout = 1000) {
   return new Promise(resolve => {
-    const req = http.get({ host: HOST, port: PORT, path: '/api/health', timeout: 1000, headers: { host: `${HOST}:${PORT}` } }, r => {
+    const req = http.get({ host: HOST, port: PORT, path: '/api/health', timeout, headers: { host: `${HOST}:${PORT}` } }, r => {
       let body = ''
       r.on('data', c => (body += c))
       r.on('end', () => resolve(body.includes('"app":"cockpit"')))
@@ -2085,6 +2086,8 @@ function isCockpitRunning() {
     })
   })
 }
+
+let lastRequest = ''
 
 export function start() {
   chats.onChatChange(c => {
@@ -2114,13 +2117,49 @@ export function start() {
     if (snippets.sweep()) broadcast('snippets', { added: [] })
   }, 3600_000).unref()
   const server = http.createServer((req, res) => {
+    lastRequest = `${req.method} ${String(req.url).split('?')[0]}`
     handle(req, res)
   })
+  // the server stuck (its one thread busy, so nothing answers): said in the log with what it was last asked, so the
+  // cause can be found (18 Dec 2026: stuck for 20 minutes, with nothing to say why)
+  let tick = Date.now()
+  setInterval(() => {
+    const lag = Date.now() - tick - 1000
+    if (lag > 3000) log(`The server was stuck for ${(lag / 1000).toFixed(1)} s (last request: ${lastRequest || 'none'})`)
+    tick = Date.now()
+  }, 1000).unref()
+  let tookOver = false
   server.on('error', async err => {
     if (err.code === 'EADDRINUSE') {
-      const ours = await isCockpitRunning()
-      log(ours ? 'Cockpit is already running; this copy exits.' : `Port ${PORT} is taken by another program.`)
-      process.exit(ours ? 0 : 1)
+      if (await isCockpitRunning()) {
+        log('Cockpit is already running; this copy exits.')
+        process.exit(0)
+      }
+      // an earlier copy of this Cockpit holding the port without answering is stuck: given 15 s more (it may only be
+      // busy), it is stopped and this copy takes over. Anything else on the port is left alone.
+      const held = tookOver ? null : await holderOf(PORT)
+      if (held && isSameServer(held.cmd, fileURLToPath(import.meta.url))) {
+        const since = Date.now()
+        for (let i = 0; i < 3; i++) {
+          await new Promise(r => setTimeout(r, 2000))
+          if (await isCockpitRunning(3000)) {
+            log('Cockpit is already running (it was slow to answer); this copy exits.')
+            process.exit(0)
+          }
+        }
+        log(`An earlier Cockpit (pid ${held.pid}) holds port ${PORT} but hasn't answered in ${Math.round((Date.now() - since) / 1000) + 1} s: stopping it and taking over.`)
+        counted('err.stuck')
+        try {
+          process.kill(held.pid)
+        } catch (e) {
+          log(`Couldn't stop it: ${e.message}`)
+        }
+        tookOver = true
+        await new Promise(r => setTimeout(r, 1500))
+        return server.listen(PORT, HOST)
+      }
+      log(`Port ${PORT} is taken by another program.`)
+      process.exit(1)
     }
     log(`server error: ${err.stack || err}`)
     process.exit(1)
