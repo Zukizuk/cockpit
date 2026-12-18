@@ -4623,6 +4623,66 @@ test('a chat keeps to its own board: its new cards, diagrams and groups go there
   await dropTestSpace('Home chat e2e', [])
 })
 
+test("a chat working on a board the user isn't reading: a card goes into a group there, open or tucked, without opening it; bringTogether and tucking say so instead (18 Dec)", async () => {
+  const as = (steps, chat = 'away-chat') => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: `Claude · ${chat}`, chat }) })
+  await page.keyboard.press('Escape')
+  await spaceForTest('Away groups e2e')
+  const made = await as([
+    { ref: 'Board', action: 'addSticky', args: ['Away one'] },
+    { ref: 'Board', action: 'addSticky', args: ['Away two'] },
+    { ref: 'Board', action: 'addSection', args: ['Away group', ['Away one']] },
+  ])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await note('Away one').waitFor()
+  await spaceForTest('Away reading e2e')
+  let reading, away
+  assert.ok(
+    await until(async () => {
+      const b = await api('/api/board')
+      reading = b.spaces.find(s => s.name === 'Away reading e2e')?.id
+      away = b.spaces.find(s => s.name === 'Away groups e2e')?.id
+      return !!reading && !!away && b.space === reading
+    }),
+    'the user reads another board',
+  )
+  // bringTogether would pack up the board the user is reading: nothing runs, and Claude is told how to say which
+  const packed = await as([{ ref: 'Board', action: 'bringTogether' }])
+  assert.match(JSON.stringify(packed.output), /nothing ran/, `refused: ${JSON.stringify(packed.output).slice(0, 300)}`)
+  assert.match(JSON.stringify(packed.output), /switchSpace\(\\"Away groups e2e\\"\)/, 'it says how to do it on its own board')
+  // into the open group on its own board: in it there, and the user stays where they are
+  const moved = await as([{ ref: 'Away two', action: 'moveToSection', args: ['Away group'] }])
+  assert.notEqual(moved.output?.ok, false, JSON.stringify(moved.output).slice(0, 300))
+  assert.match(JSON.stringify(moved.output), /In the group \\"Away group\\" on the board \\"Away groups e2e\\"/, JSON.stringify(moved.output).slice(0, 300))
+  const inGroup = (b, words) => {
+    const g = b.cards.find(c => c.type === 'section' && c.title === 'Away group')
+    const c = b.cards.find(c => c.type === 'note' && c.space === away && c.ref && fs.readFileSync(path.join(notesDir, c.ref), 'utf8').includes(words))
+    return { g, c, inside: !!g && !!c && c.x >= g.x && c.y >= g.y && c.x + (c.w || 0) <= g.x + g.w && c.y + (c.h || 0) <= g.y + g.h }
+  }
+  assert.ok(await until(async () => inGroup(await api('/api/board'), 'Away two').inside), `in the group: ${JSON.stringify(inGroup(await api('/api/board'), 'Away two'))}`)
+  assert.equal((await api('/api/board')).space, reading, 'the user still reads their board')
+  // tucking it needs its board in view: said, not done on the board shown
+  const tuck = await as([{ ref: 'Board', action: 'tuckSection', args: ['Away group'] }])
+  assert.match(JSON.stringify(tuck.output), /not the one the user is looking at/, JSON.stringify(tuck.output).slice(0, 300))
+  // the group tucked on its board (by the user, there), then the user reads elsewhere again
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Away groups e2e'] }, { ref: 'Board', action: 'tuckSection', args: ['Away group'] }, { ref: 'Board', action: 'switchSpace', args: ['Away reading e2e'] }] })
+  assert.ok(await until(async () => (await api('/api/board')).space === reading), 'back on the board read')
+  const third = await as([{ ref: 'Board', action: 'addSticky', args: ['Away three'] }])
+  assert.notEqual(third.output?.ok, false, JSON.stringify(third.output).slice(0, 300))
+  const into = await as([{ ref: 'Away three', action: 'moveToSection', args: ['Away group'] }])
+  assert.notEqual(into.output?.ok, false, JSON.stringify(into.output).slice(0, 300))
+  assert.match(JSON.stringify(into.output), /tucked away: it comes back with the group/, JSON.stringify(into.output).slice(0, 300))
+  let b1
+  assert.ok(await until(async () => { b1 = await api('/api/board'); const { g, c } = inGroup(b1, 'Away three'); return !!g?.tucked && c?.inside === g.id }), `held by the tucked group: ${JSON.stringify(inGroup(b1, 'Away three'))}`)
+  assert.equal(b1.space, reading, 'the user still reads their board')
+  assert.equal(await page.locator('.react-flow__node-section', { hasText: 'Away group' }).count(), 0, 'the group did not come out on the board read')
+  // brought back on its board: the card is in it
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Away groups e2e'] }, { ref: 'Board', action: 'tuckSection', args: ['Away group', false] }] })
+  await note('Away three').waitFor()
+  assert.ok(await until(async () => inGroup(await api('/api/board'), 'Away three').inside), 'in the group once it is back')
+  await dropTestSpace('Away reading e2e', [])
+  await dropTestSpace('Away groups e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null

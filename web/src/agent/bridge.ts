@@ -529,7 +529,9 @@ export function startAgentBridge(asker: Ask) {
   const chatOf = (c: Call) => (c.chat && !c.orb && c.chat !== c.agent ? c.chat : undefined)
   const SPACE_ARG: Record<string, number> = { addSticky: 1, show: 1, addPage: 2, addTable: 2, addStudy: 2, addDraft: 1, tour: 2, drawLayout: 2, drawDiagram: 2 }
   type Step = { ref?: unknown; action?: unknown; args?: unknown[] }
-  const toHome = (c: Call, input: unknown): { input: unknown; home?: string; shown?: string } => {
+  // (what arranges the whole board shown: with the chat's work on another board, which board was meant can't be told)
+  const ARRANGES_SHOWN = new Set(['bringTogether', 'tidy'])
+  const toHome = (c: Call, input: unknown): { input: unknown; home?: string; shown?: string; refuse?: string } => {
     const steps = (input as { steps?: Step[] } | null)?.steps
     const chat = chatOf(c)
     const home = chat ? homes.get(chat) : undefined
@@ -541,6 +543,14 @@ export function startAgentBridge(asker: Ask) {
       forgetHome(chat!)
       return { input }
     }
+    // bringTogether or a whole-board tidy while the user reads another board: it would rearrange the board they're on,
+    // not the chat's (16 Dec: a chat working on Master Data packed up Coupa, which he was reading). Asked which first
+    const whole = steps.find(s => (String(s?.ref ?? '') === 'Board' || refLabels.get(String(s?.ref ?? '')) === 'Board') && ARRANGES_SHOWN.has(String(s?.action ?? '')) && !(Array.isArray(s.args) && s.args.length && String(s.args[0] ?? '').trim()))
+    if (whole)
+      return {
+        input,
+        refuse: `${whole.action} arranges the board the user is looking at ("${b.space}"), but this chat's work is on "${home}", so nothing ran. For "${home}": put switchSpace("${home}") before it in the same call (the user's view goes there). For the board the user is on, if that's what they asked: put switchSpace("${b.space}") before it.`,
+      }
     let moved = false
     const next = steps.map(s => {
       const at = SPACE_ARG[String(s?.action ?? '')]
@@ -700,6 +710,7 @@ export function startAgentBridge(asker: Ask) {
             later = {}
             const filled = filledNow()
             const homed = toHome(c, withTitles(c.input))
+            if (homed.refuse) throw new Error(homed.refuse)
             const acted = await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal })
             learnRefs((acted as { appeared?: unknown } | null)?.appeared)
             output = await withReceipt(await withLayout(explainRefusal(trimAct(acted, steps)), steps, filled))

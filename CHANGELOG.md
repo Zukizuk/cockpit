@@ -22,6 +22,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Claude adds cards much faster on a busy board. After each card it waited up to 6 seconds to be sure it could name it, and kept the window busy checking, so the board lagged, full screen too, while Claude worked. A sticky took about 12 seconds on a big board; it takes about 5 now on the same busy test PC.
 
 **Fixed**
+- Claude working on a board you aren't looking at no longer rearranges the one you are. Asked to bring cards together or tidy the whole board while its work is elsewhere, it is told which board you're on and asked to say which it means; nothing moves until then. Putting a card in a group on its own board works there now, even a tucked or folded group, which stays as it is with the card inside. Before, it did nothing, or brought the group out of its tray in the middle of the board you were reading. Opening, folding, tucking or tidying a group on another board, and lining up, comparing or focusing cards there, now tell Claude to go to that board first, instead of quietly doing nothing.
 - A Cockpit that stopped answering while its window stayed open (Claude kept saying it wasn't running) is now stopped by the next start, which takes over, so it comes back by itself. Cockpit also notes when it was stuck and on what, to find out why.
 - On a busy board, Claude's tour could fail on a card it had just made ("No card c130"), as Claude only knew the first 100 cards' names. It knows every card it made or saw now.
 - The buttons under "Start the tour?" no longer wrap onto two lines.

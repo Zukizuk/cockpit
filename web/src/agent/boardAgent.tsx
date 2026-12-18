@@ -555,7 +555,7 @@ type CardOptions = {
   onWrite?: (change: { text: string; append: boolean }) => Promise<void>
   onRead?: () => CardContent
   onConnect?: (other: string, label: string) => void
-  onMoveToSection?: (section: string) => void | Promise<void>
+  onMoveToSection?: (section: string) => void | string | Promise<void | string>
   /** a picture: marks drawn on it (as the user's Draw on it) */
   onMarkUp?: (marks: unknown) => Promise<void>
   onFillPage?: (fields: unknown) => Promise<void>
@@ -1589,6 +1589,12 @@ export function BoardAgent() {
   const sectionNames = useMemo(() => sectionList.map(s => s.name), [sectionList])
   const sectionListRef = useRef(sectionList)
   sectionListRef.current = sectionList
+  /** What needs the board in view (opening, folding, tucking, tidying, fitting a group; lining up, comparing or focusing
+   *  cards) on a board the user isn't looking at: said plainly. It used to do nothing there, or act on the board shown
+   *  (18 Dec: a group on Personal came out of its tray at a spot in the view of Work). */
+  const shownOr = (on: string, what: string) => {
+    if (on !== board.space) throw new Error(`${what} is on the board "${spaceName(on)}", not the one the user is looking at ("${spaceName(board.space)}"): switchSpace("${spaceName(on)}") first, then try again.`)
+  }
   // what the Allow checks and an answer's receipt need of a card (who made it, whose caption is on it, its space, kind and
   // section), from every card the agent
   // may see: the snapshot they used lists only the first 100, so on a full board the newest weren't in it
@@ -1782,13 +1788,17 @@ export function BoardAgent() {
   }
   // a card into a section: beside what's in it (to the right of the rightmost, level with the top one), or at its
   // top-left when it's empty; the section grows to hold it. In the section's space. Undo puts it back.
-  const moveToSection = (c: Built, name: string, again = false): void | Promise<void> => {
+  const moveToSection = (c: Built, name: string, again = false): string | Promise<string> => {
     const sec = sectionListRef.current.find(s => s.name === name)
     const s = sec && rf.getNode(sec.id)
     const n = rf.getNode(c.id)
     if (!s || !n) throw new Error(`No section "${name}".`)
-    // tucked away, on the shelf or folded: brought back and opened first (it's what was asked), then the card goes in
-    if (s.data.tucked || s.data.inside || s.data.folded) {
+    const there = spaceOf(s)
+    const closed = !!(s.data.tucked || s.data.inside || s.data.folded || s.data.shelf)
+    // tucked away, on the shelf or folded, on the board shown: brought back and opened first (it's what was asked), then
+    // the card goes in. On another board it stays as it is and the card goes in out of sight (18 Dec: opening it there
+    // brought the group out at a spot in the view of the board shown, and the card never went in)
+    if (closed && there === board.space) {
       if (again) throw new Error(`The section "${name}" didn't come back: tuckSection("${name}", false) or foldSection("${name}", false), then try again.`)
       if (s.data.tucked || s.data.inside) board.untuck(s.id)
       else board.foldSection(s.id, false)
@@ -1805,27 +1815,39 @@ export function BoardAgent() {
     }
     const size = (x: CardNode) => ({ w: x.measured?.width ?? x.width ?? 300, h: x.measured?.height ?? x.height ?? 280 })
     const sb = { x: s.position.x, y: s.position.y, ...size(s) }
-    const inside = contentsOf(s, rf.getNodes()).filter(x => x.id !== c.id && !isSection(x))
+    // (a folded group's room is its open height)
+    const openH = s.data.folded && s.data.openH ? s.data.openH : sb.h
+    const all = rf.getNodes() as CardNode[]
+    // what it holds: on the board shown, what lies in it; on another board (all out of sight there), what lies in it
+    // there; a closed group, what it holds
+    const inside = (there === board.space ? contentsOf(s, all) : all.filter(x => spaceOf(x) === there && (closed ? x.data.inside === s.id : !x.data.tucked && !x.data.inside && !x.data.shelf && inSection(s, { ...x, hidden: false })))).filter(
+      x => x.id !== c.id && !isSection(x),
+    )
     const PAD = 40
     const GAP = 28
     const pos = inside.length ? { x: Math.max(...inside.map(x => x.position.x + size(x).w)) + GAP, y: Math.min(...inside.map(x => x.position.y)) } : { x: sb.x + PAD, y: sb.y + PAD }
     const me = size(n)
-    const there = spaceOf(s)
+    const w = Math.round(Math.max(sb.x + sb.w, pos.x + me.w + PAD) - sb.x)
+    const h = Math.round(Math.max(sb.y + openH, pos.y + me.h + PAD) - sb.y)
     board.remember()
     rf.setNodes(ns =>
       ns.map(x => {
         if (x.id === c.id) {
-          const { space: _s, tucked: _t, inside: _i, ...data } = x.data
-          return { ...x, position: pos, hidden: there !== board.space, data: there === 'main' ? data : { ...data, space: there } }
+          const { space: _s, tucked: _t, inside: _i, shelf: _sh, left: _l, ...data } = x.data
+          const d = there === 'main' ? data : { ...data, space: there }
+          return { ...x, position: pos, hidden: closed || there !== board.space, ...(closed || there !== board.space ? { selected: false } : {}), data: closed ? { ...d, inside: s.id } : d }
         }
-        if (x.id === s.id) return { ...x, width: Math.round(Math.max(sb.x + sb.w, pos.x + me.w + PAD) - sb.x), height: Math.round(Math.max(sb.y + sb.h, pos.y + me.h + PAD) - sb.y) }
+        if (x.id === s.id) return s.data.folded ? { ...x, width: w, data: { ...x.data, openH: h } } : { ...x, width: w, height: h }
         return x
       }),
     )
     board.persist()
     // the view follows it, so the card doesn't vanish from where the person is looking (on the space they're on)
     if (there === board.space) setTimeout(() => rf.fitView({ nodes: [{ id: s.id }], duration: 320, padding: 0.15, maxZoom: 1 }), 60)
-    said(`Claude put ${c.title} in the group "${name}"`)
+    const where = there !== board.space ? ` on the board "${spaceName(there)}"` : ''
+    const shut = closed ? (s.data.folded ? ' (folded: it shows when the group is opened)' : ' (tucked away: it comes back with the group)') : ''
+    said(`Claude put ${c.title} in the group "${name}"${where}`)
+    return `In the group "${name}"${where}${shut}.`
   }
   // A change waiting for the person's Allow (agent/bridge.ts): the card it's on is framed while they decide; for a
   // list (Later, Snippets, Today, Questions), its card.
@@ -2966,6 +2988,7 @@ export function BoardAgent() {
           if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
           const s = sectionList.find(x => x.name === name)
+          if (s) shownOr(s.spaceId, `The group "${name}"`)
           if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
           if (!board.tidySection(s.id)) throw new Error(`The section "${name}" has nothing in it to tidy.`)
           touchCard(s.id, 'arranging')
@@ -2975,6 +2998,7 @@ export function BoardAgent() {
           const s = sectionList.find(x => x.name === name)
           if (!s || !rf.getNode(s.id)) throw new Error(`No section "${name}".`)
           if (s.shelf >= 0) return
+          if (s.state !== 'tucked') shownOr(s.spaceId, `The group "${name}"`)
           // a tucked one goes from the tray to the shelf; one on the board goes there with what's in it
           const back = new Date()
           back.setHours(8, 0, 0, 0)
@@ -2988,7 +3012,9 @@ export function BoardAgent() {
         }}
         onLineUp={titles => {
           if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))
+          const cs = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
+          for (const c of cs) shownOr(c.spaceId, `"${c.title}"`)
+          board.lineUp(cs.map(c => c.id))
         }}
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
@@ -2996,7 +3022,11 @@ export function BoardAgent() {
           const ids = titles.flatMap(t => {
             const sec = sectionList.find(x => x.spaceId === board.space && x.name.toLowerCase() === t.toLowerCase())
             const node = sec && rf.getNode(sec.id)
-            if (!node) return [pick(visible, t, c => c.id, c => c.title, 'card').id]
+            if (!node) {
+              const c = pick(visible, t, c => c.id, c => c.title, 'card')
+              shownOr(c.spaceId, `"${c.title}"`)
+              return [c.id]
+            }
             const inside = contentsOf(node, rf.getNodes()).filter(n => !isSection(n) && !n.hidden && visibleIds.has(n.id))
             if (!inside.length) throw new Error(`The group "${sec.name}" has no card you can see in it to focus on.`)
             return inside.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x).map(n => n.id)
@@ -3012,7 +3042,9 @@ export function BoardAgent() {
         onBringBack={name => (name ? bringBackRemoved(name) : board.focusing ? board.exitFocus() : "Nothing to bring back: Focus isn't on. A card put away comes back with that card's bringBack(); a removed one with bringBack(\"<what it was called>\") (Recently removed, 30 days).")}
         onCompare={titles => {
           // full screen, side by side, in the order named (the first on the left)
-          const [a, b] = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id)
+          const cs = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
+          for (const c of cs) shownOr(c.spaceId, `"${c.title}"`)
+          const [a, b] = cs.map(c => c.id)
           board.compareCards([a, b], true)
           said('Claude put two cards side by side')
         }}
@@ -3084,24 +3116,28 @@ export function BoardAgent() {
           said(withCards ? `Claude took the group "${name}" off, with what was in it` : `Claude took the group "${name}" off (its cards stay)`)
         }}
         onFoldSection={(name, fold) => {
-          const id = sectionList.find(s => s.name === name)?.id
-          const s = id && rf.getNode(id)
-          if (!s) throw new Error(`No section "${name}".`)
+          const sec = sectionList.find(s => s.name === name)
+          const s = sec && rf.getNode(sec.id)
+          if (!sec || !s) throw new Error(`No section "${name}".`)
+          shownOr(sec.spaceId, `The group "${name}"`)
           if (s.data.tucked || s.data.inside) throw new Error(`The section "${name}" is tucked away. tuckSection("${name}", false) brings it back first.`)
           board.foldSection(s.id, fold)
           touchCard(s.id, 'arranging')
           said(fold ? `Claude folded the group "${name}"` : `Claude opened the group "${name}"`)
         }}
         onTuckSection={(name, tuck) => {
-          const id = sectionList.find(s => s.name === name)?.id
-          const s = id && rf.getNode(id)
-          if (!s) throw new Error(`No section "${name}".`)
+          const sec = sectionList.find(s => s.name === name)
+          const s = sec && rf.getNode(sec.id)
+          if (!sec || !s) throw new Error(`No section "${name}".`)
+          shownOr(sec.spaceId, `The group "${name}"`)
           if (tuck) board.tuck([s.id])
           else board.untuck(s.id)
           said(tuck ? `Claude tucked the group "${name}" away, with what's in it` : `Claude brought the group "${name}" back`)
         }}
         onFitSection={name => {
-          const id = sectionList.find(s => s.name === name)?.id
+          const sec = sectionList.find(s => s.name === name)
+          if (sec) shownOr(sec.spaceId, `The group "${name}"`)
+          const id = sec?.id
           if (!id || !board.fitSection(id)) throw new Error(`The section "${name}" has nothing in it to fit to.`)
           said(`Claude fitted the group "${name}" to what's in it`)
         }}

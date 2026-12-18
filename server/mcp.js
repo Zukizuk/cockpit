@@ -135,7 +135,8 @@ const BOARD_FULL =
   'given; it goes to that card\'s space), connectTo(otherCard, label?) to draw an arrow from it to another card (or ' +
   "label the one already there; a card's arrows list them, \"→ Title\" it points to and \"← Title\" from), " +
   'disconnect(otherCard) to take that arrow away (it waits for Allow), moveToSection(section) to put it in one of ' +
-  "the sections 'Board' lists (beside what is in it; the section grows to hold it), rename(title) " +
+  "the sections 'Board' lists, or a group on the card's own board (beside what is in it; the section grows to hold it; " +
+  "a tucked or folded group on a board the user isn't looking at stays so, the card goes in out of sight), rename(title) " +
   "(notes), setColor(yellow | green | pink | orange | charcoal) (sticky notes), tuck() tucks it away as a tab at " +
   'the top (several: tuckSection), bringBack(), hideContents() and showContents() (blurred on the board, for sharing the screen; ' +
   "a card's tucked and hidden say which), remove(). 'Today's tasks' (task-list: " +
