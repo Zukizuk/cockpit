@@ -189,11 +189,11 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
   )
 }
 
-const firstName = (sp: Speaker) => sp.name.replace(/ \(.*\)$/, '').replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s+-\s+.*$/, '')
+export const firstName = (sp: Speaker) => sp.name.replace(/ \(.*\)$/, '').replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s+-\s+.*$/, '')
 /** Under Take the tour: which voice speaks it, and in the voice pack's voice (Kokoro, made by Cockpit, with this window
  *  closed too) whether its audio is made, how far it is and about how long more, with Make its audio; sound off, or
  *  the natural voices not here (Get natural voices), or being got. */
-function VoiceLine({ on, speaker, pack, clips, onMake, onGet }: { on: boolean; speaker: Speaker | null; pack: PackStatus | null; clips: ClipsReady | null; onMake: () => void; onGet: () => void }) {
+export function VoiceLine({ on, speaker, pack, clips, onMake, onGet, noun = 'tour' }: { on: boolean; speaker: Speaker | null; pack: PackStatus | null; clips: ClipsReady | null; onMake: () => void; onGet: () => void; /** what it is: 'tour', 'explanation' */ noun?: string }) {
   const line = (icon: ReactNode, text: ReactNode, button?: ReactNode, ready = false) => (
     <div className={cn('tour-audio-line', ready && 'is-ready')} aria-live="polite">
       {icon}
@@ -209,7 +209,7 @@ function VoiceLine({ on, speaker, pack, clips, onMake, onGet }: { on: boolean; s
       </button>
     </Tip>
   )
-  if (!on) return line(<VolumeX className="size-3.5 shrink-0" strokeWidth={1.75} />, 'Sound off: the words show', button('Turn on', 'Reads the tours aloud again (M while one plays)', () => setVoicePrefs({ on: true })))
+  if (!on) return line(<VolumeX className="size-3.5 shrink-0" strokeWidth={1.75} />, 'Sound off: the words show', button('Turn on', noun === 'tour' ? 'Reads the tours aloud again (M while one plays)' : 'Reads it aloud again', () => setVoicePrefs({ on: true })))
   // (the natural voices on their way: the first time, or the newer pack Cockpit gets by itself)
   if (pack?.state === 'downloading' || (pack?.older && pack.state === 'none')) {
     const p = pack.progress
@@ -232,11 +232,11 @@ function VoiceLine({ on, speaker, pack, clips, onMake, onGet }: { on: boolean; s
       <>
         Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
       </>,
-      button('Make it first', 'Makes this tour\'s audio before the other tours waiting. Cockpit carries on making it with this window closed', onMake),
+      button('Make it first', `Makes this ${noun}'s audio before the others waiting. Cockpit carries on making it with this window closed`, onMake),
     )
   return line(
     icon,
     keepsUp() ? `${name}'s voice: made as it plays` : `${name}'s audio not made yet (${aboutTime(clips.left)})`,
-    button('Make its audio', "Makes this tour's audio now, so it plays at once. Cockpit carries on with this window closed", onMake),
+    button('Make its audio', `Makes this ${noun}'s audio now, so it plays at once. Cockpit carries on with this window closed`, onMake),
   )
 }

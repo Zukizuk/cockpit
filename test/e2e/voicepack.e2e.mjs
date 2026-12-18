@@ -48,9 +48,8 @@ after(async () => {
 })
 
 const SIZE = 119273859
-/** A quarter of a second of silence, as a clip (16-bit at 24 kHz). */
-const SILENCE = (() => {
-  const n = 6000
+/** Silence as a clip (16-bit at 24 kHz): a quarter of a second unless said. */
+const silence = (n = 6000) => {
   const b = Buffer.alloc(44 + n * 2)
   b.write('RIFF', 0, 'ascii')
   b.writeUInt32LE(36 + n * 2, 4)
@@ -65,7 +64,8 @@ const SILENCE = (() => {
   b.write('data', 36, 'ascii')
   b.writeUInt32LE(n * 2, 40)
   return b
-})()
+}
+const SILENCE = silence()
 const VOICES = [
   { id: 'af_heart', name: 'Heart', accent: 'US', gender: 'woman' },
   { id: 'bm_george', name: 'George', accent: 'UK', gender: 'man' },
@@ -118,7 +118,11 @@ async function stubbedPage() {
       return route.fulfill({ json: { voice: ctl.voice ?? '', ahead: !!ctl.ahead, tours: 1, ready: ctl.allMade ? 1 : 0, sentences: ctl.allMade ? 0 : 3, queued: ctl.allMade || !ctl.asked ? 0 : 3, left: ctl.allMade ? 0 : 130, maker } })
     }
     if (what === 'say') return ctl.allMade ? route.fulfill({ json: { key: 'b'.repeat(32) } }) : route.fulfill({ status: 400, json: { error: 'not yet' } })
-    if (/^[0-9a-f]{32}$/.test(what)) return route.fulfill({ body: SILENCE, contentType: 'audio/wav' })
+    if (what === 'join') {
+      ctl.calls.push('join')
+      return ctl.allMade ? route.fulfill({ body: SILENCE, contentType: 'audio/wav' }) : route.fulfill({ status: 400, json: { error: 'not made yet' } })
+    }
+    if (/^[0-9a-f]{32}$/.test(what)) return route.fulfill({ body: ctl.long ? silence(36000) : SILENCE, contentType: 'audio/wav' })
     return route.fulfill({ json: ctl.clips })
   })
   // (the voice tours speak in, and whether they're made ahead, go on to Cockpit: kept here to look at)
@@ -276,6 +280,55 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   await page.getByRole('menu').waitFor({ state: 'hidden' })
   assert.equal(await play.getAttribute('aria-label'), 'Pause (P)', 'still playing')
   await page.keyboard.press('Escape')
+  await page.close()
+})
+
+test('an explanation to listen to: Claude makes it in parts and its audio is asked for; Listen waits for it, then says it part by part with the sentence lit; Save as audio file gives one file; Claude reads it back', async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
+  ctl.set({ state: 'ready', onDisk: SIZE })
+  ctl.long = true
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  const agent = steps => fetch(`${base}/api/agent/call`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: 'Claude · e2e' }) }).then(r => r.json())
+  // (heard, not read: a list is refused)
+  const refused = await agent([{ ref: 'Board', action: 'explainAloud', args: ['Listen e2e', [{ title: 'A list', say: '- one\n- two' }]] }])
+  assert.match(JSON.stringify(refused.output), /plain sentences/)
+  const made = await agent([
+    { ref: 'Board', action: 'explainAloud', args: ['How tour audio is made e2e', [{ title: 'The idea', say: 'Tours speak in a natural voice. Cockpit makes it.' }, { title: 'What happens', say: 'Each sentence is made once. Then it is kept.' }]] },
+  ])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = page.locator('.react-flow__node', { hasText: 'How tour audio is made e2e' })
+  await card.getByText('2 parts · about 1 min · by Claude').waitFor()
+  await card.locator('.listen-part', { hasText: 'What happens' }).getByText('Then it is kept.').waitFor()
+  // made to be heard: its audio asked for at once, first
+  for (let i = 0; i < 60 && !ctl.calls.includes('make first'); i++) await page.waitForTimeout(50)
+  assert.ok(ctl.calls.includes('make first'), ctl.calls.join(', '))
+  await card.getByText(/Making Heart's audio: 0 of 4/).waitFor()
+  // Listen before it is made: it waits, then plays by itself
+  await card.locator('.tour-play').click()
+  await card.locator('.tour-play', { hasText: 'Plays when its audio is made · 0 of 4' }).waitFor()
+  ctl.allMade = true
+  await card.locator('.tour-play', { hasText: 'Pause · part 1 of 2' }).waitFor({ timeout: 10000 })
+  await card.locator('.listen-line.is-now', { hasText: 'Tours speak in a natural voice.' }).waitFor()
+  await card.locator('.listen-line.is-now', { hasText: 'Cockpit makes it.' }).waitFor({ timeout: 6000 })
+  await card.locator('.tour-play', { hasText: 'Pause · part 2 of 2' }).waitFor({ timeout: 8000 })
+  // paused, it goes on from where it was
+  await card.locator('.tour-play').click()
+  await card.locator('.tour-play', { hasText: 'Go on listening' }).waitFor()
+  // a sentence clicked plays from there
+  await card.getByText('Then it is kept.').click()
+  await card.locator('.listen-line.is-now', { hasText: 'Then it is kept.' }).waitFor()
+  await card.locator('.tour-play', { hasText: /^Listen$/ }).waitFor({ timeout: 8000 })
+  // one file, to take away
+  await card.locator('.tour-play').click({ button: 'right' })
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save as audio file' }).click()])
+  assert.equal(file.suggestedFilename(), 'How tour audio is made e2e.wav')
+  assert.ok(ctl.calls.includes('join'))
+  // Claude reads what it says
+  const read = await agent([{ ref: 'How tour audio is made e2e', action: 'read' }])
+  assert.match(JSON.stringify(read.output), /The idea: Tours speak in a natural voice/)
   await page.close()
 })
 

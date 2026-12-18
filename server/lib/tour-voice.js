@@ -7,6 +7,7 @@
 // ready), then the others in the order they came. The maker starts when there is something to make
 // (its model takes a few seconds to load) and stops a minute after the last clip, giving back the memory it took.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import { fork } from 'node:child_process'
 import path from 'node:path'
 import { appPath } from './app-root.js'
@@ -79,11 +80,13 @@ export function voiceNow() {
   return known(v) ? v : ''
 }
 
-/** Claude's tours on every board, with what each says (a tour you made to present isn't spoken). */
+/** Claude's tours on every board, and the explanations to listen to, with what each says (a tour you made to present
+ *  isn't spoken). */
 export function tours() {
   return readBoard()
-    .cards.filter(c => c?.type === 'tour' && c.tour?.by !== 'you')
-    .map(c => ({ id: c.id, space: c.space, texts: tourSentences(c.tour?.stops) }))
+    .cards.filter(c => (c?.type === 'tour' && c.tour?.by !== 'you') || c?.type === 'listen')
+    // (an explanation to listen to counts as one: its parts are said like a tour's stops)
+    .map(c => ({ id: c.id, space: c.space, texts: tourSentences(c.type === 'listen' ? c.listen?.parts : c.tour?.stops) }))
     .filter(t => t.texts.length)
 }
 
@@ -133,6 +136,64 @@ export function autoMakeSoon(ms = 5000) {
   clearTimeout(soon)
   soon = setTimeout(autoMake, ms)
   soon.unref?.()
+}
+
+/** A WAV clip's sound and how it is laid down (the maker's are 16-bit mono PCM; any other kind is refused). */
+function pcmOf(buf) {
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null
+  let fmt = null
+  for (let at = 12; at + 8 <= buf.length; ) {
+    const id = buf.toString('ascii', at, at + 4)
+    const size = buf.readUInt32LE(at + 4)
+    if (id === 'fmt ') fmt = { format: buf.readUInt16LE(at + 8), channels: buf.readUInt16LE(at + 10), rate: buf.readUInt32LE(at + 12), bits: buf.readUInt16LE(at + 22) }
+    if (id === 'data' && fmt) return { ...fmt, data: buf.subarray(at + 8, Math.min(buf.length, at + 8 + size)) }
+    at += 8 + size + (size % 2)
+  }
+  return null
+}
+
+/**
+ * One audio file of what was made, in order: a short pause between sentences, a longer one between parts (to listen to
+ * away from the board). Every sentence's clip must be made already: throws, saying how many aren't, when some aren't.
+ */
+export function joined(voice, groups) {
+  if (!known(voice)) throw new Error('Not a voice of the natural voices')
+  const parts = (Array.isArray(groups) ? groups : []).map(clean).filter(g => g.length).slice(0, 40)
+  if (!parts.length) throw new Error('Nothing to join')
+  const files = parts.map(g => g.map(t => tourAudio.get(keyOf(voice, t))))
+  const missing = files.flat().filter(f => !f).length
+  if (missing) throw new Error(`${missing} of its sentences aren't made yet: make its audio first`)
+  let head = null
+  const chunks = []
+  const silence = seconds => Buffer.alloc(Math.round(head.rate * seconds) * head.channels * (head.bits / 8))
+  files.forEach((g, i) => {
+    if (i) chunks.push(silence(0.9))
+    g.forEach((f, j) => {
+      const pcm = pcmOf(fs.readFileSync(f))
+      if (!pcm || pcm.format !== 1) throw new Error('A clip is not a WAV file Cockpit made')
+      head ??= pcm
+      if (pcm.rate !== head.rate || pcm.channels !== head.channels || pcm.bits !== head.bits) throw new Error('The clips were made differently: make its audio again')
+      if (j) chunks.push(silence(0.35))
+      chunks.push(pcm.data)
+    })
+  })
+  const data = Buffer.concat(chunks)
+  const out = Buffer.alloc(44)
+  const block = head.channels * (head.bits / 8)
+  out.write('RIFF', 0, 'ascii')
+  out.writeUInt32LE(36 + data.length, 4)
+  out.write('WAVE', 8, 'ascii')
+  out.write('fmt ', 12, 'ascii')
+  out.writeUInt32LE(16, 16)
+  out.writeUInt16LE(1, 20)
+  out.writeUInt16LE(head.channels, 22)
+  out.writeUInt32LE(head.rate, 24)
+  out.writeUInt32LE(head.rate * block, 28)
+  out.writeUInt16LE(block, 32)
+  out.writeUInt16LE(head.bits, 34)
+  out.write('data', 36, 'ascii')
+  out.writeUInt32LE(data.length, 40)
+  return Buffer.concat([out, data])
 }
 
 /** Queues the sentences not made yet. `first`: before the others waiting (in the order given). */

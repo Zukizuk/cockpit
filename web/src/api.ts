@@ -585,7 +585,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape' | 'tour'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape' | 'tour' | 'listen'
 
 /** Where a tour stop points inside its card: some of its words (a document, a note, a shape), cells of a table, a bar,
  *  point or slice of a chart (its label), or a part of a picture (x, y, w, h as fractions of its width and height). */
@@ -594,6 +594,9 @@ export type TourPoint = { text: string } | { cells: string } | { at: string; ser
 export type TourStop = { cards: string[]; say: string; point?: TourPoint; /** its cards' titles when the tour was made */ label?: string; /** a marked document: its walk-through opens, and the tour waits for it */ walk?: boolean }
 /** A tour of the board, kept in its card: the stops in order, and who made it ("Claude"). */
 export type TourData = { stops: TourStop[]; by?: string }
+/** An explanation to listen to, kept in its card: its parts in order (each a title and what is said), and who made it. */
+export type ListenPart = { say: string; title?: string }
+export type ListenData = { parts: ListenPart[]; by?: string }
 
 /** A diagram shape's outline (text: words with no box, for a heading). The Claude whiteboard's kinds, so agents write what they know. */
 export type ShapeKind = 'rect' | 'rounded' | 'pill' | 'ellipse' | 'diamond' | 'hexagon' | 'parallelogram' | 'database' | 'document' | 'cloud' | 'person' | 'text'
@@ -703,6 +706,8 @@ export interface BoardCard {
   shape?: ShapeData
   /** A tour: its stops. */
   tour?: TourData
+  /** An explanation to listen to: its parts. */
+  listen?: ListenData
   /** Words about the card for people: the first line on a tab above it, the rest a click away. */
   caption?: Caption
 }

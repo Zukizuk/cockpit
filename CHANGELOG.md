@@ -2,6 +2,15 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Claude can explain something for you to listen to: ask it to talk you through what was done, what was found and why, and it puts a listen card on the board, a story told in parts. Listen says it in the voice your tours use, with its words on the card and the sentence being said lit; a click on a part or a sentence plays from there. Its audio is made in the natural voice as Claude makes it, and Save as audio file in its menu gives one file to listen to away from the board.
+
+**Fixed**
+- The buttons under "Start the tour?" no longer wrap onto two lines.
+- Opening a folded group no longer takes in what sits under its bar. A group or card in the way moves down below it, with what is under it, instead of becoming part of the group and getting dragged along with it from then on.
+
 ## 18 December 2026 (version 0.2.102)
 
 **New**

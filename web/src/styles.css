@@ -6972,6 +6972,18 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 .tour-num { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; background: oklch(var(--contrast) / 0.08); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tour-item.is-now .tour-num { background: var(--tour-ring); color: oklch(0.2 0 0); }
 .tour-item-text { display: flex; flex-direction: column; min-width: 0; }
+/* an explanation to listen to: its words, part by part, the sentence being said lit */
+.listen-text { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; margin: 0 -6px; padding: 2px 6px 6px; overflow-y: auto; }
+.listen-part { display: flex; flex-direction: column; gap: 4px; }
+.listen-part-head { display: flex; align-items: center; gap: 8px; margin: 0 -4px; padding: 3px 4px; border-radius: 8px; text-align: left; font-size: 13px; }
+.listen-part-head b { font-weight: 500; }
+.listen-part-head:hover { background: oklch(var(--contrast) / 0.06); }
+.listen-part.is-now .tour-num { background: var(--tour-ring); color: oklch(0.2 0 0); }
+.listen-part p { margin: 0; padding-left: 30px; font-size: 13px; line-height: 1.55; color: var(--muted-foreground); }
+.listen-part.is-now p { color: var(--foreground); }
+.listen-line { cursor: pointer; border-radius: 4px; transition: background-color 150ms; }
+.listen-line:hover { background: oklch(var(--contrast) / 0.06); }
+.listen-line.is-now { background: oklch(0.78 0.15 78 / 0.22); }
 /* the stops being put in order and given words (Edit stops; a tour of your own opens this way) */
 .tour-play:disabled { opacity: 0.4; }
 .tour-edit { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
@@ -7002,8 +7014,9 @@ body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
 /* this tour's audio in the voice pack's voice, still being made: how far, and how long more */
 .tour-audio { display: grid; gap: 8px; margin: -4px 0 14px; padding: 10px 12px; border-radius: 11px; background: oklch(var(--contrast) / 0.04); font-size: 13px; line-height: 1.45; color: var(--muted-foreground); }
 .tour-audio p { margin: 0; }
-.tour-offer-buttons { display: flex; gap: 8px; }
-.tour-offer-buttons button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border-radius: 11px; background: oklch(var(--contrast) / 0.06); font-size: 14px; font-weight: 500; transition: background-color 150ms, scale 150ms; }
+/* (a label stays on one line: a row too narrow puts a button on the next line instead) */
+.tour-offer-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.tour-offer-buttons button { flex: 1 0 auto; white-space: nowrap; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border-radius: 11px; background: oklch(var(--contrast) / 0.06); font-size: 14px; font-weight: 500; transition: background-color 150ms, scale 150ms; }
 .tour-offer-buttons button:hover { background: oklch(var(--contrast) / 0.12); }
 .tour-offer-buttons button:active { scale: 0.97; }
 .tour-offer-buttons button.is-main { background: var(--foreground); color: var(--background); }

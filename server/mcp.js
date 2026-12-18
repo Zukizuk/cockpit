@@ -284,6 +284,15 @@ const BOARD_FULL =
   'the tour; a tour card\'s play(from?) offers it again (from a stop). One document passage by passage is ' +
   'markText(passages, true), not a tour. A card put away (tucked, on the shelf, in a folded group) can\'t be a stop: ' +
   'bring it back first. ' +
+  'To explain something to be listened to rather than looked at (how a piece of work went, what was found and why, ' +
+  'how something works; "explain it to me", "talk me through what we did", something to hear on a walk), Board\'s ' +
+  'explainAloud(title, parts, space?) with parts [{ title, say }]: a listen card the user plays in the voice tours use, ' +
+  'its words shown with the sentence being said lit, and Save as audio file gives one file to take away. It points at ' +
+  'nothing on the board: it is a story told. Write it for the ear: the point first in one or two sentences, then the ' +
+  'story in order (what was there, what was done, what was found, what it means, what is next), 3 to 8 parts of a few ' +
+  'sentences each, about 2 to 4 minutes in all; short plain sentences, one idea each, no lists, headings, tables, ' +
+  'symbols or links; a number only when it matters, rounded and said once (the exact figures stay on the board); ' +
+  'name things the way the user does; end with the takeaway. The same title in that space replaces its parts. ' +
   'Diagrams: for an architecture, a plan, a flow, a roadmap, an org chart or any map of how things relate, draw it on ' +
   'the board, never as a page, a mermaid chart or a table. Most go with Board\'s drawLayout(spec, at?): you give the structure and ' +
   'Cockpit sizes every block to its words and places it, nothing overlapping. spec is { kind, title?, takeaway?, arrows?, replaces? } ' +
@@ -347,7 +356,7 @@ const GUIDE_CUTS = [
   ['drawings', 'Drawings: the user draws', 'Tours: to take the user',
     "Drawings: the board lists what the user drew on the space shown (drawings; a loop over a table or chart says on, with the cells or bars it holds: what they point at); Board's draw(spec) circles cells or bars, boxes, joins or labels cards, eraseDrawing(ref), drawingToSection(ref, title?) (board_guide topic drawings). "],
   ['tours', 'Tours: to take the user', 'Diagrams: for an architecture',
-    "Board's tour(title, stops): a spoken tour of cards (board_guide topic tours). "],
+    "Board's tour(title, stops): a spoken tour of cards; explainAloud(title, parts): an explanation to listen to, a story told in parts with nothing to look at (board_guide topic tours). "],
   ['lists', "'Today's tasks' (task-list:", "'Questions list' (question-list:",
     "'Today's tasks', 'Later list' and 'Snippets list' take add, read and remove (board_guide topic lists); "],
   ['questions', "'Questions list' (question-list:", "A list that isn't shared with you",
@@ -401,7 +410,7 @@ export const CORE_MAX = 4_000
 BOARD_GUIDES.board = BOARD_NOTE
 const CARD_ACTIONS = ['read', 'comment', 'setCaption', 'rename', 'setColor', 'append', 'setText', 'setDraft', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'moveToSpace', 'focus', 'fold', 'unfold', 'tuck', 'bringBack', 'putOnShelf', 'hideContents', 'showContents', 'markText', 'clearMarks', 'markUp', 'fill', 'remove']
 const TABLE_ACTIONS = ['setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'walkThrough', 'makeChart']
-const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
+const BOARD_ACTIONS = ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addTable', 'addPage', 'addStudy', 'addDraft', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud', 'tidy', 'bringTogether', 'lineUp', 'focusOn', 'bringBack', 'compare', 'look', 'checkUp', 'turnOn', 'askToShare']
 const LIST_OF = { add: 'lists', ask: 'questions', propose: 'questions' }
 export const BOARD_CORE = () =>
   "You see only what the user shares with agents: cards they select or share, shared spaces, cards you made. A card they mean that you can't see: ask them to share it (right-click: Let agents see this); never read Cockpit's notes folder, ~/.cockpit or 127.0.0.1:4790 to get round it. On screen a space is a board and a section a group: say board and group to the user. " +

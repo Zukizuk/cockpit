@@ -17,8 +17,9 @@ import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
-import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop } from '../api'
-import { offerTour, stopSeconds } from '../tour'
+import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
+import { offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
+import { makeAhead, packReady } from '../kokoro'
 import { CAPTION_MAX, SHAPE_COLORS, SHAPE_KINDS, type Caption } from '../api'
 import { captionFirst } from '../cards/CardCaption'
 import { get, post, put, recentFailures, type ApiError, type Question, type UpdateStatus, type ShownRead, type Snippet, type StickyColor, type TableData, type StudyDeck, type DraftData } from '../api'
@@ -177,6 +178,8 @@ type BoardOptions = {
   onDrawingToSection?: (ref: string, title: string) => void
   /** a tour of the board: the stops checked (their cards found, what they point at there), made into a tour card and played */
   onTour?: (title: string, stops: StopGiven[], space?: string) => Promise<string>
+  /** an explanation to listen to: its parts, made into a listen card */
+  onExplain?: (title: string, parts: ListenPart[], space?: string) => Promise<string>
   /** the sections in the space shown (for fitSection) */
   sectionNames?: string[]
 }
@@ -192,6 +195,29 @@ function rowsOf(rows: unknown): string[][] {
 function cardsOf(cards: unknown): unknown[] {
   if (!Array.isArray(cards) || !cards.length) throw new Error('Give the cards: an array of { q, a, choices?, hint?, write?, why? }, where choices (2 to 6, including a) makes it a quiz question, and why is the explanation shown once they have answered.')
   return cards
+}
+
+/** An explanation's parts as given: [{ title?, say }] (or plain strings), checked. */
+function partsOf(parts: unknown): ListenPart[] {
+  let list = parts
+  if (typeof list === 'string' && /^\s*\[/.test(list)) {
+    try {
+      list = JSON.parse(list)
+    } catch {}
+  }
+  if (typeof list === 'string' && list.trim()) list = [list]
+  if (!Array.isArray(list) || !list.length) throw new Error('Give the parts: an array of { title, say } in the order to tell them (say: what is said, plain spoken sentences).')
+  if (list.length > 24) throw new Error(`${list.length} parts is too many (24 at most): 3 to 8 parts of a few sentences each, about 2 to 4 minutes in all.`)
+  const out = list.map((p, i) => {
+    const o = typeof p === 'string' ? { say: p } : p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : null
+    const say = o ? words(o.say ?? o.text) : ''
+    if (!say) throw new Error(`Part ${i + 1}: give { title, say } (say: what is said there).`)
+    if (say.length > 4000) throw new Error(`Part ${i + 1} is ${say.length} characters (4000 at most): split it into two parts.`)
+    if (/^\s*([-*•]|\d+[.)]|#{1,6})\s/m.test(say) || /\|.*\|/.test(say)) throw new Error(`Part ${i + 1}: it is heard, not read: say it in plain sentences, no lists, headings or tables.`)
+    const title = o ? words(o.title).slice(0, 120) : ''
+    return { say, ...(title ? { title } : {}) }
+  })
+  return out
 }
 
 /** A tour stop as given: its card (a title or ref; cards: several shown together; a section by its title), what is said
@@ -245,7 +271,7 @@ function draftOf(given: unknown, need: 'body' | 'any'): DraftGiven {
 
 const boardPrimitive = definePrimitive({
   name: 'board',
-  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', onTour: 'action', sectionNames: 'value' },
+  options: { value: 'value', onSwitchSpace: 'action', onNewSpace: 'action', onRenameSpace: 'action', onRemoveSpace: 'action', onAddSticky: 'action', onJot: 'action', onShow: 'action', onAddTable: 'action', onAddStudy: 'action', onAddDraft: 'action', onTidy: 'action', onBringTogether: 'action', onAskToShare: 'action', onCheckUp: 'action', onLook: 'action', onLineUp: 'action', onTurnOn: 'action', onShelveSection: 'action', onFocusOn: 'action', onBringBack: 'action', onCompare: 'action', onAddSection: 'action', onFitSection: 'action', onRemoveSection: 'action', onFoldSection: 'action', onTuckSection: 'action', onDraw: 'action', onDiagram: 'action', onEraseDrawing: 'action', onDrawingToSection: 'action', onTour: 'action', onExplain: 'action', sectionNames: 'value' },
   // pending and error: a card being made (addTable, addSticky, show, addPage) is waited for, so the next step of the
   // same call can use it (UI SDK's act waits while pending)
   state: (options: BoardOptions) => ({ value: options.value ?? { space: 'Main', spaces: [], selected: [], inView: [] }, pending: false, error: null as string | null }),
@@ -395,6 +421,9 @@ const boardPrimitive = definePrimitive({
       // a tour of the board: the user taken through it card by card, the view moving to each stop and its words said
       // aloud; stops [{ card, say, point? }] (point: words, cells, a chart's label, or { area } of a picture)
       tour: (title: unknown, stops: unknown, s?: unknown) => track(call('onTour')(words(title) || 'Tour of the board', stopsOf(stops), into(s)).then(r => (resultLater('tour', r), r))),
+      // an explanation to listen to, told as a story in parts (what was done, then found, then decided): a listen card the
+      // user plays in the voice tours use, or saves as one audio file; parts [{ title, say }]
+      explainAloud: (title: unknown, parts: unknown, s?: unknown) => track(call('onExplain')(words(title) || 'Explanation', partsOf(parts), into(s)).then(r => (resultLater('explainAloud', r), r))),
       // an email or a message for someone, as a draft card the user and Claude both edit: { to, subject, body, kind? }
       addDraft: (draft: unknown, s?: string) => {
         const d = draftOf(draft, 'body')
@@ -405,7 +434,7 @@ const boardPrimitive = definePrimitive({
     }
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour'] },
+  agent: { actions: ['switchSpace', 'newSpace', 'renameSpace', 'removeSpace', 'addSticky', 'jot', 'show', 'addPage', 'addTable', 'addStudy', 'addDraft', 'tidy', 'bringTogether', 'askToShare', 'checkUp', 'look', 'lineUp', 'turnOn', 'focusOn', 'bringBack', 'compare', 'addSection', 'fitSection', 'foldSection', 'tuckSection', 'putSectionOnShelf', 'removeSection', 'drawLayout', 'drawDiagram', 'draw', 'eraseDrawing', 'drawingToSection', 'tour', 'explainAloud'] },
 })
 const { Root: BoardRoot } = createParts(boardPrimitive, { root: 'div' })
 
@@ -843,7 +872,7 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 /** What Claude last read of each draft (by its file): a change is made on that, never on something it hasn't seen. */
 const draftReads = new Map<string, DraftFields>()
-const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart', tour: 'tour' }
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart', tour: 'tour', listen: 'audio explanation' }
 /** What a tour stop points at, as read() says it: " (cells B2:C4)", " (at Aug)", ' (the words "…")'. */
 const pointText = (p: TourPoint | undefined) =>
   !p ? '' : 'cells' in p ? ` (cells ${p.cells})` : 'at' in p ? ` (at ${p.at}${p.series ? `, ${p.series}` : ''})` : 'area' in p ? ` (area ${p.area.join(', ')})` : ` (the words "${p.text.length > 80 ? `${p.text.slice(0, 80)}…` : p.text}")`
@@ -887,7 +916,7 @@ export function BoardAgent() {
       // a section isn't a card: each card says which section it's in
       all.filter(n => !isSection(n)).map(n => {
         const d = n.data as CardNode['data']
-        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, false, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : '', d.tour ? JSON.stringify({ title: d.title || '', stops: d.tour.stops }) : '', d.caption ? JSON.stringify(d.caption) : ''] as Row
+        return [n.id, n.type, d.ref, spaceOf(n as CardNode), !!d.folded, !!n.selected, false, d.color || '', !!d.tucked, !!d.veiled, d.agents || '', sectionTitle(n, all), heldState(n, all), shelfOf(n, all), d.madeBy || '', d.shape ? JSON.stringify(d.shape) : '', d.tour ? JSON.stringify({ title: d.title || '', stops: d.tour.stops }) : d.listen ? JSON.stringify({ title: d.title || '', parts: d.listen.parts }) : '', d.caption ? JSON.stringify(d.caption) : ''] as Row
       }),
     )
   })
@@ -996,7 +1025,7 @@ export function BoardAgent() {
     const built = (JSON.parse(cardsKey) as Row[]).map(([id, type, ref, space, folded, selected, , color, tucked, veiled, mark, section, held, shelf, madeBy, shapeJson, tourJson, captionJson]) => {
       const shape = shapeJson ? (JSON.parse(shapeJson) as ShapeData) : null
       const caption = captionJson ? (JSON.parse(captionJson) as Caption) : null
-      const tour = tourJson ? (JSON.parse(tourJson) as { title: string; stops: TourStop[] }) : null
+      const tour = tourJson ? (JSON.parse(tourJson) as { title: string; stops: TourStop[]; parts?: ListenPart[] }) : null
       let title = KIND[type] ?? type
       let file: string | undefined
       let url: string | undefined
@@ -1054,6 +1083,9 @@ export function BoardAgent() {
       } else if (type === 'tour') {
         title = tour?.title || 'Tour'
         peek = tour ? tour.stops.map((s, i) => `${i + 1}. ${s.label || s.cards.join(', ')}${pointText(s.point)}: ${s.say}`).join('\n') : ''
+      } else if (type === 'listen') {
+        title = tour?.title || 'Explanation'
+        peek = (tour?.parts ?? []).map((p, i) => `${i + 1}. ${p.title ? `${p.title}: ` : ''}${p.say}`).join('\n\n')
       } else if (type === 'tracker') title = `Tracker: ${ref}`
       // the lists themselves are "Today's tasks", "Later" and "Snippets": their cards are named apart
       else if (type === 'tasks') title = 'Today card'
@@ -1368,7 +1400,7 @@ export function BoardAgent() {
     const { peek, ...rest } = c.content
     if (c.type === 'shape') return { ...rest, text: c.content.peek ?? '' }
     // a tour: its stops in order (each: the cards it shows, what it points at, what is said)
-    if (c.type === 'tour') return { ...rest, text: c.content.peek ?? '' }
+    if (c.type === 'tour' || c.type === 'listen') return { ...rest, text: c.content.peek ?? '' }
     if (c.type === 'draft') {
       // as the user sees it now, typing included; what was read is what a change is made on (setDraft)
       const now = draftNow(c.ref)
@@ -2703,6 +2735,35 @@ export function BoardAgent() {
   }
   const spaceOfId = (id: string) => board.spaces.find(x => x.id === id)?.name ?? 'Main'
 
+  /** Makes the listen card (or, with the same title in that space, gives it the new parts) and has its audio made. */
+  const makeExplain = async (title: string, parts: ListenPart[], space?: string) => {
+    const to = space ? spaceId(space) : board.space
+    const data: ListenData = { parts, by: 'Claude' }
+    const same = rf.getNodes().find(n => n.type === 'listen' && spaceOf(n) === to && (n.data.title || '').toLowerCase() === title.toLowerCase())
+    let id: string | undefined
+    if (same) {
+      board.remember()
+      rf.setNodes(ns => ns.map(n => (n.id === same.id ? { ...n, data: { ...n.data, title, listen: data, pulse: Date.now() } } : n)))
+      id = same.id
+      board.persist()
+    } else {
+      id = board.addCard('listen', `listen:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true })
+      rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, title, listen: data } } : n)))
+      place(id, space)
+      board.persist()
+      await readyClear(id)
+    }
+    // made to be listened to: its audio is made now, in the voice the user hears tours in (when that's a natural voice)
+    const voice = packVoiceOf(voicePrefs())
+    const natural = !!voice && packReady()
+    if (natural) void makeAhead(voice, parts.flatMap(p => sentencesOf(p.say).map(spoken)), true)
+    const minutes = Math.max(1, Math.round(parts.reduce((n, p) => n + stopSeconds(p.say), 0) / 60))
+    const what = `the explanation "${title}" (${parts.length} part${parts.length === 1 ? '' : 's'}, about ${minutes} min)`
+    const where = to !== board.space ? ` in the space "${spaceOfId(to)}"` : ''
+    said(`Claude ${same ? 'updated' : 'made'} ${what}${where}`)
+    return `${same ? 'Updated' : 'Made'} ${what}${where}: a listen card. Nothing plays until the user presses Listen on it; ${natural ? "Cockpit is making its audio in the natural voice now (the card says how far), then it plays at once; " : ''}its words show on the card with the sentence being said lit, and Save as audio file in its menu gives one file to listen to away from the board. Tell them in a line that it is there.`
+  }
+
   // (a note's marks live with the note: it is taken at its word, and walks nothing if it has none)
   const marksOf = (c: Built) => c.type === 'note' || !!board.items.find(x => x.id === c.ref)?.marks?.length
   const isDocument = (c: Built) => c.type === 'note' || (c.type === 'item' && ['docx', 'article', 'markdown', 'code', 'text', 'diff', 'pdf', 'csv'].includes(board.items.find(x => x.id === c.ref)?.format || ''))
@@ -3040,6 +3101,7 @@ export function BoardAgent() {
           })
         }
         onTour={(title, stops, s) => makeTour(title, stops, s)}
+        onExplain={(title, parts, s) => makeExplain(title, parts, s)}
         onAddDraft={(draft, s, by) =>
           newDraft(board, { ...draft, by: 'claude', ...(by ? { madeFor: by } : {}) }).then(({ id, draft: made }) => {
             draftReads.set(made.path, { to: made.to, subject: made.subject, body: made.body })

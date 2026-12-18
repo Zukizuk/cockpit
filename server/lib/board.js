@@ -7,7 +7,7 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape', 'tour'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape', 'tour', 'listen'])
 
 // A tour: an agent takes the user through the board card by card, each stop's words shown (and spoken) while the view
 // moves to the stop's cards and points at what it is about: some words, cells of a table, a bar of a chart, or a part
@@ -49,6 +49,24 @@ export function tourOf(t) {
   }
   if (!stops.length) return null
   return { stops, ...(typeof t.by === 'string' && t.by.trim() ? { by: t.by.trim().slice(0, 40) } : {}) }
+}
+/** An explanation to listen to, as kept: its parts in order (each a title and what is said), and who made it. Said
+ *  aloud by the voice tours speak in, with nothing on screen to follow: a story told, not a tour of cards. */
+const MAX_PARTS = 24
+const MAX_PART = 4000
+export function listenOf(l) {
+  if (!l || typeof l !== 'object' || !Array.isArray(l.parts)) return null
+  const parts = []
+  for (const p of l.parts) {
+    if (parts.length >= MAX_PARTS) break
+    if (!p || typeof p !== 'object') continue
+    const say = typeof p.say === 'string' ? p.say.replace(/\r\n?/g, '\n').trim().slice(0, MAX_PART) : ''
+    if (!say) continue
+    const title = typeof p.title === 'string' ? p.title.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
+    parts.push({ say, ...(title ? { title } : {}) })
+  }
+  if (!parts.length) return null
+  return { parts, ...(typeof l.by === 'string' && l.by.trim() ? { by: l.by.trim().slice(0, 40) } : {}) }
 }
 const SHAPE_KINDS = new Set(['rect', 'rounded', 'pill', 'ellipse', 'diamond', 'hexagon', 'parallelogram', 'database', 'document', 'cloud', 'person', 'text'])
 const SHAPE_COLORS = new Set(['white', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'])
@@ -264,7 +282,7 @@ export function saveBoard(body) {
   const before = revNow()
   if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
   const cards = body.cards
-    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)) && (c.type !== 'tour' || tourOf(c.tour)))
+    .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)) && (c.type !== 'tour' || tourOf(c.tour)) && (c.type !== 'listen' || listenOf(c.listen)))
     .slice(0, MAX_CARDS)
     .map(c => ({
       id: c.id.slice(0, 80),
@@ -284,6 +302,7 @@ export function saveBoard(body) {
       ...(c.tucked === true ? { tucked: true } : {}),
       ...(c.type === 'shape' && shapeOf(c.shape) ? { shape: shapeOf(c.shape) } : {}),
       ...(c.type === 'tour' ? { tour: tourOf(c.tour) } : {}),
+      ...(c.type === 'listen' ? { listen: listenOf(c.listen) } : {}),
       // words about it for people: the first line on a tab above it, the rest a click away
       ...(!NO_CAPTION.has(c.type) && captionOf(c.caption) ? { caption: captionOf(c.caption) } : {}),
       // put away on the shelf (tucked, and listed there rather than at the top): when, and the day it comes back
@@ -304,7 +323,7 @@ export function saveBoard(body) {
       // one of the cards of a diagram drawn at once: tidied as one piece
       ...(typeof c.diagram === 'string' && c.diagram.trim() ? { diagram: c.diagram.trim().slice(0, 40) } : {}),
       // a section's or a tour's title
-      ...((c.type === 'section' || c.type === 'tour') && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
+      ...((c.type === 'section' || c.type === 'tour' || c.type === 'listen') && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
       // held by a section that's folded or tucked away (hidden where it was, until the section opens or comes back)
       ...(typeof c.inside === 'string' && c.inside && c.inside !== c.id ? { inside: c.inside.slice(0, 80) } : {}),
     }))

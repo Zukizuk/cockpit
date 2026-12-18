@@ -1233,6 +1233,18 @@ async function api(req, res, url) {
       const body = await readBody(req)
       return json(res, 200, tourVoice.progress(String(body.voice || ''), body.texts))
     }
+    // one audio file of an explanation's (or a tour's) made sentences, to save and listen to anywhere
+    if (a === 'join' && method === 'POST') {
+      const body = await readBody(req)
+      let wav
+      try {
+        wav = tourVoice.joined(String(body.voice || ''), body.parts)
+      } catch (e) {
+        throw new UserError(e.message)
+      }
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' })
+      return res.end(wav)
+    }
     if (a === 'say' && method === 'POST') {
       const body = await readBody(req)
       try {

@@ -934,6 +934,41 @@ test('a section folds to its bar and opens, tucks away with its cards, and goes 
   await clearSelection()
 })
 
+test("a folded group opening over a group put under its bar moves that group down, whole, instead of taking it in (18 Dec)", async () => {
+  // a board of its own: a folded group (open, 400 high) with a group put right under its bar
+  let b = await api('/api/board')
+  const shape = (id, text, x, y, extra = {}) => ({ id, type: 'shape', ref: '', space: 'room-t', x, y, w: 200, h: 120, shape: { kind: 'rounded', text }, ...extra })
+  const cards = [
+    { id: 'room-up', type: 'section', ref: '', space: 'room-t', title: 'Room upper', x: 1000, y: 1000, w: 600, h: 400, folded: true },
+    shape('room-up-a', 'Upper card', 1040, 1100, { inside: 'room-up' }),
+    { id: 'room-low', type: 'section', ref: '', space: 'room-t', title: 'Room lower', x: 1000, y: 1070, w: 600, h: 300 },
+    shape('room-low-a', 'Lower card', 1040, 1150),
+    // (beside it, further right: not in its way, stays put)
+    shape('room-side', 'Side card', 1900, 1100),
+  ]
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, { id: 'room-t', name: 'Room test' }], space: 'room-t', cards: [...b.cards, ...cards] }) })
+  await page.reload()
+  const bar = page.locator('.react-flow__node[data-id="room-up"] .section-bar')
+  await bar.waitFor()
+  await bar.click()
+  const byId = async () => Object.fromEntries((await api('/api/board')).cards.map(c => [c.id, c]))
+  assert.ok(await until(async () => !(await byId())['room-up'].folded), 'open')
+  await page.waitForTimeout(600)
+  const c = await byId()
+  const mid = (n, s) => n.x + n.w / 2 > s.x && n.x + n.w / 2 < s.x + s.w && n.y + n.h / 2 > s.y && n.y + n.h / 2 < s.y + s.h
+  assert.ok(c['room-low'].y >= c['room-up'].y + c['room-up'].h, `the lower group moved below the opened one (${c['room-low'].y} vs ${c['room-up'].y + c['room-up'].h})`)
+  assert.equal(c['room-low-a'].y - c['room-low'].y, 80, 'its card came with it')
+  assert.ok(mid(c['room-low-a'], c['room-low']) && !mid(c['room-low-a'], c['room-up']), 'its card is in it, not in the upper group')
+  assert.ok(mid(c['room-up-a'], c['room-up']), "the upper group's own card is back in it")
+  assert.ok(!c['room-up-a'].inside, 'held no more')
+  assert.deepEqual([c['room-side'].x, c['room-side'].y], [1900, 1100], 'what is beside it stays put')
+  // (its board of its own taken off again)
+  b = await api('/api/board')
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(x => x.id !== 'room-t'), space: 'main', cards: b.cards.filter(x => x.space !== 'room-t') }) })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+})
+
 test('a card dragged into a section lights it up; let go on its cards, it moves beside them, and the section grows round it', async () => {
   await clearSelection()
   const cards = async () => (await api('/api/board')).cards

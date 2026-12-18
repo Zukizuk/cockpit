@@ -334,3 +334,44 @@ test('tour voice: every tour on every board made at once when asked, and by itse
     tv.reset()
   }
 })
+
+test('tour voice: an explanation\'s made sentences join into one WAV, pauses between sentences and longer ones between parts; not until all are made', async () => {
+  const tv = await import('../server/lib/tour-voice.js')
+  ta._test.use(tmp())
+  const pcm = (samples, value) => {
+    const data = Buffer.alloc(samples * 2)
+    for (let i = 0; i < samples; i++) data.writeInt16LE(value, i * 2)
+    const h = Buffer.alloc(44)
+    h.write('RIFF', 0, 'ascii')
+    h.writeUInt32LE(36 + data.length, 4)
+    h.write('WAVE', 8, 'ascii')
+    h.write('fmt ', 12, 'ascii')
+    h.writeUInt32LE(16, 16)
+    h.writeUInt16LE(1, 20)
+    h.writeUInt16LE(1, 22)
+    h.writeUInt32LE(24000, 24)
+    h.writeUInt32LE(48000, 28)
+    h.writeUInt16LE(2, 32)
+    h.writeUInt16LE(16, 34)
+    h.write('data', 36, 'ascii')
+    h.writeUInt32LE(data.length, 40)
+    return Buffer.concat([h, data])
+  }
+  const v = 'af_heart'
+  ta.put(tv.keyOf(v, 'One.'), pcm(100, 1))
+  ta.put(tv.keyOf(v, 'Two.'), pcm(200, 2))
+  assert.throws(() => tv.joined(v, [['One.', 'Two.'], ['Three.']]), /1 of its sentences aren't made yet/)
+  assert.throws(() => tv.joined('nobody', [['One.']]), /Not a voice/)
+  assert.throws(() => tv.joined(v, []), /Nothing to join/)
+  ta.put(tv.keyOf(v, 'Three.'), pcm(50, 3))
+  const out = tv.joined(v, [['One.', 'Two.'], ['Three.']])
+  assert.equal(out.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(out.readUInt32LE(24), 24000)
+  const samples = out.readUInt32LE(40) / 2
+  // 100 + 0.35 s + 200, then 0.9 s, then 50
+  assert.equal(samples, 100 + 8400 + 200 + 21600 + 50)
+  assert.equal(out.length, 44 + samples * 2)
+  assert.equal(out.readInt16LE(44), 1)
+  assert.equal(out.readInt16LE(44 + (100 + 8400) * 2), 2)
+  assert.equal(out.readInt16LE(44 + (100 + 8400 + 200 + 21600) * 2), 3)
+})
