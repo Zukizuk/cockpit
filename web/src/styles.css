@@ -5279,16 +5279,6 @@ body.col-resizing .reader-divider::after {
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
-/* Focus: the sections are out of sight (their frames round empty space only got in the way) while their cards wait in
-   the column on the left; Bring back puts both back as they were. (React Flow sets each node's visibility inline.) */
-.is-focusing .react-flow__node-section:not(.is-aside) {
-  opacity: 0;
-  visibility: hidden !important;
-  pointer-events: none;
-  transition:
-    opacity 200ms ease-out,
-    visibility 0s 200ms;
-}
 
 /* a folded table is only its label: what's in it, beside the name, so it doesn't look gone */
 .bare-sub {
@@ -7217,27 +7207,24 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
 [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) { pointer-events: none; }
 [data-slot="tooltip-content"] { pointer-events: none; }
 
-/* Focus's side column: every card there alike, a title row of one width (a bare table or a dark sticky too), no
-   caption tabs or comment counts sticking out, its words cut short rather than running under the card in focus */
-.react-flow__node.is-aside:not(.react-flow__node-section) .card,
-.react-flow__node.is-aside .card.is-bare { background: var(--card); box-shadow: var(--ring-1); border-radius: 12px; overflow: hidden; }
-.react-flow__node.is-aside .card.is-bare .bare-label { height: 100%; padding: 0 10px; }
-/* a table there is one line as wide as the rest (it is its grid's width on the board) */
-.react-flow__node-table.is-aside { width: 280px !important; height: 36px !important; }
-.react-flow__node.is-aside .card.is-hug { width: 100%; height: 100%; }
-.react-flow__node.is-aside .caption-tab,
-.react-flow__node.is-aside .comment-bubble,
-.react-flow__node.is-aside .comment-preview,
-.react-flow__node.is-aside .bare-sub { display: none; }
-.react-flow__node.is-aside .card-head,
-.react-flow__node.is-aside .bare-label { min-width: 0; overflow: hidden; }
-.react-flow__node.is-aside .card-head *,
-.react-flow__node.is-aside .bare-label * { min-width: 0; }
-.react-flow__node.is-aside:not(.react-flow__node-section):not(:hover):not(.selected) { opacity: 0.88; }
-/* a diagram's other pieces wait out of sight under its one line; arrows and pen drawings are out of sight too while
-   Focus is on (they ran over the column and the card in focus), all back with Bring back */
-.react-flow__node.is-aside-gone { visibility: hidden; pointer-events: none; }
+/* Focus: every card not in focus is out of sight where it is (React Flow sets each node's visibility inline), arrows
+   and pen drawings too (they ran over the cards in focus); the Put aside list brings one beside. All back with Bring
+   everything back. */
+.react-flow__node.is-aside-gone { visibility: hidden !important; pointer-events: none; }
 .is-focusing .react-flow__edges,
 .is-focusing .react-flow__edge,
 .is-focusing [data-testid="drawings"],
 .is-focusing [data-testid="drawings-over"] { visibility: hidden; }
+
+/* Focus's Put aside list, opening up from its bar */
+.focus-aside { padding: 6px; font-size: 13px; }
+.focus-aside-head { padding: 4px 8px 6px; font-size: 12px; color: var(--muted-foreground); }
+.focus-aside-find { width: 100%; height: 30px; margin-bottom: 4px; padding: 0 8px; border-radius: 8px; background: oklch(var(--contrast) / 0.05); outline: none; font-size: 13px; }
+.focus-aside-find:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.focus-aside-list { max-height: min(60vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
+.focus-aside-group { padding: 8px 8px 2px; font-size: 11.5px; font-weight: 500; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-aside-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px; border-radius: 8px; text-align: left; transition: background-color 150ms ease-out; }
+.focus-aside-item:hover { background: oklch(var(--contrast) / 0.07); }
+.focus-aside-item.is-beside { font-weight: 500; }
+.focus-aside-tag { flex-shrink: 0; font-size: 11px; color: var(--muted-foreground); }
+.focus-aside-none { padding: 8px; font-size: 12.5px; color: var(--muted-foreground); }

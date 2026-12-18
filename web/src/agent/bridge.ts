@@ -427,7 +427,7 @@ export function startAgentBridge(asker: Ask) {
    * the user made is said, so no empty group stays behind (14 Dec 2026: Claude emptied a group and left it there).
    */
   const emptied = async (filled: string[]) => {
-    // (in Focus a group's cards may wait in the side column, its frame left as it was: that is not emptied. 18 Dec
+    // (in Focus a group's cards are put aside out of sight, or brought beside the cards in focus: not emptied. 18 Dec
     // 2026: Claude turned Focus on, the groups it had made looked empty and were taken off, and Bring back had none.)
     if (boardOf()?.focus) return {}
     const now = boardOf()?.emptySections ?? []

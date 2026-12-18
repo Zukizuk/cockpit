@@ -1012,7 +1012,7 @@ export function BoardAgent() {
       `What Claude may see: ${cfg?.agentAccess?.['claude-code'] ?? 'shared'} (private cards and spaces are never shown).`,
       `Space "${spaceName(board.space)}": ${here.length} cards; ${count(n => !!n.data.tucked)} tucked away (Tucked tray at the top), ${count(n => !!n.data.shelf)} on the shelf, ${count(n => !!n.data.inside)} inside folded sections, ${count(n => !n.hidden && !!n.data.folded)} folded to their bars, ${count(n => !!n.data.veiled)} with contents hidden (H), ${count(n => !!n.data.locked)} locked.`,
       elsewhere.length ? `Other spaces: ${elsewhere.join(', ')}.` : 'No other spaces.',
-      board.focusing ? 'Focus is on (other cards folded on the left): bringBack() ends it.' : '',
+      board.focusing ? 'Focus is on (other cards put aside out of sight): bringBack() ends it.' : '',
       update ? (update.error ? `Update: ${update.error}.` : update.available ? `Update ${update.latest?.version} is ready to install (Settings > Updates).` : `Up to date (${update.current}).`) : '',
       fails.length ? `Errors in this window lately (also in ~/.cockpit/server.log):\n${fails.join('\n')}` : 'No errors in this window lately.',
     ]
@@ -2845,7 +2845,7 @@ export function BoardAgent() {
   const focus = (id: string) => {
     const n = rf.getNode(id)
     if (!n) return
-    if (spaceOf(n) !== board.space && (board.focusing || !board.switchSpace(spaceOf(n)))) throw new Error(`"${String(n.data.title || 'That card')}" is in another space, and Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.`)
+    if (spaceOf(n) !== board.space && (board.focusing || !board.switchSpace(spaceOf(n)))) throw new Error(`"${String(n.data.title || 'That card')}" is in another space, and Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.`)
     const away = n.data.tucked || n.data.inside
     if (away) board.untuck(id)
     setTimeout(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.25, maxZoom: 1 }), away ? 240 : 80)
@@ -2887,11 +2887,11 @@ export function BoardAgent() {
         onSwitchSpace={(s, listed) => {
           const to = listed ? board.spaces.find(x => x.name === s) : board.spaces.find(x => x.agents !== 'private' && x.name.trim().toLowerCase() === s.trim().toLowerCase())
           if (!to) throw new Error(`No space "${s}" you can open. The spaces: ${openSpaces.map(x => `"${x.name}"`).join(', ') || 'none shared yet'}.`)
-          if (board.focusing || !board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.' : `No space "${s}".`)
+          if (board.focusing || !board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.' : `No space "${s}".`)
           if (!listed) return `Showing "${to.name}". Nothing in it is shared with you yet: if the user wants you to work on it, askToShare(why).`
         }}
         onNewSpace={name => {
-          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           // "use the Work space" made a second space "Work space": a name like one already there means that space
           const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/(work)?space$/, m => (m === 'workspace' ? 'work' : '')) || s
           const same = board.spaces.find(x => key(x.name) === key(name))
@@ -2913,7 +2913,7 @@ export function BoardAgent() {
         onRemoveSpace={s => {
           const id = board.spaces.find(x => x.name === s)?.id
           if (!id || id === 'main') throw new Error(`"${s}" can't be removed: Main always stays.`)
-          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           // only an empty space: its cards would otherwise land in Main, some of them perhaps ones Claude can't see
           const left = rf.getNodes().filter(n => spaceOf(n) === id).length
           if (left) throw new Error(`"${s}" still holds ${left} card${left > 1 ? 's or sections' : ' or section'} (some may not be shared with you): remove them, or move them with moveToSpace, then remove the space.`)
@@ -2946,7 +2946,7 @@ export function BoardAgent() {
         onBringTogether={async () => {
           for (let f = 0; f < 3; f++) await frame()
           await new Promise(r => setTimeout(r, 120))
-          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           board.bringTogether()
         }}
         onTurnOn={turnOn}
@@ -2962,7 +2962,7 @@ export function BoardAgent() {
         onLook={look}
         onTidy={name => {
           // (the person's Focus is theirs: tidy, line up and move would end it)
-          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
           const s = sectionList.find(x => x.name === name)
           if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
@@ -2986,7 +2986,7 @@ export function BoardAgent() {
           said(`Claude put the group "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
         }}
         onLineUp={titles => {
-          if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
           board.lineUp(titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card').id))
         }}
         onFocusOn={titles => {
@@ -3147,7 +3147,7 @@ export function BoardAgent() {
             onFold={f => (touchCard(c.id, 'arranging'), fold(c.id, f))}
             onFocus={() => (touchCard(c.id, 'reading'), focus(c.id))}
             onMoveToSpace={s => {
-              if (board.focusing) throw new Error('Cockpit is in Focus (cards put away in a column): bringBack() first, then try again.')
+              if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
               board.moveToSpace([c.id], spaceId(s))
             }}
             onRename={

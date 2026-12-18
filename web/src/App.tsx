@@ -15,6 +15,7 @@ import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
 import { OffView } from './views/OffView'
 import { Tips } from './views/Tips'
+import { FocusBar } from './views/FocusAside'
 import { AgentOffer } from './views/AgentOffer'
 import { WelcomeKeeper } from './views/WelcomeKeeper'
 import { StorageNotice } from './views/StorageNotice'
@@ -262,7 +263,7 @@ function Canvas({ initial }: { initial: Board }) {
       const bigger = changes.flatMap(c => {
         if (c.type !== 'dimensions' || !c.dimensions || c.resizing) return []
         const n = rf.getNode(c.id)
-        // (a card in Focus's side column is drawn there to fit it: the groups there stay as Focus drew them)
+        // (a card Focus put aside keeps its size: it isn't refit while out of sight)
         if (n?.className?.includes('is-aside')) return []
         const was = n?.measured
         if (!was?.width || !was.height) return n && n.height === undefined && !n.hidden ? [c.id] : []
@@ -1830,7 +1831,7 @@ function SelectionBar() {
   return (
     <div className="focus-bar select-bar glass whitespace-nowrap" role="toolbar" aria-label="The selected cards">
       <span className="text-muted-foreground">{ids.length} cards</span>
-      <Tip label="Side by side, the rest folded away (Esc or Back to return)"><button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)}>
+      <Tip label="Side by side, the rest put aside (Esc or Bring everything back to return)"><button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)}>
         <Columns2 className="size-4" strokeWidth={1.75} /> Side by side
       </button></Tip>
       <Tip label="In a row where they are, tops lined up (stays)"><button type="button" className="focus-bar-btn" onClick={() => board.lineUp(ids)}>
@@ -1848,19 +1849,6 @@ function SelectionBar() {
       <Tip label="Clear the selection (Esc)"><button type="button" className="focus-bar-btn text-muted-foreground" onClick={clear} aria-label="Clear the selection">
         <X className="size-4" strokeWidth={1.75} />
       </button></Tip>
-    </div>
-  )
-}
-
-function FocusBar() {
-  const board = useBoard()
-  if (!board.focusing) return null
-  return (
-    <div className="focus-bar glass" role="status">
-      <span className="text-muted-foreground">Focus</span>
-      <button type="button" onClick={() => board.toggleFocus()} className="focus-bar-btn">
-        Bring everything back
-      </button>
     </div>
   )
 }

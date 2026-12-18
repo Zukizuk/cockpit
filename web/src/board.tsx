@@ -85,83 +85,34 @@ export const STICKY_FOLDED_H = 36
 /** How tall a card is folded: its title line; a sticky note, its strip. */
 /** A folded section is a bar under its title. */
 export const SECTION_FOLDED_H = 44
-// ---- Focus's side column ----------------------------------------------------------------------------------------
-// In Focus every other card folds to its title in a column beside the cards in focus, all the same width. On a board
-// with groups the column keeps them: each group a frame round its own cards with its name on it, in reading order,
-// the cards in no group first; past the height of the cards in focus a new column starts further left. (18 Dec: one
-// long mixed column, the groups left behind as empty frames and wide folded tables running under the card in focus.)
-export const ASIDE_W = 280
-export const ASIDE_PAD = 12
-// a group's name sits above its box: the room it takes there
-const ASIDE_NAME = 34
-const ASIDE_GAP = 8
-type AsideSpot = { x: number; y: number; w: number; h: number; frame?: boolean; gone?: boolean }
-/** How tall a card is in the side column: its title line (a table there is one line too). */
-const asideH = (n: CardNode) => (n.type === 'table' ? STICKY_FOLDED_H : foldedH(n.type, n.data.ref))
-export function focusColumn(nodes: CardNode[], targets: CardNode[]): Map<string, AsideSpot> {
-  const out = new Map<string, AsideSpot>()
-  const lead = targets[0]
-  const focused = new Set(targets.map(n => n.id))
+// ---- Focus: the rest put aside ---------------------------------------------------------------------------------
+// In Focus the cards in focus sit side by side and every other card is out of sight where it is (nothing moves): a
+// "Put aside" list names them, a group's cards under its name and a diagram as one line, and a click there brings one
+// beside the cards in focus. (18 Dec: a side column of every card folded, then framed by group, was still busy on a
+// big board; he asked to not show them at all, only to be able to bring one over.)
+export type AsideEntry = { id: string; ids: string[]; name: string; group: string; diagram: boolean; beside: boolean }
+/** What Focus put aside, in reading order: each card (a diagram as one, by its first piece) with the group it is in. */
+export function asideEntries(nodes: CardNode[], beside: string[], nameOf: (n: CardNode) => string, was: Record<string, { x: number; y: number }> = {}): AsideEntry[] {
+  // (by where each card was before Focus: one brought beside stays in its own group and place in the list)
+  const shown = nodes.filter(n => !n.hidden).map(n => (was[n.id] ? { ...n, position: { x: was[n.id].x, y: was[n.id].y } } : n))
+  const aside = shown.filter(n => !isSection(n) && (n.className?.includes('is-aside-gone') || beside.includes(n.id)))
   const reading = (a: CardNode, b: CardNode) => a.position.y - b.position.y || a.position.x - b.position.x
-  const sections = nodes.filter(n => isSection(n) && !n.hidden)
-  // a group stays where it is when it holds a locked card or one in focus (a locked card stays put; so does a card in focus)
-  const stays = new Set(sections.filter(s => !!s.data.locked || contentsOf(s, nodes).some(n => n.data.locked || focused.has(n.id))).map(s => s.id))
-  const framed = sections.filter(s => !s.data.folded && !stays.has(s.id)).sort(reading)
-  const framedIds = new Set(framed.map(s => s.id))
-  // each card goes with the smallest group it is in, if that one is framed; else with no group
-  const groupOf = (n: CardNode) => {
-    const g = sectionOf(n, nodes)
-    return g && framedIds.has(g.id) ? g.id : ''
-  }
-  const all = nodes.filter(n => !focused.has(n.id) && !n.data.locked && !n.hidden && !stays.has(n.id) && (!isSection(n) || !!n.data.folded)).sort(reading)
-  // a diagram is one line in the column, its first piece (its title, at the top): the rest wait out of sight under it
-  // (18 Dec: each block of a diagram had a line of its own, its arrows looping between them, its heading in big type)
-  const standsFor = new Map<string, string>()
-  const firstOf = new Map<string, string>()
-  for (const n of all) {
+  const out: AsideEntry[] = []
+  const diagrams = new Map<string, AsideEntry>()
+  for (const n of aside.sort(reading)) {
     const d = n.data.diagram
-    if (!d) continue
-    if (!firstOf.has(d)) firstOf.set(d, n.id)
-    else standsFor.set(n.id, firstOf.get(d)!)
-  }
-  const items = all.filter(n => !standsFor.has(n.id))
-  const blocks: { frame?: CardNode; items: CardNode[] }[] = [{ items: items.filter(n => !groupOf(n)) }, ...framed.map(f => ({ frame: f, items: items.filter(n => groupOf(n) === f.id) }))]
-  const tall = Math.max(640, lead.height ?? lead.measured?.height ?? SIZES[lead.type as CardType]?.h ?? 0)
-  const colW = ASIDE_W + ASIDE_PAD * 2 + 32
-  const right = lead.position.x - ASIDE_W - 64
-  let col = 0
-  let y = lead.position.y
-  // a folded group in the list: its name above its bar
-  const above = (n: CardNode) => (isSection(n) ? ASIDE_NAME : 0)
-  for (const b of blocks) {
-    // (a group with nothing left to frame shows as its bar)
-    if (b.frame && !b.items.length) {
-      blocks.push({ items: [b.frame] })
+    if (d && diagrams.has(d)) {
+      diagrams.get(d)!.ids.push(n.id)
       continue
     }
-    if (!b.items.length) continue
-    const inner = b.items.reduce((h, n) => h + above(n) + asideH(n), 0) + ASIDE_GAP * (b.items.length - 1)
-    // a frame: its name above it, then its cards inside with a little room round them
-    const h = b.frame ? ASIDE_NAME + ASIDE_PAD + inner + ASIDE_PAD : inner
-    if (y > lead.position.y && y + h > lead.position.y + tall) {
-      col++
-      y = lead.position.y
-    }
-    const x = right - col * colW
-    let at = y + (b.frame ? ASIDE_NAME + ASIDE_PAD : 0)
-    if (b.frame) out.set(b.frame.id, { x: x - ASIDE_PAD, y: y + ASIDE_NAME, w: ASIDE_W + ASIDE_PAD * 2, h: h - ASIDE_NAME, frame: true })
-    for (const n of b.items) {
-      at += above(n)
-      out.set(n.id, { x, y: at, w: ASIDE_W, h: asideH(n) })
-      at += asideH(n) + ASIDE_GAP
-    }
-    y += h + (b.frame ? 20 : ASIDE_GAP + 12)
+    const g = sectionOf(n, shown)
+    const e: AsideEntry = { id: n.id, ids: [n.id], name: nameOf(n), group: g ? String(g.data.title || 'A group') : '', diagram: !!d, beside: beside.includes(n.id) }
+    if (d) diagrams.set(d, e)
+    out.push(e)
   }
-  for (const [id, first] of standsFor) {
-    const at = out.get(first)
-    if (at) out.set(id, { x: at.x, y: at.y, w: at.w, h: at.h, gone: true })
-  }
-  return out
+  // cards in no group first, then each group's, groups in the order they come
+  const order = [...new Set(['', ...out.map(e => e.group)])]
+  return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))
 }
 
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
@@ -536,13 +487,17 @@ interface Ctx {
   /** How many changes can be undone now; undoBack(depth) undoes back to that many (an agent's whole turn, in one go). */
   undoDepth: () => number
   undoBack: (depth: number) => boolean
-  /** Focus: one card in the middle, every other card folded onto a shelf at its left. Again: all back as it was. */
+  /** Focus: the cards in focus side by side, every other card out of sight (Put aside lists them). Again: all back as it was. */
   focusing: boolean
   /** Focus on a card, or several side by side (the selected ones if none are named); again: everything back. */
   toggleFocus: (id?: string | string[]) => void
   /** Focus on these (nothing if it's on already) / off (nothing if it's off). */
   enterFocus: (id?: string | string[]) => void
   exitFocus: () => void
+  /** In Focus: what is put aside, a group's cards under its name, a diagram as one (nodes: from a store selector). */
+  focusAside: (nodes?: CardNode[]) => AsideEntry[]
+  /** In Focus: bring a card put aside (a diagram whole) beside the cards in focus; again, put it back aside. */
+  bringBeside: (id: string) => void
   /** Two cards full screen side by side, the one further left on the left. Only files, pages and notes open full screen. */
   compareCards: (ids: string[], inOrder?: boolean) => void
   /** Packs every card (but locked ones) from the top-left of the screen, sizes and order kept. */
@@ -1735,27 +1690,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           ...(opts.background ? ns : ns.map(n => ({ ...n, selected: false }))),
           { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...(opts.color ? { color: opts.color } : {}), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: !opts.background, dragHandle: '.card-drag' },
         ])
-      // In Focus, a new card (a paste, a drop, one an agent makes) doesn't land on the cards in focus: it joins the
-      // others folded in the column at the side, at its foot, and opens where it was meant to go when everything comes back
+      // In Focus, a new card (a paste, a drop, one an agent makes) doesn't land on the cards in focus: it is put aside
+      // with the others (in the Put aside list), and shows where it was meant to go when everything comes back
       const inFocus = focusSaved.current
       if (inFocus && !moving) {
-        const lead = rf.getNode([inFocus.focus].flat()[0])
-        if (lead) {
-          const shelfX = lead.position.x - ASIDE_W - 64
-          // (at the foot of the column next to the cards in focus, below its groups too)
-          const below = rf.getNodes().filter(n => !n.hidden && n.id !== id && n.position.x >= shelfX - ASIDE_PAD - 2 && n.position.x <= shelfX + 2)
-          const y = below.length ? Math.max(...below.map(n => n.position.y + (n.height ?? n.measured?.height ?? FOLDED_H))) + 10 : lead.position.y
-          inFocus.cards[id] = { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false }
-          try {
-            localStorage.setItem(FOCUS_KEY, JSON.stringify(inFocus))
-          } catch {
-            // only in memory
-          }
-          rf.setNodes(ns => ns.map(n => (n.id === id ? { ...foldNode({ ...n, width: ASIDE_W }, true), position: { x: shelfX, y }, className: 'is-aside' } : n)))
-          persist()
-          if (!opts.quiet) toast('In the side column (Focus is on). It opens where it belongs when everything comes back')
-          return id
+        inFocus.cards[id] = { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false }
+        try {
+          localStorage.setItem(FOCUS_KEY, JSON.stringify(inFocus))
+        } catch {
+          // only in memory
         }
+        rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, className: 'is-aside-gone', selected: false } : n)))
+        persist()
+        if (!opts.quiet) toast('Put aside while Focus is on: it shows when everything comes back, or bring it beside from Put aside')
+        return id
       }
       // dropped somewhere on purpose, or made by an agent: stay where the user is looking
       if (!opts.at && !opts.quiet) requestAnimationFrame(() => rf.fitView({ nodes: [{ id }], duration: 320, padding: 0.25, maxZoom: 1, minZoom: Math.min(rf.getZoom(), 1) }))
@@ -2636,7 +2584,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // everything back.
   type Snap = Record<string, { x: number; y: number; w: number; h: number; folded: boolean; openH?: number }>
   const FOCUS_KEY = 'cockpit.focus'
-  const focusSaved = useRef<{ focus: string | string[]; cards: Snap } | null>(
+  type FocusState = { focus: string | string[]; cards: Snap; beside?: string[] }
+  const focusSaved = useRef<FocusState | null>(
     (() => {
       try {
         return JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null')
@@ -2651,7 +2600,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // it. The Undo history from before Focus is where it was left when Focus ends (what Focus itself moved is not in it,
   // so an Undo afterwards never puts cards back in the side column).
   const pastAtFocus = useRef<number | null>(null)
-  const setFocus = (next: { focus: string | string[]; cards: Snap } | null) => {
+  const setFocus = (next: FocusState | null) => {
     focusSaved.current = next
     focusSavedRef.current = next
     try {
@@ -2707,7 +2656,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, persist, glide],
   )
-  /** Focus on: the cards named (or the selection) side by side, every other card folded into a column on the left.
+  /** Focus on: the cards named (or the selection) side by side, every other card put aside out of sight where it is.
    * Nothing happens when it's already on (exitFocus first to change what's in focus). */
   const enterFocus = useCallback(
     (id?: string | string[]) => {
@@ -2725,7 +2674,6 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         nodes.map(n => [n.id, { x: n.position.x, y: n.position.y, ...sizeOf(n), folded: !!n.data.folded, ...(n.data.openH ? { openH: n.data.openH } : {}) }]),
       )
       setFocus({ focus: targets.length > 1 ? targets.map(n => n.id) : target.id, cards })
-      const spot = focusColumn(nodes, targets)
       // the focused cards in a row, tops lined up, a gap between them
       const row = new Map<string, { x: number; y: number }>()
       let x = target.position.x
@@ -2736,18 +2684,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       glide()
       rf.setNodes(ns =>
         ns.map(n =>
-          row.has(n.id)
-            ? { ...foldNode(n, false), position: row.get(n.id)!, selected: true }
-            : spot.has(n.id)
-              ? (() => {
-                  const s = spot.get(n.id)!
-                  // a group framing its cards in the column: open, as tall as they need
-                  // a diagram's other pieces, out of sight under its line (their size kept)
-                  if (s.gone) return { ...n, position: { x: s.x, y: s.y }, className: 'is-aside-gone', selected: false }
-                  if (s.frame) return { ...n, position: { x: s.x, y: s.y }, width: s.w, height: s.h, className: 'is-aside', selected: false, data: { ...n.data, folded: false } }
-                  return { ...foldNode(n, true), width: s.w, height: s.h, position: { x: s.x, y: s.y }, className: 'is-aside', selected: false }
-                })()
-              : n,
+          row.has(n.id) ? { ...foldNode(n, false), position: row.get(n.id)!, selected: true } : n.hidden ? n : { ...n, className: 'is-aside-gone', selected: false },
         ),
       )
       persist()
@@ -2755,6 +2692,61 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rf, persist, toast, glide],
+  )
+  /** What Focus put aside (for its Put aside list). */
+  const focusAside = useCallback(
+    (nodes?: CardNode[]) => (focusSaved.current ? asideEntries(nodes ?? rf.getNodes(), focusSaved.current.beside ?? [], cardName, focusSaved.current.cards) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf],
+  )
+  /** In Focus: a card put aside (a diagram whole) comes beside the cards in focus, open; again, it goes back aside. */
+  const bringBeside = useCallback(
+    (id: string) => {
+      const saved = focusSaved.current
+      if (!saved) return
+      const entry = asideEntries(rf.getNodes(), saved.beside ?? [], cardName, saved.cards).find(e => e.ids.includes(id))
+      if (!entry) return
+      const ids = new Set(entry.ids)
+      const beside = saved.beside ?? []
+      if (entry.beside) {
+        // back aside: as it was when Focus began, out of sight
+        rf.setNodes(ns =>
+          ns.map(n => {
+            const s = saved.cards[n.id]
+            if (!ids.has(n.id) || !s) return n
+            const { folded, openH, ...data } = n.data
+            const was = { ...n, position: { x: s.x, y: s.y }, className: 'is-aside-gone', selected: false }
+            if (s.folded) return { ...was, width: s.w, height: foldedH(n.type, n.data.ref), data: { ...data, folded: true, openH: s.openH } }
+            return { ...was, width: s.w, height: fitsContent({ type: n.type, data }) ? undefined : s.h, data }
+          }),
+        )
+        setFocus({ ...saved, beside: beside.filter(b => !ids.has(b)) })
+      } else {
+        // to the right of the cards in focus and any already brought, tops lined up with the first in focus
+        const lead = rf.getNode([saved.focus].flat()[0])
+        if (!lead) return
+        const showing = [...[saved.focus].flat(), ...beside].map(i => rf.getNode(i)).filter((n): n is CardNode => !!n)
+        const right = Math.max(...showing.map(n => n.position.x + sizeOf(n).w)) + 32
+        const pieces = rf.getNodes().filter(n => ids.has(n.id))
+        const left = Math.min(...pieces.map(n => n.position.x))
+        const top = Math.min(...pieces.map(n => n.position.y))
+        const one = pieces.length === 1
+        glide()
+        rf.setNodes(ns =>
+          ns.map(n => {
+            if (!ids.has(n.id)) return n.selected ? { ...n, selected: false } : n
+            const { className: _gone, ...was } = n
+            const moved = { ...was, position: { x: right + n.position.x - left, y: lead.position.y + n.position.y - top }, selected: one }
+            return one ? foldNode(moved, false) : moved
+          }),
+        )
+        setFocus({ ...saved, beside: [...beside, ...entry.ids] })
+        requestAnimationFrame(() => rf.fitView({ nodes: [...showing, ...pieces].map(n => ({ id: n.id })), duration: 320, padding: CLEAR_OF_CONTROLS, maxZoom: 1 }))
+      }
+      persist()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rf, persist, glide],
   )
   const toggleFocus = useCallback((id?: string | string[]) => (focusSaved.current ? exitFocus() : enterFocus(id)), [exitFocus, enterFocus])
   toggleFocusRef.current = toggleFocus
@@ -3541,7 +3533,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
     addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, groupPackage, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
-    setKeysOpen, toggleFocus, enterFocus, exitFocus, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
+    setKeysOpen, toggleFocus, enterFocus, exitFocus, focusAside, bringBeside, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,

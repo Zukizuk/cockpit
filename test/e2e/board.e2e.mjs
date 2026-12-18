@@ -2632,9 +2632,9 @@ test('while Focus is on: no Focus, Lock, Tuck or Shelf in a card menu, no Tidy o
   await page.getByRole('menuitem', { name: 'Focus on this card' }).click()
   const back = page.getByRole('button', { name: 'Bring everything back' })
   await back.waitFor()
-  // no group is left behind where it was while Focus is on: each one shows in the side column (18 Dec)
-  const sectionsShown = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node-section:not(.is-aside)')].filter(s => getComputedStyle(s).visibility !== 'hidden').length)
-  assert.ok(await until(async () => (await sectionsShown()) === 0, 2000), `no section left in place in Focus (${await sectionsShown()} are)`)
+  // only the card in focus shows: every group and other card is put aside out of sight (18 Dec)
+  const othersShown = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node')].filter(s => getComputedStyle(s).visibility !== 'hidden').length)
+  assert.ok(await until(async () => (await othersShown()) === 1, 2000), `only the card in focus shows (${await othersShown()} do)`)
   const items = async () => (await page.locator('[role=menu]').last().locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
   await page.waitForTimeout(800)
   const now = await where(card)
@@ -4641,7 +4641,7 @@ test('a comment wakes a listening Claude only when it says @Claude, and brings t
   assert.equal((await api('/api/comments')).cards.shared.at(-1).to, 'Claude', 'kept as sent to Claude')
 })
 
-test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card goes folded to the side column', async () => {
+test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card is put aside', async () => {
   await page.keyboard.press('Escape')
   // (its own board: Focus lays out what is on the board shown, and Main is full by now)
   await spaceForTest('Working card e2e')
@@ -4670,20 +4670,21 @@ test('a working card comes with its name and a line for a note to Claude; F2 ren
   await box.press('Enter')
   assert.ok(await until(async () => (await byId.locator('.note-title').innerText()).includes('Renamed working card')), 'renamed')
 
-  // Focus on it, then a new card: folded, in the column at the side; back out, it opens
+  // Focus on it, then a new card: put aside (out of sight, in the list); back out, it shows
   await byId.locator('.card-head').click({ position: { x: 12, y: 12 } })
   await page.keyboard.press('Shift+Z')
   await page.locator('.focus-bar').waitFor()
-  const focusX = (await byId.boundingBox()).x
   await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Arrived during focus'] }] })
   const late = page.locator('.react-flow__node-note', { hasText: 'Arrived during focus' }).first()
-  await late.waitFor()
-  assert.ok(await until(async () => {
-    const b = await late.boundingBox()
-    return b && b.height < 80 && b.x < focusX
-  }), 'folded, in the column left of the card in focus')
+  await late.waitFor({ state: 'attached' })
+  assert.ok(await until(async () => !(await late.isVisible())), 'out of sight')
+  await page.locator('.focus-bar').getByRole('button', { name: /Put aside/ }).click()
+  assert.ok(await until(async () => (await page.locator('.focus-aside-item', { hasText: 'Arrived during focus' }).count()) === 1), 'in the Put aside list')
+  // Esc closes the list, then (once it has gone) the next Esc ends Focus
   await page.keyboard.press('Escape')
-  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.boundingBox()).height > 120), `everything back, and it opened (focus bar: ${await page.locator('.focus-bar[role=status]').count()}, height ${(await late.boundingBox())?.height})`)
+  assert.ok(await until(async () => (await page.locator('.focus-aside').count()) === 0), 'the list closed')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.isVisible())), `everything back, and it shows (focus bar: ${await page.locator('.focus-bar[role=status]').count()})`)
 })
 
 test('two windows: a save from a board another window has changed since is merged into it, never written over', async () => {
@@ -4920,21 +4921,21 @@ test('in Focus, an agent switching or making a space is told to bring everything
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus')
 })
 
-test('in Focus a group goes to the side column whole, its cards in its frame; Claude turning Focus on takes no group off; Bring back puts all where it was (18 Dec)', async () => {
+test('in Focus the rest is put aside out of sight, listed by group; a click brings one beside and back; Claude turning Focus on takes no group off; Bring back puts all where it was (18 Dec)', async () => {
   await clearSelection()
   const made = await agent('act', {
     steps: [
-      { ref: 'Board', action: 'addSticky', args: ['Column card A\n\none'] },
-      { ref: 'Board', action: 'addSticky', args: ['Column card B\n\ntwo'] },
+      { ref: 'Board', action: 'addSticky', args: ['Aside card A\n\none'] },
+      { ref: 'Board', action: 'addSticky', args: ['Aside card B\n\ntwo'] },
       { ref: 'Board', action: 'addSticky', args: ['Focus lead card\n\nthe one in focus'] },
-      { ref: 'Board', action: 'addSection', args: ['Column group', ['Column card A', 'Column card B']] },
+      { ref: 'Board', action: 'addSection', args: ['Aside group', ['Aside card A', 'Aside card B']] },
     ],
   })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
   await page.waitForTimeout(800)
   const where = async () => {
     const b = await api('/api/board')
-    const group = b.cards.find(c => c.type === 'section' && c.title === 'Column group')
+    const group = b.cards.find(c => c.type === 'section' && c.title === 'Aside group')
     return { group, cards: Object.fromEntries(b.cards.filter(c => c.type !== 'section').map(c => [c.id, `${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.w)}`])) }
   }
   const before = await where()
@@ -4944,18 +4945,28 @@ test('in Focus a group goes to the side column whole, its cards in its frame; Cl
   assert.notEqual(on.output?.ok, false, JSON.stringify(on).slice(0, 300))
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 1), 'in Focus')
   assert.doesNotMatch(JSON.stringify(on.output), /removedEmpty|nothing left/, 'no group taken off or said to be empty')
-  // the group in the column, shown, its two cards inside its frame, all as wide as the rest of the column
-  const frame = page.locator('.react-flow__node-section.is-aside', { hasText: 'Column group' })
-  await frame.waitFor()
-  assert.ok(await frame.isVisible(), 'the group shows in the column')
-  const fb = await frame.boundingBox()
-  for (const t of ['Column card A', 'Column card B']) {
-    const cb = await page.locator('.react-flow__node.is-aside', { hasText: t }).first().boundingBox()
-    assert.ok(cb.x >= fb.x - 1 && cb.x + cb.width <= fb.x + fb.width + 1 && cb.y >= fb.y - 1 && cb.y + cb.height <= fb.y + fb.height + 1, `${t} sits in its group's frame`)
-  }
-  const widths = await page.locator('.react-flow__node.is-aside:not(.react-flow__node-section)').evaluateAll(ns => [...new Set(ns.map(n => Math.round(n.getBoundingClientRect().width)))])
-  assert.equal(widths.length, 1, `one width in the column: ${widths}`)
-  assert.ok((await api('/api/board')).cards.some(c => c.type === 'section' && c.title === 'Column group'), 'the group is still there')
+  const node = t => page.locator('.react-flow__node', { hasText: t }).first()
+  assert.ok(await until(async () => !(await node('Aside card A').isVisible()) && !(await page.locator('.react-flow__node-section', { hasText: 'Aside group' }).isVisible())), 'the group and its cards are out of sight')
+  assert.ok(await node('Focus lead card').isVisible(), 'the card in focus shows')
+  // the list: the group's cards under its name
+  await page.locator('.focus-bar').getByRole('button', { name: /Put aside/ }).click()
+  const group = page.locator('.focus-aside [role=group][aria-label="Aside group"]')
+  await group.waitFor()
+  assert.deepEqual((await group.locator('.focus-aside-item').allInnerTexts()).map(t => t.trim()), ['Aside card A', 'Aside card B'], 'its cards under its name')
+  // a click brings one beside the card in focus, open, to its right; again puts it back out of sight
+  await group.locator('.focus-aside-item', { hasText: 'Aside card A' }).click()
+  assert.ok(await until(async () => await node('Aside card A').isVisible()), 'brought beside')
+  const lead = await node('Focus lead card').boundingBox()
+  const a = await node('Aside card A').boundingBox()
+  assert.ok(a.x > lead.x + lead.width - 1 && Math.abs(a.y - lead.y) < 4, `to the right of the card in focus, tops lined up (${JSON.stringify({ lead, a })})`)
+  assert.equal(await group.locator('.focus-aside-item[aria-pressed=true]').innerText().then(t => t.trim()), 'Aside card A', 'still under its group, marked beside')
+  await group.locator('.focus-aside-item', { hasText: 'Aside card A' }).click()
+  assert.ok(await until(async () => !(await node('Aside card A').isVisible())), 'put back aside')
+  // brought beside again, then everything back: all where it was
+  await group.locator('.focus-aside-item', { hasText: 'Aside card B' }).click()
+  assert.ok(await until(async () => await node('Aside card B').isVisible()), 'B beside')
+  await page.keyboard.press('Escape')
+  assert.ok((await api('/api/board')).cards.some(c => c.type === 'section' && c.title === 'Aside group'), 'the group is still there')
   const back = await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   assert.notEqual(back.output?.ok, false, JSON.stringify(back).slice(0, 300))
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus')
@@ -4964,7 +4975,7 @@ test('in Focus a group goes to the side column whole, its cards in its frame; Cl
   assert.ok(after.group, 'the group came back')
   assert.deepEqual([after.group.x, after.group.y, after.group.w, after.group.h].map(Math.round), [before.group.x, before.group.y, before.group.w, before.group.h].map(Math.round), 'the group where it was')
   for (const [id, at] of Object.entries(before.cards)) if (after.cards[id]) assert.equal(after.cards[id], at, `card ${id} where it was`)
-  assert.equal(await page.locator('.react-flow__node.is-aside').count(), 0, 'nothing left looking like the column')
+  assert.equal(await page.locator('.react-flow__node.is-aside-gone').count(), 0, 'nothing left out of sight')
 })
 
 test('full screen: Ctrl+F finds in the text (across bold and links, é for e), Enter steps, Esc closes only the find; the star makes a favourite', async () => {

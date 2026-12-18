@@ -102,7 +102,7 @@ const BOARD_FULL =
   "far more than a snapshot, so only when the text can't tell you; turnOn(extra) turns on an " +
   "extra ('tables', 'journal' or 'dictionary') when the user wants it or what they asked for needs it: do it rather " +
   "than sending them to Settings (the user sees it was turned on); focusOn(cards) puts one card or several (an array of titles, side by side in that order) " +
-  "in focus, every other card folded into a column on the left, and bringBack() puts everything back where it was " +
+  "in focus, every other card put aside out of sight (the user can bring one beside), and bringBack() puts everything back where it was " +
   "(the board's focus lists the cards in focus); bringBack(name) brings back something removed in the last 30 days " +
   "as it was (a group with its cards, arrows and captions, where it was), named as it was called; only what you could " +
   "see when it went (else the user's Ctrl+K, Recently removed); compare(cardA, cardB) opens two files, pages or notes full screen " +

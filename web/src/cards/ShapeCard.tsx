@@ -156,7 +156,7 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
     board.persist()
   }, [words, editing, shape.text, shape.size, w, h, settled]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // folded (Focus's side column puts a shape or a diagram there as one line): its first words, not the shape cut short
+  // folded: its first words, not the shape cut short
   if (data.folded) {
     const first = shape.text.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*[-•]\s+/, '').trim()).find(Boolean) || (data.diagram ? 'A diagram' : 'A shape')
     return (
