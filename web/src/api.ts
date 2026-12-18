@@ -585,7 +585,7 @@ export interface DictResult {
   from?: string[]
 }
 
-export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape' | 'tour' | 'listen'
+export type CardType = 'item' | 'note' | 'outputs' | 'tasks' | 'tracker' | 'command' | 'later' | 'snippets' | 'folder' | 'table' | 'study' | 'draft' | 'section' | 'questions' | 'chart' | 'shape' | 'tour' | 'listen' | 'chat'
 
 /** Where a tour stop points inside its card: some of its words (a document, a note, a shape), cells of a table, a bar,
  *  point or slice of a chart (its label), or a part of a picture (x, y, w, h as fractions of its width and height). */

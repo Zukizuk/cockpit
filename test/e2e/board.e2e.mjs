@@ -7403,3 +7403,77 @@ test('a page card is in a picture of the board (its drawing too), a page using l
   assert.match(String(marked.output.steps[0].result), /Marked all 2\. Found more than once, the first lit: "Pay on time\." \(2 times\)/)
   await agent('act', { steps: [{ ref: 'Twice note', action: 'remove' }, { ref: 'Picture page', action: 'remove' }] }).catch(() => {})
 })
+
+test("a chat's card: the orb's chat changing the board gets a card that says what it's doing, Stop stops it, its answer shows; taken off, it stays off", async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  await clearSelection()
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  await orb.click()
+  // (a new chat: the space's last one may be done)
+  await box.fill('tidy my plan slowly')
+  await box.press('Enter')
+  let chat
+  assert.ok(await until(async () => (chat = (await api('/api/chats')).find(c => c.state === 'working')), 10000), 'the chat is at work')
+  const orbCall = input => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input, agent: 'claude-code', label: 'Claude', chat: chat.id }) })
+  // only reading: no card yet
+  const cardOf = () => page.locator('.react-flow__node-chat')
+  await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Plan for the week'] }] })
+  const card = cardOf().first()
+  assert.ok(await until(() => card.isVisible(), 8000), 'its card comes')
+  assert.ok(await until(async () => /is working/.test(await card.innerText())), `it says it is working: ${await card.innerText().catch(e => e.message)}`)
+  assert.match(await card.innerText(), /You asked\s+tidy my plan slowly/, 'what was asked')
+  assert.match(await card.innerText(), /board_snapshot|board/i, 'and the step it is on')
+  await featureShot('chat-card-working')
+  // a second change: still one card
+  await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Second thing'] }] })
+  await page.waitForTimeout(400)
+  assert.equal(await cardOf().count(), 1, 'one card per chat')
+  // Stop on the card stops the chat
+  await card.getByRole('button', { name: 'Stop' }).click()
+  assert.ok(await until(async () => (await api('/api/chats')).find(c => c.id === chat.id)?.state === 'stopped'), 'stopped')
+  assert.ok(await until(async () => /Stopped/.test(await card.innerText())), 'the card says so')
+  // a follow-up in the same chat: done, its answer on the card
+  await clearSelection()
+  await orb.click()
+  await box.fill('say hello')
+  await box.press('Enter')
+  assert.ok(await until(async () => /You said: say hello/.test(await card.innerText()), 10000), `its answer shows: ${await card.innerText().catch(e => e.message)}`)
+  assert.match(await card.innerText(), /Done/, 'done')
+  if (process.env.COCKPIT_FEATURE_SHOTS) {
+    await page.keyboard.press('Escape')
+    // (the view went to what the chat made: the board scrolled back down to the card, as a wheel does)
+    const top = (await card.boundingBox()).y
+    await page.mouse.move(1250, 700)
+    for (let i = 0; i < 12 && top < 60; i++) {
+      await page.mouse.wheel(0, -120)
+      await page.waitForTimeout(60)
+      if ((await card.boundingBox()).y >= 80) break
+    }
+    await page.waitForTimeout(300)
+    await featureShot('chat-card-done')
+  }
+  // Open the chat opens it by the orb
+  await page.keyboard.press('Escape')
+  await card.getByRole('button', { name: 'Open the chat' }).click()
+  assert.ok(await until(() => box.isVisible()), 'the conversation opens')
+  await page.keyboard.press('Escape')
+  // taken off, the next change doesn't bring it back
+  // (picked by a click low on it, the view may have moved its header out of sight; then Delete)
+  const cb = await card.boundingBox()
+  await page.mouse.click(cb.x + cb.width - 30, cb.y + cb.height - 12)
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => (await cardOf().count()) === 0), 'off the board')
+  await clearSelection()
+  await orb.click()
+  await box.fill('one more slowly')
+  await box.press('Enter')
+  assert.ok(await until(async () => (await api('/api/chats')).find(c => c.id === chat.id)?.state === 'working'), 'at work again')
+  await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Third thing'] }] })
+  await page.waitForTimeout(600)
+  assert.equal(await cardOf().count(), 0, 'it stays off')
+  await api(`/api/chats/${chat.id}/stop`, { method: 'POST' }).catch(() => {})
+  await page.keyboard.press('Escape')
+  await orbAside(true)
+})

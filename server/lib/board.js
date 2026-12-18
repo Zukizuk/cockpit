@@ -7,7 +7,7 @@ import { newNote, setTitle } from './notes.js'
 
 // a section is an area on the board with a title; the cards whose middle is inside it are in it (nothing else ties
 // them together)
-const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape', 'tour', 'listen'])
+const TYPES = new Set(['item', 'note', 'outputs', 'tasks', 'tracker', 'command', 'later', 'snippets', 'folder', 'table', 'study', 'draft', 'section', 'questions', 'chart', 'shape', 'tour', 'listen', 'chat'])
 
 // A tour: an agent takes the user through the board card by card, each stop's words shown (and spoken) while the view
 // moves to the stop's cards and points at what it is about: some words, cells of a table, a bar of a chart, or a part
@@ -323,7 +323,7 @@ export function saveBoard(body) {
       // one of the cards of a diagram drawn at once: tidied as one piece
       ...(typeof c.diagram === 'string' && c.diagram.trim() ? { diagram: c.diagram.trim().slice(0, 40) } : {}),
       // a section's or a tour's title
-      ...((c.type === 'section' || c.type === 'tour' || c.type === 'listen') && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
+      ...((c.type === 'section' || c.type === 'tour' || c.type === 'listen' || c.type === 'chat') && typeof c.title === 'string' && c.title.trim() ? { title: c.title.trim().slice(0, 80) } : {}),
       // held by a section that's folded or tucked away (hidden where it was, until the section opens or comes back)
       ...(typeof c.inside === 'string' && c.inside && c.inside !== c.id ? { inside: c.inside.slice(0, 80) } : {}),
     }))

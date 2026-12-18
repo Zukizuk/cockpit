@@ -54,6 +54,7 @@ export const SIZES: Record<CardType, { w: number; h: number }> = {
   shape: { w: 240, h: 120 },
   tour: { w: 400, h: 440 },
   listen: { w: 420, h: 480 },
+  chat: { w: 400, h: 340 },
 }
 
 /** A sticky note: any note that isn't a journal page or a draft (new ones live in notes/stickies). */
@@ -164,7 +165,7 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.data.tucked && n.data.left ? { left: n.data.left } : {}),
   ...(n.data.agents ? { agents: n.data.agents } : {}),
   ...(n.data.madeBy ? { madeBy: n.data.madeBy } : {}),
-  ...((n.type === 'section' || n.type === 'tour' || n.type === 'listen') && n.data.title ? { title: n.data.title } : {}),
+  ...((n.type === 'section' || n.type === 'tour' || n.type === 'listen' || n.type === 'chat') && n.data.title ? { title: n.data.title } : {}),
   ...(n.data.inside ? { inside: n.data.inside } : {}),
   ...(n.data.diagram ? { diagram: n.data.diagram } : {}),
   ...(n.data.shape ? { shape: n.data.shape } : {}),

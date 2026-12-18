@@ -57,6 +57,8 @@ import { StudyCard } from './cards/StudyCard'
 import { DraftCard } from './cards/DraftCard'
 import { TourCard } from './cards/TourCard'
 import { ListenCard } from './cards/ListenCard'
+import { ChatCard } from './cards/ChatCard'
+import { ChatCardMaker } from './agent/chatCards'
 import { TourPlayer } from './views/TourPlayer'
 import { ChartCard } from './cards/ChartCard'
 import { ShapeCard } from './cards/ShapeCard'
@@ -111,7 +113,7 @@ whenIdle(() => {
   for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
 })
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard, tour: TourCard, listen: ListenCard }
+const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard, tour: TourCard, listen: ListenCard, chat: ChatCard }
 const edgeTypes = { arrow: Arrow }
 
 /** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few
@@ -1367,6 +1369,7 @@ function Canvas({ initial }: { initial: Board }) {
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.8} color="var(--dots)" />
         <AgentFrames />
+        <ChatCardMaker />
         <Drawings />
         <Navigator />
         <OffView />

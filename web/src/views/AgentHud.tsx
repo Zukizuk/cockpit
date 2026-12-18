@@ -450,6 +450,8 @@ export function AgentHud() {
       },
       (e: Error) => setErr(e.message),
     )
+  // a chat's card on the board: Open the chat opens it here
+  useEffect(() => onEvent('open-chat', ({ id }: { id: string }) => openChat(id)))
   const lastYouIdx = items.map(i => i.kind).lastIndexOf('you')
   const you = items[lastYouIdx]
   const turnItems = items.slice(lastYouIdx + 1)

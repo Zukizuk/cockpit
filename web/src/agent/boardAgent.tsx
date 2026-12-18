@@ -887,7 +887,7 @@ const { Root: SnippetRoot } = createParts(snippetPrimitive, { root: 'div' })
 
 /** What Claude last read of each draft (by its file): a change is made on that, never on something it hasn't seen. */
 const draftReads = new Map<string, DraftFields>()
-const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart', tour: 'tour', listen: 'audio explanation' }
+const KIND: Record<string, string> = { shape: 'shape', item: 'file or link', note: 'note', outputs: 'Claude outputs', tasks: 'today', tracker: 'tracker', command: 'command', later: 'later', snippets: 'snippets', folder: 'folder', table: 'table', study: 'study cards', draft: 'email draft', questions: 'questions', chart: 'chart', tour: 'tour', listen: 'audio explanation', chat: 'chat' }
 /** What a tour stop points at, as read() says it: " (cells B2:C4)", " (at Aug)", ' (the words "…")'. */
 const pointText = (p: TourPoint | undefined) =>
   !p ? '' : 'cells' in p ? ` (cells ${p.cells})` : 'at' in p ? ` (at ${p.at}${p.series ? `, ${p.series}` : ''})` : 'area' in p ? ` (area ${p.area.join(', ')})` : ` (the words "${p.text.length > 80 ? `${p.text.slice(0, 80)}…` : p.text}")`
@@ -1107,6 +1107,8 @@ export function BoardAgent() {
       else if (type === 'later') title = 'Later card'
       else if (type === 'snippets') title = 'Snippets card'
       else if (type === 'questions') title = 'Questions card'
+      // (an orb chat's card: its progress and answer, for the person)
+      else if (type === 'chat') title = 'Chat card'
       else if (type === 'shape' && shape) {
         // named by its first words (its bold title, if it has one)
         const first = shape.text.split('\n').map(l => l.replace(/^\s*([-*•]|\d+[.)])\s+/, '').replace(/[*`]/g, '').trim()).find(Boolean)

@@ -675,6 +675,8 @@ export function startAgentBridge(asker: Ask) {
       if (!canStart(c)) continue
       waiting.splice(i--, 1)
       running.push(c)
+      // an orb chat changing the board: its card comes (agent/chatCards.tsx), the first time
+      if (c.orb && c.chat && c.tool === 'act' && ((c.input as { steps?: Step[] })?.steps ?? []).some(s => s?.action !== 'read')) emit('orb-acts', { chat: c.chat })
       // the board says an agent is at work (agent/presence.tsx), until the last answer has gone back
       if (running.length === 1) emit('agent-busy', { on: true, tool: c.tool, agent: c.agent || '', chat: chatOf(c) || '' })
       // minimised or behind other windows: the call keeps its pace all the same (agent/awake.ts)
