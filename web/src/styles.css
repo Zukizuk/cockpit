@@ -7246,6 +7246,7 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
 .keys-list { columns: 2; column-gap: 28px; margin: 0; padding: 0; list-style: none; }
 .keys-row { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 0; border-bottom: 1px solid oklch(var(--contrast) / 0.06); break-inside: avoid; font-size: 13px; }
 .keys-keys { flex: 0 0 88px; display: flex; }
+.keys-keys.keys-name { flex-basis: 104px; font-weight: 500; white-space: nowrap; }
 .keys-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keys-side { display: flex; flex-direction: column; min-width: 0; }
 .keys-row.has-more:hover .keys-what { color: var(--foreground); }

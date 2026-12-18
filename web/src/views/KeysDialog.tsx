@@ -12,8 +12,9 @@ import { Kbd } from '@/components/ui/kbd'
 import { keyList, linux, mac, mod, shortcut } from '../platform'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { CARD_KINDS } from '../cardKinds'
 
-type Key = { keys: string[]; what: string; /** the rest: also, or what else it does (the hover hint) */ more?: string }
+type Key = { keys: string[]; what: string; /** the rest: also, or what else it does (the hover hint) */ more?: string; /** a card kind's name, shown where the keys go */ name?: string }
 export type KeyTab = { id: string; title: string; keys: Key[] }
 
 export const KEY_TABS: KeyTab[] = [
@@ -118,6 +119,8 @@ export const KEY_TABS: KeyTab[] = [
       { keys: ['Esc'], what: 'End the tour' },
     ],
   },
+  // not keys: what each kind of card is for, so the list of them is somewhere (18 Dec 2026)
+  { id: 'kinds', title: 'Kinds of card', keys: CARD_KINDS.map(k => ({ keys: [], name: k.name, what: k.what, more: k.more })) },
 ]
 
 const Keys = ({ keys }: { keys: string[] }) => (
@@ -129,14 +132,12 @@ const Keys = ({ keys }: { keys: string[] }) => (
 )
 
 /** a shortcut is found by what it does, its hint, or its keys as either keyboard names them */
-const matches = (k: Key, q: string) => !q || `${k.what} ${k.more ?? ''} ${k.keys.join(' ')} ${keyList(k.keys).join(' ')}`.toLowerCase().includes(q)
+const matches = (k: Key, q: string) => !q || `${k.name ?? ''} ${k.what} ${k.more ?? ''} ${k.keys.join(' ')} ${keyList(k.keys).join(' ')}`.toLowerCase().includes(q)
 
 /** One key: its keys in a column of their own, what it does on one line; the rest goes to the hint line as it's pointed at. */
 const Row = ({ k, onHint }: { k: Key; onHint: (k: Key) => void }) => (
   <li className={cn('keys-row', k.more && 'has-more')} onMouseEnter={() => onHint(k)} data-more={k.more || undefined}>
-    <span className="keys-keys">
-      <Keys keys={k.keys} />
-    </span>
+    <span className={cn('keys-keys', k.name && 'keys-name')}>{k.name ?? <Keys keys={k.keys} />}</span>
     <span className="keys-what">
       {k.what}
       {k.more && <span className="sr-only">: {k.more}</span>}
@@ -215,8 +216,8 @@ export function KeysDialog() {
           <input
             value={find}
             onChange={e => setFind(e.target.value)}
-            placeholder="Find a shortcut"
-            aria-label="Find a shortcut"
+            placeholder="Find a shortcut or a kind of card"
+            aria-label="Find a shortcut or a kind of card"
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
           />
         </label>
@@ -264,7 +265,7 @@ export function KeysDialog() {
                 </section>
               ))
             ) : (
-              <p className="py-6 text-center text-[13.5px] text-muted-foreground">No shortcut for "{find.trim()}".</p>
+              <p className="py-6 text-center text-[13.5px] text-muted-foreground">Nothing for "{find.trim()}".</p>
             )}
           </div>
           <p className="keys-hint" aria-hidden>
@@ -273,7 +274,7 @@ export function KeysDialog() {
                 <b>{hint.what}:</b> {hint.more}
               </>
             ) : (
-              'Point at a shortcut for more about it.'
+              'Point at a row for more about it.'
             )}
           </p>
           </div>

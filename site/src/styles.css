@@ -141,6 +141,11 @@ main:focus-visible{outline:none}
 .never .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
 .never h2{font-size:22px;margin-bottom:8px}
 .never p{color:var(--muted)}
+.kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 28px;margin-top:28px}
+.kinds div{padding:10px 0;border-top:1px solid var(--line)}
+.kinds dt{font-weight:600}
+.kinds dd{margin:2px 0 0;color:var(--muted);font-size:15px}
+#cards h2{margin-bottom:10px}
 .feat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(28px,5vw,72px);align-items:center;padding-block:clamp(36px,5vw,64px);border-top:1px solid var(--line)}
 .feat:first-of-type{border-top:0}
 .feat.flip .txt{order:2}

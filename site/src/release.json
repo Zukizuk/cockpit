@@ -1,60 +1,60 @@
 {
-  "version": "0.2.97",
-  "date": "2026-12-17",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.97",
+  "version": "0.2.103",
+  "date": "2026-12-18",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.103",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-Setup-0.2.97.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-Setup-0.2.103.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.97/Cockpit-0.2.97-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
     {
-      "version": "0.2.97",
-      "date": "2026-12-17",
-      "text": "Turning off the Cloud space add-on no longer hides your cloud space."
+      "version": "0.2.103",
+      "date": "2026-12-18",
+      "text": "Select some words on a card, or in a card open full screen, and a Comment button shows just above them."
     },
     {
-      "version": "0.2.96",
-      "date": "2026-12-17",
-      "text": "The orb has a new look: a round, glossy bubble with dark eyes that catch the light."
+      "version": "0.2.102",
+      "date": "2026-12-18",
+      "text": "A tour card's right-click menu has the tour's own controls: Start from a stop, sound on or off, Voice, Speed, and Make its audio now."
     },
     {
-      "version": "0.2.95",
-      "date": "2026-12-16",
-      "text": "Claude's look at the board no longer freezes the window."
+      "version": "0.2.101",
+      "date": "2026-12-18",
+      "text": "Cockpit makes tour audio itself now, not the window, about three times as fast, using every core of the processor at low priority."
     }
   ]
 }
