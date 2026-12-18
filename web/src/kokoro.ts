@@ -230,8 +230,9 @@ export async function clipFor(voice: string, text: string): Promise<string> {
   return p
 }
 
-/** Makes a tour's sentences ahead, in the background, skipping those Cockpit already keeps. */
-export async function makeAhead(voice: string, texts: string[]) {
+/** Makes a tour's sentences ahead, in the background, skipping those Cockpit already keeps. `first`: before the rest
+ *  waiting (the tour offered or playing, or one asked for from its card), in the order given. */
+export async function makeAhead(voice: string, texts: string[], first = false) {
   if (!packReady()) return
   const unique = [...new Set(texts.filter(Boolean))]
   const keys = await Promise.all(unique.map(t => keyOf(voice, t)))
@@ -241,18 +242,28 @@ export async function makeAhead(voice: string, texts: string[]) {
   } catch {
     return
   }
-  const queued = new Set([...now, ...ahead].map(j => j.key))
-  const add = unique.map((text, i) => ({ text, key: keys[i] })).filter(x => !have.includes(x.key) && !queued.has(x.key) && !mem.has(x.key))
-  for (const x of add) {
-    const job: Job = { key: x.key, text: x.text, voice, done: () => {} }
-    ahead.push(job)
-  }
-  if (add.length) void pump()
+  const wanted = unique.map((text, i) => ({ text, key: keys[i] })).filter(x => !have.includes(x.key) && !mem.has(x.key) && !now.some(j => j.key === x.key))
+  if (!wanted.length) return
+  const jobs = wanted.map(x => ahead.find(j => j.key === x.key) ?? { key: x.key, text: x.text, voice, done: () => {} })
+  if (first) {
+    // (taken out from wherever they waited, and put at the front)
+    const mine = new Set(jobs.map(j => j.key))
+    for (let i = ahead.length - 1; i >= 0; i--) if (mine.has(ahead[i].key)) ahead.splice(i, 1)
+    ahead.unshift(...jobs)
+  } else for (const j of jobs) if (!ahead.includes(j)) ahead.push(j)
+  void pump()
 }
+/** Seconds of speech in these words (about 2.6 words a second at normal speed). */
+const speechIn = (texts: string[]) => texts.join(' ').split(/\s+/).filter(Boolean).length / 2.6
+/** About how long making these sentences takes here: from how fast this computer has made speech (a guess of a third
+ *  of real time until it has made some). Seconds. */
+export const timeToMake = (texts: string[]) => speechIn(texts) / (speed || 0.3)
+/** A time to make, said: "under a minute", "about 4 min". */
+export const aboutTime = (seconds: number) => (seconds < 50 ? 'under a minute' : `about ${Math.max(1, Math.round(seconds / 60))} min`)
 
 /** How many of these sentences are made (asked again every few seconds until all are): null until known. */
-export function useClipsReady(voice: string, texts: string[]): { ready: number; total: number } | null {
-  const [got, setGot] = useState<{ ready: number; total: number } | null>(null)
+export function useClipsReady(voice: string, texts: string[]): { ready: number; total: number; left: number } | null {
+  const [got, setGot] = useState<{ ready: number; total: number; left: number } | null>(null)
   const key = texts.join('\u0001')
   useEffect(() => {
     setGot(null)
@@ -267,9 +278,11 @@ export function useClipsReady(voice: string, texts: string[]): { ready: number; 
         have = (await post<{ have: string[] }>('/api/tour-audio/have', { keys })).have
       } catch {}
       if (!live) return
-      const ready = keys.filter(k => have.includes(k) || mem.has(k)).length
-      setGot({ ready, total: keys.length })
-      if (ready < keys.length) t = window.setTimeout(check, 4000)
+      const made = (k: string) => have.includes(k) || mem.has(k)
+      const ready = keys.filter(made).length
+      // (left: about how many seconds making the rest takes)
+      setGot({ ready, total: keys.length, left: Math.round(timeToMake(unique.filter((_, i) => !made(keys[i])))) })
+      if (ready < keys.length) t = window.setTimeout(check, 3000)
     }
     void check()
     return () => {

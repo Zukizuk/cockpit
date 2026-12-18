@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
-import { ChevronLeft, ChevronRight, Highlighter, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { AudioLines, ChevronLeft, ChevronRight, Highlighter, Maximize2, MessageCircle, Pause, PenLine, Play, RotateCcw, Route, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { boxOf, contentsOf, foldNode, isSection, settle, spaceOf, useBoardActions, useBoardData, type CardNode } from '../board'
 import { startWalk } from '../components/Marked'
 import type { TourData, TourPoint, TourStop } from '../api'
@@ -20,8 +20,8 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type TourRun } from '../tour'
-import { keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
+import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
+import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -187,9 +187,19 @@ function Offer({ run }: { run: TourRun }) {
   const stops = node?.type === 'tour' ? node.data.tour?.stops ?? [] : []
   const speaker = useSpeaker()
   const said = useMemo(() => stops.flatMap(x => sentencesOf(x.say).map(spoken)), [stops])
-  const clips = useClipsReady(prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : '', said)
+  const voice = prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : ''
+  const clips = useClipsReady(voice, said)
   const making = !!clips && clips.ready < clips.total && !keepsUp()
-  useSurface('tour', true, { layer: 'panel', keys: 'bare', esc: endTour, el: () => document.querySelector('.tour-panel') })
+  // this tour's audio made before any other's, while it's offered (and the model loaded, for its first sentence)
+  useEffect(() => {
+    if (voice && said.length) void makeAhead(voice, said, true)
+  }, [voice, said])
+  // Start when it's ready: waits here, and starts by itself once the last sentence is made
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (waiting && clips && clips.ready === clips.total) acceptTour()
+  }, [waiting, clips])
+  useSurface('tour', true, { layer: 'panel', keys: 'bare', esc: () => (waiting ? setWaiting(false) : endTour()), el: () => document.querySelector('.tour-panel') })
   // its card taken off, or its space left: the offer goes
   useEffect(() => {
     if (!node || !stops.length || spaceOf(node) !== space) endTour()
@@ -208,17 +218,42 @@ function Offer({ run }: { run: TourRun }) {
       <h2 className="tour-title">{node.data.title || 'Tour'}</h2>
       <p id="tour-offer-what" className="tour-offer-what">
         Start the tour? {n} stop{n === 1 ? '' : 's'}{run.at ? ` from stop ${run.at + 1}` : ''}, about {minutes} min{prefs.on ? ', spoken' : ''}.
-        {making && speaker && ` ${speaker.name}'s audio is being made (${clips.ready} of ${clips.total}): started now, the system voice speaks it.`}
       </p>
+      {/* the voice pack's voice: this tour's audio, made on this computer, before it plays in that voice */}
+      {making && speaker && (
+        <div className="tour-audio" aria-live="polite">
+          <p>
+            {waiting ? `Starts by itself when ${speaker.name.replace(/ \(.*\)$/, '')}'s audio is made: ` : `${speaker.name.replace(/ \(.*\)$/, '')}'s audio for this tour: `}
+            {clips.ready} of {clips.total} sentences made, {aboutTime(clips.left)} more.
+            {!waiting && ' Start now and the system voice speaks it.'}
+          </p>
+          <div className="voice-progress" role="progressbar" aria-label="This tour's audio" aria-valuemin={0} aria-valuemax={clips.total} aria-valuenow={clips.ready}>
+            <span style={{ width: `${(clips.ready / clips.total) * 100}%` }} />
+          </div>
+        </div>
+      )}
       <div className="tour-offer-buttons">
-        <button type="button" className="is-main" autoFocus onClick={acceptTour}>
-          <Play className="size-4" strokeWidth={1.75} /> Start
-        </button>
+        {waiting ? (
+          <button type="button" autoFocus onClick={() => setWaiting(false)}>
+            Don't wait
+          </button>
+        ) : (
+          <>
+            <button type="button" className="is-main" autoFocus onClick={acceptTour}>
+              <Play className="size-4" strokeWidth={1.75} /> {making ? 'Start now' : 'Start'}
+            </button>
+            {making && (
+              <button type="button" onClick={() => setWaiting(true)}>
+                Start when ready
+              </button>
+            )}
+          </>
+        )}
         <button type="button" onClick={endTour}>
           Not now
         </button>
       </div>
-      <p className="tour-keys">Enter starts · Esc not now · the tour stays on its card</p>
+      <p className="tour-keys">{waiting ? 'Esc stops waiting · the audio goes on being made' : 'Enter starts · Esc not now · the tour stays on its card'}</p>
     </aside>,
     document.body,
   )
@@ -255,7 +290,9 @@ function Playing({ run }: { run: TourRun }) {
     kokoroThisRun.current = null
   }
   if (speaker0?.kokoro && kokoroThisRun.current === null && (clips || keepsUp())) kokoroThisRun.current = keepsUp() || (!!clips && clips.ready === clips.total)
-  const speaker = !prefs.on ? null : speaker0?.kokoro && kokoroThisRun.current === false ? system : speaker0
+  // (undefined: not known yet whether this tour's audio is made, a moment; nothing is said until it is. It was Kokoro
+  // meanwhile, making the first sentence then and there: on a laptop that took most of a minute, 18 Dec)
+  const speaker: Speaker | null | undefined = !prefs.on ? null : speaker0?.kokoro && !manual && kokoroThisRun.current === null ? undefined : speaker0?.kokoro && kokoroThisRun.current === false ? system : speaker0
   const sentences = useMemo(() => (stop ? sentencesOf(stop.say) : []), [stop])
   const [sentence, setSentence] = useState(-1)
   const [pointer, setPointer] = useState<Pointer | null>(null)
@@ -473,7 +510,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   // ---- the words: said (from the sentence it was on, after a pause), or read; then on to the next stop ------------
   useEffect(() => {
     setSentence(-1)
-    if (!stop || !run.playing || manual) return
+    if (!stop || !run.playing || manual || speaker === undefined) return
     const from = Math.min(resumeAt.current, sentences.length - 1)
     let stopSaying = () => {}
     let readTimer = 0
@@ -527,7 +564,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   // a tour in Kokoro's voice: all its sentences made ahead, the first stops first, while it plays
   useEffect(() => {
     if (!kokoroVoice || manual) return
-    void makeAhead(kokoroVoice, [...stops.slice(at), ...stops.slice(0, at)].flatMap(x => sentencesOf(x.say).map(spoken)))
+    void makeAhead(kokoroVoice, [...stops.slice(at), ...stops.slice(0, at)].flatMap(x => sentencesOf(x.say).map(spoken)), true)
   }, [run.id, kokoroVoice]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a stop that is a document's walk-through: its words said, the walk-through opens (full screen sets the tour aside),
@@ -549,7 +586,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     if (aside || walking.current !== at) return
     walking.current = -1
     if (last) tourStopEnded()
-    else tourTo(at + 1)
+    else tourTo(at + 1, true)
   }, [aside]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // full screen for a closer look, from the stop (F, or its button; a card's own full screen works too): the tour pauses
@@ -580,7 +617,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   // a stop done while playing: the next one, a breath later (the last stays, with Done and Start again)
   useEffect(() => {
     if (!run.ended || !run.playing || last || stop?.walk) return
-    const t = window.setTimeout(() => tourTo(at + 1), 1100)
+    const t = window.setTimeout(() => tourTo(at + 1, true), 1100)
     return () => clearTimeout(t)
   }, [run.ended, run.playing, last, at])
 
@@ -589,7 +626,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     // (played again at the end: the last stop's words once more)
     if (run.ended && last) {
       resumeAt.current = 0
-      return tourTo(at)
+      return tourTo(at, true)
     }
     if (run.playing) hush()
     tourPlay(!run.playing)
@@ -650,6 +687,8 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       if (blank && e.type === 'pointerdown') return setBlank(null)
       if (!t?.closest || t.closest('.tour-panel, [data-radix-popper-content-wrapper]')) return
       if (!t.closest('.react-flow')) return
+      // (a click that only closes a menu, the voice menu say, is that: the tour plays on)
+      if (e.type === 'pointerdown' && document.querySelector('[data-radix-popper-content-wrapper] [role=menu], [data-radix-popper-content-wrapper] [role=listbox]')) return
       if (run.playing) {
         hush()
         tourPlay(false)
@@ -747,11 +786,11 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
                 </span>
               ))}
             </p>
-            {!manual && reading && run.playing && !run.ended && !last && <div key={run.beat} className="tour-timer" style={{ animationDuration: `${stopSeconds(stop.say, prefs.rate)}s`, animationDelay: '0.7s' } as CSSProperties} />}
+            {!manual && reading && speaker !== undefined && run.playing && !run.ended && !last && <div key={run.beat} className="tour-timer" style={{ animationDuration: `${stopSeconds(stop.say, prefs.rate)}s`, animationDelay: '0.7s' } as CSSProperties} />}
             {last && run.ended && (
               <div className="tour-end">
                 <p>That's the tour.</p>
-                <button type="button" onClick={() => tourTo(0)}>
+                <button type="button" onClick={() => tourTo(0, true)}>
                   <RotateCcw className="size-3.5" strokeWidth={1.75} /> Start again
                 </button>
               </div>
@@ -796,20 +835,21 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             <Tip label={pen ? 'Pen on: drag on the board to draw (D)' : 'Pen: draw on the board, the lines fade (D)'}><button type="button" className={cn('tour-btn tour-tool', pen && 'is-on')} aria-pressed={pen} aria-label="Pen: draw on the board, the lines fade (D)" onClick={() => setPen(v => !v)}>
               <PenLine className="size-[18px]" strokeWidth={1.75} />
             </button></Tip>
+            {/* sound on or off, a button of its own (it was the first choice in the voice menu, where no one looked for it) */}
+            {!manual && (
+              <Tip label={prefs.on ? 'Sound on: the words are read aloud. Turn off (M)' : 'Sound off: the words show. Turn on (M)'}><button type="button" className={cn('tour-btn tour-tool tour-sound', !prefs.on && 'is-off')} aria-pressed={prefs.on} aria-label={prefs.on ? 'Sound off (M)' : 'Sound on (M)'} onClick={() => setVoicePrefs({ on: !prefs.on })}>
+                {prefs.on ? <Volume2 className="size-[18px]" strokeWidth={1.75} /> : <VolumeX className="size-[18px]" strokeWidth={1.75} />}
+              </button></Tip>
+            )}
             {!manual && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Tip label={prefs.on ? (speaker ? `Voice: ${speaker.name}${making && clips && speaker0 ? `. ${speaker0.name} speaks once this tour's audio is made (${clips.ready} of ${clips.total})` : ''}` : 'No voice picked') : 'Voice off (M)'}><button type="button" className={cn('tour-btn tour-voice', !prefs.on && 'is-off')} aria-label="Voice">
-                  {prefs.on && speaker ? <Volume2 className="size-[18px]" strokeWidth={1.75} /> : <VolumeX className="size-[18px]" strokeWidth={1.75} />}
+                <Tip label={speaker ? `Voice: ${speaker.name}, speed ${prefs.rate}×${making && clips && speaker0 ? `. ${speaker0.name} speaks once this tour's audio is made (${clips.ready} of ${clips.total})` : ''}` : 'Voice and speed'}><button type="button" className="tour-btn tour-voice" aria-label="Voice and speed">
+                  <AudioLines className="size-[18px]" strokeWidth={1.75} />
                   {prefs.rate !== 1 && <span className="tour-rate">{prefs.rate}×</span>}
                 </button></Tip>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="end" className="tour-voice-menu">
-                <DropdownMenuRadioGroup value={prefs.on ? 'on' : 'off'} onValueChange={v => setVoicePrefs({ on: v === 'on' })}>
-                  <DropdownMenuRadioItem value="on">Speak the words</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="off">Just show them (M)</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
                 <DropdownMenuLabel>Speed</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={String(prefs.rate)} onValueChange={v => setVoicePrefs({ rate: Number(v) })}>
                   {SPEEDS.map(r => (
@@ -848,7 +888,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             </DropdownMenu>
             )}
           </footer>
-          <p className="tour-keys">{manual ? '← → move · Space next · F full screen · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · F full screen · L laser · D pen · Esc end · about ${minutes} min`}</p>
+          <p className="tour-keys">{manual ? '← → move · Space next · F full screen · H words · L laser · D pen · Esc end' : `← → move · Space next · P pause · M sound · F full screen · L laser · D pen · Esc end · about ${minutes} min`}</p>
         </aside>,
         document.body,
       )}

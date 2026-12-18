@@ -82,7 +82,8 @@ async function stubbedPage() {
       ctl.calls.push('clear')
       ctl.clips = { ...ctl.clips, bytes: 0, clips: 0 }
     }
-    if (what === 'have') return route.fulfill({ json: { have: [] } })
+    // (allMade: every clip asked about is made)
+    if (what === 'have') return route.fulfill({ json: { have: ctl.allMade ? route.request().postDataJSON()?.keys ?? [] : [] } })
     return route.fulfill({ json: ctl.clips })
   })
   await page.goto(base + '/')
@@ -154,5 +155,68 @@ test('Settings: wider, sections with icons, Board settings grouped (Look, Workin
   assert.equal(await page.getByText('Tours speak').count(), 0, 'not under Board')
   await page.locator('.settings-tab', { hasText: 'Voice' }).click()
   assert.deepEqual(await page.locator('.settings h4').allTextContents(), ['Tours', 'Voice pack'])
+  await page.close()
+})
+
+test("a tour in the voice pack's voice: the offer says how far its audio is and can wait for it, starting by itself; paused, Next stays paused; sound has its own button", async t => {
+  const stub = await stubbedPage()
+  if (!stub) return t.skip(NOT_STUBBED)
+  const { page, ctl } = stub
+  ctl.set({ state: 'ready', onDisk: SIZE })
+  // (Kokoro itself never answers here: nothing is made but what the stub says is)
+  await page.addInitScript(() => {
+    window.Worker = class {
+      postMessage() {}
+      terminate() {}
+      addEventListener() {}
+    }
+  })
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  const agent = steps => fetch(`${base}/api/agent/call`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: 'act', input: { steps }, agent: 'claude-code', label: 'Claude · e2e' }) }).then(r => r.json())
+  const made = await agent([
+    { ref: 'Board', action: 'addSticky', args: ['Voice stop one'] },
+    { ref: 'Board', action: 'addSticky', args: ['Voice stop two'] },
+    { ref: 'Board', action: 'tour', args: ['Voice tour e2e', [{ cards: ['Voice stop one'], say: 'The first stop. It has two sentences.' }, { cards: ['Voice stop two'], say: 'The second stop.' }]] },
+  ])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const panel = page.locator('.tour-panel')
+  await panel.locator('.tour-audio').getByText(/0 of 3 sentences made/).waitFor()
+  await panel.getByRole('button', { name: 'Start now' }).waitFor()
+  // the card says it too, with Make it first
+  const card = page.locator('.react-flow__node', { hasText: 'Voice tour e2e' })
+  await card.getByText(/Making Heart's audio: 0 of 3/).waitFor()
+  assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
+  // wait for it: it starts by itself once the audio is made
+  await panel.getByRole('button', { name: 'Start when ready' }).click()
+  await panel.getByText(/Starts by itself/).waitFor()
+  ctl.allMade = true
+  await page.locator('.tour-panel:not(.tour-offer)').waitFor({ timeout: 10000 })
+  await card.getByText("Audio ready in Heart's voice").waitFor({ timeout: 8000 })
+  // paused, Next goes on and stays paused (nothing said, nothing timed)
+  const play = panel.locator('.tour-btn.is-play')
+  await page.keyboard.press('p')
+  assert.equal(await play.getAttribute('aria-label'), 'Play (P)')
+  await page.keyboard.press('ArrowRight')
+  await panel.locator('.tour-count', { hasText: '2 of 2' }).waitFor()
+  await page.waitForTimeout(1500)
+  assert.equal(await play.getAttribute('aria-label'), 'Play (P)', 'still paused')
+  assert.equal(await panel.locator('.tour-timer').count(), 0, 'nothing timed')
+  // sound: a button of its own, not in the voice menu
+  const sound = panel.locator('.tour-sound')
+  assert.equal(await sound.getAttribute('aria-label'), 'Sound off (M)')
+  await sound.click()
+  assert.equal(await sound.getAttribute('aria-label'), 'Sound on (M)')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cockpit.tour.voice') || '{}').on), false)
+  await sound.click()
+  // a click on the board that only closes the voice menu leaves the tour playing
+  await page.keyboard.press('p')
+  assert.equal(await play.getAttribute('aria-label'), 'Pause (P)')
+  await panel.getByRole('button', { name: 'Voice and speed' }).click()
+  await page.getByRole('menu').waitFor()
+  await page.mouse.click(300, 400)
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  assert.equal(await play.getAttribute('aria-label'), 'Pause (P)', 'still playing')
+  await page.keyboard.press('Escape')
   await page.close()
 })

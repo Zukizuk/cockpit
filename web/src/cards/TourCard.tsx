@@ -3,15 +3,16 @@
 // (Claude's said aloud if the voice is on, and moving on by itself; the user's wait for Next) while the view moves from
 // card to card; a click on a stop starts there. Edit stops puts them in order, changes their words, adds the selected
 // cards. The stops are kept in the card itself, saved with the board.
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { ArrowDown, ArrowUp, Heading, ListPlus, Pencil, Play, Presentation, Route, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, AudioLines, Check, Heading, ListPlus, Pencil, Play, Presentation, Route, Square, X } from 'lucide-react'
 import { useBoardActions, type CardNode } from '../board'
 import type { TourStop } from '../api'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { acceptTour, endTour, sentencesOf, startTour, stopSeconds, tourTo, useTourRun } from '../tour'
+import { acceptTour, endTour, KOKORO, sentencesOf, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs } from '../tour'
+import { aboutTime, makeAhead, useClipsReady } from '../kokoro'
 import { stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
 import { cn } from '@/lib/utils'
@@ -128,6 +129,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
           {playing ? <Square className="size-3.5" strokeWidth={2} /> : mine ? <Presentation className="size-4" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
           {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : offered ? 'Start the tour' : mine ? 'Present' : 'Take the tour'}
         </button>
+        {!mine && <TourAudio stops={stops} />}
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
             <li key={i}>
@@ -149,5 +151,39 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
         )}
       </div>
     </CardShell>
+  )
+}
+
+/** In the voice pack's voice (Kokoro, made on this computer, slower than it plays on most): whether this tour's audio
+ *  is made, or how far it is and how long more, and Make it first to put it before the other tours waiting. */
+function TourAudio({ stops }: { stops: TourStop[] }) {
+  const prefs = useVoicePrefs()
+  const speaker = useSpeaker()
+  const voice = prefs.on && speaker?.kokoro ? speaker.id.slice(KOKORO.length) : ''
+  const said = useMemo(() => stops.flatMap(x => sentencesOf(x.say).map(spoken)), [stops])
+  const clips = useClipsReady(voice, said)
+  const [first, setFirst] = useState(false)
+  if (!voice || !clips || !clips.total || !speaker) return null
+  const name = speaker.name.replace(/ \(.*\)$/, '')
+  if (clips.ready === clips.total)
+    return (
+      <p className="tour-audio-line is-ready">
+        <Check className="size-3.5" strokeWidth={2} /> Audio ready in {name}'s voice
+      </p>
+    )
+  return (
+    <div className="tour-audio-line">
+      <AudioLines className="size-3.5 shrink-0" strokeWidth={1.75} />
+      <span className="min-w-0 flex-1">
+        Making {name}'s audio: {clips.ready} of {clips.total}, {aboutTime(clips.left)} more
+      </span>
+      {!first && (
+        <Tip label="Makes this tour's audio before the other tours waiting. It is made while Cockpit is open">
+          <button type="button" className="tour-audio-first" onClick={() => (setFirst(true), void makeAhead(voice, said, true))}>
+            Make it first
+          </button>
+        </Tip>
+      )}
+    </div>
   )
 }

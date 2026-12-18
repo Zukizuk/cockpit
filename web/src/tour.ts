@@ -38,10 +38,11 @@ export function acceptTour() {
   if (!run?.offered) return
   startTour(run.id, run.at)
 }
-/** Goes to a stop of the tour playing (and plays on from there). */
-export function tourTo(at: number) {
+/** Goes to a stop of the tour playing: playing on from there if it was playing, or `play` says so; paused, it stays
+ *  paused (the stop shown, nothing said, nothing timed: Next and Back go through it at your pace). */
+export function tourTo(at: number, play?: boolean) {
   if (!run) return
-  run = { ...run, at: Math.max(0, at), playing: true, beat: ++beat, ended: false }
+  run = { ...run, at: Math.max(0, at), playing: play ?? run.playing, beat: ++beat, ended: false }
   changed()
 }
 /** Pauses, or plays on (the stop shown again, its words said from the sentence it was on). */

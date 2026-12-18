@@ -4,7 +4,14 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Improved**
+- A tour has a sound button of its own, beside the voice menu (M still works). Turn it off and the words just show.
+- Paused, Next and Back go through a tour at your pace: the stop shows, and nothing is said or timed until you press Play.
+- Tours in the voice pack's voice say how far their audio is. The tour card shows "Audio ready", or how many sentences are made and about how long more, with Make it first to do that tour before the others. Starting a tour whose audio isn't made offers Start now (the system voice speaks it) or Start when ready, which waits and starts by itself.
+
 **Fixed**
+- A tour in the voice pack's voice no longer takes most of a minute to start speaking. It made the first sentence then and there; now it speaks in the voice pack's voice only once the tour's audio is made.
+- A click on the board that only closes the tour's voice menu no longer pauses the tour.
 - After an update, Cockpit says "Updated to Cockpit X" with What's new again, once it has restarted. It had been saying it in the window before the restart, for a moment, and then nothing after.
 
 ## 18 December 2026 (version 0.2.100)
