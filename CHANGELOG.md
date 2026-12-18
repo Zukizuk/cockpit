@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 18 December 2026 (version 0.2.101)
 
 **Improved**
 - Cockpit makes tour audio itself now, not the window, about three times as fast, using every core of the processor at low priority. It carries on with the window closed, so a tour Claude makes is usually ready by the time you open it. While it works it takes about 1 GB of memory, and it gives it back a minute after. If you already have the voice pack, Settings > Voice offers the update (345 MB); the voices you have aren't downloaded again, and the old model is removed once the update is done. Settings > Voice also shows how many sentences are left to make.
