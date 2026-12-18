@@ -8,9 +8,13 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A card for each chat: when a chat you started by the orb changes the board, a card for it comes up in an empty spot in view. It shows what you asked, the step it is on, a Stop button while it works, and its answer when it's done, with Open the chat. One card per chat; remove it and it doesn't come back.
 - Save a picture as a file: right-click a picture card, More, Save as a file. It goes to your Downloads folder (a second copy is named "(2)"), and the message has Show in folder. Claude can save one into a folder you name.
 - Claude can move a whole group with everything in it, folded and nested groups too, beside another card or group, clear of what else is there. Before, it moved cards one by one.
+- Every kind of card in one list: press ? and pick Kinds of card. There are 22, from sticky notes to tours and chats, each with a line on what it's for. The website has the same list.
 
 **Improved**
 - Claude can add highlights to a document and keep the ones already there. Before, new highlights replaced the old ones.
+- Making a tour's or listen card's audio can be stopped: Stop on the card, or in Settings, Voice. What is already made is kept, and Make its audio goes on from there.
+- When the natural voice can't start (on a busy computer, for example), the card now says so and which system voice speaks instead, with Try again. Cockpit also tries again by itself a few minutes later. Before, it switched to the system voice with no word and didn't try again until Cockpit restarted.
+- The audio line names the voice plainly: "Making the audio in the Heart voice: 3 of 24", not "Heart's audio", which read like a card's name.
 - Text you highlighted in Word now shows highlighted on the card and full screen, in its own colour. Before, the preview dropped it.
 - Drop a group inside another group by mistake and Cockpit says so, with Take it out: the group and what's in it go back just to the right of the other group.
 - Claude finds a card by what it says, not only by its title: asked for "the note about Julie", it finds a sticky whose title is something else but whose text mentions Julie, and is shown the line the words are in. It only finds cards it is allowed to see.
