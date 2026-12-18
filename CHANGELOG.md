@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 18 December 2026 (version 0.2.102)
 
 **New**
 - A tour card's right-click menu has the tour's own controls: Start from a stop, sound on or off, Voice, Speed, and Make its audio now. The voice and speed you pick there are used for every tour.
