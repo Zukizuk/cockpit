@@ -1,6 +1,6 @@
 // Cockpit: a free-form board. Paste a link or path anywhere (or press +) and it lands as a card you can read,
 // move, resize and put beside anything else. A small dock is the only chrome.
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, type EdgeChange, type NodeChange, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
@@ -113,7 +113,10 @@ whenIdle(() => {
   for (const f of [importPalette, importSettings, importReader, importPinned, importKeys, importImageEditor]) f().catch(() => {})
 })
 
-const nodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard, tour: TourCard, listen: ListenCard, chat: ChatCard }
+// (each kind memo'd: React Flow draws every card's wrapper again as the board changes, 18 Dec: 160 sticky notes drawn
+// again for each new card; a card whose props are the same now isn't)
+const rawNodeTypes = { item: ItemCard, note: NoteCard, outputs: OutputsCard, tasks: TasksCard, tracker: TrackerCard, command: CommandCard, later: LaterCard, snippets: SnippetsCard, folder: FolderCard, table: TableCard, study: StudyCard, draft: DraftCard, section: SectionCard, questions: QuestionsCard, chart: ChartCard, shape: ShapeCard, tour: TourCard, listen: ListenCard, chat: ChatCard }
+const nodeTypes = Object.fromEntries(Object.entries(rawNodeTypes).map(([k, C]) => [k, memo(C as React.ComponentType<any>)])) as unknown as typeof rawNodeTypes
 const edgeTypes = { arrow: Arrow }
 
 /** How far the window itself is zoomed (the browser's zoom, not the board's): 1 at 100%. The window's frame is a few

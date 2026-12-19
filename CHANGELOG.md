@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- A busy board keeps up while Claude adds to it: on a board of 160 sticky notes each new card now takes about half the work it did. Cockpit used to read every note on the board again, twice, for each card added, and redraw every card; now it reads only the new or changed note, and redraws only the cards that changed.
+- Select words in a page Claude made and the Comment button comes up above them, as on any other card. Before, it didn't show inside pages.
+
 ## 18 December 2026 (version 0.2.104)
 
 **New**

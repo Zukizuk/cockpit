@@ -309,6 +309,14 @@ const unsettledNow = memoNodes<null, boolean>(ns => unsettled(ns))
 
 /** The space a card is in. */
 export const spaceOf = (n: { data: CardData }) => n.data.space || 'main'
+/** A note in the notes list by its path, found at once: one map per list (cards look theirs up on every board change) */
+const notesByPath = new WeakMap<NotesList, Map<string, NotesList['notes'][number]>>()
+export function listedNote(list: NotesList | null | undefined, path: string) {
+  if (!list) return undefined
+  let m = notesByPath.get(list)
+  if (!m) notesByPath.set(list, (m = new Map(list.notes.map(n => [n.path, n]))))
+  return m.get(path)
+}
 
 /** When each card was last worked on (a click, a key, typing in it), this run: what "where you left off" names. */
 export const touchedAt = new Map<string, number>()

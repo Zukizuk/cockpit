@@ -1330,25 +1330,39 @@ export function BoardAgent() {
   // the notes it can see, read whole: it reads and writes them through the board, not the files (Settings > Agents
   // can fence the notes folder off from Claude Code)
   const noteRefs = useMemo(() => [...new Set(visible.filter(c => c.type === 'note').map(c => c.ref))].sort(), [visible])
-  const noteTexts = useData(
-    () => Promise.all(noteRefs.map(p => get<{ path: string; text: string }>(`/api/notes/file?p=${encodeURIComponent(p)}`).catch(() => null))),
-    [noteRefs.join('|')],
-  )
-  // read again when one of them changed (a sync writing other notes leaves these alone)
+  // each read once and kept; read again only when it changed on disk, and a new card reads only its own note (18 Dec:
+  // every change read every note again, twice: 2,472 reads for 8 new cards on a board of 150 sticky notes)
+  const noteCache = useRef(new Map<string, string>())
+  const [, setNotesRead] = useState(0)
+  const readNotes = useRef(async (refs: string[]) => {
+    if (!refs.length) return
+    await Promise.all(
+      refs.map(p =>
+        get<{ path: string; text: string }>(`/api/notes/file?p=${encodeURIComponent(p)}`)
+          .then(n => void noteCache.current.set(p, n.text))
+          .catch(() => void noteCache.current.delete(p)),
+      ),
+    )
+    setNotesRead(v => v + 1)
+  }).current
   const noteRefsRef = useRef(noteRefs)
   noteRefsRef.current = noteRefs
   useEffect(() => {
-    let t = 0
-    return onEvent('notes', (d: { path?: string; paths?: string[] }) => {
-      const named = d.paths ?? (d.path ? [d.path] : [])
-      if (named.length && !named.some(p => noteRefsRef.current.includes(p))) return
-      window.clearTimeout(t)
-      t = window.setTimeout(() => void noteTexts.reload(), 0)
+    void readNotes(noteRefs.filter(r => !noteCache.current.has(r)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteRefs.join('|')])
+  // read again when one of them changed (a sync writing other notes leaves these alone); connected again, all of them
+  useEffect(() => {
+    const stopNotes = onEvent('notes', (d: { path?: string; paths?: string[] }) => {
+      const named = (d.paths ?? (d.path ? [d.path] : [])).map(p => p.replace(/\\/g, '/'))
+      void readNotes(named.length ? noteRefsRef.current.filter(r => named.includes(r)) : noteRefsRef.current)
     })
+    const stopHello = onEvent('hello', () => void readNotes(noteRefsRef.current))
+    return () => (stopNotes(), stopHello())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const textOf = (ref: string) => {
-    const t = noteTexts.data?.find(n => n?.path === ref)?.text
+    const t = noteCache.current.get(ref)
     return t === undefined ? undefined : t.length > 20_000 ? `${t.slice(0, 20_000)}…` : t
   }
   // the files, pages and links it can see, as text, read ahead the same way (an action's answer has to be ready at

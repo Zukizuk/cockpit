@@ -9,7 +9,7 @@ import type { NoteChoice } from './Editor'
 import { NoteLite } from './NoteLite'
 import { NoteRich } from './NoteRich'
 import { hasMarkdownBlocks } from '../lib/markdownBlocks'
-import { useBoardActions, useBoardData } from '../board'
+import { listedNote, useBoardActions, useBoardData } from '../board'
 import { refsIn } from '../noteRefs'
 import { Markdown } from './Markdown'
 import { Marked } from './Marked'
@@ -87,6 +87,8 @@ class NoteStore {
   private saving: Promise<void> | null = null
   private recheck = false
   private stopEvents: (() => void) | null = null
+  /** When its last card let it go (kept as read, in resting): it is read again then only if the file changed since */
+  restedAt = 0
 
   constructor(readonly path: string) {}
 
@@ -105,7 +107,8 @@ class NoteStore {
         if (!named.length || named.some(p => p.replace(/\\/g, '/') === this.path)) this.fromDisk()
       })
       if (this.snap.status === 'loading' || this.snap.status === 'error') this.load()
-      else this.fromDisk()
+      else if (!this.restedAt || changedSince(this.path, this.restedAt)) this.fromDisk()
+      this.restedAt = 0
     }
     return () => {
       this.subs.delete(fn)
@@ -115,6 +118,9 @@ class NoteStore {
       this.settle().catch(() => {})
       this.stopEvents?.()
       stores.delete(this.path)
+      // kept as read for a while: a card drawn again (the board redraws its cards as it changes, and as the view moves)
+      // doesn't fetch its file again unless it changed (18 Dec: 150 stickies, each new card fetched all of them twice)
+      if (this.snap.status === 'saved' && !this.dirty()) rest(this)
     }
   }
 
@@ -259,15 +265,38 @@ class NoteStore {
 }
 
 const stores = new Map<string, NoteStore>()
+/** Notes no card shows just now, as last read (the most recent 800) */
+const resting = new Map<string, NoteStore>()
+const rest = (s: NoteStore) => {
+  s.restedAt = Date.now()
+  resting.delete(s.path)
+  resting.set(s.path, s)
+  if (resting.size > 800) resting.delete(resting.keys().next().value!)
+}
+/** When each note last changed on disk, as told; and when "something in the folder" did (an event naming nothing) */
+const changedAt = new Map<string, number>()
+let allChangedAt = 0
+const changedSince = (path: string, t: number) => allChangedAt >= t || (changedAt.get(path) ?? 0) >= t
+if (typeof window !== 'undefined')
+  onEvent('notes', (d: { path?: string; paths?: string[] }) => {
+    const named = d?.paths ?? (d?.path ? [d.path] : [])
+    const now = Date.now()
+    if (!named.length) allChangedAt = now
+    for (const p of named) changedAt.set(p.replace(/\\/g, '/'), now)
+  })
+// (connected again: what changed meanwhile wasn't told, so every kept note is read again when next shown)
+if (typeof window !== 'undefined') onEvent('hello', () => void (allChangedAt = Date.now()))
 
 /** A note's first line, as read already for its card (to name it by): undefined if it hasn't been read */
 export const noteFirstLine = (path: string) =>
-  stores.get(path)?.snap.text?.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*([-•*]|\d+\.)\s+/, '').trim()).find(Boolean)
+  (stores.get(path) ?? resting.get(path))?.snap.text?.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*([-•*]|\d+\.)\s+/, '').trim()).find(Boolean)
 
 export function useNote(path: string) {
   const store = useMemo(() => {
-    let s = stores.get(path)
-    if (!s) stores.set(path, (s = new NoteStore(path)))
+    let s = stores.get(path) ?? resting.get(path)
+    resting.delete(path)
+    if (!s) s = new NoteStore(path)
+    stores.set(path, s)
     return s
   }, [path])
   const snap = useSyncExternalStore(store.subscribe, () => store.snap)
@@ -307,7 +336,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   // a journal page can refer to other notes: [[ lists them (sticky notes first), a click on one opens it
   const allNotes = useBoardData(d => (journal ? d.notes?.notes : undefined))
   // passages Claude marked in it (lit up, walked through full screen)
-  const marks = useBoardData(d => d.notes?.notes.find(n => n.path === path)?.marks)
+  const marks = useBoardData(d => listedNote(d.notes, path)?.marks)
   const choices = useCallback(
     (): NoteChoice[] =>
       (allNotes || [])

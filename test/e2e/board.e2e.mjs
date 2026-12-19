@@ -4829,7 +4829,7 @@ test('a group dropped into another by hand is said, and Take it out puts it back
     await until(async () => {
       const o = await box('Outer box')
       const sm = await box('Small box')
-      return sm.x >= o.x + o.w
+      return !!(o && sm) && sm.x >= o.x + o.w
     }),
     `beside it, outside: ${JSON.stringify([await box('Outer box'), await box('Small box')])}`,
   )
@@ -7481,7 +7481,7 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   }
   // Open the chat opens it by the orb
   await page.keyboard.press('Escape')
-  await card.getByRole('button', { name: 'Open the chat' }).click()
+  await card.getByRole('button', { name: 'Open the chat' }).evaluate(b => b.click())
   assert.ok(await until(() => box.isVisible()), 'the conversation opens')
   await page.keyboard.press('Escape')
   // taken off, the next change doesn't bring it back

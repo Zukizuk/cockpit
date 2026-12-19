@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNodeId, type NodeProps } from '@xyflow/react'
 import { Archive, BookOpen, Quote, CalendarCheck, ChevronLeft, ChevronRight, Code2, Copy, ExternalLink, Heading, Lock, LockOpen, Maximize2, NotebookPen, Pencil, Pin, RefreshCw, StickyNote, X } from 'lucide-react'
 import { editorLabel, openOutside, track } from '../api'
-import { isSticky, useBoardActions, useBoardData, type CardNode } from '../board'
+import { isSticky, listedNote, useBoardActions, useBoardData, type CardNode } from '../board'
 import { keepInView } from '../views/InView'
 import { NotePane, noteKind, noteTitle, useNote } from '../components/NotePane'
 import { post } from '../api'
@@ -28,7 +28,7 @@ export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   // agent wrote: that stays as it reads, without its ** showing in the editor). An agent's is marked as its own a
   // moment after it's made, so a call running now counts too: it took the cursor from a box you were typing in
   const [fresh] = useState(() => !!data.born && !data.madeBy && !currentCaller() && Date.now() - data.born < 2500)
-  const listed = useBoardData(d => d.notes?.notes.find(n => n.path === data.ref)?.given) ?? ''
+  const listed = useBoardData(d => listedNote(d.notes, data.ref)?.given) ?? ''
   const editor = useBoardData(d => d.prefs.editor)
   const stickyColor = useBoardData(d => d.prefs.stickyColor)
   const inViewLines = useBoardData(d => d.prefs.inView.lines)
