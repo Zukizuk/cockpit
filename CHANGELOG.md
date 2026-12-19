@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 19 December 2026 (version 0.2.106)
 
 **Fixed**
 - Rows Claude adds to a table by column name now land in their columns. Before, each such row became a single "[object Object]" cell. A column name the table doesn't have is turned back, naming the columns it does have. Reading a table past 200 rows now says how many more there are.
