@@ -201,7 +201,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
   const chosen = useSpeaker()
   // (as in a tour: Kokoro reads when this document's passages are all made, or it keeps up; else the system's voice
   // reads the whole walk-through, while Kokoro's audio is made for next time)
-  const linesOf = (m: Mark) => [...(m.kind === 'risk' ? ['Watch out.'] : []), ...sentencesOf(m.text), ...(m.note ? sentencesOf(m.note) : [])]
+  const linesOf = (m: Mark) => [...(m.kind === 'risk' ? [`${m.label || 'Heads-up'}.`] : []), ...sentencesOf(m.text), ...(m.note ? sentencesOf(m.note) : [])]
   const said = useMemo(() => list.flatMap(linesOf).map(spoken), [list])
   const kokoroVoice = guiding && reading && chosen?.kokoro ? chosen.id.slice(KOKORO.length) : ''
   const clips = useClipsReady(kokoroVoice, said)
@@ -302,7 +302,7 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
           <p className="doc-guide-note">
             {mark?.kind === 'risk' && (
               <span className="doc-guide-risk">
-                <TriangleAlert size={12} strokeWidth={2.2} aria-hidden="true" /> Watch out
+                <TriangleAlert size={12} strokeWidth={2.2} aria-hidden="true" /> {mark.label || 'Heads-up'}
               </span>
             )}
             {mark?.note || (ranges[step] ? 'Read this part.' : 'Not found in this copy of the text.')}

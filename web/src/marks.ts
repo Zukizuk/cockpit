@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 
 /** kind risk: a passage to watch out for (a clause that costs, a deadline, a catch), lit up in its own colour and
  *  named Risk in the walk-through; with none, a key point. */
-export type Mark = { text: string; note?: string; kind?: 'risk' }
+export type Mark = { text: string; note?: string; kind?: 'risk'; label?: string }
 
 /** Lower case, one space between words, plain quotes and dashes, and no * or ` (Markdown's bold and code, which a
  * note's or a markdown file's words drawn don't show): what's compared, so a passage copied from read() matches the

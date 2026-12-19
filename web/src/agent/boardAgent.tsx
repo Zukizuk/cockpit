@@ -2881,13 +2881,13 @@ export function BoardAgent() {
   // passages in a document lit up where they are, with notes; then, if asked, walked through one by one
   const markText = async (c: Built, raw: unknown, walk?: boolean, add?: boolean) => {
     const list = (Array.isArray(raw) ? raw : [raw])
-      .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? (m as { text?: unknown; note?: unknown; kind?: unknown }) : null))
-      .filter((m): m is { text?: unknown; note?: unknown; kind?: unknown } => !!m && typeof m.text === 'string' && m.text.trim().length >= 3)
+      .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? (m as { text?: unknown; note?: unknown; kind?: unknown; label?: unknown }) : null))
+      .filter((m): m is { text?: unknown; note?: unknown; kind?: unknown; label?: unknown } => !!m && typeof m.text === 'string' && m.text.trim().length >= 3)
       // (cleaned as the server keeps them, so what the card reports finding matches what was asked for)
-      .map(m => ({ text: String(m.text).replace(/\s+/g, ' ').trim().slice(0, 1500), ...(typeof m.note === 'string' && m.note.trim() ? { note: m.note.trim() } : {}), ...(m.kind === 'risk' ? { kind: 'risk' as const } : {}) }))
+      .map(m => ({ text: String(m.text).replace(/\s+/g, ' ').trim().slice(0, 1500), ...(typeof m.note === 'string' && m.note.trim() ? { note: m.note.trim() } : {}), ...(m.kind === 'risk' ? { kind: 'risk' as const } : {}), ...(m.kind === 'risk' && typeof m.label === 'string' && m.label.trim() ? { label: m.label.trim().slice(0, 24) } : {}) }))
       .slice(0, 60)
     if (!list.length)
-      throw new Error('Give the passages as [{ text: "words exactly as read() gives them", note: "why it matters", kind?: "risk" }, ...], in reading order: a sentence or a few each.')
+      throw new Error('Give the passages as [{ text: "words exactly as read() gives them", note: "why it matters", kind?: "risk", label?: "Caution" }, ...], in reading order: a sentence or a few each.')
     const since = Date.now()
     const saved = (await saveMarks(c, list, !!add)) as { marks?: unknown[]; entry?: { marks?: unknown[] } } | undefined
     const all = (add ? (saved?.marks ?? saved?.entry?.marks ?? []) : list) as { text?: string }[]

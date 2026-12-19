@@ -168,12 +168,12 @@ export function cleanTags(tags) {
   return [...new Set(tags.map(t => String(t).trim().toLowerCase().replace(/^#/, '')).filter(t => /^[\p{L}\p{N}_-]{1,30}$/u.test(t)))].slice(0, 12)
 }
 /** Passages marked in a document: each its words as written (a sentence or a few), with a short note, and kind risk
- *  for one to watch out for; 60 at most. */
+ *  for one to watch out for (label: the word it is named by, Heads-up when none); 60 at most. */
 export function cleanMarks(marks) {
   return marks
     .map(m => (typeof m === 'string' ? { text: m } : m && typeof m === 'object' ? m : null))
     .filter(Boolean)
-    .map(m => ({ text: String(m.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500), ...(m.note ? { note: String(m.note).trim().slice(0, 400) } : {}), ...(m.kind === 'risk' ? { kind: 'risk' } : {}) }))
+    .map(m => ({ text: String(m.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1500), ...(m.note ? { note: String(m.note).trim().slice(0, 400) } : {}), ...(m.kind === 'risk' ? { kind: 'risk' } : {}), ...(m.kind === 'risk' && typeof m.label === 'string' && m.label.trim() ? { label: m.label.trim().slice(0, 24) } : {}) }))
     .filter(m => m.text.length >= 3)
     .slice(0, 60)
 }

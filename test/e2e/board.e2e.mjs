@@ -6520,7 +6520,7 @@ test('opening an empty folded section keeps it: Claude takes off only a section 
   await dropTestSpace('Empty fold e2e', [{ ref: 'Lone folded card', action: 'remove' }])
 })
 
-test("highlights: a risk lights up in its own colour and is named Watch out; more can be added to those there; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {
+test("highlights: a risk lights up in its own colour and is named Heads-up; more can be added to those there; a tour stop on a highlighted note offers Walk through its highlights, and comes back after", async () => {
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
   await spaceForTest('Highlights e2e')
   const act = steps => agent('act', { steps })
@@ -6542,7 +6542,7 @@ test("highlights: a risk lights up in its own colour and is named Watch out; mor
   await guide.waitFor()
   assert.match(await guide.innerText(), /When the money is due/)
   await page.keyboard.press('ArrowRight')
-  assert.ok(await until(async () => /Watch out/.test(await guide.innerText()) && /adds up fast/.test(await guide.innerText())), 'the second is named Watch out')
+  assert.ok(await until(async () => /Heads-up/.test(await guide.innerText()) && /adds up fast/.test(await guide.innerText())), 'the second is named Heads-up')
   // ended: the tour is back at its stop
   await page.keyboard.press('Escape')
   await guide.waitFor({ state: 'detached' })

@@ -127,7 +127,7 @@ const BOARD_FULL =
   'note about it; passages [{ text, note, kind? }] in reading order (they replace the card\'s marks; markText(passages, false, true) adds them to the marks already there, and a passage already marked takes its new note), each text a ' +
   'sentence or a few copied exactly from read(), each note what it does here and why it is written so (two or three lines, about ' +
   'this work, not what any reader of it knows already, like what a CSV is); kind: "risk" on a passage to watch out for (a ' +
-  'clause that costs, a deadline, a catch: lit in its own colour and named Watch out), only where a review or a contract has ' +
+  'clause that costs, a deadline, a catch: lit in red and named Heads-up, or by label: one word that fits it, like Caution, Deadline or Cost), only where a review or a contract has ' +
   'some, never on every passage; walk: true opens it full screen and ' +
   'steps the user through them, each note beside its passage, with Next (the user can have each passage and its note ' +
   'read aloud, so write the note to be heard too); a passage it cannot find fails the step, naming it (the rest stay marked); clearMarks() takes them off; ' +

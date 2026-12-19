@@ -1897,8 +1897,8 @@ function SelectionBar() {
   )
 }
 
-/** Said once, a few minutes after Cockpit first opens: anonymous usage counts are on, with Turn off beside it. Nothing
- * is sent until this is answered. (Never shown in a build with no telemetry key; changeable in Settings, where "See
+/** Asked once, a few minutes after Cockpit first opens: share anonymous usage counts, No or Yes. Nothing is sent
+ * unless Yes. (Never shown in a build with no telemetry key; changeable in Settings, where "See
  * what's sent" shows the exact data.) */
 function UsageAsk() {
   const board = useBoard()
@@ -1916,15 +1916,16 @@ function UsageAsk() {
   return (
     // (a region, not a dialog: it waits at the bottom while the board works as usual, its keys included)
     <div className="focus-bar glass whitespace-nowrap" role="region" aria-label="Anonymous usage counts">
-      <span>Cockpit counts how often features are used and how often something fails, anonymously. Never what's on your board.</span>
+      <span>Share anonymous usage counts? How often features are used and how often something fails. Never what's on your board.</span>
       <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => board.setSettingsOpen(true)}>
         What's sent
       </button>
-      <button type="button" className="focus-bar-btn text-muted-foreground" onClick={() => choose('no')}>
-        Turn off
+      {/* (a plain question, No and Yes alike: nothing is sent unless Yes) */}
+      <button type="button" className="focus-bar-btn bg-ink/10" onClick={() => choose('no')}>
+        No
       </button>
       <button type="button" className="focus-bar-btn bg-ink/10" onClick={() => choose('yes')}>
-        OK
+        Yes
       </button>
     </div>
   )
