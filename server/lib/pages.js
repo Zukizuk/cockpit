@@ -333,6 +333,24 @@ const KEEPER = `(function () {
     e.preventDefault()
     parent.postMessage({ cockpitPage: 'pasteImage', file: file }, '*')
   }, true)
+  // words selected in the page: told to the board, which shows its Comment button above them (a page can't reach it)
+  var lastPick = ''
+  function tellPick() {
+    setTimeout(function () {
+      var sel = getSelection()
+      var text = sel && !sel.isCollapsed && sel.rangeCount ? String(sel).replace(/\s+/g, ' ').trim() : ''
+      var at = document.activeElement
+      if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) text = ''
+      if (!text && !lastPick) return
+      lastPick = text
+      var r = text ? sel.getRangeAt(0).getBoundingClientRect() : null
+      parent.postMessage({ cockpitPage: 'selection', text: text.slice(0, 2000), rect: r ? { left: r.left, right: r.right, top: r.top } : null }, '*')
+    }, 120)
+  }
+  document.addEventListener('mouseup', tellPick, true)
+  document.addEventListener('keyup', tellPick, true)
+  document.addEventListener('selectionchange', function () { if (lastPick && getSelection().isCollapsed) tellPick() })
+  addEventListener('message', function (e) { if (e.source === parent && e.data && e.data.cockpitPage === 'unselect') { lastPick = ''; getSelection().removeAllRanges() } })
   function hello() { parent.postMessage({ cockpitPage: 'hello' }, '*') }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello)
   else hello()

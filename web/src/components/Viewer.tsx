@@ -572,6 +572,15 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         const file = m.data.file instanceof File ? m.data.file : new File([m.data.file], 'Pasted picture.png', { type: m.data.file.type || 'image/png' })
         dispatchEvent(new CustomEvent('cockpit:paste-image', { detail: { file, x: r ? r.right + 40 : innerWidth / 2, y: r ? r.top : innerHeight / 2 } }))
       }
+      // words selected in the page (pages.js): SelectComment shows its Comment button above them, as on any card
+      else if (m.data.cockpitPage === 'selection') {
+        const f = frame.current
+        if (!f) return
+        const r = f.getBoundingClientRect()
+        const at = m.data.rect as { left: number; right: number; top: number } | null
+        const text = typeof m.data.text === 'string' ? m.data.text : ''
+        dispatchEvent(new CustomEvent('cockpit:frame-selection', { detail: { frame: f, quote: text, rect: at && text ? { left: r.left + at.left, right: r.left + at.right, top: r.top + at.top } : null } }))
+      }
       // a wheel the page couldn't use (pages.js): it moves the board, as over any card (App.tsx)
       else if (m.data.cockpitPage === 'pan') {
         if (!frame.current?.closest('.react-flow__node')) return

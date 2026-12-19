@@ -7,7 +7,7 @@ import { MessageSquare } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
 import { emit } from '../lib'
 
-type Picked = { card: string; inReader: boolean; quote: string; x: number; y: number }
+type Picked = { card: string; inReader: boolean; quote: string; x: number; y: number; /** words in a page's frame: it is told to let them go */ frame?: HTMLIFrameElement }
 
 /** Where the words are: the card (or the card open full screen) an element is in. */
 function cardOf(start: Element, end: Element): { card: string; inReader: boolean } | null {
@@ -76,6 +76,7 @@ export function SelectComment() {
       window.clearTimeout(t)
       t = window.setTimeout(() => {
         const now = picked()
+        // (a click on the board, outside the page, lets a page's words go too)
         setP(now)
         if (!now) t = window.setTimeout(() => setP(picked()), 350)
       }, 120)
@@ -83,9 +84,17 @@ export function SelectComment() {
     // (gone when the words are: CodeMirror's own selection, or the page's)
     const changed = () => {
       window.clearTimeout(u)
-      u = window.setTimeout(() => setP(was => (was && !picked() ? null : was)), 60)
+      u = window.setTimeout(() => setP(was => (was && !was.frame && !picked() ? null : was)), 60)
     }
     const away = () => setP(null)
+    // words selected in a page (its frame tells Viewer, which tells this): the same button, above them
+    const fromFrame = (e: Event) => {
+      const d = (e as CustomEvent<{ frame: HTMLIFrameElement; quote: string; rect: { left: number; right: number; top: number } | null }>).detail
+      const where = d?.frame && cardOf(d.frame, d.frame)
+      const quote = (d?.quote || '').trim()
+      setP(was => (where && d.rect && quote.length >= 2 ? { ...where, quote, frame: d.frame, ...place(d.rect) } : was?.frame === d?.frame ? null : was))
+    }
+    window.addEventListener('cockpit:frame-selection', fromFrame)
     // (in the capture: a card may keep its mouseup to itself)
     document.addEventListener('mouseup', look, true)
     document.addEventListener('keyup', look, true)
@@ -100,6 +109,7 @@ export function SelectComment() {
       document.removeEventListener('selectionchange', changed)
       window.removeEventListener('wheel', away)
       window.removeEventListener('resize', away)
+      window.removeEventListener('cockpit:frame-selection', fromFrame)
     }
   }, [])
   if (!p) return null
@@ -114,6 +124,7 @@ export function SelectComment() {
       onClick={() => {
         emit('comments-open', { id: p.card, quote: p.quote, inReader: p.inReader })
         window.getSelection()?.removeAllRanges()
+        p.frame?.contentWindow?.postMessage({ cockpitPage: 'unselect' }, '*')
         setP(null)
       }}
     >

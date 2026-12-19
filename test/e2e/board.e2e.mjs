@@ -1080,7 +1080,7 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   await page.keyboard.press('Escape')
 })
 
-test('words selected on a card: Comment opens its thread with them quoted, the comment keeps them; your own comment can be edited (17 Dec)', async () => {
+test('words selected on a card (a page too): Comment opens its thread with them quoted, the comment keeps them; your own comment can be edited (17 Dec)', async () => {
   await clearSelection()
   const thread = async () => (await api('/api/comments')).cards?.plain || []
   // (dragged across, as a person selects: a note's words are in its editor)
@@ -1111,6 +1111,20 @@ test('words selected on a card: Comment opens its thread with them quoted, the c
   await page.locator('.comment', { hasText: 'Rename it to Shopping?' }).getByText(/edited/).waitFor()
   for (const c of await thread()) await api(`/api/comments/${c.id}/remove`, { method: 'POST', body: '{}' })
   await page.keyboard.press('Escape')
+  // words selected in a page (it is in a frame of its own): the same Comment, above them
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Select page e2e', '<p>Budget review notes</p><p>Second line</p>'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  const card = page.locator('.react-flow__node', { hasText: 'Select page e2e' })
+  const words2 = card.frameLocator('iframe').getByText('Budget review notes')
+  await words2.waitFor()
+  await words2.dblclick()
+  await words2.click({ clickCount: 3 })
+  await chip.waitFor()
+  await featureShot('comment-on-page-words')
+  await chip.click()
+  await page.locator('.comment-quoting', { hasText: 'Budget review' }).waitFor()
+  await page.keyboard.press('Escape')
+  await agent('act', { steps: [{ ref: 'Select page e2e', action: 'remove' }] })
 })
 
 test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send to Claude switch sends it without @Claude in it', async () => {
@@ -4172,7 +4186,7 @@ test("What's new: a window of every version, newest first, the installed one mar
   await page.keyboard.press('Escape')
 })
 
-test('Ctrl+K Recent: a card opened is there, one taken off says Closed and a click puts it back; trackers only with their extra on', async () => {
+test('Ctrl+K Recent: a card opened is there, one taken off is under Recently removed and a click puts it back; trackers only with their extra on', async () => {
   await page.keyboard.press('Escape')
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Recent check\n\nEggs, milk, bread'] }] })
@@ -4195,8 +4209,11 @@ test('Ctrl+K Recent: a card opened is there, one taken off says Closed and a cli
   assert.equal((await off).output.ok, true)
   assert.ok(await until(async () => (await note('Recent check').count()) === 0), 'taken off')
   await page.keyboard.press('Control+k')
-  assert.ok(await until(async () => /Closed/.test(await recentRow().innerText().catch(() => ''))), 'says Closed')
-  await recentRow().click()
+  // (a card taken off is offered under Recently removed, not Recent: there it comes back with its group, 17 Dec)
+  const removedRow = page.locator('[cmdk-item][data-value^="removed"]', { hasText: 'Recent check' })
+  assert.ok(await until(async () => (await removedRow.count()) > 0), 'under Recently removed')
+  assert.equal(await recentRow().count(), 0, 'not also under Recent')
+  await removedRow.click()
   assert.ok(await until(async () => (await note('Recent check').count()) > 0), 'put back on the board')
   // trackers: off until the extra is turned on (and nothing about them in Ctrl+K meanwhile)
   assert.equal((await api('/api/config')).extras.trackers, false, 'the Trackers extra starts off')
@@ -7438,8 +7455,8 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Second thing'] }] })
   await page.waitForTimeout(400)
   assert.equal(await cardOf().count(), 1, 'one card per chat')
-  // Stop on the card stops the chat
-  await card.getByRole('button', { name: 'Stop' }).click()
+  // Stop on the card stops the chat (pressed where it is: the view follows Claude's new cards, so it may be out of view)
+  await card.getByRole('button', { name: 'Stop' }).evaluate(b => b.click())
   assert.ok(await until(async () => (await api('/api/chats')).find(c => c.id === chat.id)?.state === 'stopped'), 'stopped')
   assert.ok(await until(async () => /Stopped/.test(await card.innerText())), 'the card says so')
   // a follow-up in the same chat: done, its answer on the card
