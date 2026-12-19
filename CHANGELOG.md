@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Fixed**
+- Rows Claude adds to a table by column name now land in their columns. Before, each such row became a single "[object Object]" cell. A column name the table doesn't have is turned back, naming the columns it does have. Reading a table past 200 rows now says how many more there are.
+
 **Improved**
 - A passage Claude flags in red during a walk-through is named "Heads-up", or by a word Claude picks for it, like Caution, Deadline or Cost. It used to say "Watch out" every time.
 - The first-run question about usage counts is now a plain question, "Share anonymous usage counts?", with No and Yes side by side. As before, nothing is sent unless you say yes.

@@ -187,10 +187,19 @@ type BoardOptions = {
 }
 
 /** Rows an agent gives: an array of arrays (the first is the header), or text (tab-separated, Markdown or CSV). */
+/** Rows to add: arrays of text, or objects by column heading ({ Feature: "…", Status: "…" }), matched to the
+ *  table's header where they land (an object used to become one "[object Object]" cell). */
+type RowGiven = string[] | Record<string, string>
+function rowsToAdd(rows: unknown): RowGiven[] {
+  if (Array.isArray(rows) && rows.length && rows.every(r => r && typeof r === 'object' && !Array.isArray(r)))
+    return rows.map(r => Object.fromEntries(Object.entries(r as object).map(([k, v]) => [k, String(v ?? '')])))
+  return rowsOf(rows)
+}
 function rowsOf(rows: unknown): string[][] {
-  const out = typeof rows === 'string' ? rowsFromText(rows) : Array.isArray(rows) ? rows.map(r => (Array.isArray(r) ? r.map(c => String(c ?? '')) : [String(r ?? '')])) : []
-  if (!out.length || !out.some(r => r.some(c => c.trim()))) throw new Error('Give the rows: an array of arrays of text, the first being the header (or tab-separated text).')
-  return out
+  const out = typeof rows === 'string' ? rowsFromText(rows) : Array.isArray(rows) ? rows.map(r => (Array.isArray(r) ? r.map(c => String(c ?? '')) : r && typeof r === 'object' ? null : [String(r ?? '')])) : []
+  if (out.some(r => r === null)) throw new Error('Give each row as an array of text in column order, or every row as an object by column heading: not a mix.')
+  if (!out.length || !out.some(r => r?.some(c => c.trim()))) throw new Error('Give the rows: an array of arrays of text, the first being the header (or tab-separated text).')
+  return out as string[][]
 }
 
 /** Study cards as given: a list of { q, a, choices?, hint?, write?, why? } (the server checks each card and says what to fix). */
@@ -521,6 +530,8 @@ export type CardContent = {
   answers?: { question: string; answer: string }[]
   /** a table: its rows, the first being the header (up to 200) */
   rows?: string[][]
+  /** a table past 200 rows: how many more there are */
+  rowsNotShown?: string
   /** a table with formulas: what each cell shows (a formula's result), beside rows (what's written in it) */
   values?: string[][]
   /** a study card: its cards (a question, its answer, choices for a quiz question, why: the explanation shown once answered) */
@@ -587,7 +598,7 @@ export type Side = 'right' | 'left' | 'below' | 'above'
 const SIDES: Record<string, Side> = { right: 'right', left: 'left', below: 'below', under: 'below', beneath: 'below', above: 'above', over: 'above', top: 'above', bottom: 'below' }
 export type TableChange = {
   setCell?: [row: unknown, column: unknown, text: string]
-  addRows?: string[][]
+  addRows?: RowGiven[]
   setRows?: string[][]
   removeRow?: unknown
   sortBy?: [column: unknown, desc: boolean]
@@ -662,7 +673,7 @@ const cardPrimitive = definePrimitive({
       hideContents: () => call('onVeil')(true),
       showContents: () => call('onVeil')(false),
       setCell: (row: unknown, column: unknown, text: string) => track(call('onTable')({ setCell: [row, column, String(text ?? '')] })),
-      addRows: (rows: unknown) => track(call('onTable')({ addRows: rowsOf(rows) })),
+      addRows: (rows: unknown) => track(call('onTable')({ addRows: rowsToAdd(rows) })),
       setRows: (rows: unknown) => track(call('onTable')({ setRows: rowsOf(rows) })),
       removeRow: (row: unknown) => track(call('onTable')({ removeRow: row })),
       // the rows under the header in order of one column: 'asc' (A to Z, small to big) or 'desc'
@@ -1174,6 +1185,8 @@ export function BoardAgent() {
         if (t) {
           value.rowCount = Math.max(0, t.rows.length - 1)
           content.rows = t.rows.slice(0, 201)
+          // (past 200 rows: said, so a long table isn't taken as ending there)
+          if (t.rows.length > 201) content.rowsNotShown = `${t.rows.length - 201} more rows after these; setCell, removeRow and sortBy reach them by their first cell or number`
           // with formulas (=SUM(B2:B7)): rows are what's written in the cells; values are what the user sees
           const shown = hasFormulas(t.rows) ? evaluate(t.rows.slice(0, 201)).map(r => r.map(c => c.value)) : null
           if (shown) content.values = shown
@@ -2046,7 +2059,14 @@ export function BoardAgent() {
       rows[ri][ci] = text
       done = `Claude filled in ${title}`
     } else if (ch.addRows) {
-      rows.push(...ch.addRows)
+      const head = (rows[0] ?? []).map(h => words(h).toLowerCase())
+      const added = ch.addRows.map(r => {
+        if (Array.isArray(r)) return r
+        const odd = Object.keys(r).filter(k => !head.includes(words(k).toLowerCase()))
+        if (odd.length) throw new Error(`No column ${odd.map(k => `"${k}"`).join(', ')} in ${title}: its columns are ${(rows[0] ?? []).map(h => `"${h}"`).join(', ')}.`)
+        return head.map(h => r[Object.keys(r).find(k => words(k).toLowerCase() === h) ?? ''] ?? '')
+      })
+      rows.push(...added)
       done = `Claude added ${ch.addRows.length === 1 ? 'a row' : `${ch.addRows.length} rows`} to ${title}`
     } else if (ch.setRows) {
       rows = ch.setRows

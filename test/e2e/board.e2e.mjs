@@ -2131,6 +2131,14 @@ test('a table tucked away: Claude adds to it and fills a cell, each once, answer
   })
   const read = await agent('act', { steps: [{ ref: 'Roadmap test', action: 'read' }] })
   assert.deepEqual(read.output?.steps?.[0]?.result?.rows, [['Feature', 'Status'], ['Arrows', 'Done · 0.2.9'], ['Shelf', 'Done']], 'each change made once')
+  // rows given as objects by heading land in their columns (19 Dec: they were one "[object Object]" cell); a heading
+  // the table hasn't is turned back
+  const byName = await agent('act', { steps: [{ ref: 'Roadmap test', action: 'addRows', args: [[{ status: 'Planned', Feature: 'Tours' }]] }] })
+  assert.notEqual(byName.output?.ok, false, JSON.stringify(byName).slice(0, 300))
+  const odd = await agent('act', { steps: [{ ref: 'Roadmap test', action: 'addRows', args: [[{ Feature: 'X', Owner: 'Ama' }]] }] })
+  assert.match(String(odd.output?.error?.message), /No column "Owner"/, JSON.stringify(odd).slice(0, 300))
+  const again = await agent('act', { steps: [{ ref: 'Roadmap test', action: 'read' }] })
+  assert.deepEqual(again.output?.steps?.[0]?.result?.rows?.at(-1), ['Tours', 'Planned'], 'in their columns')
 })
 
 test("the board holds a Web Lock, so the browser doesn't freeze it in the background", async () => {
