@@ -1337,10 +1337,27 @@ function Canvas({ initial }: { initial: Board }) {
           }, 0)
         }}
         // the Delete key only (cards taken off in code are kept for Undo where that happens)
+        // A group goes with what's in it (as its menu's "Remove it and the cards in it"): a group taken off alone left
+        // its cards lying loose. Locked cards stay.
         onBeforeDelete={async ({ nodes, edges }) => {
-          if (nodes.length) board.removing(nodes as CardNode[])
-          else if (edges.length) board.remember()
-          return true
+          if (!nodes.length) {
+            if (edges.length) board.remember()
+            return true
+          }
+          const ids = new Set(nodes.map(n => n.id))
+          const all = [...(nodes as CardNode[])]
+          for (const n of nodes as CardNode[]) {
+            if (!isSection(n)) continue
+            for (const m of board.groupPackage(n.id)) {
+              if (ids.has(m.id) || m.deletable === false || m.data.locked) continue
+              ids.add(m.id)
+              all.push(m)
+            }
+          }
+          board.removing(all)
+          if (all.length === nodes.length) return true
+          const gone = (rf.getEdges() as LinkEdge[]).filter(e => ids.has(e.source) || ids.has(e.target))
+          return { nodes: all, edges: [...new Map([...edges, ...gone].map(e => [e.id, e])).values()] }
         }}
         onPaneClick={() => rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))}
         onPaneContextMenu={e => {

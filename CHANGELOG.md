@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Fixed**
+- Delete on a selected group now takes its cards off with it, as "Remove it and the cards in it" in its menu does. Before, only the group went and its cards were left lying loose. One Undo brings them all back, and locked cards stay.
+
 **Improved**
 - A busy board keeps up while Claude adds to it: on a board of 160 sticky notes each new card now takes about half the work it did. Cockpit used to read every note on the board again, twice, for each card added, and redraw every card; now it reads only the new or changed note, and redraws only the cards that changed.
 - Select words in a page Claude made and the Comment button comes up above them, as on any other card. Before, it didn't show inside pages.

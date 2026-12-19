@@ -4836,6 +4836,28 @@ test('a group dropped into another by hand is said, and Take it out puts it back
   await dropTestSpace('Nest drop e2e', [])
 })
 
+test('Delete on a group takes it off with its cards, and one Undo brings them all back (19 Dec)', async () => {
+  await page.keyboard.press('Escape')
+  await spaceForTest('Delete group e2e')
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addSticky', args: ['Gone one'] },
+      { ref: 'Board', action: 'addSticky', args: ['Gone two'] },
+      { ref: 'Board', action: 'addSection', args: ['Delete box', ['Gone one', 'Gone two']] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 400))
+  await page.locator('.react-flow__node-section', { hasText: 'Delete box' }).first().locator('.section-title').click()
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-section', { hasText: 'Delete box' }).count()) === 0), 'the group is off')
+  assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: /Gone (one|two)/ }).count()) === 0), 'its cards went with it')
+  await page.getByRole('status').filter({ hasText: '3 cards taken off the board' }).first().waitFor()
+  await undo()
+  assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: /Gone (one|two)/ }).count()) === 2), 'Undo brings the cards back')
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-section', { hasText: 'Delete box' }).count()) === 1), 'and the group')
+  await dropTestSpace('Delete group e2e', [])
+})
+
 test('a comment wakes a listening Claude only when it says @Claude, and brings the notes left before it', async () => {
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · mentions')}`, { headers: H }).then(r => r.json())
   let woke = null
