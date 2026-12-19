@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 19 December 2026 (version 0.2.105)
 
 **Fixed**
 - Delete on a selected group now takes its cards off with it, as "Remove it and the cards in it" in its menu does. Before, only the group went and its cards were left lying loose. One Undo brings them all back, and locked cards stay.
