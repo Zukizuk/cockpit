@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy and a 45-second video. Below it, See it work has five short videos of real requests, each with the request to try.
+
 ## 19 December 2026 (version 0.2.106)
 
 **Fixed**

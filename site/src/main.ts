@@ -342,7 +342,7 @@ for (const b of $$<HTMLButtonElement>('.copy')) {
 }
 
 // ---------- sections arrive as you scroll; tiles and vignettes move only while in view ----------
-const arriving = $$('.never .wrap>div,.feat .txt,.vig,.more-hd,.tile,.agents>*,.zone,.zone-out,.log article,.os,#ph,#ch,#dh,#oh')
+const arriving = $$('.never .wrap>div,.steps>li,.start .vid,.vcard,#sh,#vh,.feat .txt,.vig,.more-hd,.tile,.agents>*,.zone,.zone-out,.log article,.os,#ph,#ch,#dh,#oh')
 for (const el of arriving) {
   el.classList.add('rv')
   el.style.setProperty('--i', String([...(el.parentElement?.children ?? [])].indexOf(el) % 4))

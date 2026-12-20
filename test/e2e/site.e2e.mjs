@@ -136,7 +136,27 @@ test('without JavaScript: the version, every download and the install lines are 
   assert.match(await page.textContent('#heroMeta'), /^Version /)
   const links = await page.$$eval('.os .files a', (as) => as.map((a) => a.getAttribute('href')))
   assert.deepEqual(links.sort(), Object.values(release.downloads).flat().map((d) => d.url).sort())
-  assert.equal(await page.locator('.cmd code').count(), 3)
+  assert.equal(await page.locator('.os .cmd code').count(), 3)
+  await context.close()
+})
+
+test('Get started has the two install lines and a first request; every video loads only when played, and its poster and file are served', async () => {
+  const { page, context } = await open({ javaScriptEnabled: false })
+  const start = await page.$$eval('#start .cmd code', (cs) => cs.map((c) => c.textContent))
+  assert.equal(start.length, 3)
+  assert.match(start[0], /get\.ps1 \| iex$/)
+  assert.match(start[1], /get\.sh \| bash$/)
+  const videos = await page.$$eval('video', (vs) => vs.map((v) => ({ preload: v.getAttribute('preload'), poster: v.getAttribute('poster'), src: v.querySelector('source')?.getAttribute('src'), label: v.getAttribute('aria-label') })))
+  assert.equal(videos.length, 6)
+  assert.equal(await page.locator('#videos .vcard .cmd code').count(), 5)
+  for (const v of videos) {
+    assert.equal(v.preload, 'none', v.src)
+    assert.ok(v.label, v.src)
+    for (const url of [v.poster, v.src]) {
+      const res = await page.request.get(new URL(url, page.url()).href)
+      assert.equal(res.status(), 200, url)
+    }
+  }
   await context.close()
 })
 
