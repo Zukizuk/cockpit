@@ -1,60 +1,60 @@
 {
-  "version": "0.2.103",
-  "date": "2026-12-18",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.103",
+  "version": "0.2.106",
+  "date": "2026-12-19",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.106",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-Setup-0.2.103.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-Setup-0.2.106.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.103/Cockpit-0.2.103-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
     {
-      "version": "0.2.103",
-      "date": "2026-12-18",
-      "text": "Select some words on a card, or in a card open full screen, and a Comment button shows just above them."
+      "version": "0.2.106",
+      "date": "2026-12-19",
+      "text": "Rows Claude adds to a table by column name now land in their columns."
     },
     {
-      "version": "0.2.102",
-      "date": "2026-12-18",
-      "text": "A tour card's right-click menu has the tour's own controls: Start from a stop, sound on or off, Voice, Speed, and Make its audio now."
+      "version": "0.2.105",
+      "date": "2026-12-19",
+      "text": "Delete on a selected group now takes its cards off with it, as \"Remove it and the cards in it\" in its menu does."
     },
     {
-      "version": "0.2.101",
+      "version": "0.2.104",
       "date": "2026-12-18",
-      "text": "Cockpit makes tour audio itself now, not the window, about three times as fast, using every core of the processor at low priority."
+      "text": "A card for each chat: when a chat you started by the orb changes the board, a card for it comes up in an empty spot in view."
     }
   ]
 }
