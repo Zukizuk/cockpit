@@ -147,8 +147,8 @@ test('Get started has the two install lines and a first request; every video loa
   assert.match(start[0], /get\.ps1 \| iex$/)
   assert.match(start[1], /get\.sh \| bash$/)
   const videos = await page.$$eval('video', (vs) => vs.map((v) => ({ preload: v.getAttribute('preload'), poster: v.getAttribute('poster'), src: v.querySelector('source')?.getAttribute('src'), label: v.getAttribute('aria-label') })))
-  assert.equal(videos.length, 6)
-  assert.equal(await page.locator('#videos .vcard .cmd code').count(), 5)
+  assert.equal(videos.length, 7)
+  assert.equal(await page.locator('#videos .vcard .cmd code').count(), 6)
   for (const v of videos) {
     assert.equal(v.preload, 'none', v.src)
     assert.ok(v.label, v.src)
