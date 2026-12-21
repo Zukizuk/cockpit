@@ -7,6 +7,10 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **New**
 - The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a two-minute video of the basics (notes, tables, charts, each kind of file, drawing, comments, search). Below it, See it work has six short videos of real requests, each with the request to try.
 
+**Improved**
+- Cockpit does far less work when nothing is happening. The orb's slow colour turn made the page check the whole board's styles about 60 times a second; on a board of 120 cards that was 40% of a processor core at rest. Its colours now turn on the graphics card, and resting work is about a fifth of what it was.
+- Moving round a busy board is smoother: about half the work per scroll on a board of 120 cards. Pages on the board that are well out of view are no longer drawn until you come near them; they keep running, with their scroll and what you typed.
+
 ## 19 December 2026 (version 0.2.106)
 
 **Fixed**

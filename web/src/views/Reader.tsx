@@ -54,6 +54,14 @@ export function Reader() {
   useEffect(() => {
     if (!target) setPicking(false)
   }, [target])
+  // a class on body while it's open (the orb rests): a body:has(.reader) rule searched the whole board on every frame
+  // of the orb's animation
+  const open = !!target
+  useEffect(() => {
+    if (!open) return
+    document.body.classList.add('reader-open')
+    return () => document.body.classList.remove('reader-open')
+  }, [open])
   if (!target) return null
   const main: Shown = { type: target.type, ref: target.ref }
   if (target.beside) return <Split left={main} right={target.beside} />

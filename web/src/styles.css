@@ -417,6 +417,11 @@
   height: calc(100vh - 180px);
 }
 
+/* far out of view on the board (useFarFrame in Viewer.tsx): kept, not drawn */
+.frame[data-far] {
+  visibility: hidden;
+}
+
 .card-body .frame {
   height: 100%;
   min-height: 0;
@@ -5684,8 +5689,7 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
    colour, so they read over any card; the screen's edges glow in the agent's colour while it works */
 .is-claude { --agent: #f2a27c; --agent-2: #ffd08a; --agent-3: #ff7aa8; }
 .is-codex { --agent: #79b8ff; --agent-2: #7ff0d2; --agent-3: #a98bff; }
-@property --holo-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-@keyframes holo-spin { to { --holo-a: 360deg; } }
+@keyframes orb-turn { to { rotate: 360deg; } }
 @keyframes holo-breathe { 50% { opacity: 0.55; } }
 @keyframes holo-rise { from { opacity: 0; translate: 0 8px; filter: blur(3px); } }
 
@@ -5696,12 +5700,17 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 .orb::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
 .orb-glow { position: absolute; inset: -7px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklch, var(--agent) 55%, transparent), transparent); filter: blur(5px); opacity: 0.3; animation: holo-breathe 4.5s ease-in-out infinite; transition: opacity 400ms; }
 /* a glossy bubble: a highlight top left, a soft shade at the bottom, the agent's colours turning slowly under them */
-.orb-body { position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 33% 27%, oklch(1 0 0 / 0.95) 0 1.5px, oklch(1 0 0 / 0) 8px), radial-gradient(circle at 50% 42%, transparent 52%, oklch(0 0 0 / 0.24) 100%), conic-gradient(from var(--holo-a), var(--agent), var(--agent-2), var(--agent-3), var(--agent)); box-shadow: 0 1.5px 4px oklch(0 0 0 / 0.32); animation: holo-spin 22s steps(60) infinite; transition: filter 400ms; }
-/* (at rest it changes a few times a second, not every frame: its colours are painted, not moved, so a smooth spin
-   repainted 60 times a second, and with it every frosted panel over the board; the busy states stay smooth) */
+.orb-body { position: absolute; inset: 3px; border-radius: 50%; box-shadow: 0 1.5px 4px oklch(0 0 0 / 0.32); transition: filter 400ms; }
+.orb-body::before, .orb-body::after { content: ''; position: absolute; inset: 0; border-radius: 50%; }
+/* the colours turn as a layer that is rotated, not repainted: the graphics card turns it with no work for the page
+   (a painted angle cost a style pass a frame, and each one searched the board); highlight and shade stay put on top */
+.orb-body::before { background: conic-gradient(var(--agent), var(--agent-2), var(--agent-3), var(--agent)); animation: orb-turn 22s steps(60) infinite; }
+.orb-body::after { background: radial-gradient(circle at 33% 27%, oklch(1 0 0 / 0.95) 0 1.5px, oklch(1 0 0 / 0) 8px), radial-gradient(circle at 50% 42%, transparent 52%, oklch(0 0 0 / 0.24) 100%); }
+/* (at rest it turns a few times a second, not every frame; the busy states turn smoothly) */
 /* covered by full screen or side by side, it stops: a repaint under full screen's blur meant blurring the whole
    screen again, and scrolling there went sluggish */
-body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i) { animation-play-state: paused; }
+/* (a class, not body:has(.reader): a :has on body is checked across the whole board on every frame of these animations) */
+body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.reader-open .orb-body::before { animation-play-state: paused; }
 /* dark eyes with a glint, so they read on both themes at 36px */
 .orb-eyes { position: relative; display: flex; gap: 4px; translate: calc(var(--look-x, 0px) * var(--face-x, 1)) calc(var(--look-y, 0px) * var(--face-y, 1) + 1.3px); transition: translate 450ms cubic-bezier(0.3, 0.7, 0.3, 1); }
 .orb-eyes i { position: relative; display: block; width: 5.3px; height: 6.7px; border-radius: 50%; background: oklch(0.24 0.03 40); color: oklch(0.24 0.03 40); animation: orb-blink 5.5s infinite; transition: width 300ms, height 300ms, border-radius 300ms; }
@@ -5719,7 +5728,7 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i) { anima
 .orb.is-listening .orb-glow { opacity: 0.8; }
 .orb.is-listening .orb-eyes { --look-x: 2px; --look-y: 2px; }
 /* thinking: a quick swirl, a squint, eyes up and to the side */
-.orb.is-thinking .orb-body { animation: holo-spin 3s linear infinite; }
+.orb.is-thinking .orb-body::before { animation: orb-turn 3s linear infinite; }
 .orb.is-thinking .orb-glow { opacity: 0.9; animation-duration: 1.4s; }
 .orb.is-thinking .orb-eyes { --look-x: -2px; --look-y: -3px; }
 .orb.is-thinking .orb-eyes i { height: 2.2px; border-radius: 1.1px; animation: none; }
@@ -5727,28 +5736,30 @@ body:has(.reader) .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i) { anima
 .orb.is-thinking .orb-eyes i:first-child::after { display: none; }
 .orb.is-thinking .orb-eyes i:last-child::after { width: 1.3px; height: 1.3px; }
 /* waking up: a slow swirl, eyes half shut */
-.orb.is-waking .orb-body { animation: holo-spin 4s linear infinite; }
+.orb.is-waking .orb-body::before { animation: orb-turn 4s linear infinite; }
 .orb.is-waking .orb-glow { opacity: 0.7; }
 .orb.is-waking .orb-eyes i { height: 3px; border-radius: 1.5px; }
 .orb.is-waking .orb-eyes i::after { display: none; }
 /* working on a step: a steady spin, eyes on the board (to the right) */
-.orb.is-working .orb-body { animation: holo-spin 1.6s linear infinite; }
+.orb.is-working .orb-body::before { animation: orb-turn 1.6s linear infinite; }
 .orb.is-working .orb-glow { opacity: 0.9; animation-duration: 1.2s; }
 .orb.is-working .orb-eyes { --look-x: 3px; }
 /* speaking: a pulse with the words */
-.orb.is-speaking .orb-body { animation: orb-talk 0.45s ease-in-out infinite, holo-spin 3s linear infinite; }
+.orb.is-speaking .orb-body { animation: orb-talk 0.45s ease-in-out infinite; }
+.orb.is-speaking .orb-body::before { animation: orb-turn 3s linear infinite; }
 .orb.is-speaking .orb-glow { opacity: 0.9; }
 /* waiting on you: it hops, eyes wide, and sends out a ripple */
 .orb.is-attention { animation: orb-call 1.8s ease-in-out infinite; }
 .orb.is-attention .orb-glow { opacity: 0.9; }
-.orb.is-attention .orb-body { animation: holo-spin 22s steps(60) infinite, orb-hop 1.8s ease-in-out infinite; }
+.orb.is-attention .orb-body { animation: orb-hop 1.8s ease-in-out infinite; }
 .orb.is-attention .orb-eyes { animation: orb-hop-eyes 1.8s ease-in-out infinite; }
 .orb.is-attention .orb-eyes i { width: 6px; height: 7.7px; animation: none; }
 /* done: happy eyes (^ ^) for a moment after an answer lands */
 .orb.is-done .orb-eyes i { width: 5.8px; height: 3.2px; background: none; border: 1.2px solid currentColor; border-bottom: 0; border-radius: 3.2px 3.2px 0 0; animation: none; }
 .orb.is-done .orb-eyes i::after { display: none; }
 /* not available (not installed or not signed in): grey, still, eyes shut */
-.orb.is-off .orb-body { filter: grayscale(1) brightness(0.8); animation-play-state: paused; }
+.orb.is-off .orb-body { filter: grayscale(1) brightness(0.8); }
+.orb.is-off .orb-body::before { animation-play-state: paused; }
 .orb.is-off .orb-glow { opacity: 0.15; }
 .orb.is-off .orb-eyes i { height: 1.1px; border-radius: 0.6px; animation: none; }
 .orb.is-off .orb-eyes i::after { display: none; }
@@ -5878,7 +5889,7 @@ body.orb-dragging iframe { pointer-events: none; }
   .orb-panel.at-bottom-left, .orb-panel.at-bottom-right { mask-image: linear-gradient(to top, transparent, #000 4%, #000 88%, transparent); }
 }
 /* (the orb's own with !important: its state rules are more specific) */
-@media (prefers-reduced-motion: reduce) { .orb, .orb :is(.orb-body, .orb-glow, .orb-eyes, .orb-eyes i) { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .orb, .orb :is(.orb-body, .orb-glow, .orb-eyes, .orb-eyes i), .orb-body::before { animation: none !important; } }
 @media (prefers-reduced-motion: reduce) { .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip, .orb-starts button { animation: none; } }
 
 /* ---- diagram shapes (cards/ShapeCard.tsx): soft fills with dark words, an outline per kind ---- */

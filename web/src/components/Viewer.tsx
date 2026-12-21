@@ -89,6 +89,26 @@ function Near({ className, children }: { className: string; children: React.Reac
   return near ? <>{children}</> : <div ref={box} className={className} aria-hidden="true" />
 }
 
+/** A frame on the board far out of view (well past the screen's edge) is hidden, not taken off: it keeps running, with
+ *  its scroll and what's typed in it, but is no longer drawn. Each frame on a board is a layer of its own, and every
+ *  card over one becomes a layer too, so a board of pages panned slowly (217 layers with 12 pages, 44 with them hidden).
+ *  An attribute, not a class: Claude's picture of a card copies the frame's classes onto its stand-in. */
+export function useFarFrame(frame: React.RefObject<HTMLIFrameElement | null>) {
+  useEffect(() => {
+    const el = frame.current
+    if (!el || typeof IntersectionObserver === 'undefined' || !el.closest('.react-flow__node')) return
+    const io = new IntersectionObserver(rs => rs.forEach(r => el.toggleAttribute('data-far', !r.isIntersecting)), { rootMargin: '600px' })
+    io.observe(el)
+    return () => (io.disconnect(), el.removeAttribute('data-far'))
+  }, [frame])
+}
+
+function BoardFrame(props: React.IframeHTMLAttributes<HTMLIFrameElement>) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  useFarFrame(ref)
+  return <iframe ref={ref} {...props} />
+}
+
 /** Rows drawn at first; the rest of a sheet's first 500 on request (a wide sheet is thousands of cells). */
 const FIRST_ROWS = 150
 
@@ -435,7 +455,7 @@ function SlidesView({ id, v, slides }: { id: string; v: number; slides: NonNulla
         </div>
       ) : state.ready ? (
         <Near className="frame">
-          <iframe className="frame" src={`/api/shown/${id}/slides.pdf?v=${Math.round(v)}#navpanes=0&view=FitH`} title="Slides" />
+          <BoardFrame className="frame" src={`/api/shown/${id}/slides.pdf?v=${Math.round(v)}#navpanes=0&view=FitH`} title="Slides" />
         </Near>
       ) : state.error ? (
         <p className="text-[13px] text-muted-foreground">{state.error}</p>
@@ -527,6 +547,7 @@ function takeSaves() {
  */
 function PageFrame({ id, src, title, state }: { id: string; src: string; title: string; state?: Record<string, unknown> }) {
   const frame = useRef<HTMLIFrameElement>(null)
+  useFarFrame(frame)
   // the latest: what the page last said (here or in its other frame), else what the entry came with
   const kept = useRef(latestPage.get(id) || state || {})
   const saved = useRef(false)
@@ -745,7 +766,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
       if (toured) return <PdfView url={fileUrl} />
       return (
         <Near className="frame">
-          <iframe className="frame" src={fileUrl} title={e.title} />
+          <BoardFrame className="frame" src={fileUrl} title={e.title} />
         </Near>
       )
     }

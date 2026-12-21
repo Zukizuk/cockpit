@@ -1838,6 +1838,35 @@ test('the wheel moves the board across cards: a scroll from the board carries on
   await takeOffCard('Wheel page')
 })
 
+test('a page card far out of view is not drawn but keeps running: back in view, what was typed is still there', async () => {
+  await clearSelection()
+  const r = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Far page', '<label>Name <input id="who"></label>'] }] })
+  assert.notEqual(r.output?.ok, false, JSON.stringify(r).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Far page' })
+  assert.ok(await until(async () => (await card.count()) === 1, 10000), 'the page is on the board')
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Far page']] }] })
+  const frame = card.locator('iframe')
+  await card.frameLocator('iframe').locator('#who').fill('kept words')
+  assert.equal(await frame.getAttribute('data-far'), null, 'in view, drawn')
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  // the board moved well away from it (a scroll on empty board, to the right)
+  await page.mouse.move(EMPTY.x, EMPTY.y)
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, 600)
+    await page.waitForTimeout(30)
+  }
+  assert.ok(await until(async () => (await frame.getAttribute('data-far')) !== null, 4000), 'far out of view: not drawn')
+  assert.equal(await frame.evaluate(f => getComputedStyle(f).visibility), 'hidden')
+  // Claude's picture of it still shows the page (its stand-in doesn't take the hidden mark)
+  const look = await agent('act', { steps: [{ ref: 'Board', action: 'look', args: [['Far page']] }] })
+  assert.notEqual(look.output?.ok, false, JSON.stringify(look).slice(0, 300))
+  await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [['Far page']] }] })
+  assert.ok(await until(async () => (await frame.getAttribute('data-far')) === null, 4000), 'back in view: drawn again')
+  assert.equal(await card.frameLocator('iframe').locator('#who').inputValue(), 'kept words', 'what was typed is kept')
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  await takeOffCard('Far page')
+})
+
 test('a page filled in full screen shows the same on its card, and the other way round', async () => {
   await clearSelection()
   const html = `<label>Name <input id="who"></label><label><input id="ok" type="checkbox"> OK</label>`
