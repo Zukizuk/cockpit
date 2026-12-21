@@ -1,46 +1,51 @@
 {
-  "version": "0.2.106",
-  "date": "2026-12-19",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.106",
+  "version": "0.2.107",
+  "date": "2026-12-21",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.107",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-Setup-0.2.106.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-Setup-0.2.107.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.106/Cockpit-0.2.106-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
+    {
+      "version": "0.2.107",
+      "date": "2026-12-21",
+      "text": "The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a two-minute video of the basics (notes, tables, charts, each kind of file, drawing, comments, search)."
+    },
     {
       "version": "0.2.106",
       "date": "2026-12-19",
@@ -50,11 +55,6 @@
       "version": "0.2.105",
       "date": "2026-12-19",
       "text": "Delete on a selected group now takes its cards off with it, as \"Remove it and the cards in it\" in its menu does."
-    },
-    {
-      "version": "0.2.104",
-      "date": "2026-12-18",
-      "text": "A card for each chat: when a chat you started by the orb changes the board, a card for it comes up in an empty spot in view."
     }
   ]
 }
