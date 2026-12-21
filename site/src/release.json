@@ -1,46 +1,46 @@
 {
-  "version": "0.2.108",
+  "version": "0.2.109",
   "date": "2026-12-21",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.108",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.109",
   "downloads": {
     "mac": [
       {
-        "label": "Apple silicon",
-        "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-mac-arm64.zip"
-      },
-      {
-        "label": "Intel",
-        "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-mac-x64.zip"
+        "label": "See all downloads",
+        "ext": "",
+        "url": "https://github.com/Zukizuk/cockpit/releases/latest"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-Setup-0.2.108.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-Setup-0.2.109.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-0.2.109-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-0.2.109-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-0.2.109-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
+    {
+      "version": "0.2.109",
+      "date": "2026-12-21",
+      "text": "Cloud space: deleting every card in it now deletes them on the VPS too."
+    },
     {
       "version": "0.2.108",
       "date": "2026-12-21",
@@ -50,11 +50,6 @@
       "version": "0.2.107",
       "date": "2026-12-21",
       "text": "The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a two-minute video of the basics (notes, tables, charts, each kind of file, drawing, comments, search)."
-    },
-    {
-      "version": "0.2.106",
-      "date": "2026-12-19",
-      "text": "Rows Claude adds to a table by column name now land in their columns."
     }
   ]
 }
