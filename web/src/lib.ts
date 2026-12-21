@@ -253,6 +253,29 @@ export function ago(when: number | string | undefined, now = Date.now()) {
   return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
+/** A card's times as the board keeps them (GET /api/board/times): when it came on the board (none: before the board
+ *  kept times, since then), who put it there, when it last changed (on the board, and its file). */
+export type CardTimes = { found: boolean; added?: number; changed?: number; file?: number; by?: string; since?: number }
+const dayOf = (t: number, now: number, near = true) => {
+  const d = new Date(t)
+  const day = (x: Date) => x.toDateString()
+  const n = new Date(now)
+  if (near && day(d) === day(n)) return `today at ${clock(t)}`
+  if (near && day(d) === day(new Date(now - 864e5))) return `yesterday at ${clock(t)}`
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== n.getFullYear() ? { year: 'numeric' } : {}) })
+}
+/** "Added 12 Dec by Claude · changed 2 h ago"; a card from before the times were kept: "Added before 21 Dec". */
+export function cardTimesLine(t: CardTimes, madeBy?: string, now = Date.now()): string {
+  // (not saved yet: just made)
+  if (!t.found) return `Added just now by ${madeBy || 'you'}`
+  const by = t.by || madeBy
+  const added = t.added ? `Added ${dayOf(t.added, now)} by ${by || 'you'}` : t.since ? `Added before ${dayOf(t.since, now, false)}${by ? ` by ${by}` : ''}` : `Added a while ago${by ? ` by ${by}` : ''}`
+  const last = Math.max(t.changed ?? 0, t.file ?? 0)
+  // (a note's file is written as it's made: that is not a change)
+  const changed = last && (!t.added || last - t.added > 60_000) ? ` · changed ${ago(last, now)}` : ''
+  return added + changed
+}
+
 export function clock(when: number | string | undefined) {
   if (!when) return ''
   const t = typeof when === 'number' ? when : Date.parse(when)

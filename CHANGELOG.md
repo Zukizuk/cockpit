@@ -7,6 +7,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 **New**
 - The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a two-minute video of the basics (notes, tables, charts, each kind of file, drawing, comments, search). Below it, See it work has six short videos of real requests, each with the request to try.
 - Tours can play one after another. On a tour's card, Then play picks the tour that comes next; its card says "then …". At the end you see "Next:" with its name: press → or Play it. A tour playing by itself carries on after five seconds unless you press Stay here or touch the board. Claude can link tours the same way, so a long explanation can be a few short chapters.
+- A card's ⋯ menu now ends with when it came on the board, who put it there and when it last changed, in small grey letters: "Added 12 Dec by Claude · changed 2 h ago". Cards already on your board say "Added before" the day you update. Claude sees the same when it reads a card, so you can ask how long something has been there.
 
 **Improved**
 - Cockpit does far less work when nothing is happening. The orb's slow colour turn made the page check the whole board's styles about 60 times a second; on a board of 120 cards that was 40% of a processor core at rest. Its colours now turn on the graphics card, and resting work is about a fifth of what it was.

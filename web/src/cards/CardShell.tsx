@@ -10,7 +10,8 @@ import { pickedOf } from '../flowMemo'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { CardComments } from './CardComments'
 import { CardCaption } from './CardCaption'
-import { emit } from '../lib'
+import { cardTimesLine, emit, type CardTimes } from '../lib'
+import { get } from '../api'
 import { askPutAway } from '../views/Shelf'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -452,6 +453,7 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-60" onCloseAutoFocus={stayInBox}>
         {items(DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut)}
+        {nodeId && !many && <CardTimesLine id={nodeId} madeBy={node?.data.madeBy} />}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -601,6 +603,27 @@ export function CardShell({ selected, pulse, born, icon: Icon, title, subtitle, 
  * (picks it, or clicks the tag): among the cards on the board, the one they put away for today. A group's sits in its
  * title row, after the name (inline), not over it (14 Dec 2026: it covered the group's title).
  */
+/** The last line of a card's ⋯ menu, quiet: when it came on the board, by whom, and when it last changed (asked for
+ *  when the menu opens; the line's room is kept meanwhile, so the menu doesn't jump). */
+function CardTimesLine({ id, madeBy }: { id: string; madeBy?: string }) {
+  const [t, setT] = useState<CardTimes | null>(null)
+  useEffect(() => {
+    let on = true
+    get<CardTimes>(`/api/board/times?id=${encodeURIComponent(id)}`)
+      .then(r => on && setT(r))
+      .catch(() => on && setT({ found: false }))
+    return () => void (on = false)
+  }, [id])
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <div className="card-times" aria-live="polite">
+        {t ? cardTimesLine(t, madeBy) : '\u00a0'}
+      </div>
+    </>
+  )
+}
+
 export function BackTag({ nodeId, back, selected, inline }: { nodeId: string; back?: number; selected?: boolean; inline?: boolean }) {
   const board = useBoardActions()
   useEffect(() => {

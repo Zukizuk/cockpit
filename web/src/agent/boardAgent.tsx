@@ -15,7 +15,7 @@ import { endWalk, startWalk } from '../components/Marked'
 import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, boardSince, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
 import { nextChoices, offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
@@ -34,7 +34,7 @@ import { currentCaller, hasLabel, lookDone, onCardFacts, onOwnSection, onShareAs
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
-import { ago, appVersion, emit, onEvent, useData } from '../lib'
+import { ago, appVersion, cardTimesLine, emit, onEvent, useData, type CardTimes } from '../lib'
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
@@ -520,6 +520,8 @@ export type CardValue = {
 export type CardContent = {
   title: string
   kind: string
+  /** when it came on the board, by whom, and when it last changed ("Added 12 Dec by Claude · changed 2 h ago") */
+  onBoard?: string
   file?: string
   url?: string
   /** a note: all its text (up to 20,000 characters); a file or link: the start of what it shows */
@@ -1445,6 +1447,14 @@ export function BoardAgent() {
   }
   // read(): one card's contents. A note's whole text (read ahead while it's visible, so this can answer at once); a file
   // or link: where it is and the start of what it shows; a table: its rows; and the card's comments.
+  /** What read() says, with when the card came on the board and last changed (the user may ask how long it has been there). */
+  const withTimes = (c: Built, content: CardContent): CardContent => {
+    const d = rf.getNode(c.id)?.data
+    if (!d) return content
+    // (a card not saved yet has none: it is just made)
+    const t: CardTimes = d.added || (boardSince && !d.born) ? { found: true, added: d.added, changed: d.changed, by: d.madeBy, since: boardSince } : { found: false }
+    return { ...content, onBoard: cardTimesLine(t, d.madeBy) }
+  }
   const readCard = (c: Built): CardContent => {
     if (!visibleIds.has(c.id)) throw new Error("That card isn't shared with you.")
     const { peek, ...rest } = c.content
@@ -3313,7 +3323,7 @@ export function BoardAgent() {
             aria-label={c.title}
             className="sr-only"
             value={values.get(c.id) ?? c.value}
-            onRead={() => (touchCard(c.id, 'reading'), readCard(c))}
+            onRead={() => (touchCard(c.id, 'reading'), withTimes(c, readCard(c)))}
             onConnect={(other, label) => (touchCard(c.id, 'arranging'), connect(c, other, label))}
             onDisconnect={other => (touchCard(c.id, 'arranging'), disconnect(c, other))}
             sections={sectionNames}

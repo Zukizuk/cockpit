@@ -119,7 +119,7 @@ export function asideEntries(nodes: CardNode[], beside: string[], nameOf: (n: Ca
 export const foldedH = (type: string | undefined, ref: string) => (type === 'section' ? SECTION_FOLDED_H : isSticky(type, ref) ? STICKY_FOLDED_H : FOLDED_H)
 
 /** openH: the height a folded card goes back to when it's unfolded. */
-export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; left?: LeftOff; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData; listen?: ListenData; caption?: Caption; /** the room a pinned caption takes above the card (and left of it, when wider), as drawn: not saved */ captionRoom?: CaptionRoom }
+export type CardData = { ref: string; pulse?: number; born?: number; folded?: boolean; openH?: number; locked?: boolean; color?: StickyColor; sized?: boolean; space?: string; tucked?: boolean; shelf?: Shelf; left?: LeftOff; veiled?: boolean; back?: number; agents?: AgentMark; madeBy?: string; title?: string; inside?: string; shape?: ShapeData; diagram?: string; tour?: TourData; listen?: ListenData; caption?: Caption; /** when it came on the board and last changed (ms), as the board keeps them */ added?: number; changed?: number; /** the room a pinned caption takes above the card (and left of it, when wider), as drawn: not saved */ captionRoom?: CaptionRoom }
 export type CardNode = Node<CardData, CardType>
 
 /** Cards as tall as what's in them (up to a limit, then they scroll), until a height is dragged by hand (sized). */
@@ -133,11 +133,15 @@ export const fitsContent = (n: { type?: string; data: CardData }) => AUTO_HEIGHT
 
 const keepsSize = (c: BoardCard) => !!c.sized && !(c.type === 'snippets' && c.h < SNIPPETS_MIN_H)
 
+/** When the board began keeping cards' times (a card without one was there before): told by the board as it loads and saves. */
+export let boardSince = 0
+export const setBoardSince = (t?: number) => void (t && (boardSince = t))
+
 export const toNode = (c: BoardCard): CardNode => ({
   id: c.id,
   type: c.type,
   position: { x: c.x, y: c.y },
-  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.tucked && c.left ? { left: c.left } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}), ...(c.listen ? { listen: c.listen } : {}), ...(c.caption ? { caption: c.caption } : {}) },
+  data: { ref: c.ref, ...(c.folded ? { folded: true, openH: c.h } : {}), ...(c.locked ? { locked: true } : {}), ...(c.color ? { color: c.color } : {}), ...(keepsSize(c) ? { sized: true } : {}), ...(c.space && c.space !== 'main' ? { space: c.space } : {}), ...(c.tucked ? { tucked: true } : {}), ...(c.tucked && c.shelf ? { shelf: c.shelf } : {}), ...(c.veiled ? { veiled: true } : {}), ...(c.back ? { back: c.back } : {}), ...(c.tucked && c.left ? { left: c.left } : {}), ...(c.agents ? { agents: c.agents } : {}), ...(c.madeBy ? { madeBy: c.madeBy } : {}), ...(c.title ? { title: c.title } : {}), ...(c.inside ? { inside: c.inside } : {}), ...(c.shape ? { shape: c.shape } : {}), ...(c.diagram ? { diagram: c.diagram } : {}), ...(c.tour ? { tour: c.tour } : {}), ...(c.listen ? { listen: c.listen } : {}), ...(c.caption ? { caption: c.caption } : {}), ...(c.added ? { added: c.added } : {}), ...(c.changed ? { changed: c.changed } : {}) },
   width: HUGS.has(c.type) ? undefined : c.w,
   height: c.folded ? foldedH(c.type, c.ref) : HUGS.has(c.type) || (AUTO_HEIGHT.has(c.type) && !keepsSize(c)) ? undefined : c.h,
   dragHandle: '.card-drag',
@@ -172,6 +176,8 @@ export const fromNode = (n: CardNode): BoardCard => ({
   ...(n.type === 'tour' && n.data.tour ? { tour: n.data.tour } : {}),
   ...(n.type === 'listen' && n.data.listen ? { listen: n.data.listen } : {}),
   ...(n.data.caption ? { caption: n.data.caption } : {}),
+  ...(n.data.added ? { added: n.data.added } : {}),
+  ...(n.data.changed ? { changed: n.data.changed } : {}),
 })
 
 // ---- arrows ---------------------------------------------------------------------------------------------------
@@ -1056,11 +1062,24 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // save after it (the page would look fine and lose what changed at its next reload)
       let timer: ReturnType<typeof setTimeout> | undefined
       const r = await Promise.race([
-        put<{ rev: number }>('/api/board', { ...body, baseRev: savedRev.current }),
+        put<{ rev: number; stamped?: [string, number, number][]; since?: number }>('/api/board', { ...body, baseRev: savedRev.current }),
         new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('The save got no answer')), 15_000))),
       ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
       savedBoard.current = body
+      // when its new cards came on the board, and when cards changed: the board keeps those, and says them back
+      setBoardSince(r.since)
+      if (r.stamped?.length) {
+        const by = new Map(r.stamped.map(([id, added, changed]) => [id, { added, changed }]))
+        rf.setNodes(ns =>
+          ns.map(n => {
+            const t = by.get(n.id)
+            if (!t) return n
+            const { added: _a, changed: _c, ...rest } = n.data
+            return { ...n, data: { ...rest, ...(t.added ? { added: t.added } : {}), ...(t.changed ? { changed: t.changed } : {}) } }
+          }),
+        )
+      }
       lastOwn.current = ownPart(body)
       saveLog.current.okAt = Date.now()
       saveLog.current.ok++

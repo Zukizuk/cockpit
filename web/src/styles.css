@@ -7372,3 +7372,6 @@ body.present-laser .react-flow, body.present-laser .react-flow * { cursor: none 
   margin: 0;
   color: var(--muted-foreground);
 }
+
+/* a card's ⋯ menu: when it came on the board and last changed, quiet, at the bottom */
+.card-times { padding: 6px 8px 4px; font-size: 12px; line-height: 16px; color: var(--muted-foreground); cursor: default; user-select: text; }

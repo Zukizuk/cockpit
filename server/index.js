@@ -38,7 +38,7 @@ import * as folders from './lib/folders.js'
 import { readOffice } from './lib/office.js'
 import { shownText } from './lib/shown-text.js'
 import * as outputs from './lib/outputs.js'
-import { hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
+import { cardTimes, hasBoard, readBoard, saveBoard, welcomeBoard } from './lib/board.js'
 import * as telemetry from './lib/telemetry.js'
 import { tidyUpdates, trimLog } from './lib/tidy.js'
 import * as storage from './lib/storage.js'
@@ -1589,6 +1589,14 @@ async function api(req, res, url) {
   }
 
   if (area === 'board') {
+    // a card's times: when it came on the board, by whom, when it last changed (its file's time too)
+    if (a === 'times' && method === 'GET')
+      return json(res, 200, cardTimes(cfg, String(url.searchParams.get('id') || ''), c => {
+        if (c.type === 'note') return notes.resolveNote(cfg, c.ref)
+        if (c.type === 'table') return tables.resolveTable(cfg, c.ref)
+        if (c.type === 'draft') return drafts.resolveDraft(cfg, c.ref)
+        if (c.type === 'item') return shown.getShown(c.ref)?.path
+      }))
     if (method === 'GET') {
       // (a window catching up with another's change isn't Cockpit being opened)
       if (url.searchParams.get('sync') !== '1') telemetry.count('app.open')

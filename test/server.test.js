@@ -1328,7 +1328,10 @@ test('board: cards saved and read back, bad ones dropped, sizes kept sane', asyn
   assert.deepEqual(readBoard(), { rev: 0, cards: [], viewport: null, spaces: [{ id: 'main', name: 'Main' }], space: 'main', links: [], drawings: [] })
   saveBoard({ cards: [{ id: 'a', type: 'item', ref: 'x', x: 10, y: 20, w: 50, h: 9000 }, { id: 'b', type: 'nope', ref: 'y' }], viewport: { x: 1, y: 2, zoom: 9 } })
   const b = readBoard()
-  assert.deepEqual(b.cards, [{ id: 'a', type: 'item', ref: 'x', x: 10, y: 20, w: 200, h: 4000 }])
+  // (with when it came on the board: card-times.test.js)
+  const { added, ...kept } = b.cards[0]
+  assert.ok(added > 0)
+  assert.deepEqual([kept], [{ id: 'a', type: 'item', ref: 'x', x: 10, y: 20, w: 200, h: 4000 }])
   assert.deepEqual(b.viewport, { x: 1, y: 2, zoom: 4 })
   assert.throws(() => saveBoard({}), /No cards/)
 

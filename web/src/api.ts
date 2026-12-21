@@ -710,6 +710,9 @@ export interface BoardCard {
   listen?: ListenData
   /** Words about the card for people: the first line on a tab above it, the rest a click away. */
   caption?: Caption
+  /** When it came on the board and last changed (ms): kept by the server (none: there before it kept them). */
+  added?: number
+  changed?: number
 }
 
 /** A card or space shared with agents, or kept from them. */
@@ -830,6 +833,8 @@ export interface Drawing {
 export interface Board {
   /** The version saved (each save adds one); a save names the one it started from as baseRev. */
   rev?: number
+  /** When the board began keeping when each card came on it (ms): cards without one were there before. */
+  since?: number
   baseRev?: number
   cards: BoardCard[]
   viewport: { x: number; y: number; zoom: number } | null

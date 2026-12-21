@@ -6175,6 +6175,30 @@ test('tours carry on into each other: Then play on the card (or Claude\'s thenPl
   await page.waitForTimeout(400)
 })
 
+test("a card's menu says, quietly at its end, when it came on the board, who put it there and when it last changed; Claude's read() says it too", async () => {
+  await spaceForTest('Card times e2e')
+  await page.waitForTimeout(400)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Venue shortlist'] }] })
+  const card = page.locator('.react-flow__node', { hasText: 'Venue shortlist' }).first()
+  await card.waitFor()
+  // (saved first: the board keeps the times)
+  await page.waitForTimeout(1500)
+  await card.hover()
+  await card.getByRole('button', { name: 'More' }).click()
+  const line = page.locator('[role=menu] .card-times')
+  assert.ok(await until(async () => /^Added today at \d\d:\d\d by Claude$/.test((await line.innerText()).trim())), `the line: ${await line.innerText().catch(() => '')}`)
+  await featureShot('card-times')
+  await page.keyboard.press('Escape')
+  // Claude changes its colour: changed, a moment later
+  await agent('act', { steps: [{ ref: 'Venue shortlist', action: 'setColor', args: ['green'] }] })
+  await page.waitForTimeout(1500)
+  const read = await agent('act', { steps: [{ ref: 'Venue shortlist', action: 'read' }] })
+  const onBoard = String(read.output?.steps?.[0]?.result?.onBoard ?? JSON.stringify(read.output))
+  assert.match(onBoard, /^Added today at \d\d:\d\d by Claude/, onBoard)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
 test("a tour stop can be a document's walk-through: its words, then the walk-through with the tour's keys, then the next stop", async () => {
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
   await spaceForTest('Walk tour e2e')

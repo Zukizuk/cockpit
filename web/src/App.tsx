@@ -9,7 +9,7 @@ import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntr
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
 import { boardHasKeys, keysOwner } from './layers'
-import { BoardProvider, CLEAR_OF_CONTROLS, besideSpot, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, setBoardSince, CLEAR_OF_CONTROLS, besideSpot, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -139,7 +139,7 @@ export function App() {
     const started = Date.now()
     const load = (first: boolean): Promise<void> =>
       (first && early ? early : Promise.reject<Board>()).catch(() => get<Board>('/api/board')).then(
-        b => void (live && setBoard(b)),
+        b => void (live && (setBoardSince(b.since), setBoard(b))),
         e => {
           if (!live) return
           if (e?.status === 0 && Date.now() - started < 30_000) {

@@ -34,7 +34,7 @@ const BOARD_FULL =
   "A space with no cards listed may still hold cards that aren't shared with you. " +
   'How to look: the snapshot is an overview, titles and kinds only, no contents. To know what a card says, call ' +
   'board_act with { steps: [{ ref: "<its ref or title>", action: "read" }] }: its contents come back in that step\'s ' +
-  'result. Read only the cards the user is asking about. When the user names a card ("my sticky note Post ideas"), ' +
+  'result, with onBoard: when it came on the board, by whom, and when it last changed. Read only the cards the user is asking about. When the user names a card ("my sticky note Post ideas"), ' +
   'board_query with { text: "<some of its words>" } finds it by title (or, when no title has them, by what it says: foundIn is the line they are in). When they say "this card", "the selected one" ' +
   "or \"what I am looking at\", call board_snapshot: those cards have selected: true or inView: true, and 'Board' " +
   'lists their titles. Every board_act takes { steps: [{ ref, action, args: [...] }] }. Several changes at once (removing ' +

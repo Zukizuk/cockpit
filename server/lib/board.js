@@ -218,6 +218,26 @@ export function drawingsOf(list, spaceIds) {
   return out
 }
 
+/** A time (ms) that can be one: after 2020, not in the future by more than a day. */
+const time = v => (Number.isFinite(v) && v > 1577836800000 && v < Date.now() + 864e5 ? Math.round(v) : undefined)
+/** What a card holds, as the board keeps it (its file's words are in the file): a change here is a change to the card. */
+const contentKey = c => JSON.stringify([c.ref, c.color ?? '', c.title ?? '', c.shape ?? null, c.tour ?? null, c.listen ?? null, c.caption?.text ?? ''])
+
+/** When a card came on the board, who put it there and when it last changed (its file's own time too, when it has one). */
+export function cardTimes(cfg, id, fileOf) {
+  const b = readBoard()
+  const c = b.cards.find(x => x?.id === id)
+  if (!c) return { found: false }
+  let file
+  try {
+    const f = fileOf(c)
+    if (f) file = Math.round(fs.statSync(f).mtimeMs)
+  } catch {
+    // no file, or gone
+  }
+  return { found: true, ...(time(c.added) ? { added: time(c.added) } : {}), ...(time(c.changed) ? { changed: time(c.changed) } : {}), ...(file ? { file } : {}), ...(c.madeBy ? { by: c.madeBy } : {}), ...(b.since ? { since: b.since } : {}) }
+}
+
 export function readBoard() {
   try {
     const b = JSON.parse(fs.readFileSync(file(), 'utf8'))
@@ -226,7 +246,7 @@ export function readBoard() {
     const cards = Array.isArray(b.cards) ? b.cards : []
     const drawings = drawingsOf(b.drawings, new Set(spaces.map(x => x.id)))
     const rev = Number.isInteger(b.rev) && b.rev > 0 ? b.rev : 0
-    return { rev, cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
+    return { rev, ...(time(b.since) ? { since: time(b.since) } : {}), cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
   } catch {
     return { rev: 0, cards: [], viewport: null, spaces: spacesOf([]), space: 'main', links: [], drawings: [] }
   }
@@ -281,6 +301,15 @@ export function saveBoard(body) {
   if (!Array.isArray(body?.cards)) throw new UserError('No cards')
   const before = revNow()
   if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
+  // when each card came on the board and last changed: kept from the board as saved (a card new to it is added now; one
+  // that was there before these were kept has none, and is "added before" the day they started: since)
+  const was = readBoard()
+  const prev = new Map(was.cards.filter(c => c && typeof c.id === 'string').map(c => [c.id, c]))
+  const now = Date.now()
+  const since = time(was.since) ?? (prev.size ? now : 0)
+  /** the times the window didn't send (a new card, a change): handed back, so it knows them without reading the board */
+  const stamped = []
+  const givenById = new Map(body.cards.filter(c => c && typeof c.id === 'string').map(c => [c.id, c]))
   const cards = body.cards
     .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)) && (c.type !== 'tour' || tourOf(c.tour)) && (c.type !== 'listen' || listenOf(c.listen)))
     .slice(0, MAX_CARDS)
@@ -327,6 +356,15 @@ export function saveBoard(body) {
       // held by a section that's folded or tucked away (hidden where it was, until the section opens or comes back)
       ...(typeof c.inside === 'string' && c.inside && c.inside !== c.id ? { inside: c.inside.slice(0, 80) } : {}),
     }))
+    .map(c => {
+      const p = prev.get(c.id)
+      const given = givenById.get(c.id)
+      const added = time(p?.added) ?? (p ? undefined : (time(given?.added) ?? now))
+      const changed = p && contentKey(p) !== contentKey(c) ? now : (time(p?.changed) ?? (p ? undefined : time(given?.changed)))
+      const keep = changed && (!added || changed > added) ? changed : undefined
+      if ((added ?? 0) !== (time(given?.added) ?? 0) || (keep ?? 0) !== (time(given?.changed) ?? 0)) stamped.push([c.id, added ?? 0, keep ?? 0])
+      return { ...c, ...(added ? { added } : {}), ...(keep ? { changed: keep } : {}) }
+    })
   // a card held by a section that's gone, or open and on the board, is let go (never stuck out of sight)
   const byId = new Map(cards.map(c => [c.id, c]))
   for (let i = 0; i < 6; i++)
@@ -345,8 +383,8 @@ export function saveBoard(body) {
   // the day's copy is of the board as it was before its first save that day (a bad save can be undone by hand)
   backup()
   const rev = before + 1
-  writeFileAtomic(file(), JSON.stringify({ rev, cards, viewport, spaces, space, links, drawings }, null, 1) + '\n')
-  return { ok: true, rev, count: cards.length, links: links.length, drawings: drawings.length }
+  writeFileAtomic(file(), JSON.stringify({ rev, ...(since ? { since } : {}), cards, viewport, spaces, space, links, drawings }, null, 1) + '\n')
+  return { ok: true, rev, count: cards.length, links: links.length, drawings: drawings.length, ...(stamped.length ? { stamped } : {}), ...(since ? { since } : {}) }
 }
 
 const KEEP_BACKUPS = 14
