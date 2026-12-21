@@ -282,7 +282,8 @@ const BOARD_FULL =
   'each), the overview first, then the parts in a sensible order (a flow in the order of its arrows), ' +
   'then the takeaway; one idea a stop, plain sentences, no lists or markdown; pitched at what the user knows (board_guide ' +
   'topic teaching). The same title in that space replaces ' +
-  'the tour; a tour card\'s play(from?) offers it again (from a stop). One document passage by passage is ' +
+  'the tour; a tour card\'s play(from?) offers it again (from a stop), and its thenPlay(tour) has another tour in its space ' +
+  'play on from its end (chapters played one after another; "" for none). One document passage by passage is ' +
   'markText(passages, true), not a tour. A card put away (tucked, on the shelf, in a folded group) can\'t be a stop: ' +
   'bring it back first. ' +
   'To explain something to be listened to rather than looked at (how a piece of work went, what was found and why, ' +

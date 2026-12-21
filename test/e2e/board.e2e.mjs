@@ -6111,6 +6111,70 @@ test("a tour: Claude takes the user through the board stop by stop, pointing at 
   await page.waitForTimeout(400)
 })
 
+test('tours carry on into each other: Then play on the card (or Claude\'s thenPlay), a countdown at the end, Stay here, and the → key', async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.6 })))
+  await spaceForTest('Tour chain e2e')
+  await page.waitForTimeout(400)
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Chapter one card'] },
+    { ref: 'Board', action: 'addSticky', args: ['Chapter two card'] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.waitForTimeout(600)
+  const offer = page.locator('.tour-offer')
+  const panel = page.locator('.tour-panel')
+  for (const [title, card, say] of [['Part 1', 'Chapter one card', 'One.'], ['Part 2', 'Chapter two card', 'Two.']]) {
+    await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: [title, [{ card, say }]] }] })
+    await offer.waitFor()
+    await page.keyboard.press('Escape')
+    await offer.waitFor({ state: 'detached' })
+  }
+  // Claude sets Part 1 to carry on into Part 2; the other way round would loop, so it is turned back
+  const set = await agent('act', { steps: [{ ref: 'Part 1', action: 'thenPlay', args: ['Part 2'] }] })
+  assert.match(String(set.output?.steps?.[0]?.result), /carries on into "Part 2"/, JSON.stringify(set.output).slice(0, 300))
+  const loop = await agent('act', { steps: [{ ref: 'Part 2', action: 'thenPlay', args: ['Part 1'] }] })
+  assert.match(JSON.stringify(loop), /loop/)
+  const one = page.locator('.react-flow__node-tour', { hasText: 'Part 1' })
+  assert.ok(await until(async () => /then Part 2/.test(await one.innerText())), 'its card says what plays after it')
+  // the card's menu has it too, ticked
+  await one.hover()
+  await one.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Then play' }).hover()
+  await page.getByRole('menuitem', { name: /Part 2/ }).waitFor()
+  assert.equal(await page.getByRole('menuitem', { name: /Part 1/ }).count(), 0, 'not itself')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+
+  // played by itself: at its end "Next: Part 2" counts down, then Part 2 plays
+  await one.locator('.tour-play').click()
+  await panel.locator('.tour-count').waitFor()
+  assert.equal(await panel.locator('.tour-title').innerText(), 'Part 1')
+  assert.ok(await until(async () => /Next: Part 2, in \d s/.test(await panel.locator('.tour-end').innerText().catch(() => '')), 10000), 'the countdown shows')
+  await featureShot('tours-carry-on')
+  assert.ok(await until(async () => (await panel.locator('.tour-title').innerText().catch(() => '')) === 'Part 2', 10000), 'Part 2 plays on')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+
+  // Stay here stops the countdown; → carries on when the user wants
+  await one.locator('.tour-play').click()
+  await panel.getByRole('button', { name: 'Stay here' }).waitFor({ timeout: 10000 })
+  await panel.getByRole('button', { name: 'Stay here' }).click()
+  await page.waitForTimeout(6500)
+  assert.equal(await panel.locator('.tour-title').innerText(), 'Part 1', 'stayed')
+  assert.match(await panel.locator('.tour-end').innerText(), /Next: Part 2/)
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => (await panel.locator('.tour-title').innerText().catch(() => '')) === 'Part 2'), '→ plays the next tour')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  // none: it stops at its end
+  const none = await agent('act', { steps: [{ ref: 'Part 1', action: 'thenPlay', args: [''] }] })
+  assert.match(String(none.output?.steps?.[0]?.result), /stops at its end/)
+  assert.ok(await until(async () => !/then Part 2/.test(await one.innerText())))
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
 test("a tour stop can be a document's walk-through: its words, then the walk-through with the tour's keys, then the next stop", async () => {
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
   await spaceForTest('Walk tour e2e')

@@ -593,7 +593,7 @@ export type TourPoint = { text: string } | { cells: string } | { at: string; ser
 /** A stop on a tour: the card or cards it shows (by id), what is said there, and what it points at. */
 export type TourStop = { cards: string[]; say: string; point?: TourPoint; /** its cards' titles when the tour was made */ label?: string; /** a marked document: its walk-through opens, and the tour waits for it */ walk?: boolean }
 /** A tour of the board, kept in its card: the stops in order, and who made it ("Claude"). */
-export type TourData = { stops: TourStop[]; by?: string }
+export type TourData = { stops: TourStop[]; by?: string; /** the tour card that plays after this one (in the same space) */ next?: string }
 /** An explanation to listen to, kept in its card: its parts in order (each a title and what is said), and who made it. */
 export type ListenPart = { say: string; title?: string }
 export type ListenData = { parts: ListenPart[]; by?: string }

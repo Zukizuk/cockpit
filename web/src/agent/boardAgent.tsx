@@ -18,7 +18,7 @@ import { createParts } from '@ui-sdk/react/primitive'
 import { CLEAR_OF_CONTROLS, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
 import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
-import { offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
+import { nextChoices, offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
 import { makeAhead, packReady } from '../kokoro'
 import { CAPTION_MAX, SHAPE_COLORS, SHAPE_KINDS, type Caption } from '../api'
 import { captionFirst } from '../cards/CardCaption'
@@ -586,6 +586,8 @@ type CardOptions = {
   onClearMarks?: () => Promise<void>
   /** a tour card: played (from a stop, counted from 1) */
   onPlay?: (from: number) => string
+  /** a tour card: the tour it carries on into at its end ('' for none) */
+  onThenPlay?: (next: string) => string
   /** its caption written (none: taken off), pinned open or not (left out: as it was) */
   onCaption?: (text: string, pin?: boolean) => string | { said: string; after: Promise<unknown> }
   /** the sections it can go into (for moveToSection) */
@@ -612,7 +614,7 @@ const COLORS: Record<string, StickyColor> = { yellow: 'yellow', green: 'green', 
 
 const cardPrimitive = definePrimitive({
   name: 'card',
-  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onSavePicture: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', onPlay: 'action', onCaption: 'action', sections: 'value', others: 'value' },
+  options: { value: 'value', spaces: 'value', onComment: 'action', onFold: 'action', onFocus: 'action', onMoveToSpace: 'action', onRename: 'action', onColor: 'action', onFill: 'action', onRemove: 'action', onTuck: 'action', onShelf: 'action', onVeil: 'action', onTable: 'action', onStudy: 'action', onDraft: 'action', onPlaceNextTo: 'action', onWrite: 'action', onRead: 'action', onConnect: 'action', onDisconnect: 'action', onMoveToSection: 'action', onMarkUp: 'action', onSavePicture: 'action', onFillPage: 'action', onMarkText: 'action', onClearMarks: 'action', onPlay: 'action', onThenPlay: 'action', onCaption: 'action', sections: 'value', others: 'value' },
   // pending and error: a change that takes a moment (a note, a table) reports how it went; UI SDK's act waits on them
   // (any error that isn't null counts as a failure, an empty one too)
   state: (options: CardOptions) => ({ value: options.value ?? { kind: 'card', space: 'Main' }, pending: false, error: null as string | null }),
@@ -720,6 +722,8 @@ const cardPrimitive = definePrimitive({
       clearMarks: () => track(call('onClearMarks')()),
       // a tour card: takes the user through it again, from the start or from a stop (1 is the first)
       play: (from?: unknown) => call('onPlay')(Math.max(1, Math.round(Number(from)) || 1)),
+      // a tour card: another tour in its space that plays on from its end (its title or ref; "" for none)
+      thenPlay: (next?: unknown) => call('onThenPlay')(words(next)),
       // words about the card for people: its first line on a tab above it, the rest a click away; pin keeps it open;
       // "" takes it off (the user's own caption waits for their Allow, agent/bridge.ts)
       setCaption: (text: unknown, pin?: unknown) => {
@@ -756,7 +760,7 @@ const cardPrimitive = definePrimitive({
       [o => !!o.onSavePicture, ['savePicture']],
       [o => !!o.onFillPage, ['fill']],
       [o => !!o.onMarkText, ['markText', 'clearMarks']],
-      [o => !!o.onPlay, ['play']],
+      [o => !!o.onPlay, ['play', 'thenPlay']],
       [o => !!o.onCaption, ['setCaption']],
     ]
     // fitted again as the card's options change, in this same object: a file's card can come before what it holds is
@@ -781,7 +785,7 @@ const cardPrimitive = definePrimitive({
     return live as Partial<typeof api> as typeof api
   },
   slots: slot => ({ root: slot({ attrs: () => ({ role: 'group' }) }) }),
-  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'savePicture', 'fill', 'markText', 'clearMarks', 'play', 'setCaption', 'remove'] },
+  agent: { actions: ['read', 'comment', 'fold', 'unfold', 'focus', 'moveToSpace', 'rename', 'setColor', 'tuck', 'putOnShelf', 'bringBack', 'hideContents', 'showContents', 'setCell', 'addRows', 'setRows', 'removeRow', 'sortBy', 'setColumnType', 'highlight', 'clearHighlights', 'walkThrough', 'makeChart', 'addCards', 'resetResults', 'setDraft', 'append', 'setText', 'placeNextTo', 'connectTo', 'disconnect', 'moveToSection', 'markUp', 'savePicture', 'fill', 'markText', 'clearMarks', 'play', 'thenPlay', 'setCaption', 'remove'] },
 })
 const { Root: CardRoot } = createParts(cardPrimitive, { root: 'div' })
 
@@ -2863,6 +2867,31 @@ export function BoardAgent() {
   }
   const spaceOfId = (id: string) => board.spaces.find(x => x.id === id)?.name ?? 'Main'
 
+  /** A tour's Then play: another tour in its space that plays on from its end (none: it stops there). */
+  const thenPlay = (c: Built, next: string) => {
+    const node = rf.getNode(c.id)
+    if (!node?.data.tour) throw new Error('That card is not a tour.')
+    let to: string | undefined
+    let name = ''
+    if (next) {
+      const tours = visible.filter(x => x.type === 'tour' && x.spaceId === c.spaceId && x.id !== c.id)
+      if (!tours.length) throw new Error(`There is no other tour in the space "${c.value.space}" to carry on into: make it there with Board's tour() first.`)
+      const t = pick(tours, next, x => x.id, x => x.title, 'tour')
+      const ok = nextChoices(c.id, rf.getNodes().filter(n => n.type === 'tour').map(n => ({ id: n.id, next: n.data.tour?.next })))
+      if (!ok.some(x => x.id === t.id)) throw new Error(`"${t.title}" already leads back round to "${c.title}": that would play in a loop.`)
+      to = t.id
+      name = t.title
+    }
+    touchCard(c.id, 'arranging')
+    board.remember()
+    rf.updateNodeData(c.id, { tour: { ...node.data.tour, next: to } })
+    board.persist()
+    said(to ? `Claude set "${c.title}" to carry on into "${name}"` : `"${c.title}" stops at its end`)
+    return to
+      ? `At the end of "${c.title}" the tour carries on into "${name}": played by itself, after a ${5}-second countdown the user can stop (Stay here); presented, with Play it or the → key. Its card says "then ${name}".`
+      : `"${c.title}" stops at its end now.`
+  }
+
   /** Makes the listen card (or, with the same title in that space, gives it the new parts) and has its audio made. */
   const makeExplain = async (title: string, parts: ListenPart[], space?: string) => {
     const to = space ? spaceId(space) : board.space
@@ -3368,6 +3397,7 @@ export function BoardAgent() {
                   }
                 : undefined
             }
+            onThenPlay={c.type === 'tour' ? next => thenPlay(c, next) : undefined}
             onCaption={
               canCaption(c.type, c.ref)
                 ? (text, pin) => {

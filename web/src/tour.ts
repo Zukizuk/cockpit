@@ -57,6 +57,33 @@ export function tourStopEnded() {
   run = { ...run, ended: true }
   changed()
 }
+/** The view a tour went back to at its end, handed on to the tour it carries on into: at the end of the last one the
+ *  board goes back to where it was before the first. */
+export type TourView = { vp: { x: number; y: number; zoom: number }; space: string }
+let carried: TourView | null = null
+/** Carries on into the next tour (its first stop, playing), keeping where to go back to at the end. */
+export function chainTour(id: string, view: TourView) {
+  carried = view
+  startTour(id, 0)
+}
+export function takeCarried(): TourView | null {
+  const c = carried
+  carried = null
+  return c
+}
+/** The tours a tour can carry on into: the other tour cards given, but none that leads back round to it. */
+export function nextChoices<T extends { id: string; next?: string }>(id: string, tours: T[]): T[] {
+  const byId = new Map(tours.map(t => [t.id, t]))
+  const loops = (from: string) => {
+    const seen = new Set<string>()
+    for (let at: string | undefined = from; at && !seen.has(at); at = byId.get(at)?.next) {
+      if (at === id) return true
+      seen.add(at)
+    }
+    return false
+  }
+  return tours.filter(t => t.id !== id && !loops(t.id))
+}
 export function endTour() {
   if (!run) return
   run = null

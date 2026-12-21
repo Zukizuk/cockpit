@@ -20,7 +20,7 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, drawPdf, endTour, hush, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
+import { acceptTour, chainTour, drawPdf, endTour, hush, takeCarried, tourNow, type TourView, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
 import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
@@ -152,6 +152,9 @@ function freeArea(): Rect {
 
 /** With reduced motion asked for, the view jumps instead of gliding. */
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Seconds before a tour played by itself carries on into the next one. */
+const NEXT_IN = 5
 
 export function TourPlayer() {
   const run = useTourRun()
@@ -312,7 +315,9 @@ function Playing({ run }: { run: TourRun }) {
 
   // where the view was, to go back there at the end (in the same space: a tour ended by leaving it stays left); the
   // board's own chrome made quiet meanwhile
-  const before = useRef({ vp: rf.getViewport(), space })
+  // (a tour carried on into from another: where the first began)
+  const before = useRef<TourView>(null as unknown as TourView)
+  if (!before.current) before.current = takeCarried() ?? { vp: rf.getViewport(), space }
   const spaceNow = useRef(space)
   spaceNow.current = space
   useEffect(() => {
@@ -326,6 +331,9 @@ function Playing({ run }: { run: TourRun }) {
       hush()
       drawPdf('')
       CSS.highlights?.delete('cockpit-tour')
+      // (another tour took over: it goes back there at its own end)
+      const now = tourNow()
+      if (now && now.id !== run.id) return
       if (spaceNow.current === was.space) void rf.setViewport(was.vp, { duration: still() ? 0 : 650, interpolate: 'smooth' })
     }
   }, [rf])
@@ -599,7 +607,29 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
     return () => clearTimeout(t)
   }, [run.ended, run.playing, last, at])
 
-  const go = useCallback((to: number) => (to < 0 ? undefined : to >= stops.length ? endTour() : tourTo(to)), [stops.length])
+  // the tour it carries on into at the end (its card's Then play), while that card is here in this space
+  const nextId = tour?.next ?? ''
+  const nextTitle = useStore(s => {
+    const n = nextId ? (s.nodeLookup.get(nextId)?.internals.userNode as CardNode | undefined) : undefined
+    return n?.type === 'tour' && (n.data.tour?.stops.length ?? 0) > 0 && spaceOf(n) === space && !n.data.tucked && !n.data.inside ? n.data.title || 'Tour' : ''
+  })
+  const carryOn = useCallback(() => chainTour(nextId, before.current), [nextId])
+  // played by itself to the end: the next tour starts after a few seconds unless the user stays (or touches the board)
+  const [stay, setStay] = useState(false)
+  useEffect(() => setStay(false), [at])
+  const counting = !!nextTitle && !manual && run.playing && !!run.ended && last && !stay
+  const [left, setLeft] = useState(NEXT_IN)
+  useEffect(() => {
+    if (!counting) return
+    setLeft(NEXT_IN)
+    const t = window.setInterval(() => setLeft(n => n - 1), 1000)
+    return () => clearInterval(t)
+  }, [counting])
+  useEffect(() => {
+    if (counting && left <= 0) carryOn()
+  }, [counting, left, carryOn])
+
+  const go = useCallback((to: number) => (to < 0 ? undefined : to >= stops.length ? (nextTitle ? carryOn() : endTour()) : tourTo(to)), [stops.length, nextTitle, carryOn])
   const toggle = useCallback(() => {
     // (played again at the end: the last stop's words once more)
     if (run.ended && last) {
@@ -765,12 +795,39 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
               ))}
             </p>
             {!manual && reading && speaker !== undefined && run.playing && !run.ended && !last && <div key={run.beat} className="tour-timer" style={{ animationDuration: `${stopSeconds(stop.say, prefs.rate)}s`, animationDelay: '0.7s' } as CSSProperties} />}
-            {last && run.ended && (
-              <div className="tour-end">
-                <p>That's the tour.</p>
-                <button type="button" onClick={() => tourTo(0, true)}>
-                  <RotateCcw className="size-3.5" strokeWidth={1.75} /> Start again
-                </button>
+            {last && (run.ended || (manual && !!nextTitle)) && (
+              <div className={cn('tour-end', nextTitle && 'has-next')}>
+                {nextTitle ? (
+                  <>
+                    <p aria-live="polite">
+                      Next: <b>{nextTitle}</b>
+                      {counting && <span className="tour-next-in">, in {Math.max(0, left)} s</span>}
+                    </p>
+                    <div className="tour-end-buttons">
+                      <button type="button" className="is-main" onClick={carryOn}>
+                        <ChevronRight className="size-3.5" strokeWidth={1.75} /> {counting ? 'Play it now' : 'Play it'} <kbd className="tour-kbd">→</kbd>
+                      </button>
+                      {counting ? (
+                        <button type="button" onClick={() => setStay(true)}>
+                          Stay here
+                        </button>
+                      ) : (
+                        run.ended && (
+                          <button type="button" onClick={() => tourTo(0, true)}>
+                            <RotateCcw className="size-3.5" strokeWidth={1.75} /> Start again
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>That's the tour.</p>
+                    <button type="button" onClick={() => tourTo(0, true)}>
+                      <RotateCcw className="size-3.5" strokeWidth={1.75} /> Start again
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {(roomy.length > 0 || cards.length > 0) && (

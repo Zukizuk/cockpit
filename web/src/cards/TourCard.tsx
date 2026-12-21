@@ -7,13 +7,13 @@
 // for every tour) and starting from a stop.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { ArrowDown, ArrowUp, AudioLines, AudioWaveform, Check, Download, Gauge, Heading, ListOrdered, ListPlus, Pencil, Play, Presentation, Route, Square, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react'
-import { useBoardActions, type CardNode } from '../board'
+import { ArrowDown, ArrowUp, AudioLines, AudioWaveform, Ban, Check, Download, Gauge, Heading, ListOrdered, ListPlus, Pencil, Play, Presentation, Route, Square, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react'
+import { spaceOf, useBoardActions, type CardNode } from '../board'
 import type { TourStop } from '../api'
 import { emit, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { acceptTour, endTour, KOKORO, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
+import { acceptTour, endTour, KOKORO, nextChoices, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
 import { aboutTime, keepsUp, makeAhead, retryVoice, stopMaking, useClipsReady, usePack, type ClipsReady, type PackStatus } from '../kokoro'
 import { SPEEDS, stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
@@ -50,6 +50,28 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
     setStops([...stops, ...picked.map(n => ({ cards: [n.id], say: n.data.caption?.text.trim() ?? '', label: label(n).slice(0, 80) }))])
   }
   const title = data.title || 'Tour'
+  // the tour it carries on into at its end (Then play), from the other tours in its space: [id, title, next]
+  const toursKey = useStore(s => {
+    const me = s.nodeLookup.get(id)?.internals.userNode as CardNode | undefined
+    if (!me) return '[]'
+    const out: [string, string, string][] = []
+    for (const n of s.nodeLookup.values()) {
+      const u = n.internals.userNode as CardNode
+      if (u.type === 'tour' && u.id !== id && spaceOf(u) === spaceOf(me) && !u.hidden) out.push([u.id, u.data.title || 'Tour', u.data.tour?.next ?? ''])
+    }
+    return JSON.stringify(out)
+  })
+  const others = useMemo(() => nextChoices(id, (JSON.parse(toursKey) as [string, string, string][]).map(([i, t, n]) => ({ id: i, title: t, next: n || undefined }))), [id, toursKey])
+  const next = (JSON.parse(toursKey) as [string, string, string][]).find(t => t[0] === data.tour?.next)?.[1]
+  const setNext = (to: string | undefined) => {
+    board.remember()
+    rf.updateNodeData(id, { tour: { ...data.tour, stops, next: to } })
+    board.persist()
+  }
+  const thenPlay: CardAction[] = [
+    ...others.map((t, i): CardAction => ({ label: t.title, icon: Route, sub: 'Then play', head: i === 0 ? 'At the end, carry on into' : undefined, on: data.tour?.next === t.id, run: () => setNext(t.id) })),
+    { label: 'Nothing: stop at the end', icon: Ban, sub: 'Then play', gap: true, on: !next, hidden: !others.length, run: () => setNext(undefined) },
+  ]
   // offered: Claude made or replayed it and the user hasn't pressed Start yet (nothing plays until they do)
   const offered = run?.id === id && !!run.offered
   const playing = run?.id === id && !offered
@@ -90,6 +112,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
     ? [
         { label: 'Present', icon: Presentation, run: () => startTour(id, 0) },
         ...stops.map((st, i): CardAction => ({ label: `${i + 1}. ${stopLabel(st) || st.label || `Stop ${i + 1}`}`, icon: ListOrdered, sub: 'Start from a stop', hidden: stops.length < 2, run: () => play(i) })),
+        ...thenPlay,
         { label: 'Edit stops', icon: Pencil, run: () => setEditing(true), gap: true },
         { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2', more: true },
         { label: 'Remove from board', icon: X, run: () => board.removeCard(id), keys: 'Del', gap: true },
@@ -100,6 +123,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
         { label: prefs.on ? 'Turn sound off' : 'Turn sound on', icon: prefs.on ? VolumeX : Volume2, run: () => setVoicePrefs({ on: !prefs.on }), gap: true },
         ...voiceItems,
         ...SPEEDS.map((r): CardAction => ({ label: r === 1 ? 'Normal' : `${r}×`, icon: Gauge, sub: 'Speed', on: prefs.rate === r, run: () => setVoicePrefs({ rate: r }) })),
+        ...thenPlay,
         { label: 'Make its audio now', icon: AudioWaveform, run: makeIt, hidden: !kokoro || !clips || clips.ready === clips.total || clips.queued > 0, more: true },
         { label: 'Edit stops', icon: Pencil, run: () => setEditing(true), more: true },
         { label: 'Rename', icon: Heading, run: () => setNaming(true), keys: 'F2', more: true },
@@ -112,7 +136,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
       born={data.born}
       icon={Route}
       title={naming ? <TitleInput value={title} onDone={keepTitle} /> : <TitleButton title={title} empty="Tour" always onName={() => setNaming(true)} />}
-      subtitle={`${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}${mine ? ' · you go on with Next' : ` · about ${minutes} min`}${data.tour?.by && !mine ? ` · by ${data.tour.by}` : ''}`}
+      subtitle={`${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}${mine ? ' · you go on with Next' : ` · about ${minutes} min`}${data.tour?.by && !mine ? ` · by ${data.tour.by}` : ''}${next ? ` · then ${next}` : ''}`}
       actions={actions}
       bodyClassName="tour-body"
     >
