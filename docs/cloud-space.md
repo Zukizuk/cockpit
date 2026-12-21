@@ -157,5 +157,10 @@ addStudy(title, cards), addChart(title, kind, rows), setCaption(card, text), com
 choices?, about?), answer(question, text), move(card, x, y), remove(card). Shapes of every field: Cockpit's
 web/src/api.ts (BoardCard, ShapeData, TourData, ListenData, BoardLink, Drawing), public at github.com/Zukizuk/cockpit.
 
+**The gate knows no card types**: it stores and versions `card`, `files`, `arrows` and `drawings` as they come. What
+each type's `card` and `files` hold (an item's shown entry in `card.entry`: page, text, picture, file or link; a draft's,
+a study's, a chart's file as Cockpit keeps it) is written down in "Card shapes" below, by Cockpit's side, from its code.
+The MCP's adders build to that.
+
 **Who builds what**: the vps session the gate, store and MCP (Python); Cockpit the sync (server/lib/cloud.js and its
-stand-in, the reference for the gate, web/src/cloud.tsx) and its tests.
+stand-in, the reference for the gate, web/src/cloud.tsx), the "Card shapes" section, and its tests.
