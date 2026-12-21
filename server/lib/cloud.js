@@ -357,13 +357,13 @@ export function sync(cfg, nodes = [], opts = {}) {
 }
 let queue = Promise.resolve()
 
-async function syncOnce(cfg, nodes = [], { gate, links, drawings, space } = {}) {
+async function syncOnce(cfg, nodes = [], { gate, links, drawings, space, emptied } = {}) {
   const s = readState()
   if (!s.host) throw new UserError('Connect the cloud space first (Settings > Add-ons > Cloud space)')
   const call = gate || gateFor(s.host)
   const progress = {}
   try {
-    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call, progress, { links, drawings, space })
+    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call, progress, { links, drawings, space, emptied: !!emptied })
     writeState({ ...s, ...out.state, lastSync: Date.now(), error: '' })
     return { cards: out.cards, conflicts: out.conflicts, refused: out.refused, written: out.written, drop: out.drop, dropNodes: out.dropNodes, links: out.links, drawings: out.drawings, changed: out.changed }
   } catch (e) {
@@ -637,7 +637,8 @@ async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
   // 2. a card taken off here is taken off there (archived on the VPS, never deleted)
   const here = new Set(nodes.map(cloudOfN).filter(Boolean))
   // (never on an empty list: that is a board not loaded yet, not every card taken off)
-  const gone = nodes.length ? Object.entries(items).filter(([id, v]) => v.kind !== 'section' && !here.has(id) && s.items[id] && (rNotes.has(id) || rTables.has(id) || rCards.has(id)) && s.lastSync && v.seen && v.kind !== 'overlay') : []
+  // (an empty list counts only when the board says it was emptied: it had cards at the last round and has none now)
+  const gone = nodes.length || extra.emptied ? Object.entries(items).filter(([id, v]) => v.kind !== 'section' && !here.has(id) && s.items[id] && (rNotes.has(id) || rTables.has(id) || rCards.has(id)) && s.lastSync && v.seen && v.kind !== 'overlay') : []
   // Only what the VPS says it took off is forgotten here: one it refused stays known (and off this board), so the next
   // sync tries again, rather than finding it "new" there and putting it back on the board, over and over.
   let removed = 0

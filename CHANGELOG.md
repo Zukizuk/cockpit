@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Cloud space: deleting every card in it now deletes them on the VPS too. With no cards left, Cockpit took the space for one still loading, so the cards came back.
+
 ## 21 December 2026 (version 0.2.108)
 
 **New**

@@ -1806,7 +1806,7 @@ async function api(req, res, url) {
     if (a === 'sync' && method === 'POST') {
       if (!cfg.extras?.cloud) throw new UserError('The cloud space is off (Settings > Add-ons)')
       const body = await readBody(req)
-      const r = await cloud.sync(cfg, body.nodes, { links: Array.isArray(body.links) ? body.links : undefined, drawings: Array.isArray(body.drawings) ? body.drawings : undefined, space: typeof body.space === 'string' ? body.space : undefined })
+      const r = await cloud.sync(cfg, body.nodes, { links: Array.isArray(body.links) ? body.links : undefined, drawings: Array.isArray(body.drawings) ? body.drawings : undefined, space: typeof body.space === 'string' ? body.space : undefined, emptied: body.emptied === true })
       // the files written here are read again by their cards
       for (const p of r.written) {
         if (/^[a-z0-9]{6,12}-[0-9a-f]{16}$/.test(p)) broadcast('shown', { id: p })

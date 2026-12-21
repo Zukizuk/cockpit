@@ -627,3 +627,23 @@ test('cloud v2: comments go both ways (edits and removals too), questions both w
   await cloud.sync(cfg, nodes, opts)
   assert.ok(!questionsLib.listQuestions().some(x => x.question === 'Ship it?'))
 })
+
+test('cloud: taking off every card in the space takes them off there too; an empty board that was never full takes nothing off (21 Dec)', async () => {
+  fresh()
+  write('stickies/all-a.md', 'All A\n')
+  write('stickies/all-b.md', 'All B\n')
+  const board = [node('a1', 'note', 'stickies/all-a.md'), node('b1', 'note', 'stickies/all-b.md', 400)]
+  await cloud.sync(cfg, board)
+  await cloud.sync(cfg, board)
+  assert.equal(there().notes.length, 2)
+  // a board still loading sends no cards: nothing is taken off there, and both come back
+  let r = await cloud.sync(cfg, [])
+  assert.equal(there().notes.length, 2, 'not taken off for a board that is still loading')
+  assert.equal(r.cards.length, 2)
+  // both taken off here (the board says it had cards and now has none): off there, and not sent back
+  r = await cloud.sync(cfg, [], { emptied: true })
+  assert.equal(there().notes.length, 0, 'both off there')
+  assert.equal(r.cards.length, 0, 'nothing for the board to put back')
+  r = await cloud.sync(cfg, [])
+  assert.equal(r.cards.length, 0, 'still gone next round')
+})

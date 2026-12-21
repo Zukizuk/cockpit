@@ -58,6 +58,9 @@ export function CloudSync() {
   const again = useRef(false)
   const lastChange = useRef(0)
   const lastSync = useRef(0)
+  // how many cards this space had at the last round: none now after some then means they were taken off (not a board
+  // still loading), so the VPS is told to take them off too
+  const lastCount = useRef<{ space: string; n: number }>({ space: '', n: 0 })
   const known = useRef<Set<string>>(new Set()) // the refs the cloud had last time: one gone from there leaves here
   // where each card was when the sync went out: one moved here meanwhile (a drag, Alt+drag, a nudge) keeps its new place
   const sent = useRef<Map<string, string>>(new Map())
@@ -104,8 +107,11 @@ export function CloudSync() {
       const ids = new Set(nodesHere().map(n => n.id))
       const links = rf.getEdges().filter(e => ids.has(e.source) && ids.has(e.target)).map(fromEdge)
       const drawings = live.current.board.drawings.filter(d => d.space === here)
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: nodesHere(), links, drawings, space: here })
+      const sending = nodesHere()
+      const emptied = !sending.length && lastCount.current.space === here && lastCount.current.n > 0
+      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, ...(emptied ? { emptied: true } : {}) })
       lastSync.current = Date.now()
+      lastCount.current = { space: here, n: r.cards.length }
       // the person moved to another space meanwhile: what came back is for later
       if (live.current.spaceId !== here) return
       // something came from the VPS: a lively spell, as after a change here
