@@ -258,3 +258,372 @@ test("cloud: a cloud note's card on a board that never knew it was removed (anot
   assert.deepEqual(r.drop, [`stickies/cloud-${made.id}.md`])
   assert.ok(!there().notes.some(n => n.text === 'Elsewhere\n'), 'not put back up')
 })
+
+// ---- contract v2: every card kind, arrows, drawings, comments and questions (21 Dec) ---------------------------------
+const shown = await import('../server/lib/shown.js')
+const drafts = await import('../server/lib/drafts.js')
+const study = await import('../server/lib/study.js')
+const commentsLib = await import('../server/lib/comments.js')
+const questionsLib = await import('../server/lib/questions.js')
+const CLOUD = path.join(T, 'data', 'cloud')
+const fresh = () => {
+  fs.rmSync(CLOUD, { recursive: true, force: true })
+  cloud.setup('standin')
+}
+/** The VPS side's own writes (its MCP): one save, answering the first result. */
+const vps = (item, by = 'Claude (VPS)') => cloud.standinGate({ op: 'save', by, vps: true, items: [item] }).results[0]
+const vpsCard = (type, card, files, extra = {}) => vps({ kind: 'card', type, card, ...(files ? { files } : {}), ...extra }).item
+/** A gate that counts what is asked of it. */
+const counting = () => {
+  const ops = []
+  return { ops, gate: async req => (ops.push(req.op), cloud.standinGate(req)) }
+}
+const nodeFor = (r, cloudId) => ({ ...r.cards.find(c => c.cloud === cloudId) })
+/** The nodes of what a round answered, as the board would hold them. */
+const asNodes = r => r.cards.map(c => ({ ...c, id: c.id ?? `cloud-${c.cloud}` }))
+
+test('cloud v2: a page goes up with its file; a caption and an edit made there come down; its file is fetched only when it changed', async () => {
+  fresh()
+  const e = shown.addShown({ content: '<h1>Plan</h1><p>first</p>', format: 'html', title: 'The plan' })
+  const spy = counting()
+  const n = { id: 'i1', type: 'item', ref: e.id, x: 10, y: 20, w: 400, h: 360, madeBy: 'Claude', caption: { text: 'Where we are', pin: true } }
+  let r = await cloud.sync(cfg, [n], { gate: spy.gate })
+  const up = there().cards
+  assert.equal(up.length, 1)
+  assert.equal(up[0].type, 'item')
+  assert.equal(up[0].card.entry.title, 'The plan')
+  assert.equal(up[0].card.entry.kind, 'content')
+  assert.equal(up[0].card.ref, 'content.html')
+  assert.equal(up[0].card.madeBy, 'Claude')
+  assert.equal(up[0].card.caption.text, 'Where we are')
+  assert.ok(!('x' in up[0].card) && !('w' in up[0].card), 'where it lies is the layout')
+  const full = cloud.standinGate({ op: 'get', ids: [up[0].id] }).cards[0]
+  assert.equal(full.files['content.html'].text, '<h1>Plan</h1><p>first</p>')
+  const id = up[0].id
+  assert.ok(r.cards.some(c => c.id === 'i1' && c.cloud === id))
+
+  // nothing changed: nothing fetched, nothing sent
+  spy.ops.length = 0
+  r = await cloud.sync(cfg, [n], { gate: spy.gate })
+  assert.deepEqual(spy.ops.filter(o => o !== 'list'), [], 'a quiet round only lists')
+
+  // a caption changed there: the files weren't, so none are fetched
+  const cur = there().cards[0]
+  vpsCard('item', { ...cur.card, caption: { text: 'Edited there', by: 'Mira' } }, undefined, { id, rev: cur.rev })
+  spy.ops.length = 0
+  r = await cloud.sync(cfg, [n], { gate: spy.gate })
+  assert.ok(!spy.ops.includes('get'), 'no file changed, no get')
+  assert.deepEqual(r.cards.find(c => c.id === 'i1').fields.caption, { text: 'Edited there', by: 'Mira' }, "Mira's caption.by is kept")
+
+  // the page itself edited there: fetched, written here
+  const cur2 = there().cards[0]
+  vpsCard('item', cur2.card, { 'content.html': { text: '<h1>Plan</h1><p>second</p>' } }, { id, rev: cur2.rev })
+  spy.ops.length = 0
+  r = await cloud.sync(cfg, [n], { gate: spy.gate })
+  assert.equal(spy.ops.filter(o => o === 'get').length, 1)
+  assert.equal(fs.readFileSync(shown.getShown(e.id).path, 'utf8'), '<h1>Plan</h1><p>second</p>')
+})
+
+test('cloud v2: a link, a picture and written text keep their entry; a picture goes up as bytes and a card of the VPS shows here', async () => {
+  fresh()
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+  const file = path.join(T, 'pic.png')
+  fs.writeFileSync(file, png)
+  const pic = shown.addShown({ path: file, title: 'Diagram' })
+  const text = shown.addShown({ content: '# Notes\n\nwords', format: 'markdown', title: 'Notes' })
+  const r = await cloud.sync(cfg, [{ id: 'p1', type: 'item', ref: pic.id, x: 0, y: 0, w: 400, h: 360 }, { id: 'p2', type: 'item', ref: text.id, x: 500, y: 0, w: 400, h: 360 }])
+  const cards = there().cards
+  const up = cards.find(c => c.card.entry.kind === 'file')
+  assert.equal(up.files['pic.png'].size, png.length)
+  assert.equal(up.files['pic.png'].mime, 'image/png')
+  const bytes = cloud.standinGate({ op: 'get', ids: [up.id] }).cards[0].files['pic.png']
+  assert.deepEqual(Buffer.from(bytes.b64, 'base64'), png)
+  assert.ok(cards.some(c => c.card.ref === 'content.md'))
+  assert.equal(r.conflicts.length, 0)
+
+  // made on the VPS: a page, a link and a picture show here as items
+  vpsCard('item', { ref: 'content.html', entry: { kind: 'content', format: 'html', title: 'From the VPS' }, madeBy: 'Claude (VPS)' }, { 'content.html': { text: '<p>hello</p>' } })
+  vpsCard('item', { ref: '', entry: { kind: 'link', format: 'link', url: 'https://example.com/', title: 'A link', siteName: 'example.com' } })
+  vpsCard('item', { ref: 'x.png', entry: { kind: 'file', format: 'image', title: 'Their picture' } }, { 'x.png': { b64: png.toString('base64'), mime: 'image/png' } })
+  const r2 = await cloud.sync(cfg, asNodes(r))
+  const made = r2.cards.filter(c => c.type === 'item' && c.id.startsWith('cloud-'))
+  assert.equal(made.length, 3)
+  const byTitle = Object.fromEntries(made.map(c => [shown.getShown(c.ref).title, shown.getShown(c.ref)]))
+  assert.equal(fs.readFileSync(byTitle['From the VPS'].path, 'utf8'), '<p>hello</p>')
+  assert.equal(byTitle['A link'].url, 'https://example.com/')
+  assert.deepEqual(fs.readFileSync(byTitle['Their picture'].path), png)
+  assert.equal(made.find(c => shown.getShown(c.ref).title === 'From the VPS').fields.madeBy, 'Claude (VPS)')
+})
+
+test('cloud v2: a draft and a study deck round trip; edits there come down, edits here go up', async () => {
+  fresh()
+  const d = drafts.newDraft(cfg, { kind: 'email', to: 'ana@example.com', subject: 'Hello', body: 'Hi Ana', by: 'claude' })
+  const deck = study.newDeck(cfg, 'Capitals', [{ q: 'France?', a: 'Paris' }])
+  const nodes = [
+    { id: 'd1', type: 'draft', ref: d.path, x: 0, y: 0, w: 420, h: 380 },
+    { id: 's1', type: 'study', ref: deck.path, x: 500, y: 0, w: 420, h: 360 },
+  ]
+  let r = await cloud.sync(cfg, nodes)
+  const cards = there().cards
+  assert.deepEqual(cards.map(c => c.type).sort(), ['draft', 'study'])
+  const dr = cloud.standinGate({ op: 'get', ids: [cards.find(c => c.type === 'draft').id] }).cards[0]
+  assert.deepEqual(JSON.parse(dr.files['draft.json'].text), { kind: 'email', to: 'ana@example.com', subject: 'Hello', body: 'Hi Ana', by: 'claude' })
+  assert.deepEqual(JSON.parse(cloud.standinGate({ op: 'get', ids: [cards.find(c => c.type === 'study').id] }).cards[0].files['deck.json'].text).cards.map(c => c.q), ['France?'])
+
+  // edited there
+  const cur = cards.find(c => c.type === 'draft')
+  vpsCard('draft', cur.card, { 'draft.json': { text: JSON.stringify({ kind: 'email', to: 'ana@example.com', subject: 'Hello', body: 'Hi Ana, a better one', by: 'claude' }) } }, { id: cur.id, rev: cur.rev })
+  r = await cloud.sync(cfg, nodes)
+  assert.equal(drafts.readDraft(cfg, d.path).body, 'Hi Ana, a better one')
+  // edited here
+  drafts.saveDraft(cfg, d.path, { body: 'Mine now' })
+  r = await cloud.sync(cfg, nodes)
+  assert.equal(JSON.parse(cloud.standinGate({ op: 'get', ids: [cur.id] }).cards[0].files['draft.json'].text).body, 'Mine now')
+  assert.equal(r.conflicts.length, 0)
+
+  // a deck and a draft made on the VPS come down as files here
+  vpsCard('study', { ref: 'deck.json' }, { 'deck.json': { text: JSON.stringify({ title: 'From there', cards: [{ id: 'a', q: 'Q?', a: 'A' }], results: {} }) } })
+  vpsCard('draft', { ref: 'draft.json' }, { 'draft.json': { text: JSON.stringify({ kind: 'message', to: '#team', subject: '', body: 'ping', by: 'claude' }) } })
+  r = await cloud.sync(cfg, nodes)
+  const sd = r.cards.find(c => c.type === 'study' && c.id.startsWith('cloud-'))
+  const dd = r.cards.find(c => c.type === 'draft' && c.id.startsWith('cloud-'))
+  assert.equal(study.readDeck(cfg, sd.ref).title, 'From there')
+  assert.equal(drafts.readDraft(cfg, dd.ref).body, 'ping')
+  assert.equal(drafts.readDraft(cfg, dd.ref).kind, 'message')
+})
+
+test('cloud v2: shapes, tours and listens go up with cloud ids inside, and come down with board ids', async () => {
+  fresh()
+  write('stickies/t.md', 'A note\n')
+  const shape = { kind: 'diamond', text: 'Decide', color: 'blue' }
+  const nodes = [
+    { id: 'n1', type: 'note', ref: 'stickies/t.md', x: 0, y: 0, w: 300, h: 280 },
+    { id: 'sh1', type: 'shape', ref: 'sh1', x: 400, y: 0, w: 200, h: 100, shape, madeBy: 'Claude' },
+    { id: 'tr1', type: 'tour', ref: 'tour:1', x: 0, y: 400, w: 300, h: 160, title: 'Walk', tour: { stops: [{ cards: ['n1', 'sh1', 'pc-only'], say: 'Look here' }, { cards: ['pc-only'], say: 'Never up' }], by: 'Claude' } },
+    { id: 'li1', type: 'listen', ref: 'listen:1', x: 400, y: 400, w: 300, h: 160, title: 'Story', listen: { parts: [{ say: 'Once upon', title: 'One' }], by: 'Claude' } },
+  ]
+  const r = await cloud.sync(cfg, nodes)
+  const up = there()
+  const byType = t => up.cards.find(c => c.type === t)
+  assert.deepEqual(byType('shape').card, { ref: '', shape, madeBy: 'Claude' })
+  const noteId = up.notes[0].id
+  const tour = byType('tour')
+  assert.deepEqual(tour.card.tour.stops, [{ cards: [noteId, byType('shape').id], say: 'Look here' }], 'cloud ids, the PC-only card and its stop left out')
+  assert.equal(tour.card.title, 'Walk')
+  assert.equal(byType('listen').card.listen.parts[0].say, 'Once upon')
+  assert.equal(up.layout.cards.filter(c => ['shape', 'tour', 'listen'].includes(c.type)).length, 3, 'each is placed in the layout')
+
+  // a tour made on the VPS comes down with this board's ids
+  const shapeId = byType('shape').id
+  vpsCard('tour', { ref: '', title: 'There', tour: { stops: [{ cards: [noteId, shapeId], say: 'Over here' }], by: 'Claude' }, madeBy: 'Claude (VPS)' })
+  const r2 = await cloud.sync(cfg, asNodes(r).map(c => ({ ...nodes.find(n => n.id === c.id), ...c, ...(nodes.find(n => n.id === c.id) || {}) })))
+  const made = r2.cards.find(c => c.fields?.title === 'There')
+  assert.deepEqual(made.fields.tour.stops[0].cards, ['n1', 'sh1'])
+  assert.equal(made.fields.madeBy, 'Claude (VPS)')
+  assert.ok(made.id.startsWith('cloud-'))
+})
+
+test('cloud v2: a chart follows its table by cloud id; a folder goes up as a listing; the PC panels never go up', async () => {
+  fresh()
+  const t = tables.newTable(cfg, 'Sales', [['Month', 'Cost'], ['Jan', '1'], ['Feb', '2']])
+  const dir = path.join(T, 'a-folder')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'one.txt'), 'x')
+  const nodes = [
+    { id: 't1', type: 'table', ref: t.path, x: 0, y: 0, w: 520, h: 320 },
+    { id: 'c1', type: 'chart', ref: `${t.path}#A1:B3|bar`, x: 600, y: 0, w: 420, h: 300 },
+    { id: 'f1', type: 'folder', ref: dir, x: 0, y: 400, w: 360, h: 320 },
+    { id: 'x1', type: 'snippets', ref: 'snippets', x: 0, y: 800, w: 300, h: 300 },
+    { id: 'x2', type: 'tasks', ref: 'tasks', x: 0, y: 900, w: 300, h: 300 },
+    { id: 'x3', type: 'outputs', ref: 'g', x: 0, y: 900, w: 300, h: 300 },
+    { id: 'x4', type: 'chat', ref: 'c', title: 'Chat', x: 0, y: 900, w: 300, h: 300 },
+    { id: 'x5', type: 'questions', ref: 'q', x: 0, y: 900, w: 300, h: 300 },
+  ]
+  const r = await cloud.sync(cfg, nodes)
+  const up = there()
+  const tableId = up.tables[0].id
+  assert.equal(up.cards.find(c => c.type === 'chart').card.ref, `${tableId}#A1:B3|bar`)
+  const folder = up.cards.find(c => c.type === 'folder')
+  assert.equal(folder.card.folder.path, dir)
+  assert.deepEqual(JSON.parse(cloud.standinGate({ op: 'get', ids: [folder.id] }).cards[0].files['listing.json'].text).entries.map(e => e.name), ['one.txt'])
+  assert.deepEqual(up.cards.map(c => c.type).sort(), ['chart', 'folder'], 'no panel went up')
+  assert.ok(!r.cards.some(c => ['snippets', 'tasks', 'outputs', 'chat', 'questions'].includes(c.type)))
+
+  // a chart of a table made there comes down naming the local table file
+  vps({ kind: 'table', title: 'Pie (data)', rows: [['A', 'N'], ['x', '1']] })
+  const tid = there().tables.find(x => x.title === 'Pie (data)').id
+  vpsCard('chart', { ref: `${tid}#A1:B2|pie`, madeBy: 'Claude (VPS)' })
+  const r2 = await cloud.sync(cfg, asNodes(r).filter(c => c.id && !c.id.startsWith('cloud-')).map(c => nodes.find(n => n.id === c.id) || c))
+  const ch = r2.cards.find(c => c.type === 'chart' && c.id.startsWith('cloud-'))
+  const tbl = r2.cards.find(c => c.type === 'table' && c.id === null)
+  assert.equal(ch.ref, `${tbl.ref}#A1:B2|pie`)
+})
+
+test('cloud v2: caption, locked and veiled of a note go up in a record beside it, and come down', async () => {
+  fresh()
+  write('stickies/cap.md', 'Caption me\n')
+  let n = { id: 'c1', type: 'note', ref: 'stickies/cap.md', x: 0, y: 0, w: 300, h: 280 }
+  let r = await cloud.sync(cfg, [n])
+  assert.equal(there().cards.length, 0, 'a plain note needs no record of its own')
+  n = { ...n, caption: { text: 'What it is' }, locked: true, veiled: true, madeBy: 'Claude' }
+  r = await cloud.sync(cfg, [n])
+  const noteId = there().notes[0].id
+  const ov = there().cards[0]
+  assert.equal(ov.id, noteId, 'the same id as the note')
+  assert.equal(ov.type, 'note')
+  assert.deepEqual(ov.card, { caption: { text: 'What it is' }, locked: true, veiled: true, madeBy: 'Claude' })
+  assert.equal(there().layout.cards.filter(c => c.id === noteId).length, 1, 'not placed twice')
+  // setCaption on the VPS
+  vpsCard('note', { ...ov.card, caption: { text: 'Said there', by: 'Mira' } }, undefined, { id: noteId, rev: ov.rev })
+  r = await cloud.sync(cfg, [n])
+  assert.deepEqual(r.cards.find(c => c.id === 'c1').fields.caption, { text: 'Said there', by: 'Mira' })
+  // a caption on a note that never had a record, made there
+  write('stickies/cap2.md', 'Another\n')
+  await cloud.sync(cfg, [n, { id: 'c2', type: 'note', ref: 'stickies/cap2.md', x: 500, y: 0, w: 300, h: 280 }])
+  const id2 = there().notes.find(x => x.text === 'Another\n').id
+  assert.equal(vpsCard('note', { caption: { text: 'Cap there', by: 'Claude (VPS)' } }, undefined, { id: id2 }).rev, 1)
+  r = await cloud.sync(cfg, [n, { id: 'c2', type: 'note', ref: 'stickies/cap2.md', x: 500, y: 0, w: 300, h: 280 }])
+  assert.equal(r.cards.find(c => c.id === 'c2').fields.caption.text, 'Cap there')
+  // taken off here: the note and its record go together, listed once as a note
+  await cloud.sync(cfg, [n])
+  assert.ok(!there().cards.some(c => c.id === id2))
+  assert.deepEqual(there().removed.filter(x => x.id === id2).map(x => x.kind), ['note'])
+})
+
+test('cloud v2: a shape changed on both sides keeps theirs, and ours as a copy; a removal both ways, and tombstones, for every kind', async () => {
+  fresh()
+  const sh = { id: 'sh1', type: 'shape', ref: 'sh1', x: 0, y: 0, w: 200, h: 100, shape: { kind: 'rect', text: 'v1' } }
+  await cloud.sync(cfg, [sh])
+  const cur = there().cards[0]
+  vpsCard('shape', { ref: '', shape: { kind: 'rect', text: 'theirs' } }, undefined, { id: cur.id, rev: cur.rev })
+  const r = await cloud.sync(cfg, [{ ...sh, shape: { kind: 'rect', text: 'ours' } }])
+  assert.equal(r.conflicts.length, 1)
+  assert.equal(r.cards.find(c => c.id === 'sh1').fields.shape.text, 'theirs')
+  const copy = r.cards.find(c => c.cloud === r.conflicts[0].copy)
+  assert.equal(copy.fields.shape.text, 'ours', 'ours comes back as a new card')
+
+  // removed here: archived there, tombstone with its kind
+  const d = drafts.newDraft(cfg, { kind: 'email', subject: 'Gone soon', body: 'x' })
+  const nodes = [{ ...sh, shape: { kind: 'rect', text: 'theirs' } }, { id: 'dr', type: 'draft', ref: d.path, x: 0, y: 300, w: 420, h: 380 }]
+  await cloud.sync(cfg, nodes)
+  await cloud.sync(cfg, nodes)
+  const draftId = there().cards.find(c => c.type === 'draft').id
+  await cloud.sync(cfg, [nodes[0]])
+  assert.ok(!there().cards.some(c => c.id === draftId))
+  assert.deepEqual(there().removed.find(x => x.id === draftId)?.kind, 'card')
+
+  // removed there: the board is told to take the node off, once; nothing goes up again
+  const shId = there().cards.find(c => c.type === 'shape' && c.card.shape.text === 'theirs').id
+  vps({ kind: 'remove', id: shId })
+  let r2 = await cloud.sync(cfg, [nodes[0]])
+  assert.deepEqual(r2.dropNodes, ['sh1'])
+  assert.ok(!there().cards.some(c => c.id === shId))
+  r2 = await cloud.sync(cfg, [nodes[0]])
+  assert.ok(!there().cards.some(c => c.type === 'shape' && c.card.shape.text === 'theirs'), 'not put back up while the board still showed it')
+
+  // a board that never knew it was removed (state lost): its cloud-<id> node is dropped by the tombstone, never sent up
+  const made = vpsCard('shape', { ref: '', shape: { kind: 'pill', text: 'elsewhere' } })
+  vps({ kind: 'remove', id: made.id })
+  fs.rmSync(path.join(CLOUD, 'state.json'))
+  cloud.setup('standin')
+  const r3 = await cloud.sync(cfg, [{ id: `cloud-${made.id}`, type: 'shape', ref: `cloud-${made.id}`, x: 0, y: 0, w: 200, h: 100, shape: { kind: 'pill', text: 'elsewhere' } }], { gate: req => Promise.resolve(cloud.standinGate(req)) })
+  assert.deepEqual(r3.dropNodes, [`cloud-${made.id}`])
+  assert.ok(!there().cards.some(c => c.card.shape?.text === 'elsewhere'))
+})
+
+test('cloud v2: arrows and drawings go up with cloud ids, come down with board ids, and merge when both sides changed', async () => {
+  fresh()
+  write('stickies/a1.md', 'A\n')
+  const nodes = [
+    { id: 'n1', type: 'note', ref: 'stickies/a1.md', x: 0, y: 0, w: 300, h: 280 },
+    { id: 'sh1', type: 'shape', ref: 'sh1', x: 400, y: 0, w: 200, h: 100, shape: { kind: 'rect', text: 'B' } },
+  ]
+  let r = await cloud.sync(cfg, nodes, { space: 'cloud', links: [{ id: 'l1', from: 'n1', to: 'sh1', label: 'then' }, { id: 'l2', from: 'n1', to: 'pc-only' }], drawings: [{ id: 'd1', kind: 'box', space: 'cloud', color: 'red', rect: { x: 1, y: 2, w: 30, h: 40 } }, { id: 'd2', kind: 'box', space: 'main', color: 'red', rect: { x: 1, y: 2, w: 3, h: 4 } }] })
+  const up = there()
+  const noteId = up.notes[0].id
+  const shapeId = up.cards.find(c => c.type === 'shape').id
+  assert.deepEqual(up.arrows.items, [{ id: 'l1', from: noteId, to: shapeId, label: 'then' }], 'only the arrow between cards of the space')
+  assert.deepEqual(up.drawings.items.map(d => d.id), ['d1'])
+  assert.ok(!('space' in up.drawings.items[0]), 'no space up there')
+  assert.equal(r.links, undefined, 'nothing to change here')
+
+  // an arrow and a drawing from the VPS
+  const arrows = there().arrows
+  vps({ kind: 'arrows', rev: arrows.rev, items: [...arrows.items, { id: 'v1', from: shapeId, to: noteId, dash: true }] })
+  const dr = there().drawings
+  vps({ kind: 'drawings', rev: dr.rev, items: [...dr.items, { id: 'v2', kind: 'text', color: 'blue', at: { x: 5, y: 6 }, text: 'hi', madeBy: 'Claude' }] })
+  const links = [{ id: 'l1', from: 'n1', to: 'sh1', label: 'then' }]
+  r = await cloud.sync(cfg, nodes, { space: 'cloud', links, drawings: [{ id: 'd1', kind: 'box', space: 'cloud', color: 'red', rect: { x: 1, y: 2, w: 30, h: 40 } }] })
+  assert.deepEqual(r.links.map(l => [l.id, l.from, l.to]).sort(), [['l1', 'n1', 'sh1'], ['v1', 'sh1', 'n1']])
+  assert.deepEqual(r.drawings.map(d => [d.id, d.space]).sort(), [['d1', 'cloud'], ['v2', 'cloud']])
+
+  // both sides changed before a sync: both additions stay
+  const a2 = there().arrows
+  vps({ kind: 'arrows', rev: a2.rev, items: [...a2.items, { id: 'v3', from: noteId, to: shapeId, color: 'red' }] })
+  r = await cloud.sync(cfg, nodes, { space: 'cloud', links: [...r.links, { id: 'l9', from: 'sh1', to: 'n1' }], drawings: r.drawings })
+  assert.deepEqual(there().arrows.items.map(l => l.id).sort(), ['l1', 'l9', 'v1', 'v3'])
+  assert.deepEqual(r.links.map(l => l.id).sort(), ['l1', 'l9', 'v1', 'v3'])
+  // taken off here: off there
+  r = await cloud.sync(cfg, nodes, { space: 'cloud', links: r.links.filter(l => l.id !== 'v1'), drawings: r.drawings ?? [] })
+  assert.deepEqual(there().arrows.items.map(l => l.id).sort(), ['l1', 'l9', 'v3'])
+})
+
+test('cloud v2: comments go both ways (edits and removals too), questions both ways, and a question taken off here is not sent down again', async () => {
+  fresh()
+  write('stickies/cm.md', 'Talk\n')
+  const nodes = [{ id: 'cm1', type: 'note', ref: 'stickies/cm.md', x: 0, y: 0, w: 300, h: 280 }]
+  const opts = { space: 'cloud' }
+  await cloud.sync(cfg, nodes, opts)
+  const noteId = there().notes[0].id
+  // a comment here goes up
+  const mine = commentsLib.addComment({ card: 'cm1', text: 'my thought' })
+  await cloud.sync(cfg, nodes, opts)
+  assert.deepEqual(there().threads[noteId].comments.map(c => [c.by, c.text]), [['you', 'my thought']])
+  // one there comes down (Claude (VPS) shows as Claude), once
+  vps({ kind: 'comment', card: noteId, text: 'from the VPS', quote: 'Talk' })
+  await cloud.sync(cfg, nodes, opts)
+  await cloud.sync(cfg, nodes, opts)
+  let list = commentsLib.listComments().cards.cm1
+  assert.deepEqual(list.map(c => [c.by, c.text]), [['you', 'my thought'], ['Claude', 'from the VPS']])
+  assert.equal(list[1].quote, 'Talk')
+  assert.equal(there().threads[noteId].comments.length, 2, 'no duplicate up there')
+  // edited here and there
+  commentsLib.editComment(mine.id, 'my better thought')
+  const theirId = there().threads[noteId].comments[1].id
+  vps({ kind: 'comment', card: noteId, id: theirId, text: 'edited on the VPS' })
+  await cloud.sync(cfg, nodes, opts)
+  list = commentsLib.listComments().cards.cm1
+  assert.deepEqual(list.map(c => c.text), ['my better thought', 'edited on the VPS'])
+  assert.equal(there().threads[noteId].comments[0].text, 'my better thought')
+  // removed here: removed there; removed there: removed here
+  commentsLib.removeComment(mine.id)
+  await cloud.sync(cfg, nodes, opts)
+  assert.deepEqual(there().threads[noteId].comments.map(c => c.id), [theirId])
+  assert.deepEqual(vps({ kind: 'uncomment', card: noteId, id: theirId }).item, { card: noteId, id: theirId, removed: true })
+  await cloud.sync(cfg, nodes, opts)
+  assert.equal(commentsLib.listComments().cards.cm1, undefined)
+
+  // questions
+  const q = questionsLib.askQuestion({ question: 'Which colour?', guess: 'blue', choices: ['blue', 'red'], space: 'cloud' })
+  questionsLib.askQuestion({ question: 'Not in the cloud space', space: 'main' })
+  await cloud.sync(cfg, nodes, opts)
+  assert.deepEqual(there().questions.map(x => x.question), ['Which colour?'])
+  vps({ kind: 'answer', id: there().questions[0].id, answer: 'red' })
+  await cloud.sync(cfg, nodes, opts)
+  assert.equal(questionsLib.listQuestions().find(x => x.id === q.id).answer, 'red')
+  // asked there
+  vps({ kind: 'question', question: 'Ship it?', guess: 'yes' }, 'Mira')
+  await cloud.sync(cfg, nodes, opts)
+  const got = questionsLib.listQuestions().find(x => x.question === 'Ship it?')
+  assert.equal(got.space, 'cloud')
+  assert.equal(got.by, 'Mira')
+  // answered here: goes up
+  questionsLib.answerQuestion(got.id, 'yes please')
+  await cloud.sync(cfg, nodes, opts)
+  assert.equal(there().questions.find(x => x.question === 'Ship it?').answer, 'yes please')
+  // taken off here: never sent down again
+  questionsLib.removeQuestion(got.id)
+  await cloud.sync(cfg, nodes, opts)
+  await cloud.sync(cfg, nodes, opts)
+  assert.ok(!questionsLib.listQuestions().some(x => x.question === 'Ship it?'))
+})

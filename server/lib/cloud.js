@@ -734,7 +734,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
     const fileless = !Object.keys(files).length && Object.keys(rec.files || {}).length && was
     let ref = was?.ref
     if (!fileless || rec.type === 'item') {
-      const out = ad.write(cfg, rec.type, { card, files }, ctxFor(id, was))
+      const out = ad.write(cfg, { card, files }, ctxFor(id, was))
       if (!out) continue
       if (out.conflict) continue
       ref = out.ref
@@ -840,11 +840,12 @@ async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
     let state = was
     const localChanged = was ? canon(here) !== was.hash : here.length > 0
     if (localChanged) {
-      const [r] = await save([{ kind, rev: cur.rev, items: [...here, ...cur.items.filter(keep)] }])
+      // (what was added or changed there since the last round stays, even with the revision still current)
+      const merge = from => mergeById(was?.base || [], [...here, ...from.items.filter(keep)], from.items)
+      const [r] = await save([{ kind, rev: cur.rev, items: merge(cur) }])
       if (r?.status === 200) cur = r.item
       else if (r?.status === 409) {
-        const merged = mergeById(was?.base || [], [...here, ...r.current.items.filter(keep)], r.current.items)
-        const [again] = await save([{ kind, rev: r.current.rev, items: merged }])
+        const [again] = await save([{ kind, rev: r.current.rev, items: merge(r.current) }])
         cur = again?.status === 200 ? again.item : r.current
       }
     }
