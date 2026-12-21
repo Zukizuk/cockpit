@@ -48,7 +48,12 @@ export function tourOf(t) {
     stops.push({ cards, say, ...(label ? { label } : {}), ...(point ? { point } : {}), ...(s.walk === true ? { walk: true } : {}) })
   }
   if (!stops.length) return null
-  return { stops, ...(typeof t.by === 'string' && t.by.trim() ? { by: t.by.trim().slice(0, 40) } : {}) }
+  return {
+    stops,
+    ...(typeof t.by === 'string' && t.by.trim() ? { by: t.by.trim().slice(0, 40) } : {}),
+    // (the tour that plays after it: dropped here, Then play was forgotten at the next reload)
+    ...(typeof t.next === 'string' && t.next ? { next: t.next.slice(0, 80) } : {}),
+  }
 }
 /** An explanation to listen to, as kept: its parts in order (each a title and what is said), and who made it. Said
  *  aloud by the voice tours speak in, with nothing on screen to follow: a story told, not a tour of cards. */

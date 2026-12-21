@@ -9,6 +9,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ### Fixed
 - Cloud space: a note deleted there no longer comes back. A card taken off on the VPS, or by your other computer, while this board wasn't looking is now taken off here too, instead of being sent up again as a new note.
+- Tours: a tour's Then play is kept when Cockpit reloads (it was forgotten, so the next tour no longer followed).
 
 ## 21 December 2026 (version 0.2.107)
 

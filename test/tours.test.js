@@ -36,6 +36,9 @@ test('tours: stops need cards and words; ids kept once; the rest dropped', () =>
     stops: [{ cards: ['a'], say: '' }, { cards: ['b'], say: 'Then this' }],
     by: 'you',
   })
+  // the tour that plays after it is kept (Then play, 21 Dec: it was dropped, and forgotten at the next reload)
+  assert.equal(tourOf({ next: 'tour-2', stops: [{ cards: ['a'], say: 'Hi' }] }).next, 'tour-2')
+  assert.equal(tourOf({ next: 7, stops: [{ cards: ['a'], say: 'Hi' }] }).next, undefined, 'only a card id')
   // a stop that opens a document's walk-through keeps saying so (only a real true)
   assert.deepEqual(tourOf({ stops: [{ cards: ['a'], say: 'Go through it.', walk: true }, { cards: ['b'], say: 'Then this', walk: 'yes' }] }).stops, [
     { cards: ['a'], say: 'Go through it.', walk: true },
