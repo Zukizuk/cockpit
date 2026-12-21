@@ -110,3 +110,52 @@ pushed a moment after a change, 409 kept as a copy, and local Claude's board too
 - Live gate checked from the PC: 9/9 against the contract, cleaned up after.
 - Cockpit side: committed locally, not released. server/lib/cloud.js (sync, stand-in), web/src/cloud.tsx (CloudSync), Settings > Extras > Cloud space, New cloud space in the space menu. Unit tests test/cloud.test.js; e2e on the stand-in.
 - Not done yet: comments and questions both ways (threads, questions.json), drawings, Kokoro's own view.
+
+## Contract v2 (21 Dec, Marzuk: "everything the local one supports, now")
+
+The cloud space carries every card a space can hold, not only notes, tables and sections; and comments, questions,
+arrows and drawings. v1 items (note, table, layout, remove) stay as they are, so a gate or a Cockpit on v1 keeps working.
+
+**Which cards.** Every card kind with content of its own goes up and comes down: note, table, section (as in v1), item
+(a shown entry: a page Claude wrote, written text, a picture, a file, a link), draft, study, chart, shape, tour, listen,
+folder (its listing at the time, read-only on the VPS). The PC's own panels stay on the PC and never go up: tasks, later,
+snippets (it holds secrets), outputs, tracker, command, questions, chat. A card on the board's own data (captions,
+colour, locked, veiled, madeBy, agents) goes up with it, notes and tables included.
+
+**Store** (beside v1's): `cards/<id>.json` `{id, rev, updated, by, type, card, files}`.
+- `type`: Cockpit's card type (web/src/api.ts CardType).
+- `card`: Cockpit's BoardCard fields except id, x, y, w, h, space, added, changed (where it lies is the layout's).
+  Card ids inside it (a tour's stops, an arrow's ends) are cloud ids.
+- `files`: what the card shows, carried with it: `{name: {text} | {b64, mime?}}` (a page's HTML, a draft, a study
+  file, a chart's data, a picture or file from the PC up to 20 MB). `card.ref` names its main file in `files`.
+- `arrows.json` `{rev, updated, by, items: [BoardLink with cloud ids]}`, `drawings.json` `{rev, updated, by, items:
+  [Drawing]}`.
+- threads and questions as in v1's contract (now used both ways).
+
+**Layout**: its cards may be of any type above: `{id, type, x, y, w, h, folded?, color?, title?}`.
+
+**Gate** (same SSH key and gate, same one-JSON-in, one-JSON-out):
+- `{"op": "list"}` also returns `"cards": [{id, rev, updated, by, type, card, files: {name: {size, sha1, mime?}}}]`
+  (files without their bytes), `"arrows": {rev, items}`, `"drawings": {rev, items}`; threads and questions as v1.
+- `{"op": "get", "ids": [...]}` returns `{"cards": [... with files' bytes]}` (up to 60 ids).
+- `{"op": "save", "items": [...]}` takes, besides v1's kinds:
+  - `{"kind": "card", "id"?, "rev"?, "type", "card", "files"?}`: no id, a new one (placed in the layout as a new note
+    is); `files` left out keeps the files there; a rev that isn't the current one: 409 with `current`.
+  - `{"kind": "arrows" | "drawings", "rev", "items"}`: as layout (409 with `current`).
+  - `{"kind": "comment", "card", "text", "id"?}` (no id: a new one; with an id: an edit), `{"kind": "uncomment",
+    "card", "id"}`, `{"kind": "question", ...}`, `{"kind": "answer", "id", "answer"}` as v1 says.
+  - `{"kind": "remove", "id"}` works on cards too (archived, never deleted).
+- Limits: 64 MB a request, 20 MB a file, 60 items.
+- `by` on what Cockpit saves: "you", or "Claude" for what local Claude made; the MCP's writes: "Claude (VPS)".
+
+**MCP for VPS Claude** (`cockpit-cloud`): `cloud_read` gives every card as words it can work with (a page's text, a
+draft's to/subject/body, a shape's words, a tour's stops, a study's cards, a chart's data, a folder's listing, a file's
+name and size, a picture's name), plus arrows (from, to, label), drawings (kind, words, bounds), comments and open
+questions. `cloud_act(steps)` adds to v1's: addPage(title, html), addLink(url, title?), addDraft(to, subject, body),
+addShape(kind, text, color?), arrow(from, to, label?), unarrow(from, to), addSection(title, cards), tour(title, stops),
+addStudy(title, cards), addChart(title, kind, rows), setCaption(card, text), comment(card, text), ask(question, guess?,
+choices?, about?), answer(question, text), move(card, x, y), remove(card). Shapes of every field: Cockpit's
+web/src/api.ts (BoardCard, ShapeData, TourData, ListenData, BoardLink, Drawing), public at github.com/Zukizuk/cockpit.
+
+**Who builds what**: the vps session the gate, store and MCP (Python); Cockpit the sync (server/lib/cloud.js and its
+stand-in, the reference for the gate, web/src/cloud.tsx) and its tests.
