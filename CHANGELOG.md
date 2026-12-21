@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 21 December 2026 (version 0.2.108)
 
 ### New
 - Cloud space: it now carries every kind of card the other spaces do, not only notes, tables and sections. Pages, written text, pictures, files and links, drafts, flashcards, charts, diagram shapes, tours, listen cards and folders (as a listing) go up to the VPS and come back, with their captions, colour, lock and who made them, the arrows between them, your drawings, comments and questions, both ways. A card a Claude session on the VPS makes shows on the board like any other, and one taken off on either side is taken off on the other. Files travel with their card and are fetched only when they changed. Your PC's own panels (tasks, Later, snippets, outputs, tracker, command, questions, chat) never go up.
