@@ -3631,6 +3631,56 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   await page.waitForTimeout(400)
 })
 
+test('the cloud space carries a page, a shape with an arrow and a draft; the cloud copies edited there come back', async () => {
+  const standin = () => JSON.parse(fs.readFileSync(path.join(data, 'cloud', 'standin', 'space.json'), 'utf8'))
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Cloud'] }] })
+  await page.waitForTimeout(600)
+  const made = await agent('act', {
+    steps: [
+      { ref: 'Board', action: 'addPage', args: ['Cloud page e2e', '<p>Page words on the PC</p>'] },
+      { ref: 'Board', action: 'addDraft', args: [{ to: 'ana@example.com', subject: 'Cloud draft e2e', body: 'Draft words on the PC' }] },
+      { ref: 'Board', action: 'drawLayout', args: [{ kind: 'flow', steps: ['Alpha block', 'Beta block'] }] },
+    ],
+  })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 400))
+  const types = () => Object.values(standin().cards || {}).map(c => c.type)
+  assert.ok(await until(async () => ['item', 'draft'].every(t => types().includes(t)) && types().filter(t => t === 'shape').length >= 2 && (standin().arrows?.items?.length ?? 0) >= 1, 20000), `all three are on the VPS: ${types()}`)
+  const db = standin()
+  const find = type => Object.values(db.cards).find(c => c.type === type)
+  assert.equal(find('item').card.entry.title, 'Cloud page e2e')
+  assert.match(Object.values(find('item').files)[0].text, /Page words on the PC/, 'a page goes up as its words')
+  assert.equal(JSON.parse(find('draft').files['draft.json'].text).subject, 'Cloud draft e2e')
+  const arrow = db.arrows.items[0]
+  assert.ok(db.cards[arrow.from] && db.cards[arrow.to], 'the arrow joins two cards by their cloud ids')
+
+  // each edited on the VPS (its copy changed, a revision up): they come back with Sync now
+  const alpha = Object.values(db.cards).find(c => c.type === 'shape' && /Alpha block/.test(c.card.shape.text))
+  const edited = new Set()
+  await editStandin(
+    d => {
+      for (const c of Object.values(d.cards)) {
+        if (c.type === 'item' && c.card.entry.title === 'Cloud page e2e') Object.assign(c, { rev: c.rev + 1, files: { [Object.keys(c.files)[0]]: { text: '<p>Page words edited on the VPS</p>' } } })
+        if (c.type === 'draft' && JSON.parse(c.files['draft.json'].text).subject === 'Cloud draft e2e') Object.assign(c, { rev: c.rev + 1, files: { 'draft.json': { text: JSON.stringify({ ...JSON.parse(c.files['draft.json'].text), body: 'Draft words edited on the VPS' }) } } })
+        if (c.id === alpha.id) Object.assign(c, { rev: c.rev + 1, card: { ...c.card, shape: { ...c.card.shape, text: 'Alpha edited on the VPS' } } })
+      }
+      edited.add(1)
+    },
+    d => Object.values(d.cards).some(c => c.type === 'item' && /edited on the VPS/.test(Object.values(c.files)[0].text)) && Object.values(d.cards).some(c => c.id === alpha.id && /edited on the VPS/.test(c.card.shape.text)),
+  )
+  await page.locator('.space-switch').click()
+  await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
+  assert.ok(await until(async () => (await page.locator('.react-flow__node-shape', { hasText: 'Alpha edited on the VPS' }).count()) === 1, 15000), 'the shape shows its new words')
+  const draftFiles = fs.readdirSync(path.join(notesDir, 'messages')).map(f => fs.readFileSync(path.join(notesDir, 'messages', f), 'utf8'))
+  assert.ok(draftFiles.some(t => t.includes('Draft words edited on the VPS')), 'the draft file has the new body')
+  const entry = (await api('/api/shown')).find(e => e.title === 'Cloud page e2e')
+  assert.ok(await until(async () => fs.readFileSync(entry.path, 'utf8').includes('Page words edited on the VPS')), 'the page file has the new words')
+  // the arrow is still there, and the cards are not made twice
+  assert.equal((await page.locator('.react-flow__edge').count()) >= 1, true)
+  assert.equal(Object.values(standin().cards).filter(c => c.type === 'shape').length, types().filter(t => t === 'shape').length)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
 test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its slides, it says why and shows the text', async () => {
   const JSZip = (await import('jszip')).default
   const zip = new JSZip()

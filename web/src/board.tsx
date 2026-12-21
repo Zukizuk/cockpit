@@ -583,6 +583,8 @@ interface Ctx {
   addDrawing: (d: Omit<Drawing, 'id' | 'space'>) => string
   /** Rubs out drawings (one Undo brings back what one rub took). `again`: the same rub carries on. */
   eraseDrawings: (ids: string[], again?: boolean) => void
+  /** Puts a space's drawings as given (what the cloud space brings down); not in Undo. */
+  setSpaceDrawings: (space: string, list: Drawing[]) => void
   /** The drawings picked (a click on one outside draw mode), in the space shown. */
   pickedDrawings: string[]
   /** Picks these drawings (none: lets go); picking some lets go of the cards picked. */
@@ -2182,6 +2184,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     },
     [remember, persist, setDrawings],
   )
+  const setSpaceDrawings = useCallback(
+    (space: string, list: Drawing[]) => {
+      setDrawings([...drawingsRef.current.filter(d => d.space !== space), ...list])
+      persist()
+    },
+    [setDrawings, persist],
+  )
   const eraseDrawings = useCallback(
     (ids: string[], again = false) => {
       const gone = new Set(ids)
@@ -3575,7 +3584,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
     addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)

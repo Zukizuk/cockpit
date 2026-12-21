@@ -230,7 +230,7 @@ files: {}}`: an overlay. What the gate must do for it (the stand-in does):
    placed in the layout (the note already is). With a rev it is saved or 409'd as any card.
 2. `remove` of the note or table archives the overlay with it; `removed` lists the id once, with `kind` note or table.
 3. `list` returns the overlay in `cards` like any record, with `files: {}`. A note or table with no overlay has none:
-   Cockpit makes one when it first has something to put in it, and sends `card: {}` never.
+   Cockpit makes one when it first has something to put in it, and sends `card: {}` only to clear what was there (a caption taken off).
 4. `setCaption(card, text)` on a note or table is therefore a `card` save to that id (the overlay, created when it isn't
    there), `caption: {text, by: "Claude (VPS)"}`; the note's colour stays in the v1 note record and the layout.
 
@@ -247,3 +247,11 @@ characters), madeBy?: "Claude"}`, in board coordinates (the layout's). No `space
 text, at, quote?, edited?}]}` keyed by the card's cloud id; a `comment` save's `item` is that comment (with its id), a
 `question` save's `item` the question with its id. Cockpit shows "Claude (VPS)" as Claude. A question the person took
 off on the PC is not sent down again.
+
+**How Cockpit syncs it** (21 Dec, built to the above and run against the stand-in): a new card from the VPS gets the board id
+`cloud-<its cloud id>` (a tour's stops and an arrow's ends are mapped with it); a card changed on both sides keeps theirs
+and sends ours up as a new card (as notes do); a card Cockpit took off is `remove`d there, one the VPS took off is taken off
+here, and the `removed` list (every kind) catches a board that missed it. Files are fetched with `get` only for a card
+whose list entry has a file with a different sha1 than last time. Arrows and drawings are merged by id when both sides
+changed (the whole list is saved with its rev). Comments keep the id they have where they were made; one made here and
+uploaded is matched by its returned id (or, failing that, by its words). Only questions of the cloud space go up.

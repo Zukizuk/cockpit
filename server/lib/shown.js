@@ -45,6 +45,8 @@ function save(entry) {
   shownChanged()
   return entry
 }
+/** Keeps an entry as given (the cloud space makes entries from what the VPS holds). */
+export const putShown = save
 
 // Every entry, kept: reading all of them was a few hundred ms with a few hundred, the server doing nothing else, and the
 // list is asked for often (the page, each new item, each check for one already there). Read again after a save here,
