@@ -231,3 +231,30 @@ test('cloud: what comes down never overwrites a note edited here while the round
   assert.equal(read('stickies/race.md'), 'Race\n\ntheirs\n')
   assert.equal(read(r.cards.find(c => c.cloud === r.conflicts[0].copy).ref), 'Race\n\nours, typed meanwhile\n')
 })
+
+test('cloud: a note taken off there while this board had its space closed goes here too, and is never sent up again as new (21 Dec)', async () => {
+  write('stickies/back.md', 'Comes back?\n')
+  let r = await cloud.sync(cfg, [node('b1', 'note', 'stickies/back.md')])
+  const id = r.cards.find(c => c.id === 'b1').cloud
+  // seen once more, then taken off on the VPS (or by the other computer)
+  r = await cloud.sync(cfg, [node('b1', 'note', 'stickies/back.md')])
+  cloud.standinGate({ op: 'save', items: [{ kind: 'remove', id }] })
+  // the board still shows it (its space was closed when it went): the round takes it off here, sends nothing up
+  r = await cloud.sync(cfg, [node('b1', 'note', 'stickies/back.md')])
+  assert.deepEqual(r.drop, ['stickies/back.md'], 'the board is told to take it off')
+  assert.ok(!there().notes.some(n => n.text === 'Comes back?\n'), 'not put back up')
+  // and if the board still had it next round (a window that missed the answer), still not sent up
+  r = await cloud.sync(cfg, [node('b1', 'note', 'stickies/back.md')])
+  assert.deepEqual(r.drop, ['stickies/back.md'])
+  assert.ok(!there().notes.some(n => n.text === 'Comes back?\n'), 'still not put back up')
+})
+
+test("cloud: a cloud note's card on a board that never knew it was removed (another computer's state) is dropped by the VPS's tombstones", async () => {
+  // made there, then removed there, before this Cockpit's state ever knew it: only its file and card are here
+  const made = cloud.standinGate({ op: 'save', items: [{ kind: 'note', text: 'Elsewhere\n' }] }).results[0].item
+  cloud.standinGate({ op: 'save', items: [{ kind: 'remove', id: made.id }] })
+  write(`stickies/cloud-${made.id}.md`, 'Elsewhere\n')
+  const r = await cloud.sync(cfg, [node('e1', 'note', `stickies/cloud-${made.id}.md`)])
+  assert.deepEqual(r.drop, [`stickies/cloud-${made.id}.md`])
+  assert.ok(!there().notes.some(n => n.text === 'Elsewhere\n'), 'not put back up')
+})

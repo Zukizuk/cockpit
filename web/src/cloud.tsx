@@ -75,12 +75,12 @@ export function CloudSync() {
     const here = live.current.spaceId
     sent.current = new Map(rf.getNodes().map(n => [n.id, placeOf(n)]))
     try {
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
+      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[] }>('/api/cloud/sync', { nodes: nodesHere() })
       lastSync.current = Date.now()
       // the person moved to another space meanwhile: what came back is for later
       if (live.current.spaceId !== here) return
       // something came from the VPS: a lively spell, as after a change here
-      if (apply(r.cards) || r.written.length) lastChange.current = Date.now()
+      if (apply(r.cards, r.drop ?? []) || r.written.length) lastChange.current = Date.now()
       // a card taken off here that the VPS wouldn't take off: said, and tried again next time (it stays off this board)
       if (r.refused?.length) live.current.board.toast(`The VPS didn't take ${r.refused.length === 1 ? 'a card' : `${r.refused.length} cards`} off (${r.refused[0].error}); Cockpit tries again`)
       if (r.conflicts.length) live.current.board.toast(`${r.conflicts.length === 1 ? 'A card' : `${r.conflicts.length} cards`} changed here and on the VPS: both versions kept`)
@@ -97,10 +97,18 @@ export function CloudSync() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf, nodesHere])
 
-  const apply = (cards: CloudCard[]): boolean => {
+  const apply = (cards: CloudCard[], drop: string[] = []): boolean => {
     const b = live.current.board
     const byId = new Map(cards.filter(c => c.id).map(c => [c.id!, c]))
     let changed = false
+    // taken off there while this board wasn't looking (its space closed, or on another computer): off here too, never
+    // sent up again as new (the file stays in the notes folder)
+    const dropped = new Set(drop)
+    for (const n of rf.getNodes()) {
+      if (spaceOf(n) !== live.current.spaceId || !dropped.has(n.data.ref) || (n.type !== 'note' && n.type !== 'table')) continue
+      b.removeCard(n.id, { quiet: true, undo: false })
+      changed = true
+    }
     // moved or resized there
     rf.setNodes(ns =>
       ns.map(n => {

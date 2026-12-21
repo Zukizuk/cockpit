@@ -189,19 +189,39 @@ function makePdf(lines) {
   out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`
   return Buffer.from(out, 'latin1')
 }
+/** Where the board is scrolled to: the view's offset in screen pixels. */
+const viewAt = () =>
+  page.evaluate(() => {
+    const m = new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')).transform)
+    return { x: m.e, y: m.f }
+  })
+/** Scrolls the board (the wheel pans it) until the view is back at `to` from viewAt(). */
+const panBack = async to => {
+  await page.mouse.move(EMPTY.x, EMPTY.y)
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(450) // (after the glide into view has ended)
+    const now = await viewAt()
+    const dx = now.x - to.x
+    const dy = now.y - to.y
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return
+    await page.mouse.wheel(dx, dy)
+  }
+}
 /** A click there: nothing selected. */
 const clearSelection = async () => {
   await page.keyboard.press('Escape')
-  // EMPTY, unless a card has landed there by now (new cards go where there's room in view): then the nearest bare board
-  const at = await page.evaluate(([x, y]) => {
+  const at = await bareSpot()
+  await page.mouse.click(at.x, at.y)
+  await page.waitForTimeout(250)
+}
+/** EMPTY, unless a card has landed there by now (new cards go where there's room in view): then the nearest bare board. */
+const bareSpot = (on = page, near = EMPTY) =>
+  on.evaluate(([x, y]) => {
     const bare = (x, y) => document.elementFromPoint(x, y)?.classList.contains('react-flow__pane')
     if (bare(x, y)) return { x, y }
     for (let yy = innerHeight - 120; yy > 150; yy -= 40) for (let xx = innerWidth - 200; xx > 200; xx -= 60) if (bare(xx, yy)) return { x: xx, y: yy }
     return { x, y }
-  }, [EMPTY.x, EMPTY.y])
-  await page.mouse.click(at.x, at.y)
-  await page.waitForTimeout(250)
-}
+  }, [near.x, near.y])
 
 test('the board menu: Undo and Redo greyed with nothing to undo; the rest of the settings under More', async () => {
   await clearSelection()
@@ -288,7 +308,8 @@ test('a big board stays light: a card added keeps no appear animation, the zoom 
   // (each of these made a board of 130 cards slow: a held animation put every card added on a layer of its own, a
   // variable on the root restyled all 19,500 elements at each step of a zoom, and a :has() on data-state with more
   // after it did the same each time anything with a tooltip came or went, as the cards-out-of-view chip does in a pan)
-  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [`Light ${Date.now()}`] }] })
+  const light = `Light ${Date.now()}`
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [light] }] })
   assert.equal(made.output.ok, true, JSON.stringify(made.output).slice(0, 300))
   assert.ok(await until(() => page.evaluate(() => !document.getAnimations().some(a => a.animationName === 'card-in'))), 'no card keeps card-in once it has eased in')
   await page.keyboard.press('Control+0')
@@ -309,6 +330,12 @@ test('a big board stays light: a card added keeps no appear animation, the zoom 
     return out
   })
   assert.deepEqual(broad, [], 'no :has() on data-state with more after it')
+  // (taken off again: left on the board, later tests found it where their cards go; the view put back where it was, as
+  // the board goes to a card Claude takes off)
+  const view = await viewAt()
+  const gone = await agent('act', { steps: [{ ref: light, action: 'remove' }] })
+  assert.notEqual(gone.output?.ok, false, JSON.stringify(gone.output).slice(0, 300))
+  await panBack(view)
 })
 
 test('an agent adds to a shared note and it shows at once; a rewrite happens at once, and Undo puts it back', async () => {
@@ -538,8 +565,10 @@ test('full screen: Comment opens the thread under the bar, ready to type, and fu
   assert.ok(await bar.isVisible(), 'Esc closed the thread, not full screen')
   // the bar's button opens it again; the comment taken off, so the card is as it was
   await bar.locator('.reader-comments').click()
-  await page.locator('.comment-pop .comment-x').first().click()
+  // (by its name: the pencil before it is Edit, and editing hides the words too)
+  await page.locator('.comment-pop').getByRole('button', { name: 'Delete comment' }).click()
   await said.waitFor({ state: 'hidden' })
+  assert.ok(await until(async () => !((await api('/api/comments')).cards?.plain || []).length), 'the comment is gone')
   await page.keyboard.press('Escape')
   await box.waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
@@ -1112,6 +1141,7 @@ test('words selected on a card (a page too): Comment opens its thread with them 
   for (const c of await thread()) await api(`/api/comments/${c.id}/remove`, { method: 'POST', body: '{}' })
   await page.keyboard.press('Escape')
   // words selected in a page (it is in a frame of its own): the same Comment, above them
+  const view = await viewAt()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addPage', args: ['Select page e2e', '<p>Budget review notes</p><p>Second line</p>'] }] })
   assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
   const card = page.locator('.react-flow__node', { hasText: 'Select page e2e' })
@@ -1125,6 +1155,8 @@ test('words selected on a card (a page too): Comment opens its thread with them 
   await page.locator('.comment-quoting', { hasText: 'Budget review' }).waitFor()
   await page.keyboard.press('Escape')
   await agent('act', { steps: [{ ref: 'Select page e2e', action: 'remove' }] })
+  // the view back where it was (the new page was brought into view): the next tests use the cards seeded at the top
+  await panBack(view)
 })
 
 test('a comment offers @Claude: typing @ suggests it, Enter puts it in; the Send to Claude switch sends it without @Claude in it', async () => {
@@ -4975,7 +5007,9 @@ test('two windows: a save from a board another window has changed since is merge
     const before = new Set((await api('/api/board')).cards.map(c => c.id))
     // (each window in front and clicked on empty board before its N, as a person would)
     await page.bringToFront()
-    await page.mouse.click(EMPTY.x, EMPTY.y)
+    // (bare board: an earlier test's card can sit at EMPTY, and N would go into it)
+    const bare = await bareSpot()
+    await page.mouse.click(bare.x, bare.y)
     await page.keyboard.press('n')
     const one = await until(async () => (await api('/api/board')).cards.find(c => c.type === 'note' && !before.has(c.id)), 10000)
     assert.ok(one, "window one's sticky is saved")
@@ -5666,8 +5700,10 @@ test('a box with words: the Box tool makes a shape to type in, centred as typed,
 
   // 7. the agent sees it with its words (selected) and can fill it
   await s.click()
-  const seen = (await agent('snapshot')).output.find(c => c.component === 'card' && /Ship it/.test(c.label))
-  assert.ok(seen, 'in the snapshot by its words')
+  // (found by its words: on a board as full as this file leaves it, the snapshot's list stops before the newest cards)
+  const asked = (await agent('query', { text: 'Ship it' })).output
+  const seen = Array.isArray(asked) && asked.find(c => c.component === 'card' && /Ship it/.test(c.label))
+  assert.ok(seen, `found by its words: ${JSON.stringify(asked).slice(0, 300)}`)
   assert.equal(seen.value.shape, 'rounded')
   const filled = await agent('act', { steps: [{ ref: seen.label, action: 'setColor', args: ['blue'] }] })
   assert.equal(filled.output.ok, true, JSON.stringify(filled.output))
@@ -5950,23 +5986,35 @@ test("Claude's own work: a diagram redrawn in place and its own group taken off 
 
 test("Claude's Tidy moves only the cards it can see: a private one stays where the user put it", async () => {
   await clearSelection()
-  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(500)
-  const at = async ref => {
-    const c = (await api('/api/board')).cards.find(x => x.ref === ref)
+  // a board of its own: one card shared with agents, far off, and one kept private (Main's by now are in groups, which
+  // Tidy leaves as they are)
+  fs.writeFileSync(path.join(notesDir, 'stickies', 'tidy-seen.md'), 'Tidy seen e2e\n')
+  fs.writeFileSync(path.join(notesDir, 'stickies', 'tidy-private.md'), 'Tidy private e2e\n')
+  if ((await api('/api/board')).spaces.length >= 20) await dropSpacesForTest()
+  const b = await api('/api/board')
+  const card = (id, ref, x, y, agents) => ({ id, type: 'note', ref, x, y, w: 300, h: 280, agents, space: 'tidy-e2e' })
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({
+    ...b,
+    spaces: [...b.spaces, { id: 'tidy-e2e', name: 'Tidy e2e' }],
+    cards: [...b.cards, card('tidy-private', 'stickies/tidy-private.md', 0, 0, 'private'), card('tidy-seen', 'stickies/tidy-seen.md', 1400, 900, 'shared')],
+    space: 'tidy-e2e',
+  }) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Board: Tidy e2e/ }).waitFor()
+  await page.waitForTimeout(600)
+  const at = async id => {
+    const c = (await api('/api/board')).cards.find(x => x.id === id)
     return c && { x: Math.round(c.x), y: Math.round(c.y) }
   }
-  const priv = await at('stickies/private.md')
-  const shared = await at('stickies/shared.md')
-  assert.ok(priv && shared, 'both cards on Main')
-  // (the view moved first: Tidy packs from its top left, so a card it moves can't stay where it was)
-  await page.mouse.move(640, 400)
-  await page.mouse.wheel(0, 900)
-  await page.waitForTimeout(400)
+  const priv = await at('tidy-private')
+  const seen = await at('tidy-seen')
   const t = await agent('act', { steps: [{ ref: 'Board', action: 'tidy' }] })
   assert.notEqual(t.output?.ok, false, JSON.stringify(t.output).slice(0, 300))
-  assert.ok(await until(async () => JSON.stringify(await at('stickies/shared.md')) !== JSON.stringify(shared)), 'the card Claude sees was tidied')
-  assert.deepEqual(await at('stickies/private.md'), priv, 'the private card stayed put')
+  assert.ok(await until(async () => JSON.stringify(await at('tidy-seen')) !== JSON.stringify(seen)), 'the card Claude sees was tidied')
+  assert.deepEqual(await at('tidy-private'), priv, 'the private card stayed put')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await until(async () => (await api('/api/board')).space === 'main')
+  await dropSpacesForTest(s => s.id === 'tidy-e2e')
 })
 
 test("a snapshot says each kind of card's actions once; a query still gives a card's own", async () => {
@@ -6436,14 +6484,16 @@ test('Always in view (an add-on): a card in the top right goes round thoughts an
   await page.keyboard.press('Shift')
   await card.getByRole('button', { name: 'Hide for an hour' }).focus()
   await page.mouse.move(40, 500)
-  // wait for one to come round, then hold it under the pointer
+  // wait for one to come round, then hold it under the pointer (one every 8 s or so: as long as the whole round takes,
+  // other tests' open tasks being in it too)
+  const inRound = 2 + (await api('/api/tasks')).filter(t => !t.doneOn).length
   const comesRound = want => until(async () => {
     if (!(await card.innerText()).includes(want)) return false
     await page.locator('.inview-card').hover()
     if ((await card.innerText()).includes(want)) return true
     await page.mouse.move(40, 500)
     return false
-  }, 60000)
+  }, Math.max(60000, inRound * 12000))
   assert.ok(await comesRound('A long thought e2e'), 'the long thought shows')
   const text = page.locator('.inview-text')
   assert.ok((await text.boundingBox()).height > 30, 'a long thought wraps onto more lines instead of being cut')
@@ -7261,7 +7311,12 @@ test('fewer steps: N and pasted text make a sticky at the pointer (the view stay
   assert.ok(await until(async () => (await notes().filter({ hasText: 'Chain one e2e' }).count()) === 1))
   const colored = await agent('act', { steps: [{ ref: 'Chain one e2e', action: 'setColor', args: ['green'] }] })
   assert.notEqual(colored.output?.ok, false, JSON.stringify(colored.output).slice(0, 300))
-  assert.ok(await until(async () => (await agent('snapshot')).output.find(c => c.component === 'card' && c.label === 'Chain one e2e')?.value?.color === 'green', 5000), 'the first is green')
+  // (found by its words: on a board as full as this file leaves it, the snapshot's list stops before the newest cards)
+  const found = async label => {
+    const out = (await agent('query', { text: label })).output
+    return Array.isArray(out) ? out.find(c => c.component === 'card' && c.label === label) : undefined
+  }
+  assert.ok(await until(async () => (await found('Chain one e2e'))?.value?.color === 'green', 5000), 'the first is green')
   const one = notes().filter({ hasText: 'Chain one e2e' })
   await one.locator('.cm-content').click()
   await page.keyboard.press('ControlOrMeta+End')
@@ -7271,7 +7326,7 @@ test('fewer steps: N and pasted text make a sticky at the pointer (the view stay
   await page.waitForTimeout(300)
   await page.keyboard.type('Chain two e2e')
   assert.ok(await until(async () => (await notes().filter({ hasText: 'Chain two e2e' }).count()) === 1), 'typed into the new one')
-  const two = await until(async () => (await agent('snapshot')).output.find(c => c.component === 'card' && c.label === 'Chain two e2e'), 8000)
+  const two = await until(() => found('Chain two e2e'), 8000)
   assert.equal(two?.value?.color, 'green', 'same colour')
   assert.ok((await notes().filter({ hasText: 'Chain two e2e' }).boundingBox()).x > (await one.boundingBox()).x, 'beside it, to the right')
   await page.keyboard.press('Escape')

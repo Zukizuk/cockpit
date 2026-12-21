@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+### Fixed
+- Cloud space: a note deleted there no longer comes back. A card taken off on the VPS, or by your other computer, while this board wasn't looking is now taken off here too, instead of being sent up again as a new note.
+
 ## 21 December 2026 (version 0.2.107)
 
 **New**
