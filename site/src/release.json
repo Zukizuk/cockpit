@@ -1,46 +1,51 @@
 {
-  "version": "0.2.107",
+  "version": "0.2.108",
   "date": "2026-12-21",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.107",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.108",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-Setup-0.2.107.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-Setup-0.2.108.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.107/Cockpit-0.2.107-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.108/Cockpit-0.2.108-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
+    {
+      "version": "0.2.108",
+      "date": "2026-12-21",
+      "text": "Cloud space: it now carries every kind of card the other spaces do, not only notes, tables and sections."
+    },
     {
       "version": "0.2.107",
       "date": "2026-12-21",
@@ -50,11 +55,6 @@
       "version": "0.2.106",
       "date": "2026-12-19",
       "text": "Rows Claude adds to a table by column name now land in their columns."
-    },
-    {
-      "version": "0.2.105",
-      "date": "2026-12-19",
-      "text": "Delete on a selected group now takes its cards off with it, as \"Remove it and the cards in it\" in its menu does."
     }
   ]
 }
