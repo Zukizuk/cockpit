@@ -9,7 +9,7 @@ import { DATA_DIR, UserError, writeFileAtomic } from './config.js'
 const file = () => path.join(DATA_DIR, 'questions.json')
 const MAX = 200
 const MAX_TEXT = 600
-const BY = new Set(['Claude', 'An agent', 'you'])
+const BY = new Set(['Claude', 'An agent', 'you', 'Mira'])
 const clean = (s, n = MAX_TEXT) => String(s ?? '').trim().slice(0, n)
 
 function readAll() {
@@ -114,4 +114,27 @@ export function removeQuestion(id) {
   list.splice(i, 1)
   save(list)
   return { ok: true }
+}
+
+/** A question made elsewhere (the cloud space's sync), kept with the id it has there; one with that id is replaced. */
+export function putQuestion(q) {
+  const item = {
+    id: clean(q?.id, 80),
+    question: clean(q?.question),
+    ...(clean(q?.guess) ? { guess: clean(q.guess) } : {}),
+    ...(choicesOf(q?.choices).length ? { choices: choicesOf(q.choices) } : {}),
+    ...(clean(q?.about, 200) ? { about: clean(q.about, 200) } : {}),
+    ...(clean(q?.space, 80) ? { space: clean(q.space, 80) } : {}),
+    by: BY.has(q?.by) ? q.by : 'An agent',
+    at: clean(q?.at, 40) || new Date().toISOString(),
+    ...(clean(q?.answer, 4000) ? { answer: clean(q.answer, 4000), answeredAt: clean(q?.answeredAt, 40) || new Date().toISOString() } : {}),
+  }
+  if (!item.id || !item.question) return null
+  const list = readAll()
+  const i = list.findIndex(x => x.id === item.id)
+  if (i >= 0) list[i] = item
+  else list.push(item)
+  if (list.length > MAX) list.splice(0, list.length - MAX)
+  save(list)
+  return item
 }

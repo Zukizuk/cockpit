@@ -15,6 +15,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { DATA_DIR, UserError, writeFileAtomic } from './config.js'
 import { notesRoot } from './notes.js'
 import { parseCsv, readTable, toCsv, writeTable, tidyRows } from './tables.js'
+import { drawingsOf, linksOf } from './board.js'
+import { listComments, setThread } from './comments.js'
+import { answerQuestion, listQuestions, putQuestion } from './questions.js'
+import { CARD_KINDS, MAX_FILE, adapterOf, bytesOf, fieldsOf, mapIds, shaOf, shasOf } from './cloud-cards.js'
 
 export const CLOUD_DIR = () => path.join(DATA_DIR, 'cloud')
 const STATE = () => path.join(CLOUD_DIR(), 'state.json')
@@ -28,9 +32,9 @@ const hash = s => crypto.createHash('sha1').update(norm(s)).digest('hex').slice(
 export function readState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE(), 'utf8'))
-    return { host: '', items: {}, gone: {}, layoutRev: 0, layoutHash: '', lastSync: 0, error: '', ...s }
+    return { host: '', items: {}, gone: {}, layoutRev: 0, layoutHash: '', lastSync: 0, error: '', arrows: null, drawings: null, comments: {}, questions: { map: {}, gone: [] }, ...s }
   } catch {
-    return { host: '', items: {}, gone: {}, layoutRev: 0, layoutHash: '', lastSync: 0, error: '' }
+    return { host: '', items: {}, gone: {}, layoutRev: 0, layoutHash: '', lastSync: 0, error: '', arrows: null, drawings: null, comments: {}, questions: { map: {}, gone: [] } }
   }
 }
 function writeState(s) {
@@ -101,8 +105,9 @@ function sshGate(host, request) {
 }
 
 /**
- * The gate's contract, run here on a folder (the host "standin"): the same requests and answers as the VPS gate, so
- * Cockpit's side is built and tested without the VPS. `dir` holds one JSON file.
+ * The gate's contract (v2), run here on a folder (the host "standin"): the same requests and answers as the VPS gate, so
+ * Cockpit's side is built and tested without the VPS. `dir` holds one JSON file. It knows no card types: a card's
+ * `card` and `files` are stored and versioned as they come.
  */
 export function standinGate(request, dir = STANDIN()) {
   const file = path.join(dir, 'space.json')
@@ -113,30 +118,64 @@ export function standinGate(request, dir = STANDIN()) {
     try {
       db = JSON.parse(fs.readFileSync(file, 'utf8'))
     } catch (e) {
-      if (e.code === 'ENOENT') db = { layout: { rev: 0, cards: [] }, notes: {}, tables: {}, threads: {}, questions: [], archive: [] }
+      if (e.code === 'ENOENT') db = {}
       else if (i >= 10) return { error: `the space can't be read (${e.message})` }
       else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
     }
   }
+  db = { layout: { rev: 0, cards: [] }, notes: {}, tables: {}, threads: {}, questions: [], archive: [], cards: {}, arrows: { rev: 0, items: [] }, drawings: { rev: 0, items: [] }, ...db }
   const save = () => (fs.mkdirSync(dir, { recursive: true }), writeFileAtomic(file, JSON.stringify(db, null, 1)))
   const now = () => new Date().toISOString()
   const newId = () => crypto.randomBytes(5).toString('hex')
+  // a record's files as `list` gives them: what each is, never its bytes
+  const meta = files => Object.fromEntries(Object.entries(files || {}).map(([k, f]) => [k, { size: bytesOf(f).length, sha1: shaOf(f), ...(f.mime ? { mime: f.mime } : {}) }]))
+  const listed = r => ({ ...r, files: meta(r.files) })
+  const kindOfArchived = x => x.kind || (x.rows ? 'table' : 'note')
   if (request?.op === 'list') {
     return {
       layout: db.layout,
       notes: Object.values(db.notes),
       tables: Object.values(db.tables),
+      cards: Object.values(db.cards).map(listed),
+      arrows: db.arrows,
+      drawings: db.drawings,
       threads: db.threads,
       questions: db.questions,
       // what was taken off (its tombstones): a Cockpit that missed the removal takes the card off rather than send it up again
-      removed: db.archive.map(x => ({ id: x.id, at: x.removed })),
+      removed: db.archive.map(x => ({ kind: kindOfArchived(x), id: x.id, at: x.removed })).reverse(),
     }
+  }
+  if (request?.op === 'get') {
+    const ids = request.ids
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 60) return { error: 'send 1 to 60 ids' }
+    const cards = []
+    const more = []
+    const missing = []
+    let bytes = 0
+    for (const id of ids) {
+      const r = db.cards[id]
+      if (!r) missing.push(id)
+      else if (bytes > 24 * 1024 * 1024) more.push(id)
+      else {
+        bytes += Object.values(r.files || {}).reduce((n, f) => n + bytesOf(f).length, 0)
+        cards.push(r)
+      }
+    }
+    return { cards, ...(more.length ? { more } : {}), ...(missing.length ? { missing } : {}) }
   }
   if (request?.op !== 'save') return { error: 'unknown request' }
   const items = request.items
   if (!Array.isArray(items) || items.length > 60) return { error: 'send 1 to 60 items' }
-  const by = request.by === 'Claude' ? 'Claude' : 'you'
+  // (Claude (VPS) is the VPS's own MCP: a request from Cockpit can only be "you" or "Claude")
+  const by = request.by === 'Claude' ? 'Claude' : request.vps === true && ['Claude (VPS)', 'Mira'].includes(request.by) ? request.by : 'you'
   const placing = !items.some(it => it?.kind === 'layout')
+  const SIZES = { item: [400, 360], draft: [420, 380], study: [420, 360], chart: [420, 300], shape: [200, 100], tour: [300, 160], listen: [300, 160], folder: [360, 320] }
+  const place = (id, type) => {
+    const n = db.layout.cards.length
+    const [w, h] = SIZES[type] || (type === 'table' ? [520, 320] : [300, 280])
+    db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards, { id, type, x: 40 + (n % 4) * 340, y: 40 + Math.floor(n / 4) * 320, w, h }] }
+  }
+  const gone = id => db.archive.some(x => x.id === id)
   const results = items.map(it => {
     if (it.kind === 'note' || it.kind === 'table') {
       const store = it.kind === 'note' ? db.notes : db.tables
@@ -151,24 +190,94 @@ export function standinGate(request, dir = STANDIN()) {
           ? { ...base, text: String(it.text ?? '').slice(0, 50_000), ...(it.color ? { color: String(it.color) } : {}) }
           : { ...base, title: String(it.title ?? 'Table').slice(0, 80), rows: tidyRows(Array.isArray(it.rows) ? it.rows : [['']]), meta: it.meta && typeof it.meta === 'object' ? it.meta : { columns: [] } }
       // a new one gets its card at a free spot, unless this batch places the cards itself
-      if (!had && placing) {
-        const n = db.layout.cards.length
-        db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: [...db.layout.cards, { id: base.id, type: it.kind, x: 40 + (n % 4) * 340, y: 40 + Math.floor(n / 4) * 320, w: it.kind === 'table' ? 520 : 300, h: it.kind === 'table' ? 320 : 280 }] }
-      }
+      if (!had && placing) place(base.id, it.kind)
       return { status: 200, item: store[base.id] }
+    }
+    if (it.kind === 'card') {
+      const type = String(it.type ?? '')
+      if (!/^[a-z]{2,20}$/.test(type)) return { status: 400, error: 'a card needs its type' }
+      if (!it.card || typeof it.card !== 'object' || Array.isArray(it.card) || JSON.stringify(it.card).length > 2 * 1024 * 1024) return { status: 400, error: 'card is not an object, or is over 2 MB' }
+      let files
+      if (it.files !== undefined) {
+        const names = it.files && typeof it.files === 'object' && !Array.isArray(it.files) ? Object.keys(it.files) : null
+        if (!names || names.length > 200) return { status: 400, error: 'files: at most 200' }
+        files = {}
+        for (const k of names) {
+          const f = it.files[k]
+          const ok = f && typeof f === 'object' && (typeof f.text === 'string' || typeof f.b64 === 'string')
+          if (!ok || !/^[^/\\\0]{1,200}$/.test(k)) return { status: 400, error: `file ${k}: give {text} or {b64}` }
+          if (bytesOf(f).length > 20 * 1024 * 1024) return { status: 400, error: `file ${k} is over 20 MB` }
+          files[k] = typeof f.text === 'string' ? { text: f.text } : { b64: f.b64, ...(f.mime ? { mime: String(f.mime) } : {}) }
+        }
+      }
+      let had = it.id && db.cards[it.id]
+      if (it.id && !had) {
+        // the card data of a note or table (the id of one that is there): made beside it, never placed again
+        const parent = db.notes[it.id] ? 'note' : db.tables[it.id] ? 'table' : ''
+        if (!parent || it.rev !== undefined) return gone(it.id) || it.rev !== undefined ? { status: 400, error: 'that card is gone' } : { status: 404, error: 'no such card' }
+        if (type !== parent) return { status: 400, error: `that is a ${parent}` }
+        db.cards[it.id] = { id: it.id, rev: 1, updated: now(), by, type, card: it.card, files: files || {} }
+        return { status: 200, item: listed(db.cards[it.id]) }
+      }
+      if (had && Number(it.rev) !== had.rev) return { status: 409, current: listed(had) }
+      const id = had?.id || newId()
+      db.cards[id] = { id, rev: (had?.rev || 0) + 1, updated: now(), by, type: had?.type || type, card: it.card, files: files || had?.files || {} }
+      if (!had && placing) place(id, type)
+      return { status: 200, item: listed(db.cards[id]) }
     }
     if (it.kind === 'layout') {
       if (Number(it.rev) !== db.layout.rev) return { status: 409, current: db.layout }
       db.layout = { rev: db.layout.rev + 1, cards: Array.isArray(it.cards) ? it.cards.slice(0, 500) : [], updated: now(), by }
       return { status: 200, item: db.layout }
     }
+    if (it.kind === 'arrows' || it.kind === 'drawings') {
+      const cur = db[it.kind]
+      if (Number(it.rev) !== cur.rev) return { status: 409, current: cur }
+      db[it.kind] = { rev: cur.rev + 1, updated: now(), by, items: Array.isArray(it.items) ? it.items.slice(0, it.kind === 'arrows' ? 800 : 1000) : [] }
+      return { status: 200, item: db[it.kind] }
+    }
     if (it.kind === 'remove') {
       const store = db.notes[it.id] ? db.notes : db.tables[it.id] ? db.tables : null
-      if (!store) return { status: 404, error: 'no such card' }
-      db.archive.push({ ...store[it.id], removed: now() })
-      delete store[it.id]
+      if (!store && !db.cards[it.id]) return { status: 404, error: 'no such card' }
+      const kind = store ? (store === db.notes ? 'note' : 'table') : 'card'
+      // (a note's card data goes with it)
+      db.archive.push({ ...(store ? store[it.id] : db.cards[it.id]), kind, ...(store && db.cards[it.id] ? { overlay: db.cards[it.id] } : {}), removed: now() })
+      if (store) delete store[it.id]
+      delete db.cards[it.id]
       db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: db.layout.cards.filter(c => c.id !== it.id) }
       return { status: 200 }
+    }
+    if (it.kind === 'comment' || it.kind === 'uncomment') {
+      const card = String(it.card ?? '')
+      if (!db.notes[card] && !db.tables[card] && !db.cards[card] && !db.layout.cards.some(c => c.id === card)) return { status: 404, error: 'no such card' }
+      const thread = (db.threads[card] ||= { rev: 0, comments: [] })
+      const c = it.id ? thread.comments.find(x => x.id === it.id) : null
+      if (it.kind === 'uncomment') {
+        if (!c) return { status: 404, error: 'no such comment' }
+        thread.comments = thread.comments.filter(x => x !== c)
+        thread.rev++
+        return { status: 200, item: { card, id: it.id, removed: true } }
+      }
+      const text = String(it.text ?? '').trim().slice(0, 4000)
+      if (!text) return { status: 400, error: 'write something' }
+      if (it.id && !c) return { status: 404, error: 'no such comment' }
+      if (c) Object.assign(c, { text, edited: now() })
+      else thread.comments.push({ id: newId(), by, text, at: now(), ...(it.quote ? { quote: String(it.quote).slice(0, 600) } : {}) })
+      thread.rev++
+      return { status: 200, item: c || thread.comments[thread.comments.length - 1] }
+    }
+    if (it.kind === 'question') {
+      const question = String(it.question ?? '').trim().slice(0, 600)
+      if (!question) return { status: 400, error: 'write the question' }
+      const q = { id: newId(), question, ...(it.guess ? { guess: String(it.guess).slice(0, 600) } : {}), ...(Array.isArray(it.choices) && it.choices.length ? { choices: it.choices.map(String).slice(0, 8) } : {}), ...(it.about ? { about: String(it.about).slice(0, 200) } : {}), by, at: now() }
+      db.questions.push(q)
+      return { status: 200, item: q }
+    }
+    if (it.kind === 'answer') {
+      const q = db.questions.find(x => x.id === it.id)
+      if (!q) return { status: 404, error: 'no such question' }
+      Object.assign(q, { answer: String(it.answer ?? '').slice(0, 4000), answeredAt: now() })
+      return { status: 200, item: q }
     }
     return { status: 400, error: 'unknown kind' }
   })
@@ -248,15 +357,15 @@ export function sync(cfg, nodes = [], opts = {}) {
 }
 let queue = Promise.resolve()
 
-async function syncOnce(cfg, nodes = [], { gate } = {}) {
+async function syncOnce(cfg, nodes = [], { gate, links, drawings, space } = {}) {
   const s = readState()
   if (!s.host) throw new UserError('Connect the cloud space first (Settings > Add-ons > Cloud space)')
   const call = gate || gateFor(s.host)
   const progress = {}
   try {
-    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call, progress)
+    const out = await syncWith(cfg, s, Array.isArray(nodes) ? nodes : [], call, progress, { links, drawings, space })
     writeState({ ...s, ...out.state, lastSync: Date.now(), error: '' })
-    return { cards: out.cards, conflicts: out.conflicts, refused: out.refused, written: out.written, drop: out.drop }
+    return { cards: out.cards, conflicts: out.conflicts, refused: out.refused, written: out.written, drop: out.drop, dropNodes: out.dropNodes, links: out.links, drawings: out.drawings, changed: out.changed }
   } catch (e) {
     // What went up before the failure is remembered: forgotten, the next round would send those cards up again as new
     // ones, and the cloud would have each twice.
@@ -265,7 +374,7 @@ async function syncOnce(cfg, nodes = [], { gate } = {}) {
   }
 }
 
-async function syncWith(cfg, s, nodes, call, progress = {}) {
+async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
   const items = { ...s.items } // cloud id -> { kind, path | node, rev, hash }
   progress.items = items
   // The files of cards taken off there (path -> when): a card here still showing one is taken off here, never sent up
@@ -276,7 +385,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
   // meanwhile (the round waits on the network between reading and writing).
   const base = new Map()
   for (const n of nodes) {
-    if ((n.type === 'note' || n.type === 'table') && n.ref) {
+    if ((n.type === 'note' || n.type === 'table' || n.type === 'draft' || n.type === 'study') && n.ref) {
       try {
         base.set(n.ref, fs.statSync(path.join(notesRoot(cfg), n.ref)).mtimeMs)
       } catch {}
@@ -287,6 +396,25 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
   const remote = await call({ op: 'list' })
   const rNotes = new Map((remote.notes || []).map(n => [n.id, n]))
   const rTables = new Map((remote.tables || []).map(t => [t.id, t]))
+  const rCards = new Map((remote.cards || []).map(c => [c.id, c]))
+  // cards (the board's ids) and where they are in the cloud
+  const nodeById = new Map(nodes.map(n => [n.id, n]))
+  const isCard = n => CARD_KINDS.has(n.type)
+  const cloudOfN = n => (n.type === 'note' || n.type === 'table' ? byPath.get(n.ref) : n.type === 'section' || isCard(n) ? byNode.get(n.id) : undefined)
+  const cloudOfNodeId = nid => {
+    const n = nodeById.get(nid)
+    return n ? cloudOfN(n) || '' : ''
+  }
+  const nodeByRef = new Map(nodes.filter(n => n.type === 'note' || n.type === 'table').map(n => [n.ref, n]))
+  /** The board's id for a cloud card: the one it has here, or the one it will be given (cloud-<id>). */
+  const boardIdOf = cid => {
+    const v = items[cid]
+    if (!v) return ''
+    return v.kind === 'note' || v.kind === 'table' ? nodeByRef.get(v.path)?.id ?? `cloud-${cid}` : v.node || ''
+  }
+  const dropNodes = []
+  const fieldsOut = new Map() // cloud id -> the card's own data as the cloud has it now (the board takes it)
+  const conflictIds = new Set()
   // the VPS's own word on what it took off (its tombstones, if it sends them): a note of one of those ids is gone too
   const removedThere = new Set((Array.isArray(remote.removed) ? remote.removed : []).map(r => String(r?.id ?? '')).filter(Boolean))
   const goneThere = ref => {
@@ -327,7 +455,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       throw e
     }
   }
-  const save = async list => (list.length ? (await call({ op: 'save', items: list })).results || [] : [])
+  const save = async (list, by) => (list.length ? (await call({ op: 'save', ...(by ? { by } : {}), items: list })).results || [] : [])
   const cards = []
   const seen = new Set()
 
@@ -356,7 +484,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       }
       const [r] = await save([{ kind: 'note', ...(was ? { id, rev: was.rev } : {}), text, ...(n.color ? { color: n.color } : {}) }])
       if (r?.status === 200) {
-        items[r.item.id] = { kind: 'note', path: n.ref, rev: r.item.rev, hash: hash(text) }
+        items[r.item.id] = { kind: 'note', path: n.ref, rev: r.item.rev, hash: hash(text), ...(was?.ov ? { ov: was.ov } : {}) }
         byPath.set(n.ref, r.item.id)
         rNotes.set(r.item.id, r.item)
       } else if ((r?.status === 400 || r?.status === 404) && was) {
@@ -372,7 +500,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
         // changed on both sides: theirs in the file, ours as a new card beside it
         const [copy] = await save([{ kind: 'note', text, ...(n.color ? { color: n.color } : {}) }])
         if (writeNoteHere(cfg, n.ref, r.current.text)) {
-          items[id] = { kind: 'note', path: n.ref, rev: r.current.rev, hash: hash(r.current.text) }
+          items[id] = { kind: 'note', path: n.ref, rev: r.current.rev, hash: hash(r.current.text), ...(was.ov ? { ov: was.ov } : {}) }
           rNotes.set(id, r.current)
         }
         if (copy?.status === 200) {
@@ -397,7 +525,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       }
       const [r] = await save([{ kind: 'table', ...(was ? { id, rev: was.rev } : {}), title: t.title, rows: t.rows, meta: t.meta }])
       if (r?.status === 200) {
-        items[r.item.id] = { kind: 'table', path: n.ref, rev: r.item.rev, hash: key }
+        items[r.item.id] = { kind: 'table', path: n.ref, rev: r.item.rev, hash: key, ...(was?.ov ? { ov: was.ov } : {}) }
         byPath.set(n.ref, r.item.id)
         rTables.set(r.item.id, r.item)
       } else if ((r?.status === 400 || r?.status === 404) && was) {
@@ -412,7 +540,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       } else if (r?.status === 409) {
         const [copy] = await save([{ kind: 'table', title: `${t.title} (yours)`, rows: t.rows, meta: t.meta }])
         if (writeTableHere(cfg, n.ref, r.current.rows, r.current.meta)) {
-          items[id] = { kind: 'table', path: n.ref, rev: r.current.rev, hash: tableKey(r.current.rows, r.current.meta) }
+          items[id] = { kind: 'table', path: n.ref, rev: r.current.rev, hash: tableKey(r.current.rows, r.current.meta), ...(was.ov ? { ov: was.ov } : {}) }
           rTables.set(id, r.current)
         }
         if (copy?.status === 200) {
@@ -427,10 +555,89 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
     }
   }
 
+  // 1b. every card's own data goes up: for a note or table, in a record of its own beside theirs (captions, locked, veiled,
+  // who made it); for the other kinds the whole card, with its files (only the ones whose content changed)
+  const readCtx = { cfg, cloudOfPath: p => byPath.get(p), pathOfCloud: id => items[id]?.path }
+  const toCloudId = nid => cloudOfNodeId(nid)
+  const sendCard = async (n, id, was, type, card, files, h) => {
+    const exists = !!(id && rCards.has(id))
+    const sha = shasOf(files)
+    const sameFiles = exists && was?.files && JSON.stringify(was.files) === JSON.stringify(sha)
+    const body = { kind: 'card', type, card: mapIds(card, toCloudId), ...(sameFiles ? {} : { files }) }
+    const by = n.madeBy === 'Claude' ? 'Claude' : undefined
+    const [r] = await save([{ ...body, ...(exists ? { id, rev: was.rev } : {}) }], by)
+    if (r?.status === 200) {
+      if (id && !exists) delete items[id]
+      items[r.item.id] = { kind: 'card', type, node: n.id, ref: n.ref, rev: r.item.rev, hash: h, files: sha, seen: was?.seen }
+      byNode.set(n.id, r.item.id)
+      rCards.set(r.item.id, r.item)
+    } else if (r?.status === 409) {
+      // changed on both sides: theirs comes down, ours is kept as a new card beside it
+      const [copy] = await save([{ ...body }], by)
+      rCards.set(id, r.current)
+      conflictIds.add(id)
+      if (copy?.status === 200) {
+        rCards.set(copy.item.id, copy.item)
+        conflicts.push({ kind: type, id, copy: copy.item.id })
+      }
+    }
+  }
+  const tours = nodes.filter(n => n.type === 'tour')
+  for (const n of [...nodes.filter(n => n.type !== 'tour'), ...tours]) {
+    if (n.type === 'note' || n.type === 'table') {
+      const id = byPath.get(n.ref)
+      const was = id && items[id]
+      if (!was || !(rNotes.has(id) || rTables.has(id))) continue
+      const f = fieldsOf(n.type, n)
+      const h = hash(JSON.stringify(f))
+      const ov = rCards.get(id)
+      const had = Object.keys(f).length > 0
+      if (was.ov ? was.ov.hash === h : !had) continue
+      // theirs was there before ours ever was: theirs stands (it comes down below)
+      if (!was.ov && ov) continue
+      const [r] = await save([{ kind: 'card', id, type: n.type, card: f, ...(was.ov ? { rev: was.ov.rev } : {}) }])
+      if (r?.status === 200) {
+        was.ov = { rev: r.item.rev, hash: h }
+        rCards.set(id, r.item)
+      } else if (r?.status === 409) {
+        rCards.set(id, r.current)
+        conflictIds.add(id)
+      }
+      continue
+    }
+    if (!isCard(n)) continue
+    const ad = adapterOf(n.type)
+    const id = byNode.get(n.id)
+    const was = id && items[id]
+    const tombstoned = !was && (goneFiles[`node:${n.id}`] || (/^cloud-(.+)$/.test(n.id) && removedThere.has(n.id.slice(6)) && !rCards.has(n.id.slice(6))))
+    if (tombstoned) {
+      dropNodes.push(n.id)
+      continue
+    }
+    const got = ad.read(cfg, n, readCtx)
+    if (!got) continue
+    const h = hash(JSON.stringify([got.card, shasOf(got.files)]))
+    if (was) {
+      if (rCards.has(id) && h === was.hash) continue
+      // taken off there, unchanged here: it goes here too
+      if (!rCards.has(id) && h === was.hash) {
+        goneFiles[`node:${n.id}`] = Date.now()
+        dropNodes.push(n.id)
+        delete items[id]
+        byNode.delete(n.id)
+        continue
+      }
+    }
+    // (nothing up there to give up on: a card only on this side goes up, and a card of the VPS's own kind that only
+    // comes down is never sent)
+    if (ad.upOnly && was && h === was.hash) continue
+    await sendCard(n, id, was, n.type, got.card, got.files, h)
+  }
+
   // 2. a card taken off here is taken off there (archived on the VPS, never deleted)
-  const here = new Set(nodes.map(n => (n.type === 'section' ? byNode.get(n.id) : byPath.get(n.ref))).filter(Boolean))
+  const here = new Set(nodes.map(cloudOfN).filter(Boolean))
   // (never on an empty list: that is a board not loaded yet, not every card taken off)
-  const gone = nodes.length ? Object.entries(items).filter(([id, v]) => v.kind !== 'section' && !here.has(id) && s.items[id] && (rNotes.has(id) || rTables.has(id)) && s.lastSync && v.seen) : []
+  const gone = nodes.length ? Object.entries(items).filter(([id, v]) => v.kind !== 'section' && !here.has(id) && s.items[id] && (rNotes.has(id) || rTables.has(id) || rCards.has(id)) && s.lastSync && v.seen && v.kind !== 'overlay') : []
   // Only what the VPS says it took off is forgotten here: one it refused stays known (and off this board), so the next
   // sync tries again, rather than finding it "new" there and putting it back on the board, over and over.
   let removed = 0
@@ -443,11 +650,14 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
         refused.push({ id, error: String(r.error || r.status) })
         rNotes.delete(id)
         rTables.delete(id)
+        rCards.delete(id)
         return
       }
       removed++
       rNotes.delete(id)
       rTables.delete(id)
+      rCards.delete(id)
+      if (items[id]?.node) goneFiles[`node:${items[id].node}`] = Date.now()
       delete items[id]
     })
   }
@@ -476,10 +686,74 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       items[id] = { ...was, rev: t.rev, hash: tableKey(t.rows, t.meta), seen: true }
     } else items[id] = { ...was, seen: true }
   }
+  // the card data of notes and tables (captions, locked, veiled, who made it) that was changed there comes down
+  for (const [id, rec] of rCards) {
+    if (rec.type !== 'note' && rec.type !== 'table') continue
+    const was = items[id]
+    if (!was || (was.ov && rec.rev <= was.ov.rev)) continue
+    const f = fieldsOf(rec.type, rec.card)
+    items[id] = { ...was, ov: { rev: rec.rev, hash: hash(JSON.stringify(f)) } }
+    fieldsOut.set(id, f)
+  }
+  // the other kinds: new ones from there are made here, changed ones updated; the files are fetched only when their
+  // content changed (the list says each file's sha1)
+  const ctxFor = (id, was) => ({ cfg, cloud: id, node: was ? { id: was.node, ref: was.ref } : null, baseMtime: was?.ref ? base.get(was.ref) : undefined, pathOfCloud: cid => items[cid]?.path })
+  const wanted = []
+  for (const [id, rec] of rCards) {
+    const ad = adapterOf(rec.type)
+    if (!ad || ad.upOnly) continue
+    const was = items[id]
+    if (was ? !(rec.rev > was.rev) : false) {
+      items[id] = { ...was, seen: true }
+      continue
+    }
+    if (!was && (goneFiles[`node:cloud-${id}`] || removedThere.has(id))) continue
+    wanted.push(id)
+  }
+  const lacking = id => {
+    const rec = rCards.get(id)
+    const was = items[id]
+    return Object.entries(rec.files || {}).some(([k, f]) => f.text === undefined && f.b64 === undefined && was?.files?.[k] !== f.sha1)
+  }
+  for (let ask = wanted.filter(lacking), round = 0; ask.length && round < 20; round++) {
+    const got = await call({ op: 'get', ids: ask.slice(0, 60) })
+    for (const c of got.cards || []) rCards.set(c.id, c)
+    const rest = [...(got.more || []), ...ask.slice(60)]
+    for (const m of got.missing || []) wanted.splice(wanted.indexOf(m), 1)
+    ask = rest
+  }
+  for (const [id, v] of Object.entries(items)) if (v.kind === 'card' && rCards.has(id)) v.seen = true
+  const downOrder = id => ({ tour: 3, chart: 2 })[rCards.get(id).type] ?? 1
+  for (const id of wanted.sort((a, b) => downOrder(a) - downOrder(b))) {
+    const rec = rCards.get(id)
+    const was = items[id]
+    const ad = adapterOf(rec.type)
+    const card = mapIds(rec.card, boardIdOf)
+    // (a file with no bytes here: it didn't change, so there's nothing to write over)
+    const files = Object.fromEntries(Object.entries(rec.files || {}).filter(([, f]) => f.text !== undefined || f.b64 !== undefined))
+    const fileless = !Object.keys(files).length && Object.keys(rec.files || {}).length && was
+    let ref = was?.ref
+    if (!fileless || rec.type === 'item') {
+      const out = ad.write(cfg, rec.type, { card, files }, ctxFor(id, was))
+      if (!out) continue
+      if (out.conflict) continue
+      ref = out.ref
+      if (rec.type === 'item' || rec.type === 'draft' || rec.type === 'study') written.add(ref)
+    }
+    const fields = fieldsOf(rec.type, card)
+    const back = ad.read(cfg, { type: rec.type, ref, ...fields }, { cfg, cloudOfPath: p => byPath.get(p), pathOfCloud: cid => items[cid]?.path })
+    items[id] = { kind: 'card', type: rec.type, node: was?.node ?? `cloud-${id}`, ref, rev: rec.rev, hash: back ? hash(JSON.stringify([back.card, shasOf(back.files)])) : '', files: shasOf(rec.files), seen: true }
+    byNode.set(items[id].node, id)
+    fieldsOut.set(id, fields)
+  }
+
   // gone there: gone here too (the file stays, only its card goes), and remembered as gone
   for (const [id, v] of Object.entries(items))
-    if (v.kind !== 'section' && !rNotes.has(id) && !rTables.has(id) && !refused.some(x => x.id === id)) {
-      if (v.path) {
+    if (v.kind !== 'section' && !(v.kind === 'note' ? rNotes.has(id) : v.kind === 'table' ? rTables.has(id) : rCards.has(id)) && !refused.some(x => x.id === id)) {
+      if (v.kind === 'card') {
+        goneFiles[`node:${v.node}`] = Date.now()
+        if (nodeById.has(v.node)) dropNodes.push(v.node)
+      } else if (v.path) {
         goneFiles[v.path] = Date.now()
         if (nodes.some(n => n.ref === v.path)) drop.push(v.path)
       }
@@ -489,10 +763,10 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
   const goneKept = Object.fromEntries(Object.entries(goneFiles).sort((a, b) => b[1] - a[1]).slice(0, 1000))
 
   // 4. where the cards lie: this side's arrangement goes up when it changed here, else theirs comes down
-  const nodeOf = new Map(nodes.map(n => [n.type === 'section' ? byNode.get(n.id) : byPath.get(n.ref), n]))
+  const nodeOf = new Map(nodes.map(n => [cloudOfN(n), n]))
   const layoutHere = nodes
     .map(n => {
-      const id = n.type === 'section' ? byNode.get(n.id) : byPath.get(n.ref)
+      const id = cloudOfN(n)
       if (!id) return null
       return { id, type: n.type, x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h), ...(n.folded ? { folded: true } : {}), ...(n.color ? { color: n.color } : {}), ...(n.type === 'section' ? { title: String(n.title || '') } : {}) }
     })
@@ -519,7 +793,7 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
     if (p) return p
     const n = nodeOf.get(id)
     if (n) return { x: n.x, y: n.y, w: n.w, h: n.h }
-    const spot = { x: 40 + (fresh % 4) * 340, y: 40 + Math.floor(fresh / 4) * 320, w: type === 'table' ? 520 : 300, h: type === 'table' ? 320 : 280 }
+    const spot = { x: 40 + (fresh % 4) * 340, y: 40 + Math.floor(fresh / 4) * 320, w: type === 'table' ? 520 : type === 'shape' ? 200 : 300, h: type === 'table' ? 320 : type === 'shape' ? 100 : 280 }
     fresh++
     return spot
   }
@@ -530,9 +804,13 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
       const p = placed.get(id) || nodeOf.get(id)
       if (!p && !nodes.some(n => n.id === v.node)) continue
       cards.push({ id: v.node, cloud: id, type: 'section', title: p?.title ?? nodeOf.get(id)?.title ?? 'Section', ...pos(p || nodeOf.get(id)) })
+    } else if (v.kind === 'card') {
+      const n = nodeOf.get(id)
+      const shown = fieldsOut.has(id) ? { fields: fieldsOut.get(id) } : {}
+      cards.push({ id: n?.id ?? v.node, cloud: id, type: v.type, ref: v.ref, ...pos(at(id, v.type)), ...shown })
     } else {
       const n = nodeOf.get(id)
-      cards.push({ id: n?.id ?? null, cloud: id, type: v.kind, ref: v.path, ...pos(at(id, v.kind)), ...(rNotes.get(id)?.color ? { color: rNotes.get(id).color } : {}) })
+      cards.push({ id: n?.id ?? null, cloud: id, type: v.kind, ref: v.path, ...pos(at(id, v.kind)), ...(rNotes.get(id)?.color ? { color: rNotes.get(id).color } : {}), ...(fieldsOut.has(id) ? { fields: fieldsOut.get(id) } : {}) })
     }
     seen.add(id)
   }
@@ -542,9 +820,178 @@ async function syncWith(cfg, s, nodes, call, progress = {}) {
     items[c.id] = { kind: 'section', node }
     cards.push({ id: node, cloud: c.id, type: 'section', title: c.title || 'Section', ...pos(c) })
   }
+
+  // 5. arrows and drawings: each the whole list with its revision, as the layout; a change on both sides is merged by id
+  // (what was added or changed here and there both stay, what was taken off on either side stays off)
+  const idOnBoard = new Map(cards.filter(c => c.cloud).map(c => [c.cloud, c.id ?? `cloud-${c.cloud}`]))
+  const known = new Set(idOnBoard.keys())
+  const stable = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
+  const canon = list => stable([...list].sort((a, b) => (a.id < b.id ? -1 : 1)))
+  const mergeById = (base, ours, theirs) => {
+    const b = new Map(base.map(x => [x.id, stable(x)]))
+    const out = new Map(theirs.map(x => [x.id, x]))
+    for (const x of ours) if (!b.has(x.id) || b.get(x.id) !== stable(x)) out.set(x.id, x)
+    for (const id of b.keys()) if (!ours.some(x => x.id === id)) out.delete(id)
+    return [...out.values()]
+  }
+  const syncList = async (kind, here, was, cur, norm, keep) => {
+    if (here === undefined) return { cur, state: was, list: undefined }
+    const visibleOf = c => norm(c.items)
+    let state = was
+    const localChanged = was ? canon(here) !== was.hash : here.length > 0
+    if (localChanged) {
+      const [r] = await save([{ kind, rev: cur.rev, items: [...here, ...cur.items.filter(keep)] }])
+      if (r?.status === 200) cur = r.item
+      else if (r?.status === 409) {
+        const merged = mergeById(was?.base || [], [...here, ...r.current.items.filter(keep)], r.current.items)
+        const [again] = await save([{ kind, rev: r.current.rev, items: merged }])
+        cur = again?.status === 200 ? again.item : r.current
+      }
+    }
+    const visible = visibleOf(cur)
+    state = { rev: cur.rev, hash: canon(visible), base: cur.items }
+    return { cur, state, list: canon(visible) !== canon(here) ? visible : undefined }
+  }
+  let linksOut
+  let drawingsOut
+  let arrowsState = s.arrows
+  let drawingsState = s.drawings
+  const linksNorm = list => linksOf(list, known)
+  const linksHere = extra.links === undefined ? undefined : linksNorm((extra.links || []).map(l => ({ ...l, from: cloudOfNodeId(l.from), to: cloudOfNodeId(l.to) })))
+  const a = await syncList('arrows', linksHere, s.arrows, remote.arrows || { rev: 0, items: [] }, linksNorm, l => !(known.has(l?.from) && known.has(l?.to)))
+  arrowsState = a.state
+  if (a.list) linksOut = a.list.map(l => ({ ...l, from: idOnBoard.get(l.from), to: idOnBoard.get(l.to) }))
+  const drawNorm = list => drawingsOf((list || []).map(d => ({ ...d, space: 'x' })), new Set(['x'])).map(({ space: _s, ...d }) => d)
+  const drawHere = extra.drawings === undefined ? undefined : drawNorm(extra.drawings.filter(d => !d.space || d.space === extra.space))
+  const d = await syncList('drawings', drawHere, s.drawings, remote.drawings || { rev: 0, items: [] }, drawNorm, () => false)
+  drawingsState = d.state
+  if (d.list) drawingsOut = d.list.map(x => ({ ...x, space: extra.space || 'main' }))
+
+  // 6. comments and questions, both ways (a comment keeps its id here; one made there takes the id it has there)
+  const changed = { comments: false, questions: false }
+  const nbCom = by => (by === 'you' ? 'you' : 'Claude')
+  const stComments = structuredClone(s.comments || {})
+  const localThreads = listComments().cards
+  const ops = []
+  const writes = []
+  for (const c of cards) {
+    if (!c.cloud) continue
+    const bid = c.id ?? `cloud-${c.cloud}`
+    const thread = remote.threads?.[c.cloud]?.comments || []
+    const st = (stComments[c.cloud] ||= { map: {} })
+    const local = (localThreads[bid] || []).map(x => ({ ...x }))
+    const byCloud = new Map(thread.map(x => [x.id, x]))
+    const taken = new Set(Object.values(st.map).map(m => m.id))
+    const list = []
+    let dirty = false
+    for (const lc of local) {
+      const m = st.map[lc.id]
+      if (!m) {
+        const match = thread.find(x => !taken.has(x.id) && x.text === lc.text)
+        if (match) (st.map[lc.id] = { id: match.id, text: lc.text }), taken.add(match.id)
+        else ops.push({ by: nbCom(lc.by), item: { kind: 'comment', card: c.cloud, text: lc.text, ...(lc.quote ? { quote: lc.quote } : {}) }, done: r => r?.status === 200 && r.item?.id && (st.map[lc.id] = { id: r.item.id, text: lc.text }) })
+        list.push(lc)
+        continue
+      }
+      const cm = byCloud.get(m.id)
+      if (!cm) {
+        // taken off there: off here too
+        delete st.map[lc.id]
+        dirty = true
+        continue
+      }
+      if (lc.text !== m.text) {
+        if (cm.text === m.text) ops.push({ by: 'you', item: { kind: 'comment', card: c.cloud, id: m.id, text: lc.text }, done: r => r?.status === 200 && (m.text = lc.text) })
+        else {
+          // changed on both sides: theirs
+          lc.text = cm.text
+          m.text = cm.text
+          dirty = true
+        }
+      } else if (cm.text !== m.text) {
+        lc.text = cm.text
+        lc.edited = cm.edited || new Date().toISOString()
+        m.text = cm.text
+        dirty = true
+      }
+      list.push(lc)
+    }
+    // taken off here
+    for (const [lid, m] of Object.entries(st.map)) {
+      if (local.some(x => x.id === lid)) continue
+      if (byCloud.has(m.id)) ops.push({ by: 'you', item: { kind: 'uncomment', card: c.cloud, id: m.id }, done: () => {} })
+      delete st.map[lid]
+    }
+    // new there
+    const mapped = new Set(Object.values(st.map).map(m => m.id))
+    for (const cm of thread) {
+      if (mapped.has(cm.id)) continue
+      list.push({ id: cm.id, by: nbCom(cm.by), text: cm.text, at: cm.at, ...(cm.quote ? { quote: cm.quote } : {}), ...(cm.edited ? { edited: cm.edited } : {}) })
+      st.map[cm.id] = { id: cm.id, text: cm.text }
+      dirty = true
+    }
+    if (dirty) writes.push([bid, list])
+  }
+  const stQ = structuredClone(s.questions || { map: {}, gone: [] })
+  const qops = []
+  if (extra.space) {
+    const every = listQuestions()
+    const cloudQs = remote.questions || []
+    const byC = new Map(cloudQs.map(q => [q.id, q]))
+    const mappedQ = new Set(Object.values(stQ.map))
+    const byOf = by => (by === 'you' ? 'you' : 'Claude')
+    for (const lq of every.filter(q => q.space === extra.space)) {
+      const cid = stQ.map[lq.id]
+      if (!cid) {
+        const match = cloudQs.find(q => !mappedQ.has(q.id) && q.question === lq.question)
+        if (match) (stQ.map[lq.id] = match.id), mappedQ.add(match.id)
+        else qops.push({ by: byOf(lq.by), item: { kind: 'question', question: lq.question, ...(lq.guess ? { guess: lq.guess } : {}), ...(lq.choices ? { choices: lq.choices } : {}), ...(lq.about ? { about: lq.about } : {}) }, done: (r, later) => {
+          if (r?.status !== 200 || !r.item?.id) return
+          stQ.map[lq.id] = r.item.id
+          if (lq.answer) later.push({ by: 'you', item: { kind: 'answer', id: r.item.id, answer: lq.answer }, done: () => {} })
+        } })
+        continue
+      }
+      const cq = byC.get(cid)
+      if (!cq) continue
+      if (lq.answer && !cq.answer) qops.push({ by: 'you', item: { kind: 'answer', id: cid, answer: lq.answer }, done: () => {} })
+      else if (cq.answer && !lq.answer) {
+        answerQuestion(lq.id, cq.answer)
+        changed.questions = true
+      }
+    }
+    // taken off here: not sent down again
+    for (const [lid, cid] of Object.entries(stQ.map)) {
+      if (every.some(q => q.id === lid)) continue
+      stQ.gone.push(cid)
+      delete stQ.map[lid]
+    }
+    const nowMapped = new Set(Object.values(stQ.map))
+    for (const cq of cloudQs) {
+      if (nowMapped.has(cq.id) || stQ.gone.includes(cq.id)) continue
+      if (!putQuestion({ ...cq, space: extra.space, by: ['Mira', 'you'].includes(cq.by) ? cq.by : 'Claude' })) continue
+      stQ.map[cq.id] = cq.id
+      changed.questions = true
+    }
+    stQ.gone = stQ.gone.slice(-1000)
+  }
+  // (one request for each maker: Cockpit may only say "you" or "Claude")
+  const later = []
+  for (const list of [[...ops, ...qops], later]) {
+    for (const by of ['you', 'Claude']) {
+      const mine = list.filter(o => o.by === by)
+      const got = await save(mine.map(o => o.item), by)
+      mine.forEach((o, i) => o.done(got[i], later))
+    }
+  }
+  for (const [bid, list] of writes) {
+    setThread(bid, list)
+    changed.comments = true
+  }
+
   // what the board will show once it takes these cards: the arrangement next round compares with
   const finalHash = layoutHash(cards.filter(c => c.cloud).map(c => ({ id: c.cloud, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, ...(c.folded ? { folded: true } : {}), ...(c.color ? { color: c.color } : {}), ...(c.type === 'section' ? { title: c.title } : {}) })))
-  return { cards, conflicts, refused, written: [...written], drop: [...new Set(drop)], state: { items, gone: goneKept, layoutRev, layoutHash: finalHash } }
+  return { cards, conflicts, refused, written: [...written], drop: [...new Set(drop)], dropNodes: [...new Set(dropNodes)], links: linksOut, drawings: drawingsOut, changed, state: { items, gone: goneKept, layoutRev, layoutHash: finalHash, arrows: arrowsState, drawings: drawingsState, comments: stComments, questions: stQ } }
 }
 /** An arrangement's fingerprint, whatever order its cards come in. */
 const layoutHash = list => hash(JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)).map(c => ({ id: c.id, type: c.type, x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), folded: !!c.folded, color: c.color || '', title: c.type === 'section' ? String(c.title || '') : '' }))))

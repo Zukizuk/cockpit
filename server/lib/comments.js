@@ -80,3 +80,14 @@ export function removeComment(commentId) {
   }
   throw new UserError('That comment is gone')
 }
+
+/** A card's whole thread put as given (the cloud space's sync); an empty one takes the thread away. */
+export function setThread(card, list) {
+  const id = cardId(card)
+  if (!id) return
+  const all = readAll()
+  const kept = (Array.isArray(list) ? list : []).slice(-MAX_PER_CARD)
+  if (kept.length) all.cards[id] = kept
+  else delete all.cards[id]
+  save(all)
+}
