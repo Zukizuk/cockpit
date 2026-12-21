@@ -164,3 +164,86 @@ The MCP's adders build to that.
 
 **Who builds what**: the vps session the gate, store and MCP (Python); Cockpit the sync (server/lib/cloud.js and its
 stand-in, the reference for the gate, web/src/cloud.tsx), the "Card shapes" section, and its tests.
+
+
+## Card shapes (21 Dec, Cockpit's side, from its code)
+
+What `card` and `files` hold for each type, exactly as Cockpit reads and writes them (server/lib/cloud.js and
+server/lib/cloud-cards.js; the stand-in gate in cloud.js is the reference). A record is `cards/<id>.json`
+`{id, rev, updated, by, type, card, files}`; `files` is `{name: {text} | {b64, mime?}}`. Where a card lies (x, y, w, h,
+folded) is the layout's, never in `card`. `card` is a plain object and every key is optional unless said.
+
+**Left out of `card` on purpose** (they are views on the PC, not the card): id, x, y, w, h, space, added, changed,
+tucked, shelf, back, left, inside, diagram, sized, pulse. A cloud id stands wherever a card id is named inside a card.
+
+**In every `card`** (notes and tables included, see below): `caption` `{text, pin?, by?}` (text up to 2000 characters;
+`by` the agent that wrote it, left out when the person did; not on a shape or a section), `locked` (true), `veiled`
+(true), `madeBy` ("Claude" or "Claude (VPS)"), `agents` ("shared" or "private").
+
+| type | `card` holds | `files` holds |
+|---|---|---|
+| note, table | only the common keys above, in an overlay record (below) | nothing: the text and rows stay in v1's `notes/<id>` and `tables/<id>` |
+| item | `ref` (the main file's name in `files`, "" for a link that couldn't be read), `entry` (the shown entry, below) | the page, text, picture, file or article the entry shows |
+| draft | `ref: "draft.json"` | `draft.json` `{text}`: `{"kind": "email" or "message", "to", "subject", "body", "by": "you" or "claude"}` as a JSON string (subject "" for a message; body up to 50 000 characters) |
+| study | `ref: "deck.json"` | `deck.json` `{text}`: the deck as a JSON string, `{"title", "cards": [{"id", "q", "a", "choices"?, "hint"?, "why"?}], "results": {}}` (`results` is what the person got right and wrong: leave it `{}` when you make one; at most 500 cards, q and a up to 2000 characters, 2 to 6 choices when there are any and the answer must be one of them word for word) |
+| chart | `ref`: `"<table's cloud id>#<block>\|<kind>"`, then optionally `"\|by=<column letters>:<sum\|avg\|count>"` and `"\|values"`. Block is cells like `A1:C6` (first column the labels, one series per other column), kind is `bar`, `line` or `pie`. Example: `"k3f9a2c1#A1:C6\|bar"` | nothing: the data is the table with that cloud id (a v1 table in the same space). A chart whose table isn't in the space isn't synced. `addChart(title, kind, rows)` makes the table (v1 `table` save) and then this card, its `ref` naming the new table |
+| shape | `{ref: "", shape: ShapeData, madeBy}` (your guess is right; Cockpit fills its local ref) | nothing |
+| tour | `{ref: "", title, tour: {stops: [{cards: [cloud ids], say, point?, label?, walk?}], by, next?}, madeBy}` (your guess is right; `next` is another tour card's cloud id) | nothing |
+| listen | `{ref: "", title, listen: {parts: [{say, title?}], by}, madeBy}` | nothing |
+| folder | `{ref: "listing.json", title: <folder name>, folder: {name, path}}`, read-only on the VPS (what the PC's folder held at the time; `path` is the PC's) | `listing.json` `{text}`: `{"path", "name", "entries": [{"name", "path", "dir", "size", "mtime", "format"}], "more"}` as a JSON string. A folder card made on the VPS isn't shown on the PC |
+| section | nothing: stays layout-only `{id, type: "section", x, y, w, h, title, folded?}` with no `cards/<id>.json` (your guess is right) | nothing |
+
+**ShapeData** (web/src/api.ts, checked by `shapeOf`): `kind` (one of rect, rounded, pill, ellipse, diamond, hexagon,
+parallelogram, database, document, cloud, person, text), `text` (up to 4000 characters; `**bold**`, `*italic*`, `- `
+bullets), `color?` (white, yellow, peach, pink, green, blue, purple), `outline?` and `ink?` (ink, orange, blue, green,
+purple, red), `hollow?`, `align?` (left, center, right), `size?` (small, body, large, title, huge). Unknown values are
+dropped on arrival. A shape's size is its layout `w`, `h` (24 x 20 at least; about 200 x 100 is usual).
+
+**A tour's stop** (`tourOf`): 1 to 12 cloud ids in `cards`, `say` up to 1200 characters (a stop with no words is dropped
+unless the tour's `by` is "you"), `point?` one of `{text}` (some of the card's words), `{cells: "B7:D7"}` (a table),
+`{at: "Aug", series?}` (a chart's bar, point or slice), `{area: [x, y, w, h]}` (a picture, fractions 0 to 1);
+`label?` (the cards' titles when the tour was made), `walk?`. At most 40 stops. A card id Cockpit can't map to a cloud id
+(a card of the PC's own that isn't in the space) is left out of the stop on the way up; a stop left with none is dropped.
+
+**A listen card's part** (`listenOf`): `say` up to 4000 characters (required), `title?` up to 120; at most 24 parts.
+
+**An item's `entry`** (the shown entry without what is the PC's: its path, seen, hidden, pinned, Later state, the chat that
+made it): `kind` ("content", "link" or "file"; a "compare" isn't synced), `format`, `title`, and when there:
+`language`, `note`, `from`, `tags`, `url`, `siteName`, `byline`, `excerpt`, `image`, `words`, `readError`, `pageState`,
+`marks`. By kind:
+- **page** (Claude's HTML, `addPage(title, html)`): `{kind: "content", format: "html", title}`; `files {"content.html": {text}}`;
+  `card.ref: "content.html"`.
+- **written text**: `{kind: "content", format: "markdown" | "text" | "code" | "diff" | "json" | "csv" | "mermaid"}`; one
+  file `content.<ext>` (md, txt, txt, diff, json, csv, mmd) `{text}`.
+- **link** (`addLink(url, title?)`): `{kind: "link", format: "link", url, title, siteName}` with no files and
+  `card.ref: ""`; when Cockpit has read the page it is `format: "article"` and `files {"article.html": {text}}`,
+  `card.ref: "article.html"`. A VPS-made link needs no article: Cockpit shows it as a link card.
+- **picture or file** from the PC (up to 20 MB): `{kind: "file", format: "image" | "pdf" | ..., title}`; one file named
+  as the original `{b64, mime}` (a text file `{text}`); `card.ref` is that name. Cockpit keeps one it receives under
+  its cloud folder and shows it as a file card.
+
+**Notes' and tables' caption, colour, locked, veiled, madeBy, agents.** A note keeps v1's record (`notes/<id>`: text,
+colour; `tables/<id>`: title, rows, meta) and its card data goes in a **second record with the same id**,
+`cards/<id>.json` `{id, rev, updated, by, type: "note" | "table", card: {caption?, locked?, veiled?, madeBy?, agents?},
+files: {}}`: an overlay. What the gate must do for it (the stand-in does):
+1. A `card` save carrying the id of an existing note or table (and no rev) creates that overlay at rev 1, and is **not**
+   placed in the layout (the note already is). With a rev it is saved or 409'd as any card.
+2. `remove` of the note or table archives the overlay with it; `removed` lists the id once, with `kind` note or table.
+3. `list` returns the overlay in `cards` like any record, with `files: {}`. A note or table with no overlay has none:
+   Cockpit makes one when it first has something to put in it, and sends `card: {}` never.
+4. `setCaption(card, text)` on a note or table is therefore a `card` save to that id (the overlay, created when it isn't
+   there), `caption: {text, by: "Claude (VPS)"}`; the note's colour stays in the v1 note record and the layout.
+
+**Arrows** (`arrows.json` items): `{id, from, to, fromSide?, toSide?, label?, dash?, heads?, color?}`, `from` and `to`
+cloud ids of cards in the space (note, table, item, ... a section is also a card), sides `top|right|bottom|left`, `heads`
+"both" or "none" (an arrowhead at `to` when left out), `color` an ink name (orange, blue, green, purple, red). An arrow
+with an end that isn't in the space isn't synced. A VPS-made arrow gives any id.
+
+**Drawings** (`drawings.json` items): `{id, kind: "pen" | "box" | "text", color: "ink" | "red" | "orange" | "green" |
+"blue", points?: [[x, y]] (pen, up to 2000), rect?: {x, y, w, h} (box), at?: {x, y}, text? (text, up to 2000
+characters), madeBy?: "Claude"}`, in board coordinates (the layout's). No `space`: Cockpit adds the cloud space's.
+
+**Comments and questions** as v1, both ways: a thread is `{rev, comments: [{id, by: "you" | "Claude" | "Claude (VPS)",
+text, at, quote?, edited?}]}` keyed by the card's cloud id; a `comment` save's `item` is that comment (with its id), a
+`question` save's `item` the question with its id. Cockpit shows "Claude (VPS)" as Claude. A question the person took
+off on the PC is not sent down again.
