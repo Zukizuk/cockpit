@@ -11,7 +11,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA_DIR, within, writeFileAtomic } from './config.js'
 import { captionOf, listenOf, shapeOf, tourOf } from './board.js'
-import { CONTENT_EXT, TEXT_FORMATS, looksLikeText, mimeOf } from './files.js'
+import { CONTENT_EXT, looksLikeText, mimeOf } from './files.js'
 import { contentDir, excerptOf, cleanTags, getShown, newId, putShown } from './shown.js'
 import { notesChanged } from './notes.js'
 import { readDraft, resolveDraft } from './drafts.js'
@@ -113,7 +113,7 @@ const itemRead = (cfg, n) => {
       if (!e.path || fs.statSync(e.path).size > MAX_FILE) return null
       ref = safeName(path.basename(e.path))
       const bytes = fs.readFileSync(e.path)
-      files[ref] = TEXT_FORMATS.has(e.format) && looksLikeText(e.path) && Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes) ? { text: bytes.toString('utf8') } : { b64: bytes.toString('base64'), mime: mimeOf(e.path) }
+      files[ref] = looksLikeText(e.path) && Buffer.from(bytes.toString('utf8'), 'utf8').equals(bytes) ? { text: bytes.toString('utf8') } : { b64: bytes.toString('base64'), mime: mimeOf(e.path) }
     }
   } catch {
     return null
