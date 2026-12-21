@@ -5,7 +5,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **New**
-- The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a one-minute video of the basics. Below it, See it work has six short videos of real requests, each with the request to try.
+- The website has a Get started part: install, ask Claude for something on the board, change it, each with a line to copy, a 45-second video of those steps and a two-minute video of the basics (notes, tables, charts, each kind of file, drawing, comments, search). Below it, See it work has six short videos of real requests, each with the request to try.
 
 ## 19 December 2026 (version 0.2.106)
 
