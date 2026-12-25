@@ -2,6 +2,16 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- The orb's chat is a solid panel, so cards behind it no longer show through the words. Open it and the bubble glides onto its edge and grows, so its faces stay with you. Messages read from the top down, and the box to type in is at the bottom with a Send button, a Stop button while the agent works, and an × that empties it.
+- The chat stays open after you send, so you can watch the answer come in. Esc or a click on the board folds it, and the answer then shows beside the orb as before.
+- Clear chat is always at the top of the chat, with an Undo for a few seconds. The chat is kept in Past chats (right-click the orb). From the keyboard, press ↑ in the empty box to reach it.
+
+**Fixed**
+- A chat you cleared no longer comes back when Cockpit reloads or you change spaces.
+
 ## 21 December 2026 (version 0.2.109)
 
 **Fixed**
