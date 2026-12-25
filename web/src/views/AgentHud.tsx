@@ -1,14 +1,16 @@
 // The agent lives under the space switcher: a small orb with eyes, always there, breathing. Click it, or press Enter on
-// the board, and the line to type in opens under it (the conversation below, newest first). Send, and it all folds
-// back into the orb at once: beside it you see only what the agent is doing, in plain words with an icon that pops for
-// each kind of work (looking at the board, arranging cards, writing, reading files…), then its whole answer slides in
-// at once (its words never stream in there: only the open conversation shows them as they come), stays long enough to
-// read, and goes. Right-click the orb for who answers, each one's model and the folder (the same as Settings > Agents);
-// the folder icon in the line picks the folder too. Tab (anywhere in the open line) switches this message to the next agent that can answer. No boxes: words carry a halo of the board's colour, and a light frosted haze,
-// feathered at its edges, keeps them off the cards behind.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// the board, and the bubble becomes the chat: it glides onto the edge of a solid panel and grows, the conversation under
+// it (oldest first) and the box to type in at the bottom. The panel stays open after you send, with what the agent is
+// doing in plain words; Esc, a click on the board, or a while with nobody in it folds it back into the orb. Folded,
+// beside the orb you see only what the agent is doing, with an icon that pops for each kind of work (looking at the
+// board, arranging cards, writing, reading files…), then its whole answer slides in at once (its words never stream in
+// there: only the open conversation shows them as they come), stays long enough to read, and goes. Right-click the orb
+// for who answers, each one's model and the folder (the same as Settings > Agents); the folder icon in the header picks
+// the folder too. Tab (anywhere in the open panel but on a button) switches this message to the next agent that can
+// answer. Beside the orb there are no boxes: words carry a halo of the board's colour, on a light frosted haze.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
-import { Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, Paperclip, PenLine, Plus, Sparkles, Square, Terminal, X, type LucideIcon } from 'lucide-react'
+import { ArrowUp, Brain, Eraser, Eye, FilePen, FileText, Folder, Globe, ListTodo, Move, Paperclip, PenLine, Sparkles, Square, Terminal, X, type LucideIcon } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -36,14 +38,14 @@ import { orbPlain } from '../lib/orbAnswer'
 import { OrbAnswer } from './OrbAnswer'
 import { quickStarts, type StartKind } from '../lib/quickStarts'
 import { CORNERS, cornerOf, isDrag, nearestCorner, type Corner } from '../lib/orbCorner'
-import { answeredAt, orbMood, turnEnd } from '../lib/orbMood'
+import { answeredAt, DONE_FOR, orbMood, turnEnd } from '../lib/orbMood'
+import { chatToOpen, clearedFrom, markCleared, spaceOfChat, unmarkCleared } from '../lib/clearedChats'
 import { Tip } from '../components/Tip'
 
 type AgentId = 'claude' | 'codex'
 type Item = { kind: 'you' | 'text' | 'tool' | 'note' | 'error'; text: string; agent?: AgentId; at: number; about?: string[] }
 /** space: the board space it was started in (none: an older chat, taken as Main's) */
 type ChatSummary = { id: string; title: string; updatedAt: number; state: string; last?: string; space?: string }
-const spaceOfChat = (c: { space?: string } | null | undefined) => c?.space || 'main'
 type Turn = { agent: AgentId; model?: string; at: number; first: number; text: number; done: number }
 type Chat = {
   id: string
@@ -64,12 +66,14 @@ type AgentInfo = { id: AgentId; name: string; found: boolean; signedIn: boolean;
 const NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 const CORNER_NAMES: Record<Corner, string> = { 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right' }
 const ORDER: AgentId[] = ['claude', 'codex']
-// how many messages before the chat offers to clear itself away, at its end
-const CLEAR_AFTER = 5
+/** How long "Chat cleared" offers its Undo. */
+const UNDO_FOR = 6_000
+/** How long the open panel waits, with nothing going on and nobody in it, before it folds by itself. */
+const FOLDS_AFTER = 12_000
 /** How long a step's words stay beside the orb before "thinking" comes back. */
 const STEP_STAYS = 4_000
 const KEY = 'cockpit.hud'
-const remembered = (): { open?: string; draft?: string; corner?: string } => {
+const remembered = (): { open?: string; draft?: string; corner?: string; cleared?: unknown } => {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}')
   } catch {
@@ -82,6 +86,11 @@ const remember = (patch: Record<string, unknown>) => {
   } catch {
     // only for now
   }
+}
+/** Notes a chat as cleared away now, or as back. */
+const rememberCleared = (chat: { id: string; space?: string }, away: boolean) => {
+  const cleared = clearedFrom(remembered().cleared)
+  remember({ cleared: away ? markCleared(cleared, chat, Date.now()) : unmarkCleared(cleared, chat) })
 }
 /** A turn's last answer in words (Copy and Put on the board go under it only). */
 const lastText = (said: Item[]) => [...said].reverse().find(m => m.kind === 'text')
@@ -180,6 +189,8 @@ export function AgentHud() {
   const [holdUntil, setHoldUntil] = useState(0)
   const [pastChats, setPastChats] = useState<ChatSummary[] | null>(null)
   // the turn just done: the cards it touched (Show me) and where the board's undo stood before and after it (Undo)
+  // the chat just cleared away, while its Undo shows (before: what was kept of earlier clears, for Undo to put back)
+  const [cleared, setCleared] = useState<{ chat: Chat; before: unknown } | null>(null)
   const [lastTurn, setLastTurn] = useState<{ id: string; touched: string[]; from: number; to: number } | null>(null)
   const turnNow = useRef<{ id: string; touched: Set<string>; from: number } | null>(null)
   const [agent, setAgent] = useState<AgentId>('claude')
@@ -191,6 +202,9 @@ export function AgentHud() {
   const touched = useRef(Date.now())
   const [seenAt, setSeenAt] = useState(Date.now())
   const box = useRef<HTMLTextAreaElement>(null)
+  // the open conversation, and whether it keeps to its newest message (until it's scrolled up)
+  const log = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
   const anySelected = useStore(st => pickedOf(st.nodes).count > 0)
   const touch = () => (touched.current = Date.now())
 
@@ -242,7 +256,7 @@ export function AgentHud() {
     get<ChatSummary[]>('/api/chats').then(
       list => {
         if (gone) return
-        const mine = list.find(c => spaceOfChat(c) === board.space)
+        const mine = chatToOpen(list, board.space, clearedFrom(remembered().cleared))
         if (!mine) return setChat(null), setNewChatNext(false), setLastTurn(null)
         get<Chat>(`/api/chats/${mine.id}`).then(
           c => {
@@ -306,7 +320,24 @@ export function AgentHud() {
     return () => removeEventListener('keydown', key, true)
   }, [!!dragAt])
 
+  // open, the orb sits on the panel's edge, bigger; folded, in its corner: it glides between the two
+  const glideFrom = useRef<DOMRect | null>(null)
+  useLayoutEffect(() => {
+    const el = orbEl.current
+    const from = glideFrom.current
+    glideFrom.current = null
+    if (!el || !from || press.current?.dragging || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = el.getBoundingClientRect()
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2)
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2)
+    const size = getComputedStyle(el).scale
+    el.animate([{ translate: `${dx}px ${dy}px`, scale: from.width / el.offsetWidth }, { translate: '0 0', scale: size === 'none' ? 1 : size }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+  }, [open])
+
+  const openNow = useRef(open)
+  openNow.current = open
   const show = () => {
+    if (!openNow.current) glideFrom.current = orbEl.current?.getBoundingClientRect() ?? null
     // cards selected on the board: the message is about them
     if (!open) {
       setAbout(anySelected ? selectedTitles() : [])
@@ -321,6 +352,7 @@ export function AgentHud() {
     requestAnimationFrame(() => box.current?.focus())
   }
   const fold = () => {
+    if (open) glideFrom.current = orbEl.current?.getBoundingClientRect() ?? null
     // the pointer may be over the panel as it goes: no leave comes, so nothing stays held or hovered
     setHover(false)
     setHoldUntil(0)
@@ -380,10 +412,9 @@ export function AgentHud() {
       const ask = (e as CustomEvent<AgentAsk>).detail
       if (!workingNow.current) return
       ask.claimed = true
+      // (asked in the open chat, or beside the orb: both show it)
       setPending(cur => (cur.includes(ask) ? cur : [...cur, ask]))
-      setHover(false)
       setHoldUntil(0)
-      setOpen(false)
     }
     const off = (e: Event) => setPending(cur => cur.filter(a => a !== (e as CustomEvent<AgentAsk>).detail))
     addEventListener('cockpit:agent-ask', on)
@@ -442,6 +473,8 @@ export function AgentHud() {
   const openChat = (id: string) =>
     void get<Chat>(`/api/chats/${id}`).then(
       c => {
+        rememberCleared(c, false)
+        setCleared(null)
         setChat(c)
         setNewChatNext(false)
         setLastTurn(null)
@@ -492,12 +525,16 @@ export function AgentHud() {
   useEffect(() => setNow(Date.now()), [lastAt])
   useEffect(() => {
     if (open) touch()
-  }, [lastAt, open])
+  }, [lastAt, open, working])
   // open with nothing going on and nobody in it: folds after a while by itself
   const busyHere = hover || (focused && !!text.trim())
+  // (an answer that came in while it was open stays its reading time)
+  const foldsAfter = said && lastWordsAt > seenAt ? Math.max(FOLDS_AFTER, readingTime(said.text)) : FOLDS_AFTER
+  // (on one of its buttons, Copy say: someone is in it)
+  const onPanel = () => document.activeElement !== box.current && !!document.activeElement?.closest('.orb-panel')
   useEffect(() => {
-    if (open && !working && !waitsOnYou && !busyHere && now - touched.current > 12_000) fold()
-  }, [now, open, working, waitsOnYou, busyHere])
+    if (open && !working && !waitsOnYou && !busyHere && !cleared && !onPanel() && now - touched.current > foldsAfter) fold()
+  }, [now, open, working, waitsOnYou, busyHere, !!cleared])
 
   // what it's doing, in plain words: waking up (nothing back yet), a step, replying, thinking
   const waking = working && !chat?.awake && turnItems.length === 0 && !chat?.sessions?.[chat.agent]
@@ -510,7 +547,11 @@ export function AgentHud() {
   const endedAt = useRef(0)
   endedAt.current = turnEnd(wasWorking.current, working, endedAt.current, Date.now())
   wasWorking.current = working
-  const mood = orbMood({ off: !!agents && !ready, needsYou: !!asking || waitsOnYou, waking, speaking, stepping: !!stepNow, working, listening: open && focused, answeredAt: answeredAt(endedAt.current, !!said, !!failed), now })
+  const doneAt = answeredAt(endedAt.current, !!said, !!failed)
+  // in the open chat its question is there to read, so it needn't call for you; and its happy look comes before
+  // listening, until you type
+  const listening = open && focused && (!!text.trim() || now - doneAt >= DONE_FOR)
+  const mood = orbMood({ off: !!agents && !ready, needsYou: !!asking || (waitsOnYou && !open), waking, speaking, stepping: !!stepNow, working, listening, answeredAt: doneAt, now })
   // what the orb's name says of its state when there's no doing words beside it
   const moodWords = mood === 'attention' ? ': needs you' : mood === 'off' ? ': not installed or not signed in' : ''
 
@@ -534,12 +575,16 @@ export function AgentHud() {
   const send = async () => {
     const t = text.trim()
     if (!t) return
-    if (working) return setErr(`${NAMES[chat!.agent]} is still working. Stop it first (■ beside the orb)`)
+    if (working) return setErr(`${NAMES[chat!.agent]} is still working. Stop it first (■ beside the box)`)
     setErr('')
     setText('')
     remember({ draft: '' })
-    // sent: it all folds back into the orb, which shows what happens next
-    fold()
+    // sent: the panel stays open, at its newest message
+    setCleared(null)
+    setStartsFor(s => ({ ...s, selected: [] }))
+    follow.current = true
+    touch()
+    box.current?.focus()
     try {
       const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
       setAbout([])
@@ -562,12 +607,55 @@ export function AgentHud() {
     }
   }
   const stop = () => chat && post(`/api/chats/${chat.id}/stop`).catch((e: Error) => setErr(e.message))
-  const newChat = () => {
+  // Clear chat: an empty conversation, at once. The chat stays in Past chats, and Undo opens it again
+  const clearChat = () => {
+    if (!chat || working) return
+    setCleared({ chat, before: remembered().cleared })
+    rememberCleared(chat, true)
     setChat(null)
     setNewChatNext(false)
+    setLastTurn(null)
+    setErr('')
     remember({ open: '' })
+    touch()
+    // (from the orb's menu while folded: the chat opens, so its Undo is in view)
+    if (open) box.current?.focus()
+    else show()
+  }
+  const undoClear = () => {
+    if (!cleared) return
+    follow.current = true
+    setChat(cleared.chat)
+    setCleared(null)
+    remember({ open: cleared.chat.id, cleared: cleared.before })
+    touch()
     box.current?.focus()
   }
+  useEffect(() => {
+    if (!cleared) return
+    // (held while the pointer or the focus is on it: never gone from under a press)
+    const t = setInterval(() => document.querySelector('.orb-undo:is(:hover, :focus-within)') || setCleared(null), UNDO_FOR)
+    return () => clearInterval(t)
+  }, [cleared])
+  useEffect(() => setCleared(null), [board.space])
+  const type = (t: string) => {
+    setText(t)
+    remember({ draft: t })
+    touch()
+  }
+
+  // the box grows, a chip or Undo comes under the conversation: it still ends at its newest message
+  useEffect(() => {
+    const el = log.current
+    if (!open || !el) return
+    const seen = new ResizeObserver(() => follow.current && (el.scrollTop = el.scrollHeight))
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [open, chat?.id])
+  // Stop goes back to Send when the turn ends: the focus goes to the box, not onto a button that does nothing
+  useLayoutEffect(() => {
+    if (!working && document.activeElement?.matches('.orb-send')) box.current?.focus()
+  }, [working])
 
   // the same settings as Settings > Agents, from the orb's menu and the line
   const saveChat = async (patch: Partial<Omit<ChatSettings, 'models'>> & { models?: Partial<ChatSettings['models']> }) => {
@@ -598,7 +686,7 @@ export function AgentHud() {
   }
   const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p
 
-  // the conversation, newest turn first; within a turn, in the order it happened (you, what it did, what it said)
+  // the conversation, oldest turn first; within a turn, in the order it happened (you, what it did, what it said)
   const turns = useMemo(() => {
     const out: { you?: Item; did: string[]; said: Item[]; at: number }[] = []
     for (const m of items) {
@@ -607,14 +695,36 @@ export function AgentHud() {
       if (m.kind === 'tool') t.did.push(activity(m.text).words)
       else if (m.kind === 'text' || m.kind === 'error' || m.kind === 'note') t.said.push(m)
     }
-    return out.reverse()
+    return out
   }, [items])
+  // the open conversation stays at its newest message as words come in, unless it was scrolled up
+  useLayoutEffect(() => {
+    if (open) follow.current = true
+  }, [open, chat?.id])
+  useLayoutEffect(() => {
+    if (open && follow.current && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [open, items, working, lastTurn])
   const copyAnswer = (t: string) => void board.copy(t, 'Copied the answer')
   // a sticky note brought into view, with the answer's Markdown, shown formatted (no cursor in it: it isn't being written)
   const putAnswer = async (t: string) => {
     if (await board.newSticky(t.trim(), { background: true })) board.toast('Put on the board')
   }
   const DoingIcon = doing?.icon
+  // the turn just done: Show me and Undo, beside the orb and under the answer in the open chat
+  const turnButtons = !working && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (
+    <>
+      {lastTurn.touched.length > 0 && (
+        <Tip label="Brings the cards it changed into view"><button type="button" onClick={showMe}>
+          Show me
+        </button></Tip>
+      )}
+      {lastTurn.to > lastTurn.from && (
+        <Tip label="Takes back the cards it added, moved or took off (text it wrote stays)"><button type="button" onClick={undoTurn}>
+          Undo
+        </button></Tip>
+      )}
+    </>
+  )
   // the pending ask (first of the queue), in the whisper and also in the open panel: nobody is left unable to answer
   const askView = asking && (
     <span className="orb-ask" onClick={e => e.stopPropagation()}>
@@ -649,6 +759,7 @@ export function AgentHud() {
             style={dragAt ? { left: dragAt.x - 18, top: dragAt.y - 18, right: 'auto', bottom: 'auto' } : undefined}
             aria-label={`${NAMES[who]}${doing ? `: ${doing.words}` : moodWords}. ${open ? 'Fold away' : 'Talk (Enter)'}`}
             aria-haspopup="menu"
+            aria-expanded={open}
             onPointerDown={e => {
               if (e.button !== 0) return
               justDragged.current = false
@@ -735,8 +846,8 @@ export function AgentHud() {
             </ContextMenuSubContent>
           </ContextMenuSub>
           <ContextMenuSeparator />
-          <ContextMenuItem disabled={!chat} onSelect={newChat}>
-            New chat
+          <ContextMenuItem disabled={!chat || working} onSelect={clearChat}>
+            Clear chat
           </ContextMenuItem>
         <ContextMenuSub>
           <ContextMenuSubTrigger disabled={!pastChats?.length}>Past chats</ContextMenuSubTrigger>
@@ -802,18 +913,9 @@ export function AgentHud() {
               {plain(answer!.text)}
             </span>
           )}
-          {showAnswer && lastTurn && lastTurn.id === chat?.id && (lastTurn.touched.length > 0 || lastTurn.to > lastTurn.from) && (
+          {showAnswer && turnButtons && (
             <span className="orb-ask-buttons" style={{ opacity: answerFade }} onClick={e => e.stopPropagation()}>
-              {lastTurn.touched.length > 0 && (
-                <Tip label="Brings the cards it changed into view"><button type="button" onClick={showMe}>
-                  Show me
-                </button></Tip>
-              )}
-              {lastTurn.to > lastTurn.from && (
-                <Tip label="Takes back the cards it added, moved or took off (text it wrote stays)"><button type="button" onClick={undoTurn}>
-                  Undo
-                </button></Tip>
-              )}
+              {turnButtons}
             </span>
           )}
           {showError && (
@@ -827,6 +929,8 @@ export function AgentHud() {
       {open && (
         <div
           className={cn('orb-panel', `is-${agent}`, `at-${corner}`)}
+          role="region"
+          aria-label={`Chat with ${NAMES[agent]}`}
           onMouseEnter={() => (setHover(true), touch())}
           onMouseLeave={() => (setHover(false), touch())}
           onMouseUp={e => {
@@ -836,111 +940,47 @@ export function AgentHud() {
             box.current?.focus()
           }}
         >
-          <div className="orb-input">
-            <Tip label={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; Tab switches to the next agent' : ''}.`}><span className="orb-who">
-              {NAMES[agent]}
-            </span></Tip>
-            <textarea
-              ref={box}
-              rows={1}
-              value={text}
-              spellCheck={false}
-              placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about ${space ? `"${space}"` : 'the board'}`}
-              aria-label={`Message to ${NAMES[agent]}`}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              onChange={e => {
-                setText(e.target.value)
-                remember({ draft: e.target.value })
-                touch()
-              }}
-              onKeyDown={e => {
-                // (Tab, the next agent, is the window's: see the key handler above)
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  void send()
-                }
-                // ↓ from an empty line: to the quick starts (← → go along them)
-                if (e.key === 'ArrowDown' && !text) {
-                  const first = document.querySelector<HTMLElement>('.orb-starts button')
-                  if (first) (e.preventDefault(), first.focus())
-                }
-              }}
-            />
+          <div
+            className="orb-head"
+            onKeyDown={e => {
+              if (e.key === 'ArrowDown') (e.preventDefault(), box.current?.focus())
+            }}
+          >
+            <Tip label={`${NAMES[agent]} answers this message. The usual one is set in Settings > Agents${usable.length > 1 ? '; click, or Tab, for the next agent' : ''}.`}>
+              {usable.length > 1 ? (
+                <button type="button" className="orb-who" aria-label={`${NAMES[agent]} answers. Ask ${NAMES[nextAgent()]} instead`} onClick={() => switchAgent()}>
+                  {NAMES[agent]}
+                </button>
+              ) : (
+                <span className="orb-who">{NAMES[agent]}</span>
+              )}
+            </Tip>
             <Tip label={`Works in ${folderNow || 'the Cockpit folder'}${newChatNext ? ' (your next message starts a new chat there)' : ''}. Click to choose another.`}><button
               type="button"
-              className="orb-new"
+              className="orb-tool"
               onClick={() => void chooseFolder()}
               aria-label="Choose the folder it works in"
             >
-              <Folder className="size-3.5" />
+              <Folder className="size-4" strokeWidth={1.75} />
             </button></Tip>
             {chat && (
-              <Tip label="New chat: clears this one away (it stays in Past chats, on the orb's right-click menu)"><button type="button" className="orb-new" onClick={newChat} aria-label="New chat">
-                <Plus className="size-3.5" />
+              <Tip label="An empty chat. This one stays in Past chats (right-click the orb)"><button type="button" className="orb-tool" disabled={working} onClick={clearChat}>
+                <Eraser className="size-4" strokeWidth={1.75} /> Clear chat
               </button></Tip>
             )}
           </div>
-          {askView}
-          {about.length > 0 && (
-            <div className="orb-about" aria-label="The cards this message is about">
-              {about.slice(0, about.length > 4 ? 3 : 4).map((t, i) => (
-                <Tip label={t} key={`${i}:${t}`}><span className="orb-chip">
-                  <Paperclip className="size-3" strokeWidth={2} />
-                  <span className="orb-chip-name">{t || 'Untitled'}</span>
-                  <Tip label="Not about this card"><button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`}>
-                    <X className="size-3" strokeWidth={2} />
-                  </button></Tip>
-                </span></Tip>
-              ))}
-              {about.length > 4 && (
-                <Tip label={about.slice(3).join('\n')}><span className="orb-chip is-more">
-                  +{about.length - 3} more
-                  <Tip label="Not about these"><button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others">
-                    <X className="size-3" strokeWidth={2} />
-                  </button></Tip>
-                </span></Tip>
-              )}
-            </div>
-          )}
-          {!text.trim() && !working && !asking && (turns.length === 0 || startsFor.selected.length > 0) && (
-            <div
-              className="orb-starts"
-              role="group"
-              aria-label="Quick starts"
-              onKeyDown={e => {
-                const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button')]
-                const at = all.indexOf(document.activeElement as HTMLElement)
-                const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-                if (e.key === 'ArrowUp') return void (e.preventDefault(), box.current?.focus())
-                if (!step || at < 0) return
-                e.preventDefault()
-                all[Math.min(all.length - 1, Math.max(0, at + step))]?.focus()
-              }}
-            >
-              {quickStarts(startsFor).map(q => (
-                <Tip label={q.prompt.trim()} key={q.label}><button
-                  type="button"
-                  onClick={() => {
-                    // into the line, to send as it is (Enter) or finish first
-                    setText(q.prompt)
-                    remember({ draft: q.prompt })
-                    touch()
-                    requestAnimationFrame(() => {
-                      const el = box.current
-                      el?.focus()
-                      el?.setSelectionRange(q.prompt.length, q.prompt.length)
-                    })
-                  }}
-                >
-                  {q.label}
-                </button></Tip>
-              ))}
-            </div>
-          )}
-          {err && <p className="orb-err">{err}</p>}
-          {newChatNext && <p className="orb-hint">Your next message starts a new chat in {folderName(folderNow)}.</p>}
-          <div className="orb-log" role="log" aria-label="The conversation">
+          <div
+            key={chat?.id ?? 'new'}
+            ref={log}
+            className="orb-log"
+            role="log"
+            aria-label="The conversation"
+            onScroll={e => {
+              const el = e.currentTarget
+              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+              touch()
+            }}
+          >
             {turns.length === 0 && (
               <p className="orb-hint orb-keys">
                 <span>
@@ -954,6 +994,9 @@ export function AgentHud() {
                     <kbd>Tab</kbd> ask {NAMES[nextAgent()]} instead
                   </span>
                 )}
+                <span>
+                  <kbd>↑</kbd> buttons at the top
+                </span>
                 <span>
                   <kbd>Esc</kbd> close
                 </span>
@@ -987,7 +1030,7 @@ export function AgentHud() {
                       {m.kind === 'text' && <span className="orb-said-who">{NAMES[m.agent ?? who]}</span>}
                       {m.kind === 'text' ? (
                         // (the newest turn's answer is still coming while the chat works: no Copy or Put on the board yet)
-                        <OrbAnswer text={m.text} done={!(working && i === 0)} actions={m === lastText(t.said)} onCopy={copyAnswer} onPut={putAnswer} />
+                        <OrbAnswer text={m.text} done={!(working && i === turns.length - 1)} actions={m === lastText(t.said)} onCopy={copyAnswer} onPut={putAnswer} />
                       ) : (
                         plain(m.text)
                       )}
@@ -996,12 +1039,130 @@ export function AgentHud() {
                 )}
               </div>
             ))}
-            {/* a long chat: a way to clear it, at its end (it stays in Past chats, and the agent starts fresh) */}
-            {turns.length >= CLEAR_AFTER && !working && (
-              <Tip label="Starts a new chat. This one stays in Past chats (right-click the orb)"><button type="button" className="orb-clear" onClick={newChat}>
-                <Eraser className="size-3.5" strokeWidth={1.75} /> Clear the chat
-              </button></Tip>
+            {turnButtons && <span className="orb-ask-buttons">{turnButtons}</span>}
+          </div>
+          <div className="orb-foot">
+            <div role="status" className="orb-now">
+              {/* (said once a turn; each step is only shown, or a screen reader would never stop) */}
+              {working && <span className="sr-only">{NAMES[who]} is working</span>}
+              {doing && DoingIcon && !asking && (
+                <span className="orb-doing" aria-hidden>
+                  <DoingIcon className="size-3.5" strokeWidth={2} />
+                  <span>
+                    {NAMES[who]} is {doing.words}
+                  </span>
+                  {took >= 10 && (
+                    <span className="orb-took">{took} s</span>
+                  )}
+                </span>
+              )}
+              {cleared && (
+                <span className="orb-undo">
+                  Chat cleared
+                  <button type="button" onClick={undoClear}>
+                    Undo
+                  </button>
+                </span>
+              )}
+            </div>
+            {askView && <div role="alert">{askView}</div>}
+            {about.length > 0 && (
+              <div className="orb-about" aria-label="The cards this message is about">
+                {about.slice(0, about.length > 4 ? 3 : 4).map((t, i) => (
+                  <Tip label={t} key={`${i}:${t}`}><span className="orb-chip">
+                    <Paperclip className="size-3" strokeWidth={2} />
+                    <span className="orb-chip-name">{t || 'Untitled'}</span>
+                    <Tip label="Not about this card"><button type="button" onClick={() => setAbout(a => a.filter((_, j) => j !== i))} aria-label={`Not about "${t}"`}>
+                      <X className="size-3" strokeWidth={2} />
+                    </button></Tip>
+                  </span></Tip>
+                ))}
+                {about.length > 4 && (
+                  <Tip label={about.slice(3).join('\n')}><span className="orb-chip is-more">
+                    +{about.length - 3} more
+                    <Tip label="Not about these"><button type="button" onClick={() => setAbout(a => a.slice(0, 3))} aria-label="Not about the others">
+                      <X className="size-3" strokeWidth={2} />
+                    </button></Tip>
+                  </span></Tip>
+                )}
+              </div>
             )}
+            {!text.trim() && !working && !asking && (turns.length === 0 || startsFor.selected.length > 0) && (
+              <div
+                className="orb-starts"
+                role="group"
+                aria-label="Quick starts"
+                onKeyDown={e => {
+                  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button')]
+                  const at = all.indexOf(document.activeElement as HTMLElement)
+                  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+                  if (e.key === 'ArrowUp') return void (e.preventDefault(), box.current?.focus())
+                  if (!step || at < 0) return
+                  e.preventDefault()
+                  all[Math.min(all.length - 1, Math.max(0, at + step))]?.focus()
+                }}
+              >
+                {quickStarts(startsFor).map(q => (
+                  <Tip label={q.prompt.trim()} key={q.label}><button
+                    type="button"
+                    onClick={() => {
+                      // into the line, to send as it is (Enter) or finish first
+                      type(q.prompt)
+                      requestAnimationFrame(() => {
+                        const el = box.current
+                        el?.focus()
+                        el?.setSelectionRange(q.prompt.length, q.prompt.length)
+                      })
+                    }}
+                  >
+                    {q.label}
+                  </button></Tip>
+                ))}
+              </div>
+            )}
+            {err && <p className="orb-err" role="alert">{err}</p>}
+            {newChatNext && <p className="orb-hint">Your next message starts a new chat in {folderName(folderNow)}.</p>}
+            <div className="orb-input">
+              <textarea
+                ref={box}
+                rows={1}
+                value={text}
+                spellCheck={false}
+                placeholder={!ready ? info?.problem || '' : chat ? `Tell ${NAMES[agent]}` : `Ask ${NAMES[agent]} anything about ${space ? `"${space}"` : 'the board'}`}
+                aria-label={`Message to ${NAMES[agent]}`}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onChange={e => type(e.target.value)}
+                onKeyDown={e => {
+                  // (Tab, the next agent, is the window's: see the key handler above)
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    void send()
+                  }
+                  // from an empty box: ↓ to what it asks, the quick starts (← → go along them), or Stop while it works; ↑ to Undo or the header (Tab can't go
+                  // there: here it is the next agent)
+                  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !text) {
+                    const first = (...places: string[]) => places.map(at => document.querySelector<HTMLElement>(at)).find(Boolean)
+                    const to = e.key === 'ArrowDown' ? first('.orb-foot .orb-ask button', '.orb-starts button', '.orb-send:not(:disabled)') : first('.orb-undo button', '.orb-head button')
+                    if (to) (e.preventDefault(), to.focus())
+                  }
+                }}
+              />
+              {text && (
+                <Tip label="Empty the box"><button type="button" className="orb-tool" aria-label="Empty the box" onClick={() => (type(''), box.current?.focus())}>
+                  <X className="size-4" strokeWidth={2} />
+                </button></Tip>
+              )}
+              {working ? (
+                <Tip label="Stop"><button type="button" className="orb-send" aria-label="Stop" onClick={() => (void stop(), box.current?.focus())}>
+                  <Square className="size-3" fill="currentColor" />
+                </button></Tip>
+              ) : (
+                <Tip label="Send (Enter)"><button type="button" className="orb-send" aria-label="Send" disabled={!text.trim()} onClick={() => void send()}>
+                  <ArrowUp className="size-4" strokeWidth={2.25} />
+                </button></Tip>
+              )}
+            </div>
           </div>
         </div>
       )}

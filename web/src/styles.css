@@ -5788,7 +5788,7 @@ body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.re
 .orb-ask-buttons .orb-allow:hover { color: var(--background); background: color-mix(in oklch, var(--agent) 85%, var(--foreground)); }
 .orb-took { font-size: 11.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 /* the cards a message is about: a chip each (a clip in the agent's colour, the card's name, × to drop it) */
-.orb-about { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.orb-about { display: flex; flex-wrap: wrap; gap: 6px; }
 .orb-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 3px 3px 8px; border-radius: 999px; font-size: 12px; line-height: 1.35; color: var(--foreground); text-shadow: none;
   background: color-mix(in oklch, var(--agent) 13%, var(--background)); border: 1px solid color-mix(in oklch, var(--agent) 40%, transparent); box-shadow: 0 1px 6px -2px color-mix(in oklch, var(--agent) 45%, transparent); animation: orb-chip-in 180ms ease-out; }
 .orb-chip > svg { flex-shrink: 0; color: var(--agent); }
@@ -5804,36 +5804,48 @@ body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.re
 .orb-keys kbd + kbd { margin-left: 4px; }
 .orb-you-about { color: var(--muted-foreground); font-style: normal; }
 .orb-stop { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--foreground); background: oklch(var(--contrast) / 0.12); }
-.orb-stop.is-big { width: 26px; height: 26px; flex-shrink: 0; }
 
-/* the conversation, under the orb: the line to type in first, then what was said, newest first */
-.orb-panel { --halo: var(--background); position: fixed; left: 0; top: 104px; bottom: 84px; z-index: 34; display: flex; flex-direction: column; width: min(520px, 48vw); padding: 14px 104px 28px 18px;
-  background: color-mix(in oklch, var(--background) 38%, transparent); backdrop-filter: blur(14px) saturate(1.15);
-  mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent), linear-gradient(to right, #000 78%, transparent); mask-composite: intersect;
-  text-shadow: 0 0 1px var(--halo), 0 0 6px var(--halo), 0 0 14px var(--halo); animation: orb-unfold 260ms cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 34px 0; }
-/* a narrow window: the panel takes the width (at 48vw, less its right margin, the line to type in had no room) */
-@media (max-width: 720px) { .orb-panel { width: 100vw; padding-right: 18px; mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent); } }
-@keyframes orb-unfold { from { opacity: 0; scale: 0.92; translate: 0 var(--unfold-y, -10px); filter: blur(4px); } }
-.orb-input { display: flex; align-items: flex-end; gap: 10px; padding-bottom: 6px; background: linear-gradient(90deg, color-mix(in oklch, var(--agent) 60%, transparent), color-mix(in oklch, var(--agent-3) 35%, transparent) 60%, transparent) bottom / 100% 1px no-repeat; }
-.orb-who-wrap { position: relative; flex-shrink: 0; }
-.orb-who { flex-shrink: 0; padding: 4px 0; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--agent); cursor: default; }
-.orb-model { font-weight: 500; letter-spacing: 0.04em; text-transform: none; opacity: 0.75; }
-.orb-input textarea { flex: 1; min-height: 22px; max-height: 24vh; padding: 0 0 2px; resize: none; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; line-height: 1.5; color: var(--foreground); caret-color: var(--agent); field-sizing: content; text-shadow: inherit; }
-.orb-input textarea::placeholder { color: var(--muted-foreground); opacity: 0.6; }
-.orb-menu { position: absolute; left: -6px; top: calc(100% + 8px); z-index: 2; min-width: 190px; padding: 6px; border-radius: 12px; background: color-mix(in oklch, var(--background) 82%, transparent); backdrop-filter: blur(16px); box-shadow: 0 10px 30px oklch(0 0 0 / 0.3), 0 0 0 1px oklch(var(--contrast) / 0.08); text-shadow: none; }
-.orb-menu-group { display: grid; padding: 3px 0; }
-.orb-menu-group + .orb-menu-group { border-top: 1px solid oklch(var(--contrast) / 0.08); }
-.orb-menu-name { padding: 2px 8px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-foreground); }
-.orb-menu button { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; text-align: left; font-size: 13px; }
-.orb-menu button:hover, .orb-menu button.is-on { background: oklch(var(--contrast) / 0.08); }
-.orb-new { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; color: var(--muted-foreground); }
-.orb-new:hover { color: var(--foreground); background: oklch(var(--contrast) / 0.08); }
+/* the open chat: a solid panel with the orb on its edge, what was said (oldest first), then the box to type in */
+.orb-panel { position: fixed; left: var(--chat-edge); top: 84px; z-index: 34; display: flex; flex-direction: column; width: var(--chat-w); height: var(--chat-h); border-radius: 22px; color: var(--foreground);
+  background: var(--card); box-shadow: 0 0 0 1px oklch(var(--contrast) / 0.12), var(--lift); animation: orb-unfold 240ms cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 34px 0; }
+/* its size, which the open orb on its edge needs too */
+:root { --chat-edge: 16px; --chat-bottom: 84px; --chat-w: min(420px, 100vw - 32px); --chat-h: min(660px, 100vh - 168px); }
+@media (max-width: 720px) { :root { --chat-edge: 8px; --chat-w: calc(100vw - 16px); } }
+/* a short window, or a page zoomed far in: over the bar at the bottom, so there's room to read */
+@media (max-height: 560px) { :root { --chat-bottom: 8px; --chat-h: calc(100vh - 92px); } }
+@keyframes orb-unfold { from { opacity: 0; scale: 0.96; } }
+/* the header: a flat tint of the agent's colour, with room for the orb that sits on its edge */
+.orb-head { display: flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 52px; padding: 4px 8px 4px 78px; border-radius: 22px 22px 0 0; background: color-mix(in srgb, var(--agent) 24%, var(--card)); }
+.orb-who { margin-right: auto; padding: 4px 8px; border-radius: 8px; font-size: 14px; font-weight: 650; }
+.orb-tool { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 9px; border-radius: 10px; font-size: 13px; white-space: nowrap; color: color-mix(in oklch, var(--foreground) 82%, var(--card)); transition: background-color 120ms, color 120ms; }
+:is(.orb-tool, button.orb-who):hover:not(:disabled) { color: var(--foreground); background: oklch(var(--contrast) / 0.08); }
+.orb-tool:disabled { opacity: 0.45; }
+:is(.orb-tool, .orb-who, .orb-send, .orb-undo button):focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }
+/* (36px to look at, 44px to press) */
+:is(.orb-tool, .orb-send, button.orb-who, .orb-undo button) { position: relative; }
+:is(.orb-tool, .orb-send, button.orb-who, .orb-undo button)::after { content: ''; position: absolute; inset: -4px; }
+/* under the conversation: what it's doing, what it asks, the cards the message is about, and the box */
+.orb-foot { display: flex; flex-shrink: 0; flex-direction: column; gap: 8px; max-height: 75%; overflow-y: auto; padding: 8px 12px 12px; }
+.orb-foot > * { flex-shrink: 0; }
+/* (kept on the page while empty: a screen reader only hears a status it already knows) */
+.orb-now:empty { margin-bottom: -8px; }
+.orb-panel .orb-doing { color: var(--muted-foreground); }
+.orb-panel .orb-doing > svg { color: var(--agent); }
+.orb-undo { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 12px; border-radius: 10px; font-size: 13px; color: var(--background); background: var(--foreground); }
+.orb-undo button { min-height: 36px; padding: 0 10px; border-radius: 8px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
+.orb-undo button:focus-visible { outline-color: var(--background); outline-offset: -4px; }
+.orb-input { display: flex; align-items: flex-end; gap: 6px; padding: 5px 5px 5px 14px; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.18); }
+.orb-input:has(textarea:focus) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--agent) 65%, var(--foreground)); }
+.orb-send { display: grid; flex-shrink: 0; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: oklch(0.2 0.03 40); background: var(--agent); transition: background-color 120ms; }
+.orb-send:hover:not(:disabled) { background: color-mix(in oklch, var(--agent) 85%, white); }
+.orb-send:disabled { color: var(--muted-foreground); background: oklch(var(--contrast) / 0.08); }
+.orb-input textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 24vh; padding: 7px 0; resize: none; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; line-height: 22px; color: var(--foreground); caret-color: var(--agent); field-sizing: content; }
+.orb-input textarea::placeholder { color: var(--muted-foreground); }
 .orb-err { margin: 6px 0 0; font-size: 12.5px; color: var(--destructive); }
-.orb-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 14px 4px 0; margin: 0 -4px; scrollbar-width: none; }
+.orb-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; padding: 20px 16px 8px; scrollbar-width: thin; }
 .orb-turn { display: flex; flex-direction: column; gap: 5px; animation: holo-rise 300ms ease-out; }
-.orb-turn + .orb-turn { opacity: 0.78; }
-.orb-you { margin: 0; font-size: 13px; font-style: italic; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.orb-steps { margin: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: 0.03em; color: var(--muted-foreground); opacity: 0.8; }
+.orb-you { align-self: flex-end; max-width: 86%; margin: 0 0 4px; padding: 7px 12px; border-radius: 14px; font-size: 14px; background: oklch(var(--contrast) / 0.07); white-space: pre-wrap; overflow-wrap: anywhere; }
+.orb-steps { margin: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: 0.03em; color: var(--muted-foreground); }
 .orb-said { margin: 0; font-size: 14px; line-height: 1.55; color: var(--foreground); overflow-wrap: anywhere; }
 .orb-said.is-note, .orb-said.is-error { white-space: pre-wrap; }
 .orb-said.is-error { color: var(--destructive); }
@@ -5841,13 +5853,10 @@ body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.re
 .orb-fix { margin-top: 6px !important; color: var(--foreground); font-size: 13px; }
 .orb-fix-copy { margin-top: 8px; padding: 3px 10px; border-radius: 7px; font-size: 12.5px; color: var(--foreground); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.16); }
 .orb-fix-copy:hover { background: oklch(var(--contrast) / 0.06); }
-.orb-clear { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 4px; padding: 4px 10px; border-radius: 8px; font-size: 12.5px; color: color-mix(in oklch, var(--foreground) 78%, var(--background)); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14); transition: background-color 150ms, color 150ms; }
-.orb-clear:hover { background: oklch(var(--contrast) / 0.06); color: var(--foreground); }
-.orb-clear:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 .orb-said.is-note { font-size: 12px; font-style: italic; color: var(--muted-foreground); }
-.orb-said-who { margin-right: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; vertical-align: 0.15em; color: var(--agent); }
+.orb-said-who { display: block; margin-bottom: 1px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
 /* quick starts, under an empty line: a click puts the message in the line */
-.orb-starts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; text-shadow: none; }
+.orb-starts { display: flex; flex-wrap: wrap; gap: 6px; }
 .orb-starts button { min-height: 28px; padding: 3px 12px; border-radius: 999px; font-size: 12.5px; color: var(--foreground); background: color-mix(in oklch, var(--agent) 9%, var(--background)); border: 1px solid color-mix(in oklch, var(--agent) 32%, transparent); transition: background-color 120ms, border-color 120ms; animation: orb-chip-in 180ms ease-out; }
 .orb-starts button:hover { background: color-mix(in oklch, var(--agent) 18%, var(--background)); border-color: color-mix(in oklch, var(--agent) 55%, transparent); }
 .orb-starts button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -5857,6 +5866,7 @@ body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.re
 .orb-md-wrap { max-width: 100%; overflow-x: auto; border-radius: 6px; }
 .orb-md-wrap:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .orb-md table, .orb-md pre { text-shadow: none; background: color-mix(in oklch, var(--background) 72%, transparent); }
+.orb-md table { width: fit-content; max-width: 100%; }
 .orb-md > :last-child { margin-bottom: 0; }
 .orb-said-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; text-shadow: none; }
 .orb-said-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 10px; border-radius: 7px; font-size: 12px; color: var(--muted-foreground); box-shadow: inset 0 0 0 1px oklch(var(--contrast) / 0.14); transition: color 120ms, background-color 120ms; }
@@ -5864,7 +5874,7 @@ body.reader-open .orb :is(.orb-glow, .orb-body, .orb-eyes, .orb-eyes i), body.re
 .orb-said-actions button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .orb-hint { margin: 0; font-size: 12.5px; color: color-mix(in oklch, var(--foreground) 78%, var(--background)); }
 /* the orb in another corner (dragged there, or the menu's Move to): what's beside it and its conversation follow it, the
-   conversation opening toward the middle of the window, its line to type in nearest the orb */
+   conversation opening on its side of the window */
 .orb { touch-action: none; }
 /* its eyes still turn toward the board and the line to type in */
 .orb.at-top-right, .orb.at-bottom-right { --face-x: -1; }
@@ -5876,18 +5886,13 @@ body.orb-dragging iframe { pointer-events: none; }
 .orb-whisper.at-top-right, .orb-whisper.at-bottom-right { left: auto; right: 54px; align-items: flex-end; text-align: right; }
 .orb-whisper.at-top-right::before, .orb-whisper.at-bottom-right::before { inset: -16px -24px -16px -36px; }
 .orb-whisper.at-bottom-left, .orb-whisper.at-bottom-right { top: auto; bottom: 76px; }
-.orb-panel.at-top-right, .orb-panel.at-bottom-right { left: auto; right: 0; padding: 14px 18px 28px 104px; transform-origin: calc(100% - 34px) 0;
-  mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent), linear-gradient(to left, #000 78%, transparent); }
-.orb-panel.at-bottom-left, .orb-panel.at-bottom-right { top: 62px; bottom: 122px; flex-direction: column-reverse; padding-top: 28px; padding-bottom: 14px; --unfold-y: 10px;
-  mask-image: linear-gradient(to top, transparent, #000 4%, #000 88%, transparent), linear-gradient(to right, #000 78%, transparent); }
-.orb-panel.at-bottom-left { transform-origin: 34px 100%; }
-.orb-panel.at-bottom-right { transform-origin: calc(100% - 34px) 100%; mask-image: linear-gradient(to top, transparent, #000 4%, #000 88%, transparent), linear-gradient(to left, #000 78%, transparent); }
-.orb-panel.at-bottom-left .orb-log, .orb-panel.at-bottom-right .orb-log { flex-direction: column-reverse; padding-top: 0; padding-bottom: 14px; }
-@media (max-width: 720px) {
-  .orb-panel.at-top-right, .orb-panel.at-bottom-right { padding-left: 18px; }
-  .orb-panel.at-top-right { mask-image: linear-gradient(to bottom, transparent, #000 4%, #000 88%, transparent); }
-  .orb-panel.at-bottom-left, .orb-panel.at-bottom-right { mask-image: linear-gradient(to top, transparent, #000 4%, #000 88%, transparent); }
-}
+.orb-panel.at-top-right, .orb-panel.at-bottom-right { left: auto; right: var(--chat-edge); }
+.orb-panel.at-bottom-left, .orb-panel.at-bottom-right { top: auto; bottom: var(--chat-bottom); }
+/* open: on the panel's top left edge, in whichever corner it lives, and grown to 56px; it looks down at the chat */
+.orb.is-open { --face-x: 1; --face-y: 1; left: calc(var(--chat-edge) + 22px); top: 70px; right: auto; bottom: auto; scale: 1.56; }
+.orb.is-open:is(.at-top-right, .at-bottom-right) { left: auto; right: calc(var(--chat-edge) + var(--chat-w) - 58px); }
+.orb.is-open:is(.at-bottom-left, .at-bottom-right) { top: auto; bottom: calc(var(--chat-bottom) + var(--chat-h) - 22px); }
+
 /* (the orb's own with !important: its state rules are more specific) */
 @media (prefers-reduced-motion: reduce) { .orb, .orb :is(.orb-body, .orb-glow, .orb-eyes, .orb-eyes i), .orb-body::before { animation: none !important; } }
 @media (prefers-reduced-motion: reduce) { .orb-panel, .orb-turn, .orb-words, .orb-doing-icon, .orb-doing-words, .orb-chip, .orb-starts button { animation: none; } }

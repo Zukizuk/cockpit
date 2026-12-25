@@ -835,6 +835,8 @@ async function fakeTurn({ text, model, signal, emit, setSession, done }) {
   const asked = text.split('\n\n---\n\n').pop()
   // (the message itself, not the chat's history it may be told along with it)
   if (/slowly/i.test(asked)) return void (await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })))
+  // (time to fold the chat before the answer comes: it then shows beside the orb)
+  if (/\bin a moment\b/i.test(asked)) await new Promise(resolve => setTimeout(resolve, 1500))
   // asked for a table: answers with one in Markdown (the orb shows it formatted)
   if (/\ba table\b/i.test(asked)) {
     emit({ kind: 'text', text: 'Two cards:\n\n| Name | Size |\n|---|---|\n| Plan | 3 |\n| Notes | 12 |\n' })
