@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { KEY_HEADER, readApiKey } from '../lib/access.js'
 
 const port = Number(process.env.COCKPIT_PORT) || 4790
+// how long it waits for Cockpit before letting Claude go on (the tests, on a busy PC, give it longer)
+const PATIENCE = Number(process.env.COCKPIT_HOOK_PATIENCE) || 3000
 const LISTENER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'wait-ping.mjs')
 
 /** Anything on this PC can send a board message, so it isn't the user typing in the chat: how to take it. */
@@ -97,7 +99,7 @@ async function main() {
   // (at a prompt the chat's turn starts: the board shows it working until its end)
   // (and where its transcript is, so the board can tell the turn is over when no end hook runs: Esc, a closed chat)
   const q = new URLSearchParams({ label, from: label, chat, ...(event === 'UserPromptSubmit' ? { turn: 'start', transcript: String(input.transcript_path || '') } : {}) })
-  const r = await fetch(`http://127.0.0.1:${port}/api/agent/pending?${q}`, { headers: { 'X-Cockpit': '1', [KEY_HEADER]: readApiKey() }, signal: AbortSignal.timeout(3000) })
+  const r = await fetch(`http://127.0.0.1:${port}/api/agent/pending?${q}`, { headers: { 'X-Cockpit': '1', [KEY_HEADER]: readApiKey() }, signal: AbortSignal.timeout(PATIENCE) })
   if (!r.ok) return
   const out = answerFor(event, await r.json(), { label, chat, stopHookActive: !!input.stop_hook_active })
   if (out) process.stdout.write(out + '\n')
@@ -107,7 +109,7 @@ async function main() {
       method: 'POST',
       headers: { 'X-Cockpit': '1', [KEY_HEADER]: readApiKey(), 'content-type': 'application/json' },
       body: JSON.stringify({ label, chat, working: false }),
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(Math.max(2000, PATIENCE - 1000)),
     }).catch(() => {})
 }
 

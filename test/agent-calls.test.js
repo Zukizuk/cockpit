@@ -426,7 +426,7 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
     const port = new URL(base).port
     const hook = (event, extra = {}) =>
       new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [path.join(here, '..', 'server', 'claude', 'board-hook.js')], { env: { ...process.env, COCKPIT_PORT: port, CLAUDE_PID: String(process.pid), COCKPIT_CHAT: '' } })
+        const child = spawn(process.execPath, [path.join(here, '..', 'server', 'claude', 'board-hook.js')], { env: { ...process.env, COCKPIT_PORT: port, CLAUDE_PID: String(process.pid), COCKPIT_CHAT: '', COCKPIT_HOOK_PATIENCE: '20000' } })
         let out = ''
         child.stdout.on('data', d => (out += d))
         child.on('error', reject)
