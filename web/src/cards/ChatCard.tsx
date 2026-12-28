@@ -38,7 +38,8 @@ export function ChatCard({ id, data, selected }: NodeProps<CardNode>) {
   useEffect(() => {
     let live = true
     get<ChatLive>(`/api/chats/${chatId}`).then(
-      c => live && setChat(c),
+      // (asked for before the chat's latest news came, answered after: the news stays)
+      c => live && setChat(cur => (cur && cur.updatedAt > c.updatedAt ? cur : c)),
       () => live && setGone(true),
     )
     const off = onEvent('chat', (c: ChatLive) => {

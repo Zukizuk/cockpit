@@ -6449,9 +6449,9 @@ async function spaceForTest(name) {
 }
 async function dropTestSpace(name, steps) {
   await agent('act', { steps: [...steps, { ref: 'Board', action: 'removeSpace', args: [name] }, { ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  await page.waitForTimeout(400)
+  // (its removal is saved about 600 ms later)
   // still there (cards left in it): taken off with them
-  if ((await api('/api/board')).spaces.some(s => s.name === name)) {
+  if (!(await until(async () => !(await api('/api/board')).spaces.some(s => s.name === name), 2000))) {
     await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
     await dropSpacesForTest(s => s.name === name)
   }
@@ -6465,7 +6465,7 @@ test('at the 20 spaces there can be, an agent is told none was made, and the spa
     await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: [`Filler ${i}`] }] })
   }
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
-  assert.ok(await until(async () => (await api('/api/board')).spaces.length === 20), 'twenty spaces')
+  assert.ok(await until(async () => (await api('/api/board')).spaces.length === 20), `twenty spaces, not ${(await api('/api/board')).spaces.map(s => s.name).join(', ')}`)
   const over = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['One too many'] }] })
   assert.equal(over.output.ok, false)
   assert.match(JSON.stringify(over.output), /20 boards, the most there can be/)
@@ -7779,7 +7779,7 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   assert.ok(await until(() => card.isVisible(), 8000), 'its card comes')
   assert.ok(await until(async () => /is working/.test(await card.innerText())), `it says it is working: ${await card.innerText().catch(e => e.message)}`)
   assert.match(await card.innerText(), /You asked\s+tidy my plan slowly/, 'what was asked')
-  assert.ok(await until(async () => /board/i.test(await card.innerText())), 'and the step it is on')
+  assert.ok(await until(async () => /board/i.test(await card.innerText())), `and the step it is on: ${JSON.stringify((await api(`/api/chats/${chat.id}`)).items?.slice(-3))} · ${await card.innerText()}`)
   await featureShot('chat-card-working')
   // a second change: still one card
   await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Second thing'] }] })
@@ -7828,7 +7828,9 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Third thing'] }] })
   await page.waitForTimeout(600)
   assert.equal(await cardOf().count(), 0, 'it stays off')
-  await api(`/api/chats/${chat.id}/stop`, { method: 'POST' }).catch(() => {})
+  // (only Cockpit's own window can stop a chat)
+  await page.evaluate(id => fetch(`/api/chats/${id}/stop`, { method: 'POST', headers: { 'X-Cockpit': '1' } }), chat.id)
+  assert.ok(await until(async () => (await api('/api/chats')).every(c => c.state !== 'working')), 'stopped')
   await page.keyboard.press('Escape')
   await orbAside(true)
 })
@@ -8010,7 +8012,7 @@ test("the orb's Undo takes back what the chat did and leaves what the person did
   assert.ok(await until(async () => (await placeOf()).x > x0), 'moved')
   const x1 = (await placeOf()).x
   const undo = page.locator('.orb-ask-buttons').getByRole('button', { name: 'Undo', exact: true })
-  await undo.waitFor({ timeout: 12000 })
+  await undo.waitFor({ timeout: 12000 }).catch(async e => assert.fail(`${e.message} · ${JSON.stringify(await api(`/api/chats/${chat.id}`))}`))
   await undo.evaluate(b => b.click())
   assert.ok(await until(async () => (await added.count()) === 0), "the chat's note is gone")
   assert.equal((await placeOf()).x, x1, "the person's own move stays")

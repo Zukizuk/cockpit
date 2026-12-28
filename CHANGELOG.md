@@ -15,6 +15,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - What Claude can see: its picture of the board leaves out arrows between private cards, and its check-up, tours and search no longer give the names of private boards, groups or cards.
 - What Claude can change: it asks before removing your card linked to its group, and before removing a board with only your drawings on it. Allow all covers only the removals it listed. Claude's tour or explanation no longer replaces yours of the same name.
 - Flashcards: Done keeps cards Claude added while you were editing.
+- A chat's card on the board no longer misses the step Claude is on when it first appears.
 - Settings: a settings file with a mistake in it is left as it is, not replaced by an almost empty one.
 - Cloud space: a comment you type while it syncs is kept, and one you take off stays off.
 - Tours: making the sound ahead of time stops when its space is full, instead of making the same tours again and again.
