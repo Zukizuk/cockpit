@@ -12,7 +12,7 @@ const DAY = 86_400_000
 export const KEEP_DAYS = 30
 const MAX = 150
 // a whole board of cards at most in one; a removal bigger than that is kept without its extra cards
-const MAX_CARDS = 400
+const MAX_CARDS = 2000
 const MAX_BYTES = 8_000_000
 
 /** The file's path (storage.js counts what is in it as still used). */

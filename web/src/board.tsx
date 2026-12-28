@@ -16,7 +16,7 @@ import { did } from './lib/did'
 import { agentSeen } from './agent/seen'
 import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type ListenData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { freeSpotAmong, pack } from './layout'
-import { mergeBoards } from './boardMerge'
+import { mergeBoards, rebaseStep, type UndoStep } from './boardMerge'
 
 /** Keys sorted, so two boards with the same contents read the same whatever order their fields came in. */
 const canon = (v: unknown): string =>
@@ -1027,6 +1027,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const saveAgain = useRef(false)
   const saveFailed = useRef(false)
   const adoptRef = useRef<(b: Board, quiet?: boolean) => void>(() => {})
+  const rebaseRef = useRef<(base: Board, now: Board) => void>(() => {})
   const lastOwn = useRef('')
   const bodyNow = useCallback((): Board => {
     const viewport = rf.getViewport()
@@ -1068,11 +1069,22 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('The save got no answer')), 15_000))),
       ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
-      savedBoard.current = body
+      // (with the times the server gave its cards: they are part of what it has)
+      const by = new Map((r.stamped ?? []).map(([id, added, changed]) => [id, { added, changed }]))
+      savedBoard.current = by.size
+        ? {
+            ...body,
+            cards: body.cards.map(c => {
+              const t = by.get(c.id)
+              if (!t) return c
+              const { added: _a, changed: _c, ...rest } = c
+              return { ...rest, ...(t.added ? { added: t.added } : {}), ...(t.changed ? { changed: t.changed } : {}) }
+            }),
+          }
+        : body
       // when its new cards came on the board, and when cards changed: the board keeps those, and says them back
       setBoardSince(r.since)
-      if (r.stamped?.length) {
-        const by = new Map(r.stamped.map(([id, added, changed]) => [id, { added, changed }]))
+      if (by.size) {
         rf.setNodes(ns =>
           ns.map(n => {
             const t = by.get(n.id)
@@ -1094,12 +1106,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         // (what's on the board now, including anything changed while that save was out)
         const merged = mergeBoards(savedBoard.current, bodyNow(), theirs)
         savedRev.current = theirs.rev ?? 0
+        rebaseRef.current(savedBoard.current, theirs)
         savedBoard.current = theirs
         adoptRef.current(merged)
         toast('Another Cockpit window changed the board too. Both kept')
         saveAgain.current = true
       } else {
-        if (!saveFailed.current) toast("Couldn't save the board's layout. Trying again")
+        // (refused for what is in it, too many cards say: the server says why)
+        if (!saveFailed.current) toast(e instanceof ApiError && e.status === 400 ? e.message : "Couldn't save the board's layout. Trying again")
         saveFailed.current = true
         if (saveTimer.current) clearTimeout(saveTimer.current)
         saveTimer.current = setTimeout(() => {
@@ -1131,6 +1145,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         if (!theirs.rev || theirs.rev <= savedRev.current || saving.current || saveTimer.current || rf.getNodes().some(n => n.dragging)) return
         const merged = mergeBoards(savedBoard.current, bodyNow(), theirs)
         savedRev.current = theirs.rev
+        rebaseRef.current(savedBoard.current, theirs)
         savedBoard.current = theirs
         adoptRef.current(merged, true)
       } catch {
@@ -1228,6 +1243,16 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     past.current.push({ ...l, n: ++stepNo.current })
     if (past.current.length > 60) past.current.shift()
   }
+  /** The board changed in a way that isn't an Undo step (another window's change, a new space): every step kept takes
+   * it in, so Undo takes back this window's own change and nothing else. */
+  const rebaseSteps = (base: Partial<UndoStep>, now: Partial<UndoStep>) => {
+    past.current = past.current.map(s => rebaseStep(s, base, now))
+    future.current = future.current.map(s => rebaseStep(s, base, now))
+  }
+  rebaseRef.current = (base, now) => {
+    const lists = (b: Board) => ({ cards: b.cards, links: b.links ?? [], drawings: b.drawings ?? [], spaces: withoutViews(b.spaces ?? []) })
+    rebaseSteps(lists(base), lists(now))
+  }
   const remember = useCallback(() => {
     const now = layoutNow()
     const last = past.current[past.current.length - 1]
@@ -1242,10 +1267,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // (quiet: what's shown is what was just read from the server, so nothing to save back: saving it would wake the
     // other window to read it again, and the two would go on saving to each other)
     (layout: Layout, quiet = false) => {
-      // a space taken off (or made) since comes back (or goes); each keeps where its view is now
-      if (layout.spaces && JSON.stringify(layout.spaces) !== JSON.stringify(withoutViews(spacesRef.current))) {
-        const views = new Map(spacesRef.current.map(x => [x.id, x.viewport]))
-        const next = layout.spaces.map(x => ({ ...x, ...(views.get(x.id) ? { viewport: views.get(x.id) } : {}) }))
+      // a space taken off (or copied) since comes back (or goes). One that's here stays as it is now: its name, its star,
+      // its view, and above all what agents may see of it
+      if (layout.spaces && layout.spaces.map(x => x.id).join() !== spacesRef.current.map(x => x.id).join()) {
+        const here = new Map(spacesRef.current.map(x => [x.id, x]))
+        const next = layout.spaces.map(x => here.get(x.id) ?? x)
         setSpaces(next)
         if (!next.some(x => x.id === spaceRef.current)) setSpace('main')
       }
@@ -3095,7 +3121,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       for (let i = 2; list.some(x => x.id === id) || id === 'main'; i++) id = `${base}-${i}`
       // (in Focus: Focus ends, then the board is made; it gets the same name and id, as nothing else changed)
       if (leaveFocusFirst(b => b.newSpace(name, opts))) return id
-      setSpaces([...list, { id, name: label, ...(opts.cloud ? { cloud: true } : {}) }])
+      const made: Space = { id, name: label, ...(opts.cloud ? { cloud: true } : {}) }
+      // (not an Undo step: Undo of something before it leaves it there)
+      rebaseSteps({ spaces: withoutViews(list) }, { spaces: withoutViews([...list, made]) })
+      setSpaces([...list, made])
       switchSpace(id)
       return id
     },

@@ -60,15 +60,11 @@ const even = (rows: string[][]) => {
 /** Tab-separated, as Excel copies and pastes. */
 const toTsv = (rows: string[][]) => rows.map(r => r.map(c => c.replace(/[\t\n]/g, ' ')).join('\t')).join('\n')
 
-/** Numbers as numbers ("9" before "10", "1,200" and "€30" too), the rest as words; empty cells always last. */
-const asNumber = (v: string) => {
-  const s = v.trim().replace(/[\s,€$£%]/g, '')
-  return s && /^[-+]?\d*\.?\d+$/.test(s) ? Number(s) : null
-}
+/** Numbers as numbers ("9" before "10", "1,200", "€30" and "GH₵ 50" too), the rest as words; empty cells always last. */
 export function compareCells(a: string, b: string) {
   if (!a.trim() || !b.trim()) return !a.trim() && !b.trim() ? 0 : !a.trim() ? 1 : -1
-  const x = asNumber(a)
-  const y = asNumber(b)
+  const x = numberIn(a)
+  const y = numberIn(b)
   if (x !== null && y !== null) return x - y
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 }
@@ -363,6 +359,9 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const dropRow = (r: number) => rows.length > 1 && change(rows.filter((_, i) => i !== r))
   const dropCol = (c: number) => cols > 1 && change(rows.map(row => row.filter((_, j) => j !== c)), metaDrop(metaRef.current, c))
 
+  /** A block's cells emptied: never the header, nor a row the filter hides (the person can't see it go). */
+  const emptyBlock = (g: Range) => change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 && shown[r] ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
+
   // ---- selecting a block of cells: a drag across them, or Shift+click; Claude sees it too ----
   const select = (g: Range | undefined) => tableLive.set(data.ref, { selection: g })
   useEffect(() => {
@@ -396,10 +395,11 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       const g = sel!
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'c') {
-        const out = rows.slice(g.r0, g.r1 + 1).map((_, i) => shows(g.r0 + i).slice(g.c0, g.c1 + 1).map((v, j) => display(v, g.r0 + i ? settingOf(meta, g.c0 + j) : null).text))
+        // (the rows a filter hides are left out, as they are of the sum shown)
+        const out = rows.flatMap((_, r) => (r >= g.r0 && r <= g.r1 && shown[r] ? [shows(r).slice(g.c0, g.c1 + 1).map((v, j) => display(v, r ? settingOf(meta, g.c0 + j) : null).text)] : []))
         board.copy(toTsv(out), `Copied ${rangeName(g)}. Paste it into Excel`)
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
+        emptyBlock(g)
       } else if (e.key === 'Escape' && escFree()) select(undefined)
       else return
       e.preventDefault()
@@ -568,7 +568,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
         { label: 'Insert a row below', icon: ArrowDownToLine, run: () => addRow(at.r + 1), context: true },
         { label: 'Insert a column left', icon: ArrowLeftToLine, run: () => insertCol(at.c), context: true },
         { label: 'Insert a column right', icon: ArrowRightToLine, run: () => insertCol(at.c + 1), context: true },
-        { label: `Empty ${block_ ? rangeName(block_) : ''}`, icon: Eraser, run: () => block_ && change(rows.map((row, r) => (r >= Math.max(1, block_.r0) && r <= block_.r1 ? row.map((v, c) => (c >= block_.c0 && c <= block_.c1 ? '' : v)) : row))), context: true, danger: true, gap: true, hidden: !block_ },
+        { label: `Empty ${block_ ? rangeName(block_) : ''}`, icon: Eraser, run: () => block_ && emptyBlock(block_), context: true, danger: true, gap: true, hidden: !block_ },
         { label: 'Delete this row', icon: Trash2, run: () => dropRow(at.r), context: true, danger: true, gap: !block_, hidden: !!block_ || at.r === 0 || rows.length <= 2 },
         { label: `Delete ${colName(at.c)}`, icon: Trash2, run: () => dropCol(at.c), context: true, danger: true, gap: !block_ && (at.r === 0 || rows.length <= 2), hidden: !!block_ || cols <= 1 },
       ]

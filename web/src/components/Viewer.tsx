@@ -113,7 +113,7 @@ function BoardFrame(props: React.IframeHTMLAttributes<HTMLIFrameElement>) {
 const FIRST_ROWS = 150
 
 /** A workbook: one sheet at a time. Only the open sheet's rows come with the item; another loads when picked. */
-function SheetView({ read }: { read: ShownRead }) {
+function SheetView({ read, onSheet }: { read: ShownRead; onSheet?: (at: number) => void }) {
   const [sheets, setSheets] = useState(read.sheets || [])
   const [at, setAt] = useState(read.sheet ?? 0)
   const [all, setAll] = useState(false)
@@ -143,6 +143,7 @@ function SheetView({ read }: { read: ShownRead }) {
   }, [read])
   const open = Math.min(at, Math.max(0, sheets.length - 1))
   const missing = !!sheets[open] && !sheets[open].rows
+  useEffect(() => onSheet?.(open), [open]) // eslint-disable-line react-hooks/exhaustive-deps
   // the open sheet's rows, read again after the file changed: swapped in when they come, the old ones shown meanwhile
   useEffect(() => {
     if (!stale.current.has(open)) return
@@ -487,6 +488,8 @@ export interface ViewerProps {
   onOpenNative: () => void
   onOpenPath?: (entry: ShownEntry) => void
   onReadAgain?: () => void
+  /** The sheet of a workbook whose tab is open (from 0), as it is picked: "Chart this" reads it. */
+  onSheet?: (at: number) => void
   /** An image finished loading: a card uses it to take the image's shape. */
   onImageLoad?: (img: HTMLImageElement) => void
   /** a video's size known (or an audio player drawn): the card fits it */
@@ -703,7 +706,7 @@ function ImageView({ src, alt, onLoad }: { src: string; alt: string; onLoad?: (i
   )
 }
 
-export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad }: ViewerProps) {
+export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad, onSheet }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
   // a tour pointing into this PDF: drawn by pdf.js for the stop, as a marked one is
@@ -764,7 +767,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
         </Marked>
       )
     case 'sheet':
-      return <SheetView read={read} />
+      return <SheetView read={read} onSheet={onSheet} />
     case 'slides':
       return <SlidesView id={e.id} v={read.mtime || 0} slides={read.slides || []} />
     case 'compare':

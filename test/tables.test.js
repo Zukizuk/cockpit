@@ -89,3 +89,31 @@ test('tables: a column with no type set is guessed from its cells', () => {
   assert.deepEqual(f.display('1,200', g[1]), { text: '1,200', right: true }, 'guessed numbers show as written, to the right')
   assert.equal(f.guessColumns([['A'], ['5']])[0], null, 'one cell is too few to tell')
 })
+
+const calc = await import('../web/src/lib/formula.ts')
+
+test('tables: cedis add up in a formula as every other currency does', () => {
+  const rows = [['Item', 'Cost'], ['Rent', 'GH₵ 1,200'], ['Food', 'GH₵300'], ['Sum', '=SUM(B2:B3)']]
+  assert.equal(calc.evaluate(rows)[3][1].value, '1,500')
+})
+
+test('tables: a total row is one that adds up other rows, not its own', () => {
+  assert.ok(calc.isTotalRow(['Total', '=SUM(B2:B7)']))
+  assert.ok(calc.isTotalRow(['', '=ROUND(AVERAGE($B$2:$B$7),1)']))
+  assert.ok(!calc.isTotalRow(['Ama', '3', '4', '=SUM(B2:C2)']), 'a sum across its own row sorts with the rest')
+  assert.ok(!calc.isTotalRow(['Ama', '=B2*C2']))
+})
+
+test('charts: the rows that total the others are left out; a heading or a name with "total" in it is not one', () => {
+  const rows = [['Total', 'Cost'], ['Rent', '10'], ['Totally Fit gym', '5'], ['Total', '15'], ['', '=SUM(B2:B3)'], ['Grand total', '15']]
+  assert.deepEqual([...calc.totalRows(rows)], [3, 4, 5])
+})
+
+test('tables: a date column keeps what is typed after the day', () => {
+  const date = { type: 'date' }
+  assert.equal(f.stored('3/12/2026', date), '2026-12-03')
+  assert.equal(f.stored('2026-1-9', date), '2026-01-09')
+  assert.equal(f.stored('2026-12-03', date), '2026-12-03')
+  assert.equal(f.stored('2026-12-03 14:00', date), '2026-12-03 14:00')
+  assert.equal(f.stored('2026-12-03 (to confirm)', date), '2026-12-03 (to confirm)')
+})

@@ -5,9 +5,10 @@
 
 export type Cell = { value: string; error?: string }
 
-/** A number in a cell as people write them: "1,200", "€30", "12%" (as 12), "-4.5"; anything else is not a number. */
+/** A number in a cell as people write them: "1,200", "€30", "GH₵ 50", "12%" (as 12), "-4.5"; anything else is not a
+ *  number. (The same as tableFormat's numberIn, so a formula adds up what the selection does.) */
 export function cellNumber(v: string): number | null {
-  const s = v.trim().replace(/[\s,€$£%]/g, '')
+  const s = v.trim().replace(/GH₵|[\s,€$£%]/g, '')
   return s && /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(s) ? Number(s) : null
 }
 
@@ -228,5 +229,12 @@ export const hasFormulas = (rows: string[][]) => rows.some(r => r.some(c => c.st
 export const shiftRows = (formula: string, rows: number) =>
   !rows || !formula.startsWith('=') ? formula : formula.replace(/(?<![A-Za-z])([A-Za-z]{1,3})(\d+)(?![\d(])(?!\s*\()/g, (_, col: string, row: string) => `${col}${Math.max(1, Number(row) + rows)}`)
 
-/** A total row: one with a formula over a range (=SUM(D2:D7)). Sorting keeps it under the rest. */
-export const isTotalRow = (row: string[]) => row.some(c => c.startsWith('=') && /[A-Za-z]+\$?\d+:\$?[A-Za-z]+\$?\d+/.test(c))
+/** A total row: one with a formula over a range of rows (=SUM(D2:D7)). Sorting keeps it under the rest. One that adds up
+ *  its own row (=SUM(B2:C2)) is a row like any other. */
+export const isTotalRow = (row: string[]) =>
+  row.some(c => c.startsWith('=') && [...c.matchAll(/[A-Za-z]+\$?(\d+):\$?[A-Za-z]+\$?(\d+)/g)].some(m => m[1] !== m[2]))
+
+/** The rows of a table that total the others, left out of a chart (it would draw the total as one more bar): a formula
+ *  over the rows, or "Total" as the first word in it (a sheet's own total, kept as a number). */
+export const totalRows = (rows: string[][]) =>
+  new Set(rows.flatMap((row, r) => (r > 0 && (isTotalRow(row) || /^(grand\s+)?totals?:?$/i.test(row.find(c => c.trim())?.trim() ?? '')) ? [r] : [])))

@@ -46,3 +46,33 @@ test('merge: a table typed in while an agent changed it keeps both, cell by cell
   const theirs = [['Item', 'Cost'], ['Venue', '1500'], ['Food', ''], ['Music', '200']] // the agent changed one, added one
   assert.deepEqual(mergeCells(base, ours, theirs), [['Item', 'Cost'], ['Venue', '1500'], ['Food', '300'], ['Music', '200'], ['Drinks', '80']])
 })
+
+test('merge: a card that differs only in when it was added or changed was not edited here', () => {
+  const m = mergeBoards(board([card('a', 0)]), board([card('a', 0, { added: 1 })]), board([card('a', 300, { added: 1, changed: 2 })]))
+  assert.equal(m.cards[0].x, 300, "the other window's move is taken")
+  const gone = mergeBoards(board([card('a', 0)]), board([card('a', 0, { added: 1 })]), board([]))
+  assert.equal(gone.cards.length, 0, 'and its removal')
+})
+
+test('undo: a step takes in what another window changed, and still takes back this one', async () => {
+  const { rebaseStep } = await import('../web/src/boardMerge.ts')
+  const link = (id, from, to) => ({ id, from, to })
+  // before this window moved a, added d and removed e
+  const step = { ...board([card('a', 0), card('b', 0), card('c', 0), card('e', 0)], { links: [link('l1', 'b', 'c')] }) }
+  const base = board([card('a', 100, { added: 5 }), card('b', 0), card('c', 0), card('d', 0)], { links: [link('l1', 'b', 'c')] })
+  // the other window: recoloured a, moved b, removed c, added f
+  const now = board([card('a', 100, { added: 5, color: 'pink' }), card('b', 70), card('d', 0), card('f', 0)])
+  const s = rebaseStep(step, base, now)
+  assert.deepEqual(Object.fromEntries(s.cards.map(c => [c.id, c.x])), { a: 0, b: 70, e: 0, f: 0 })
+  assert.equal(s.cards.find(c => c.id === 'a').color, 'pink', 'its own place back, their colour kept')
+  assert.deepEqual(s.links, [], 'an arrow to a card they removed goes too')
+})
+
+test('undo: a space made since is in the steps before it, so undoing one of them leaves it', async () => {
+  const { rebaseStep } = await import('../web/src/boardMerge.ts')
+  const main = { id: 'main', name: 'Main' }
+  const step = { ...board([card('a', 0)]), spaces: [main, { id: 'old', name: 'Old' }] }
+  const s = rebaseStep(step, { spaces: [main] }, { spaces: [main, { id: 'new', name: 'New' }] })
+  assert.deepEqual(s.spaces.map(x => x.id), ['main', 'old', 'new'], 'one removed since still comes back')
+  assert.equal(s.cards.length, 1)
+})

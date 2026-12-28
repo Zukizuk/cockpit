@@ -61,3 +61,10 @@ test('card times: what the menu asks for, with the file\'s own time', () => {
   assert.deepEqual(cardTimes({}, 'nope', () => null), { found: false })
   assert.equal(cardTimes({}, 'new', () => { throw new Error('no file') }).file, undefined)
 })
+
+test('board: more cards than it holds are refused with words, never cut off quietly', () => {
+  const many = n => Array.from({ length: n }, (_, i) => card(`m${i}`))
+  assert.equal(saveBoard({ cards: many(900) }).count, 900)
+  assert.throws(() => saveBoard({ cards: many(2001) }), /2001 cards together, and 2000 is the most/)
+  assert.equal(readBoard().cards.length, 900, 'the board as it was')
+})

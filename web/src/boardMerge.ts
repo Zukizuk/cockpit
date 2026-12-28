@@ -23,6 +23,11 @@ export function canon(v: unknown): unknown {
   return v
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b))
+/** Without when it was added and changed: the server stamps those, so a card that differs only in them wasn't edited. */
+const unstamped = (x: Keyed) => {
+  const { added: _a, changed: _c, ...rest } = x as Keyed & { added?: number; changed?: number }
+  return rest
+}
 
 /** One list (cards, arrows, drawings or spaces), by id: ours where we changed, added or removed it since base;
  * theirs everywhere else. Their order, with what we added after it. */
@@ -33,7 +38,7 @@ export function mergeById<T extends Keyed>(base: Part<T>, ours: Part<T>, theirs:
   const pick = (id: string): T | undefined => {
     const was = b.get(id)
     const mine = o.get(id)
-    const changed = was ? !mine || !same(was, mine) : !!mine
+    const changed = was ? !mine || !same(unstamped(was), unstamped(mine)) : !!mine
     return changed ? mine : t.get(id)
   }
   const out: T[] = []
@@ -69,6 +74,54 @@ export function mergeBoards<B extends MergeBoard>(base: B, ours: B, theirs: B): 
     viewport: ours.viewport,
     space: ours.space,
     rev: theirs.rev,
+  }
+}
+
+export interface UndoStep {
+  cards: Keyed[]
+  links: Keyed[]
+  drawings: Keyed[]
+  spaces?: Keyed[]
+}
+
+/** One list of an Undo step, after something that isn't this window's to undo changed the board from `base` to `now`:
+ * what came is in the step too, what went is gone from it, and an item both have takes that change, except where the
+ * step itself differs. */
+function rebaseList<T extends Keyed>(step: T[], base: Part<T>, now: Part<T>): T[] {
+  const b = new Map((base ?? []).map(x => [x.id, x]))
+  const n = new Map((now ?? []).map(x => [x.id, x]))
+  const inStep = new Set(step.map(x => x.id))
+  const field = (x: T | undefined, k: string) => (x as Record<string, unknown> | undefined)?.[k]
+  return [
+    ...step.flatMap(s => {
+      const was = b.get(s.id)
+      const is = n.get(s.id)
+      if (!was) return [s] // taken off here since the step: Undo brings it back
+      if (!is) return []
+      const out: Record<string, unknown> = {}
+      for (const k of new Set([...Object.keys(s), ...Object.keys(is)])) {
+        const v = k === 'added' || k === 'changed' || same(field(was, k), field(s, k)) ? field(is, k) : field(s, k)
+        if (v !== undefined) out[k] = v
+      }
+      return [out as T]
+    }),
+    ...[...n.values()].filter(x => !b.has(x.id) && !inStep.has(x.id)),
+  ]
+}
+
+/** An Undo step (the whole board before a change of this window's), after the board changed in another window, or in a
+ * way Undo doesn't take back (a new space, a space's name): Undo then takes back this window's change alone. Only the
+ * lists given in `base` are gone through. */
+export function rebaseStep<S extends UndoStep>(step: S, base: Partial<UndoStep>, now: Partial<UndoStep>): S {
+  const cards = base.cards ? rebaseList(step.cards, base.cards, now.cards) : step.cards
+  const ids = new Set(cards.map(c => c.id))
+  const ends = (l: Keyed) => l as Keyed & { from?: string; to?: string }
+  return {
+    ...step,
+    cards,
+    links: (base.links ? rebaseList(step.links, base.links, now.links) : step.links).filter(l => !base.cards || (ids.has(ends(l).from ?? '') && ids.has(ends(l).to ?? ''))),
+    drawings: base.drawings ? rebaseList(step.drawings, base.drawings, now.drawings) : step.drawings,
+    ...(step.spaces ? { spaces: base.spaces ? rebaseList(step.spaces, base.spaces, now.spaces) : step.spaces } : {}),
   }
 }
 

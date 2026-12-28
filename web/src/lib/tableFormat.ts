@@ -126,7 +126,8 @@ export function display(value: string, set: ColumnSetting | null | undefined): {
 
 /** What a typed value is kept as: a date as 2026-11-29 (Excel reads it), the rest as typed. */
 export function stored(value: string, set: ColumnSetting | null | undefined) {
-  if (set?.type === 'date') return dateIn(value) ?? value
+  // (a day with more after it, "2026-12-03 14:00", is left as it is: the rest would be lost)
+  if (set?.type === 'date') return /^\d{4}-\d{1,2}-\d{1,2}\D/.test(value.trim()) ? value : (dateIn(value) ?? value)
   return value
 }
 

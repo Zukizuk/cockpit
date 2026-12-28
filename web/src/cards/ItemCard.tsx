@@ -79,13 +79,20 @@ export function useItemActions(read: ShownRead | null, reload: () => void, nodeI
     }
   }, [e, board])
   // a CSV or an Excel sheet: its rows into a table beside it, and a chart of them (totals by a column whose values repeat)
+  // (the sheet whose tab is open, not the one the workbook opened on)
+  const openSheet = useRef<number | null>(null)
+  const onSheet = useCallback((at: number) => void (openSheet.current = at), [])
   const sheet = read?.sheets?.[read.sheet ?? 0]
   const chartRows = e?.format === 'csv' && read?.text ? () => parseCsv(read.text!, guessDelimiter(read.text!, e.path), 20000).rows : e?.format === 'sheet' && sheet?.rows?.length ? () => sheet.rows! : null
   const chartThis = useCallback(async () => {
     if (!e || !chartRows) return
     const name = (e.title || basename(e.path)).replace(/\.(csv|tsv|xlsx?|xlsm|ods)$/i, '')
     try {
-      await chartFromRows(board, !!tablesOn, nodeId, e.format === 'sheet' && (read?.sheets?.length ?? 0) > 1 ? `${name}, ${sheet!.name}` : name, chartRows())
+      if (e.format !== 'sheet') return void (await chartFromRows(board, !!tablesOn, nodeId, name, chartRows()))
+      const at = openSheet.current ?? read?.sheet ?? 0
+      // (only the first sheet's rows come with the workbook)
+      const open = read?.sheets?.[at]?.rows ? read.sheets[at] : (await get<ShownRead>(`/api/shown/${e.id}?sheet=${at}`)).sheets?.[at]
+      await chartFromRows(board, !!tablesOn, nodeId, (read?.sheets?.length ?? 0) > 1 && open ? `${name}, ${open.name}` : name, open?.rows ?? [], open?.total)
     } catch (err: any) {
       board.toast(err.message)
     }
@@ -126,7 +133,7 @@ export function useItemActions(read: ShownRead | null, reload: () => void, nodeI
         { label: 'Copy the text', icon: Copy, run: () => board.copy(read?.text || '', 'Copied'), gap: e.kind === 'content', hidden: !canCopyText },
       ]
     : []
-  return { native, readAgain, actions, canCopyText, copyPicture }
+  return { native, readAgain, actions, canCopyText, copyPicture, onSheet }
 }
 
 export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
@@ -202,7 +209,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
     [fitTo],
   )
 
-  const { native, readAgain, actions, canCopyText, copyPicture } = useItemActions(read, load, id)
+  const { native, readAgain, actions, canCopyText, copyPicture, onSheet } = useItemActions(read, load, id)
   const e = read?.entry
   // The viewer is drawn again only when the item changes. Every card follows the board's shared state (a toast, a
   // note saved elsewhere, a list refreshed), and a long document or a wide sheet is slow to draw for nothing.
@@ -218,6 +225,7 @@ export function ItemCard({ id, data, selected }: NodeProps<CardNode>) {
           read={read}
           compact
           marks={marks}
+          onSheet={onSheet}
           onOpenNative={() => latest.current.native('default')}
           onOpenPath={n => latest.current.near(n)}
           onReadAgain={() => latest.current.readAgain()}

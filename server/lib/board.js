@@ -91,7 +91,8 @@ export function shapeOf(s) {
     ...(INKS.has(s.ink) ? { ink: s.ink } : {}),
   }
 }
-const MAX_CARDS = 400
+// how much one board file holds, all its spaces together. More is refused with words, never cut off quietly
+const MAX_CARDS = 2000
 /** A sticky note's paper. */
 export const COLORS = new Set(['yellow', 'green', 'pink', 'orange', 'ink'])
 const file = () => path.join(DATA_DIR, 'board.json')
@@ -149,7 +150,7 @@ function spacesOf(list) {
 const marksOf = s => ({ ...(s?.starred === true ? { starred: true } : {}), ...(Number.isFinite(s?.seen) && s.seen > 0 ? { seen: Math.round(s.seen) } : {}) })
 
 // Arrows from one card to another. One whose card is gone goes too.
-const MAX_LINKS = 800
+const MAX_LINKS = 4000
 const SIDES = new Set(['top', 'right', 'bottom', 'left'])
 const HEADS = new Set(['both', 'none'])
 
@@ -179,7 +180,7 @@ export function linksOf(list, cardIds) {
 }
 
 // Pen strokes, boxes and text drawn on the board itself, each in the space it was drawn in.
-const MAX_DRAWINGS = 1000
+const MAX_DRAWINGS = 4000
 const MAX_POINTS = 2000
 const MAX_TEXT = 2000
 export const DRAW_COLORS = ['ink', 'red', 'orange', 'green', 'blue']
@@ -304,6 +305,12 @@ const revNow = () => {
  */
 export function saveBoard(body) {
   if (!Array.isArray(body?.cards)) throw new UserError('No cards')
+  const full = (list, max, what) => {
+    if (Array.isArray(list) && list.length > max) throw new UserError(`Not saved: your boards hold ${list.length} ${what} together, and ${max} is the most. Remove some and it saves`)
+  }
+  full(body.cards, MAX_CARDS, 'cards')
+  full(body.links, MAX_LINKS, 'arrows')
+  full(body.drawings, MAX_DRAWINGS, 'drawings')
   const before = revNow()
   if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
   // when each card came on the board and last changed: kept from the board as saved (a card new to it is added now; one
@@ -317,7 +324,6 @@ export function saveBoard(body) {
   const givenById = new Map(body.cards.filter(c => c && typeof c.id === 'string').map(c => [c.id, c]))
   const cards = body.cards
     .filter(c => c && typeof c.id === 'string' && TYPES.has(c.type) && typeof c.ref === 'string' && (c.type !== 'shape' || shapeOf(c.shape)) && (c.type !== 'tour' || tourOf(c.tour)) && (c.type !== 'listen' || listenOf(c.listen)))
-    .slice(0, MAX_CARDS)
     .map(c => ({
       id: c.id.slice(0, 80),
       type: c.type,

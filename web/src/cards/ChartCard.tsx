@@ -12,7 +12,7 @@ import { get, post, type TableData } from '../api'
 import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
-import { evaluate, hasFormulas } from '../lib/formula'
+import { evaluate, hasFormulas, totalRows } from '../lib/formula'
 import { colIndex, colLetters, dateIn, display, numberIn, parseRange, rangeName, settingOf, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { cn } from '@/lib/utils'
 import { copyPng } from '../lib/markup'
@@ -22,6 +22,8 @@ export type Agg = 'sum' | 'avg' | 'count'
 const KINDS: ChartKind[] = ['bar', 'line', 'pie']
 const AGGS: Agg[] = ['sum', 'avg', 'count']
 const MAX_SERIES = 8
+const MAX_ROWS = 500 // what a table keeps (server/lib/tables.js)
+const MAX_COLS = 30
 const MAX_SLICES = 6 // a pie of more is hard to read: the rest are "Other"
 
 /** Grouped: the column (from 0) whose values make the labels, and how each group's numbers are added up. */
@@ -66,8 +68,9 @@ export function repeatingColumn(rows: string[][]) {
 
 /** A chart straight from a file's rows (a CSV, an Excel sheet): the rows go into a table beside it (Tables turned on
  *  if it is off), and a chart of them beside that: totals by the first column whose values repeat; or else every row,
- *  a line when the first column holds dates. Resolves to the chart card's id. */
-export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast' | 'reloadPrefs'>, tablesOn: boolean, nearId: string | undefined, title: string, rows: string[][]) {
+ *  a line when the first column holds dates. A table holds 500 rows of 30 columns: more than that (`total`, when the
+ *  file has more than was read) is said. Resolves to the chart card's id. */
+export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast' | 'reloadPrefs'>, tablesOn: boolean, nearId: string | undefined, title: string, rows: string[][], total = 0) {
   const clean = rows.filter(r => r.some(v => String(v ?? '').trim()))
   if (clean.length < 2) return void board.toast('No rows to chart in this file')
   if (!tablesOn) {
@@ -77,11 +80,18 @@ export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast
   }
   const t = await post<TableData>('/api/tables/new', { title, rows: clean })
   const tableId = board.addCard('table', t.path, nearId ? { near: nearId } : undefined)
-  const by = repeatingColumn(clean)
-  if (by >= 0) return newGroupChart(board, tableId, t.path, clean, by)
-  const cols = Math.max(1, ...clean.map(r => r.length))
+  const wide = Math.max(1, ...clean.map(r => r.length))
+  const all = Math.max(total, clean.length)
+  if (all > MAX_ROWS || wide > MAX_COLS) {
+    const cut = [all > MAX_ROWS && `the first ${MAX_ROWS} of ${all.toLocaleString('en-US')} rows`, wide > MAX_COLS && `the first ${MAX_COLS} of ${wide} columns`].filter(Boolean).join(' and ')
+    board.toast(`This chart shows ${cut}: a table holds no more`)
+  }
+  const kept = clean.slice(0, MAX_ROWS).map(r => r.slice(0, MAX_COLS))
+  const by = repeatingColumn(kept)
+  if (by >= 0) return newGroupChart(board, tableId, t.path, kept, by)
+  const cols = Math.min(wide, MAX_COLS)
   const dated = clean.slice(1).every(r => !String(r[0] ?? '').trim() || dateIn(String(r[0])))
-  return newChart(board, tableId, t.path, { r0: 0, c0: 0, r1: clean.length - 1, c1: cols - 1 }, dated ? 'line' : 'bar')
+  return newChart(board, tableId, t.path, { r0: 0, c0: 0, r1: kept.length - 1, c1: cols - 1 }, dated ? 'line' : 'bar')
 }
 
 type Series = { name: string; values: (number | null)[]; set: ColumnSetting | null }
@@ -90,21 +100,29 @@ type Data = { labels: string[]; series: Series[]; labelSet: ColumnSetting | null
 /** Whether a column holds labels rather than amounts: typed as text, a date, a choice or a checkbox. */
 const isLabelColumn = (set: ColumnSetting | null) => !!set?.type && set.type !== 'number' && set.type !== 'currency'
 
+/** The rows of a block a chart draws: not the ones that total the others, unless the block holds nothing else. */
+const chartRowsIn = (r0: number, r1: number, totals?: Set<number>) => {
+  const all = Array.from({ length: Math.max(0, r1 - r0 + 1) }, (_, i) => r0 + i)
+  const some = totals ? all.filter(r => !totals.has(r)) : all
+  return some.length ? some : all
+}
+
 /** The labels and series in a block: the first column labels the rows; a first row of words (not numbers) names the
- *  series, or else the table's headings do. */
-export function chartData(shown: string[][], g: Range, meta?: TableMeta | null): Data {
+ *  series, or else the table's headings do. `totals`: the rows that total the others (totalRows), left out. */
+export function chartData(shown: string[][], g: Range, meta?: TableMeta | null, totals?: Set<number>): Data {
   const head = shown[0] ?? []
   const firstIsNames = g.r0 === 0 || (g.c1 > g.c0 && shown[g.r0].slice(g.c0 + 1, g.c1 + 1).every(v => v.trim() && numberIn(v) === null))
   const r0 = firstIsNames ? g.r0 + 1 : g.r0
   const one = g.c0 === g.c1
   const labelCol = one ? (g.c0 > 0 ? 0 : -1) : g.c0
   const labels: string[] = []
-  for (let r = r0; r <= g.r1; r++) labels.push((labelCol >= 0 ? shown[r]?.[labelCol] : '') || `Row ${r}`)
+  const drawn = chartRowsIn(r0, g.r1, totals)
+  for (const r of drawn) labels.push((labelCol >= 0 ? shown[r]?.[labelCol] : '') || `Row ${r}`)
   const series: Series[] = []
   for (let c = one ? g.c0 : g.c0 + 1; c <= g.c1 && series.length < MAX_SERIES; c++) {
     const name = (firstIsNames ? shown[g.r0][c] : head[c]) || `Column ${c + 1}`
     const values: (number | null)[] = []
-    for (let r = r0; r <= g.r1; r++) values.push(numberIn(shown[r]?.[c] ?? ''))
+    for (const r of drawn) values.push(numberIn(shown[r]?.[c] ?? ''))
     // a column of words (names, notes) is no series
     if (values.some(v => v !== null)) series.push({ name, values, set: settingOf(meta, c) })
   }
@@ -135,14 +153,14 @@ function valueColumns(shown: string[][], g: Range, by: number, meta?: TableMeta 
 }
 
 /** Totals by a column: one label per value in it (as they first come; dates in order), each value column added up. */
-export function groupData(shown: string[][], g: Range, group: GroupBy, meta?: TableMeta | null): Data {
+export function groupData(shown: string[][], g: Range, group: GroupBy, meta?: TableMeta | null, totals?: Set<number>): Data {
   const head = shown[0] ?? []
   const r0 = Math.max(1, g.r0)
   const cols = group.how === 'count' ? [] : valueColumns(shown, g, group.by, meta)
   const order: string[] = []
   const at = new Map<string, { sums: number[]; ns: number[]; rows: number }>()
   let rows = 0
-  for (let r = r0; r <= g.r1; r++) {
+  for (const r of chartRowsIn(r0, g.r1, totals)) {
     const row = shown[r]
     if (!row || row.every(v => !String(v ?? '').trim())) continue
     rows++
@@ -479,7 +497,9 @@ export function ChartCard({ id, data, selected }: NodeProps<CardNode>) {
     // (a table grown or shrunk since: as much of the block as there is)
     const g = { ...range, r1: Math.min(range.r1, shown.length - 1) }
     if (g.r1 < g.r0) return null
-    return group ? groupData(shown, g, group, t.meta) : chartData(shown, g, t.meta)
+    // (the raw rows: a total is told by its formula)
+    const totals = totalRows(t.rows)
+    return group ? groupData(shown, g, group, t.meta, totals) : chartData(shown, g, t.meta, totals)
   }, [t, range, shown, group?.by, group?.how]) // eslint-disable-line react-hooks/exhaustive-deps
   const tableName = t?.title ?? path.split('/').pop()?.replace(/\.csv$/i, '') ?? 'Table'
   const title = chart?.groups

@@ -578,7 +578,7 @@ function ItemPage({ id }: { id: string }) {
   useEvent('shown', () => {
     if (read?.entry.format === 'link' && read.entry.readingAt) load()
   })
-  const { native, readAgain, actions } = useItemActions(read, load)
+  const { native, readAgain, actions, onSheet } = useItemActions(read, load)
   // the bar's buttons: every action, though side by side there's room for fewer (the ones that open it elsewhere stay)
   const onBar = actions.filter(a => !a.hidden).slice(0, split ? 3 : undefined)
 
@@ -695,7 +695,7 @@ function ItemPage({ id }: { id: string }) {
             </p>
           </>
         )}
-        <Viewer read={read} marks={board.items.find(x => x.id === read.entry.id)?.marks} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
+        <Viewer read={read} onSheet={onSheet} marks={board.items.find(x => x.id === read.entry.id)?.marks} onOpenNative={() => native('default')} onOpenPath={n => (side ? side.replace({ type: 'item', ref: n.id }) : board.expand({ type: 'item', ref: n.id }))} onReadAgain={readAgain} />
       </div>
     </div>
   )
