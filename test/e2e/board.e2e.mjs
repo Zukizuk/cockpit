@@ -197,15 +197,20 @@ const viewAt = () =>
   })
 /** Scrolls the board (the wheel pans it) until the view is back at `to` from viewAt(). */
 const panBack = async to => {
-  await page.mouse.move(EMPTY.x, EMPTY.y)
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 12; i++) {
     await page.waitForTimeout(450) // (after the glide into view has ended)
+    // (over bare board: over a card, the wheel scrolls the card's own text and the view stays where it is)
+    const at = await bareSpot()
+    await page.mouse.move(at.x, at.y)
     const now = await viewAt()
     const dx = now.x - to.x
     const dy = now.y - to.y
     if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return
     await page.mouse.wheel(dx, dy)
   }
+  // (left elsewhere, the ten tests after it fail for no reason of their own: said here instead)
+  const now = await viewAt()
+  assert.fail(`the view is back: at ${now.x},${now.y}, not ${to.x},${to.y}`)
 }
 /** A click there: nothing selected. */
 const clearSelection = async () => {
@@ -340,6 +345,9 @@ test('a big board stays light: a card added keeps no appear animation, the zoom 
 
 test('an agent adds to a shared note and it shows at once; a rewrite happens at once, and Undo puts it back', async () => {
   const line = `added ${Date.now()}`
+  // (the board goes to the card Claude works on, unless the person was just moving about: put back at the end, as the
+  // tests after this one click where the board is bare)
+  const view = await viewAt()
   const added = await agent('act', { steps: [{ ref: 'Shared plan', action: 'append', args: [line] }] })
   assert.equal(added.output.steps[0].result, 'done')
   assert.ok(await until(async () => (await note(line).count()) > 0), 'the card shows it without a reload')
@@ -355,6 +363,7 @@ test('an agent adds to a shared note and it shows at once; a rewrite happens at 
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
   assert.ok(await until(async () => fs.readFileSync(file, 'utf8') === before), 'Undo: the words as they were')
   assert.ok(await until(async () => (await note(line).count()) > 0), 'and the card shows them')
+  await panBack(view)
 })
 
 test("Claude asks to see a space that isn't shared: Not now leaves it, Share shares it (and For a minute never does)", async () => {
@@ -7463,7 +7472,11 @@ test('fewer steps: N and pasted text make a sticky at the pointer (the view stay
   const k = await notes().count()
   await page.keyboard.press('Control+Enter')
   assert.ok(await until(async () => (await notes().count()) === k + 1), `the next sticky (${k}): ${await notes().allInnerTexts()}`)
-  await page.waitForTimeout(300)
+  // (typed once the new one has the cursor, as a person sees)
+  assert.ok(await until(() => page.evaluate(() => {
+    const el = document.activeElement
+    return !!el?.closest('.react-flow__node-note .cm-content') && !el.textContent.includes('Chain one')
+  })), 'the cursor is in the new one')
   await page.keyboard.type('Chain two e2e')
   assert.ok(await until(async () => (await notes().filter({ hasText: 'Chain two e2e' }).count()) === 1), 'typed into the new one')
   const two = await until(() => found('Chain two e2e'), 8000)
