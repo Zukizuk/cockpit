@@ -138,7 +138,7 @@ export function Arrow({ id, source, target, data, selected }: EdgeProps<LinkEdge
       {heads === 'both' && <path d={head(s, fromSide)} className={cn('arrow-head', selected && 'is-selected', data?.color && `ink-${data.color}`)} />}
       {(label || editing) && (
         <EdgeLabelRenderer>
-          <div className={cn('arrow-label nodrag nopan', selected && 'is-selected', data?.color && `ink-${data.color}`)} style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }} onDoubleClick={() => setEditing(true)}>
+          <div data-arrow={id} className={cn('arrow-label nodrag nopan', selected && 'is-selected', data?.color && `ink-${data.color}`)} style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }} onDoubleClick={() => setEditing(true)}>
             {editing ? (
               <LabelInput
                 value={label}

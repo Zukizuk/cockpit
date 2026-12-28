@@ -248,9 +248,16 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   // anything typed is saved when the card is left, or the page goes
   useEffect(() => {
     const flush = () => void saveRef.current()
-    addEventListener('beforeunload', flush)
+    // (nothing can be waited for then, a save still out neither: its time is about to change, so this one goes without)
+    const leave = () => {
+      if (!dirty.current && !metaDirty.current) return
+      const body = { path: data.ref, rows: rowsRef.current, ...(saving.current ? {} : { baseMtime: mtime.current }), ...(metaDirty.current ? { meta: metaRef.current } : {}) }
+      dirty.current = metaDirty.current = false
+      put('/api/tables', body).catch(() => {})
+    }
+    addEventListener('pagehide', leave)
     return () => {
-      removeEventListener('beforeunload', flush)
+      removeEventListener('pagehide', leave)
       flush()
     }
   }, [data.ref])

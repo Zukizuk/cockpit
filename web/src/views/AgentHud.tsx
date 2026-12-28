@@ -429,10 +429,10 @@ export function AgentHud() {
   const undoTurn = () => {
     if (!lastTurn) return
     if (board.undoDepth() !== lastTurn.to) return board.toast("The board has changed since. Ctrl+Z takes back one change at a time")
-    if (board.undoBack(lastTurn.from)) {
-      board.toast(`Took back what ${NAMES[chat?.agent ?? agent]} added, moved or took off (text it wrote stays)`)
+    if (board.undoAgent(lastTurn.from)) {
+      board.toast(`Took back what ${NAMES[chat?.agent ?? agent]} added, moved or took off (text it wrote stays, and so does what you changed)`)
       setLastTurn(null)
-    }
+    } else board.toast("That can't be taken back in one go any more. Ctrl+Z takes back one change at a time")
   }
   const loadPast = () =>
     void get<ChatSummary[]>('/api/chats').then(

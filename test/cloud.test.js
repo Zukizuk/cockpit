@@ -647,3 +647,34 @@ test('cloud: taking off every card in the space takes them off there too; an emp
   r = await cloud.sync(cfg, [])
   assert.equal(r.cards.length, 0, 'still gone next round')
 })
+
+test('cloud v2: a comment written, changed or taken off here while a sync is out is kept so', async () => {
+  fresh()
+  write('stickies/cr.md', 'Race\n')
+  const nodes = [{ id: 'cr1', type: 'note', ref: 'stickies/cr.md', x: 0, y: 0, w: 300, h: 280 }]
+  const opts = { space: 'cloud' }
+  await cloud.sync(cfg, nodes, opts)
+  const noteId = there().notes.find(n => n.text === 'Race\n').id
+  const a = commentsLib.addComment({ card: 'cr1', text: 'first' })
+  const b = commentsLib.addComment({ card: 'cr1', text: 'second' })
+  await cloud.sync(cfg, nodes, opts)
+  // one there to take down, one here to send up; during that send, the person goes on
+  vps({ kind: 'comment', card: noteId, text: 'from the VPS' })
+  commentsLib.addComment({ card: 'cr1', text: 'third' })
+  let did = false
+  const gate = async req => {
+    if (req.op === 'save' && !did) {
+      did = true
+      commentsLib.addComment({ card: 'cr1', text: 'typed meanwhile' })
+      commentsLib.editComment(a.id, 'first, better')
+      commentsLib.removeComment(b.id)
+    }
+    return cloud.standinGate(req)
+  }
+  await cloud.sync(cfg, nodes, { ...opts, gate })
+  assert.ok(did)
+  const here = () => commentsLib.listComments().cards.cr1.map(c => c.text).sort()
+  assert.deepEqual(here(), ['first, better', 'from the VPS', 'third', 'typed meanwhile'])
+  await cloud.sync(cfg, nodes, opts)
+  assert.deepEqual(there().threads[noteId].comments.map(c => c.text).sort(), here(), 'and the VPS has the same after the next round')
+})

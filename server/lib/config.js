@@ -126,20 +126,33 @@ function writeConfigFile(raw) {
     rawKept = null
   }
 }
+/** Why the settings file can't be read, when it is there and can't be ('' when it can, or there is none). */
+let unreadable = ''
 export function readRawConfig() {
   try {
     const st = fs.statSync(CONFIG_FILE)
     const stamp = `${st.mtimeMs}:${st.size}`
     if (rawKept?.stamp !== stamp) {
-      const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
+      // (Notepad and PowerShell can put a mark at its start that JSON doesn't allow)
+      const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''))
       rawKept = { stamp, raw: raw && typeof raw === 'object' ? raw : {} }
     }
+    unreadable = ''
     // (a copy: saveConfig changes what it's given)
     return structuredClone(rawKept.raw)
-  } catch {
-    rawKept = null
-    return {}
+  } catch (e) {
+    // none yet: the defaults. One that's there but can't be read (a typo in it, another program holding it): what was
+    // last read, while Cockpit runs
+    unreadable = e.code === 'ENOENT' ? '' : e.message
+    if (!unreadable) rawKept = null
+    return rawKept ? structuredClone(rawKept.raw) : {}
   }
+}
+/** The settings file as it is, to change and write back: never over one that couldn't be read (all in it would go). */
+function rawToChange() {
+  const raw = readRawConfig()
+  if (unreadable) throw new UserError(`Not saved: Cockpit can't read its settings file, so it left it as it is. Fix it, or move it away to start afresh: ${CONFIG_FILE} (${unreadable})`)
+  return raw
 }
 
 export function loadConfig() {
@@ -190,6 +203,7 @@ const MODEL_ID = /^[\w.:\[\]-]{0,80}$/
 export function settleJournalExtra() {
   const raw = readRawConfig()
   if (typeof raw.extras?.journal === 'boolean') return raw.extras.journal
+  if (unreadable) return false
   const cfg = loadConfig()
   let used = Boolean(cfg.kokoroHost)
   try {
@@ -203,7 +217,7 @@ export function settleJournalExtra() {
 
 /** Applies only the settings the app may change, checked; returns the new config. */
 export function saveConfig(patch) {
-  const raw = readRawConfig()
+  const raw = rawToChange()
   for (const k of PATH_KEYS) {
     if (typeof patch[k] === 'string' && patch[k].trim()) {
       if (!path.isAbsolute(patch[k].trim())) throw new UserError(`${k} must be an absolute path`)

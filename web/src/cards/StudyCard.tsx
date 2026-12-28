@@ -156,14 +156,17 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     setNaming(false)
     if (v === null || !v.trim() || !deck || v.trim() === deck.title) return
     try {
-      setDeck(await put<StudyDeck>('/api/study', { path: data.ref, title: v, cards: deck.cards }))
+      setDeck(await put<StudyDeck>('/api/study', { path: data.ref, title: v, cards: deck.cards, known: deck.cards.map(c => c.id) }))
     } catch (e: any) {
       board.toast(e.message)
     }
   }
 
+  // (the cards there when editing began: any other in the deck by the time it's saved, Claude added meanwhile, and it stays)
+  const known = useRef<string[]>([])
   const edit = () => {
     if (!deck) return
+    known.current = deck.cards.map(c => c.id)
     setDraft(deck.cards.map(c => ({ ...c, choicesText: (c.choices ?? []).join('\n') })))
   }
   // a deck just made from the palette is one blank card: it opens ready to type into
@@ -178,7 +181,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     if (!draft) return
     try {
       const cards = draft.map(({ choicesText, ...c }) => ({ ...c, choices: choicesText.split('\n').map(x => x.trim()).filter(Boolean) }))
-      setDeck(await put<StudyDeck>('/api/study', { path: data.ref, cards }))
+      setDeck(await put<StudyDeck>('/api/study', { path: data.ref, cards, known: known.current }))
       setDraft(null)
       start(null)
     } catch (e: any) {

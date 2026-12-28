@@ -214,6 +214,9 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
     if (!cl) return true
     const drawing = el.getAttribute?.('data-drawing')
     if (drawing && opts.drawings) return opts.drawings.has(drawing)
+    // (an arrow's words are drawn in a layer of their own, apart from its line)
+    const arrow = el.getAttribute?.('data-arrow')
+    if (arrow) return arrows.has(arrow)
     if (cl.contains('react-flow__node')) return cards.has((el as HTMLElement).dataset.id ?? '')
     if (cl.contains('react-flow__edge')) {
       const id = el.getAttribute('data-id') ?? el.getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''

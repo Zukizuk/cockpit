@@ -4,7 +4,7 @@
 // saved to the server a moment after they stop changing. Every change to the layout (a move, a resize, Tidy, a
 // card added or taken off) can be undone with Ctrl+Z.
 import { memoNodes } from './flowMemo'
-import { startAgentBridge } from './agent/bridge'
+import { agentActing, startAgentBridge } from './agent/bridge'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useReactFlow, useStore, type Edge, type Node, type XYPosition } from '@xyflow/react'
 import { useTheme, type Theme } from './theme'
@@ -485,9 +485,9 @@ interface Ctx {
   /** Whether there is anything to undo or redo now (asked when a menu opens, so Undo and Redo can be greyed). */
   canUndo: () => boolean
   canRedo: () => boolean
-  /** How many changes can be undone now; undoBack(depth) undoes back to that many (an agent's whole turn, in one go). */
+  /** Where the Undo history is now; undoAgent(depth) takes back what agents did since then (a whole turn, in one go). */
   undoDepth: () => number
-  undoBack: (depth: number) => boolean
+  undoAgent: (depth: number) => boolean
   /** Focus: the cards in focus side by side, every other card out of sight (Put aside lists them). Again: all back as it was. */
   focusing: boolean
   /** Focus on a card, or several side by side (the selected ones if none are named); again: everything back. */
@@ -1224,7 +1224,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // Each step kept has a number that's never used again (the 60 kept drop the oldest, which never renumbers the rest):
   // what the orb's "Undo what Claude did" and a toast's Undo name, so they take back their own change, or say they
   // can't.
-  type Step = Layout & { n: number }
+  // (by: the step is an agent's change, for "Undo what Claude did", which leaves the person's own alone)
+  type Step = Layout & { n: number; by?: 'agent' }
   const past = useRef<Step[]>([])
   const future = useRef<Layout[]>([])
   const stepNo = useRef(0)
@@ -1239,8 +1240,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const { cards, links, drawings } = layoutNow()
     return { cards, links, drawings }
   }
-  const keep = (l: Layout) => {
-    past.current.push({ ...l, n: ++stepNo.current })
+  const keep = (l: Layout, by?: 'agent') => {
+    past.current.push({ ...l, n: ++stepNo.current, by })
     if (past.current.length > 60) past.current.shift()
   }
   /** The board changed in a way that isn't an Undo step (another window's change, a new space): every step kept takes
@@ -1256,8 +1257,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const remember = useCallback(() => {
     const now = layoutNow()
     const last = past.current[past.current.length - 1]
-    if (last && JSON.stringify({ ...last, n: 0 }) === JSON.stringify({ ...now, n: 0 })) return
-    keep(now)
+    const by = agentActing() ? 'agent' : undefined
+    if (last && JSON.stringify({ ...last, n: 0, by: undefined }) === JSON.stringify({ ...now, n: 0 })) return void (last.by = by)
+    keep(now, by)
     future.current = []
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutNow])
@@ -1328,25 +1330,29 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply, layoutNow, toast])
   const canUndo = useCallback(() => past.current.length > 0, [])
-  /** Where the history is now (the last step's number), for undoBack. */
+  /** Where the history is now (the last step's number), for undoAgent. */
   const undoDepth = useCallback(() => lastStep(), [])
-  /** Back to how the board was at that point (an undoDepth from then). False when it can't: in Focus, nothing since,
-   * or the first change since is no longer kept (60 are). */
-  const undoBack = useCallback(
+  /** Takes back the agent's changes since that point (an undoDepth from then), the last first, and leaves what the person
+   * did in between. One Undo brings it all back. False when it can't: in Focus, nothing of an agent's since, or the
+   * first change since is no longer kept (60 are). */
+  const undoAgent = useCallback(
     (depth: number) => {
       if (focusSavedRef.current || lastStep() <= depth) return false
       const i = past.current.findIndex(s => s.n > depth)
-      // the oldest kept is newer than the first change since: that one was dropped
       if (i < 0 || (i === 0 && past.current[0].n > depth + 1)) return false
-      future.current.push(layoutNow())
-      const prev = past.current[i]
-      past.current.length = i
-      apply(prev)
+      const steps = past.current
+      if (!steps.slice(i).some(s => s.by === 'agent')) return false
+      const now = layoutNow()
+      let next = now
+      // each step is the board before a change; the step after it (or the board now) is the board after
+      for (let k = steps.length - 1; k >= i; k--) if (steps[k].by === 'agent') next = rebaseStep(next, steps[k + 1] ?? now, steps[k])
+      remember()
+      apply(next)
       clearToast()
       return true
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [apply, layoutNow, clearToast],
+    [apply, layoutNow, remember, clearToast],
   )
   const canRedo = useCallback(() => future.current.length > 0, [])
   // for buttons made before the latest undo existed (a toast's Undo)
@@ -3122,8 +3128,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // (in Focus: Focus ends, then the board is made; it gets the same name and id, as nothing else changed)
       if (leaveFocusFirst(b => b.newSpace(name, opts))) return id
       const made: Space = { id, name: label, ...(opts.cloud ? { cloud: true } : {}) }
-      // (not an Undo step: Undo of something before it leaves it there)
-      rebaseSteps({ spaces: withoutViews(list) }, { spaces: withoutViews([...list, made]) })
+      // (made by the person it isn't an Undo step: Undo of something before it leaves it there. An agent's is, so "Undo
+      // what Claude did" takes it away)
+      if (agentActing()) remember()
+      else rebaseSteps({ spaces: withoutViews(list) }, { spaces: withoutViews([...list, made]) })
       setSpaces([...list, made])
       switchSpace(id)
       return id
@@ -3607,7 +3615,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // (each forwards to the latest function, so it sees the latest state); the data lives in a small store that cards
   // read with a selector (useBoardData); useBoard() is the whole of it for the views that aren't on the hot path.
   const latest: BoardActions = {
-    addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, groupPackage, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoBack,
+    addCard, makeTour, removeCard, removeCards, restoreRemoved, addSection, fitSection, tidySection, foldSection, growAround, sectionCards, groupPackage, setSectionTitle, removing, retarget, showItem, saveLater, setLater, setLaterText, setStarred, renameItem, newSticky, setColor, setLocked, remember, undo, redo, canUndo, canRedo, undoDepth, undoAgent,
     setKeysOpen, toggleFocus, enterFocus, exitFocus, focusAside, bringBeside, takeOutOf, compareCards, tidy, bringTogether, lineUp, expand, toast, copy, openLink, setPalette,
     setOutputsOpen, setSettingsOpen, reloadPrefs: config.reload, openChangelog, sendFeedback,
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,

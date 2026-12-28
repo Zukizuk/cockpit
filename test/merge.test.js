@@ -76,3 +76,14 @@ test('undo: a space made since is in the steps before it, so undoing one of them
   assert.deepEqual(s.spaces.map(x => x.id), ['main', 'old', 'new'], 'one removed since still comes back')
   assert.equal(s.cards.length, 1)
 })
+
+test("undo what an agent did: its step is taken back from the board as it is, what the person did since stays", async () => {
+  const { rebaseStep } = await import('../web/src/boardMerge.ts')
+  // the agent moved a, added n and took off b; then the person moved c, and renamed what the agent moved
+  const before = board([card('a', 0), card('b', 0), card('c', 0)])
+  const after = board([card('a', 100), card('c', 0), card('n', 0)])
+  const now = board([card('a', 100, { title: 'Mine' }), card('c', 40), card('n', 0), card('p', 0)])
+  const s = rebaseStep(now, after, before)
+  assert.deepEqual(Object.fromEntries(s.cards.map(c => [c.id, c.x])), { a: 0, c: 40, p: 0, b: 0 })
+  assert.equal(s.cards.find(c => c.id === 'a').title, 'Mine')
+})

@@ -30,7 +30,7 @@ import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/
 import { evaluate, hasFormulas } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, hasLabel, lookDone, onCardFacts, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
+import { currentCaller, hasLabel, lookDone, onCardFacts, onCardShows, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -935,7 +935,11 @@ const shelfOf = (n: CardNode, all: CardNode[]): number => {
 const backWhen = (until: number) =>
   until > 0 ? `until ${new Date(until).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : 'until the user brings it back'
 type Row = [id: string, type: string, ref: string, space: string, folded: boolean, selected: boolean, inView: boolean, color: string, tucked: boolean, veiled: boolean, mark: string, section: string, held: '' | 'folded' | 'tucked', shelf: number, madeBy: string, shape: string, tour: string, caption: string]
-type Built = { id: string; type: string; ref: string; title: string; value: CardValue; content: Omit<CardContent, 'text'> & { peek?: string }; mark: string; spaceId: string }
+type Built = { id: string; type: string; ref: string; title: string; value: CardValue; content: Omit<CardContent, 'text'> & { peek?: string }; mark: string; spaceId: string; stops?: TourStop[] }
+
+/** A tour's stops in words, one a line; one with a card in `unseen` says only that. */
+const stopsText = (stops: TourStop[], unseen?: Set<string>) =>
+  stops.map((s, i) => `${i + 1}. ${unseen && s.cards.some(x => unseen.has(x)) ? '(a card not shared with you)' : `${s.label || s.cards.join(', ')}${pointText(s.point)}: ${s.say}`}`).join('\n')
 
 export function BoardAgent() {
   const board = useBoard()
@@ -1031,19 +1035,21 @@ export function BoardAgent() {
   const checkUp = () => {
     const update = updateNow.data
     const cfg = { extras: board.prefs.extras as Record<string, boolean>, tips: board.prefs.tips, agentAccess: { 'claude-code': access } as Record<string, string> }
-    const all = rf.getNodes()
+    // (only the spaces and cards it may see: a private space isn't named, nor its cards counted)
+    const all = rf.getNodes().filter(n => visibleIds.has(n.id) || sectionList.some(s => s.id === n.id))
     const here = all.filter(n => spaceOf(n) === board.space)
+    const open = openSpaces.some(s => s.id === board.space)
     const count = (f: (n: CardNode) => boolean) => here.filter(f).length
     const spaceName = (id: string) => board.spaces.find(s => s.id === id)?.name ?? 'Main'
-    const elsewhere = board.spaces.filter(s => s.id !== board.space).map(s => `${s.name} ${all.filter(n => spaceOf(n) === s.id).length}`)
+    const elsewhere = openSpaces.filter(s => s.id !== board.space).map(s => `${s.name} ${all.filter(n => spaceOf(n) === s.id).length}`)
     const fails = recentFailures().map(f => `${new Date(f.at).toLocaleTimeString()} ${f.where}: ${f.error}`)
     const on = (x?: boolean) => (x ? 'on' : 'off')
     return [
       `Cockpit ${appVersion()} on ${navigator.platform}.`,
       `Extras: Tables ${on(cfg?.extras?.tables)}, Journal ${on(cfg?.extras?.journal)}, Dictionary ${on(cfg?.extras?.dictionary)}, cloud space ${on(cfg?.extras?.cloud)}. Tips ${on(cfg?.tips !== false)}.`,
       `What Claude may see: ${cfg?.agentAccess?.['claude-code'] ?? 'shared'} (private cards and spaces are never shown).`,
-      `Space "${spaceName(board.space)}": ${here.length} cards; ${count(n => !!n.data.tucked)} tucked away (Tucked tray at the top), ${count(n => !!n.data.shelf)} on the shelf, ${count(n => !!n.data.inside)} inside folded sections, ${count(n => !n.hidden && !!n.data.folded)} folded to their bars, ${count(n => !!n.data.veiled)} with contents hidden (H), ${count(n => !!n.data.locked)} locked.`,
-      elsewhere.length ? `Other spaces: ${elsewhere.join(', ')}.` : 'No other spaces.',
+      `${open ? `Space "${spaceName(board.space)}"` : 'The space shown (not shared with you)'}: ${here.length} cards you may see${notSeenHere && open ? ` (${notSeenHere} more not shared with you)` : ''}; ${count(n => !!n.data.tucked)} tucked away (Tucked tray at the top), ${count(n => !!n.data.shelf)} on the shelf, ${count(n => !!n.data.inside)} inside folded sections, ${count(n => !n.hidden && !!n.data.folded)} folded to their bars, ${count(n => !!n.data.veiled)} with contents hidden (H), ${count(n => !!n.data.locked)} locked.`,
+      elsewhere.length ? `Other spaces: ${elsewhere.join(', ')}.` : 'No other spaces you may see.',
       board.focusing ? 'Focus is on (other cards put aside out of sight): bringBack() ends it.' : '',
       update ? (update.error ? `Update: ${update.error}.` : update.available ? `Update ${update.latest?.version} is ready to install (Settings > Updates).` : `Up to date (${update.current}).`) : '',
       fails.length ? `Errors in this window lately (also in ~/.cockpit/server.log):\n${fails.join('\n')}` : 'No errors in this window lately.',
@@ -1114,7 +1120,7 @@ export function BoardAgent() {
           : `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
       } else if (type === 'tour') {
         title = tour?.title || 'Tour'
-        peek = tour ? tour.stops.map((s, i) => `${i + 1}. ${s.label || s.cards.join(', ')}${pointText(s.point)}: ${s.say}`).join('\n') : ''
+        peek = tour ? stopsText(tour.stops) : ''
       } else if (type === 'listen') {
         title = tour?.title || 'Explanation'
         peek = (tour?.parts ?? []).map((p, i) => `${i + 1}. ${p.title ? `${p.title}: ` : ''}${p.say}`).join('\n\n')
@@ -1210,7 +1216,7 @@ export function BoardAgent() {
           if (now?.guide) value.walkThrough = `step ${now.guide.at + 1} of ${now.guide.steps.length}`
         }
       }
-      return { id, type, ref, title, value, content, mark, spaceId: space }
+      return { id, type, ref, title, value, content, mark, spaceId: space, ...(type === 'tour' && tour ? { stops: tour.stops } : {}) }
     })
     // two cards with one name (two untitled notes, two copies of a file): each gets a number, "… (1)", "… (2)", so each
     // can be named (a bare name would match them all)
@@ -1255,7 +1261,14 @@ export function BoardAgent() {
     return access === 'all' || c.mark === 'shared' || markOf(c.spaceId) === 'shared' || !!c.value.selected
   }
   const sees = (c: Built) => mayEverSee(c) && (!shownOnly || c.spaceId === board.space)
-  const visible = useMemo(() => cards.filter(sees), [cards, access, shownOnly, board.space, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = useMemo(() => {
+    const seen = cards.filter(sees)
+    if (!seen.some(c => c.stops)) return seen
+    // a tour shared with it may stop at a card that isn't: that stop's name and words are left out
+    const ids = new Set(seen.map(c => c.id))
+    const unseen = new Set(cards.filter(c => !ids.has(c.id) && !mayEverSee(c)).map(c => c.id))
+    return seen.map(c => (c.stops?.some(s => s.cards.some(x => unseen.has(x))) ? { ...c, content: { ...c.content, peek: stopsText(c.stops, unseen).slice(0, PEEK) } } : c))
+  }, [cards, access, shownOnly, board.space, board.spaces]) // eslint-disable-line react-hooks/exhaustive-deps
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const visibleIds = useMemo(() => new Set(visible.map(c => c.id)), [visible])
@@ -1664,12 +1677,14 @@ export function BoardAgent() {
       return { madeBy: v.madeBy, caption: v.caption, captionBy: v.captionBy, space: v.space, kind: v.kind, section: v.section }
     }),
   )
-  // a section Claude made with only its own cards in it is Claude's to take off without an Allow (a diagram redrawn)
+  useEffect(() => onCardShows((title, ref) => visibleRef.current.some(c => c.title === title && c.ref === ref)))
+  // a section Claude made with only its own cards in it is Claude's to take off without an Allow (a diagram redrawn): all
+  // that would go with it, a card folded away in it or joined to it too
   useEffect(() =>
     onOwnSection(name => {
       try {
         const s = rf.getNode(pick(sectionListRef.current, name, x => x.id, x => x.name, 'section').id) as CardNode | undefined
-        return !!s && s.data.madeBy === 'Claude' && board.sectionCards(s.id).every(n => n.data.madeBy === 'Claude')
+        return !!s && s.data.madeBy === 'Claude' && board.groupPackage(s.id).every(n => n.data.madeBy === 'Claude')
       } catch {
         return false
       }
@@ -2817,23 +2832,24 @@ export function BoardAgent() {
   const makeTour = async (title: string, given: StopGiven[], space?: string) => {
     const to = space ? spaceId(space) : board.space
     const pool = visible.filter(c => c.spaceId === to)
-    const sections = rf.getNodes().filter(n => isSection(n) && spaceOf(n) === to && !n.hidden && n.data.title)
+    // (the groups it may see, by the names it knows them by)
+    const sections = sectionList.filter(s => s.spaceId === to && !s.state)
     const stops: TourStop[] = given.map((st, i) => {
       const ids: string[] = []
       const names: string[] = []
       let first: Built | null = null
       for (const t of st.cards) {
-        const sec = sections.find(n => n.id === t || n.data.title!.toLowerCase() === t.toLowerCase())
+        const sec = sections.find(s => s.id === t || s.name.toLowerCase() === t.toLowerCase())
         if (sec) {
           ids.push(sec.id)
-          names.push(sec.data.title!)
+          names.push(sec.name)
           continue
         }
         let c: Built
         try {
           c = pick(pool, t, x => x.id, x => x.title, 'card')
         } catch (e) {
-          throw new Error(`Stop ${i + 1}: ${(e as Error).message}${sections.length ? ` Its groups (sections): ${sections.map(n => `"${n.data.title}"`).join(', ')}.` : ''}`)
+          throw new Error(`Stop ${i + 1}: ${(e as Error).message}${sections.length ? ` Its groups (sections): ${sections.map(s => `"${s.name}"`).join(', ')}.` : ''}`)
         }
         if (c.value.tucked || c.value.onShelf || c.value.inFoldedSection) throw new Error(`Stop ${i + 1}: "${c.title}" is put away (${c.value.onShelf ? 'on the shelf' : c.value.tucked ? 'tucked away' : 'in a folded group'}), so bring it back first (bringBack(), or the group's foldSection(name, false)).`)
         if (!ids.includes(c.id)) {
@@ -2850,7 +2866,8 @@ export function BoardAgent() {
       return { cards: ids, say: st.say, label: names.join(' and '), ...(point ? { point } : {}), ...(st.walk ? { walk: true } : {}) }
     })
     const data: TourData = { stops, by: 'Claude' }
-    const same = rf.getNodes().find(n => n.type === 'tour' && spaceOf(n) === to && (n.data.title || '').toLowerCase() === title.toLowerCase())
+    // (its own tour of that title takes the new stops; one the user made is theirs: a new card stands beside it)
+    const same = rf.getNodes().find(n => n.type === 'tour' && spaceOf(n) === to && n.data.tour?.by === 'Claude' && visibleIds.has(n.id) && (n.data.title || '').toLowerCase() === title.toLowerCase())
     let id: string | undefined
     if (same) {
       board.remember()
@@ -2906,7 +2923,7 @@ export function BoardAgent() {
   const makeExplain = async (title: string, parts: ListenPart[], space?: string) => {
     const to = space ? spaceId(space) : board.space
     const data: ListenData = { parts, by: 'Claude' }
-    const same = rf.getNodes().find(n => n.type === 'listen' && spaceOf(n) === to && (n.data.title || '').toLowerCase() === title.toLowerCase())
+    const same = rf.getNodes().find(n => n.type === 'listen' && spaceOf(n) === to && n.data.listen?.by === 'Claude' && visibleIds.has(n.id) && (n.data.title || '').toLowerCase() === title.toLowerCase())
     let id: string | undefined
     if (same) {
       board.remember()
@@ -3084,6 +3101,8 @@ export function BoardAgent() {
           // only an empty space: its cards would otherwise land in Main, some of them perhaps ones Claude can't see
           const left = rf.getNodes().filter(n => spaceOf(n) === id).length
           if (left) throw new Error(`"${s}" still holds ${left} card${left > 1 ? 's or sections' : ' or section'} (some may not be shared with you): remove them, or move them with moveToSpace, then remove the space.`)
+          const drawn = board.drawings.filter(d => d.space === id && d.madeBy !== 'Claude').length
+          if (drawn) throw new Error(`"${s}" still holds ${drawn === 1 ? 'a drawing' : `${drawn} drawings`} the user made, which would go with it: ask them to remove the space, or to clear the drawings first.`)
           board.deleteSpace(id)
         }}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)

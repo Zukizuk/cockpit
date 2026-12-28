@@ -155,8 +155,10 @@ export function newDeck(cfg, title, cards) {
   return readDeck(cfg, rel)
 }
 
-/** What the person edited: the title and the cards (blank ones are kept while typing). Results of cards still there stay. */
-export function saveDeck(cfg, rel, { title, cards }) {
+/** What the person edited: the title and the cards (blank ones are kept while typing). Results of cards still there stay.
+ *  `known`: the ids of the cards they had when they began; a card in the deck that isn't one of them came meanwhile (Claude
+ *  added it) and is kept, after theirs. */
+export function saveDeck(cfg, rel, { title, cards, known }) {
   const was = readDeck(cfg, rel)
   if (!Array.isArray(cards) || cards.length > MAX_CARDS) throw new UserError(`Give 1 to ${MAX_CARDS} cards`)
   const kept = cards.map((c, n) => {
@@ -166,7 +168,11 @@ export function saveDeck(cfg, rel, { title, cards }) {
     const t = q && a ? tidyCard(c, n + 1) : { q, a }
     return { ...(c?.id ? { id: String(c.id) } : {}), ...t }
   })
-  const withId = withIds(kept, was.cards.map(c => c.id))
+  const had = new Set(Array.isArray(known) ? known.map(String) : was.cards.map(c => c.id))
+  const theirs = new Set(kept.map(c => c.id).filter(Boolean))
+  const since = was.cards.filter(c => !had.has(c.id) && !theirs.has(c.id))
+  if (kept.length + since.length > MAX_CARDS) throw new UserError(`At most ${MAX_CARDS} cards in a deck`)
+  const withId = [...withIds(kept, was.cards.map(c => c.id)), ...since]
   write(cfg, rel, { title: String(title ?? was.title).trim().slice(0, 120) || was.title, cards: withId, results: tidyResults(was.results, withId) })
   return readDeck(cfg, rel)
 }
@@ -178,7 +184,8 @@ export function addCards(cfg, rel, cards) {
   // a deck still holding only its blank starter card gives it up
   const base = was.cards.length === 1 && !was.cards[0].q && !was.cards[0].a ? [] : was.cards
   if (base.length + cards.length > MAX_CARDS) throw new UserError(`At most ${MAX_CARDS} cards in a deck`)
-  const added = withIds(tidyAll(cards), base.map(c => c.id))
+  // (never the starter's id again: someone may have that card open, being typed in)
+  const added = withIds(tidyAll(cards), was.cards.map(c => c.id))
   write(cfg, rel, { title: was.title, cards: [...base, ...added], results: was.results })
   return readDeck(cfg, rel)
 }

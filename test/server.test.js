@@ -255,6 +255,14 @@ test('study decks: cards checked, results counted per card and read back, cleare
   assert.equal(kept.title, 'Spanish')
   assert.deepEqual(Object.keys(kept.results), ['c2'])
   assert.equal(study.resetResults(cfg, d.path).results.c2, undefined)
+  // Claude adds a card while the person has the deck open to edit: Done keeps it, and what they took out stays out
+  const open = study.readDeck(cfg, d.path).cards
+  const c4 = study.addCards(cfg, d.path, [{ q: 'ellos', a: 'fueron' }]).cards.at(-1)
+  const done = study.saveDeck(cfg, d.path, { cards: [{ ...open[1], a: 'fuimos (we)' }, { q: 'new', a: 'mine' }], known: open.map(c => c.id) })
+  assert.deepEqual(done.cards.map(c => c.q), [open[1].q, 'new', 'ellos'])
+  assert.equal(new Set(done.cards.map(c => c.id)).size, 3)
+  assert.equal(done.cards[2].id, c4.id)
+  study.saveDeck(cfg, d.path, { cards: open })
   assert.throws(() => study.readDeck(cfg, 'tables/x.csv'), /study/)
   assert.ok(study.listDecks(cfg).some(x => x.path === d.path && x.cards === 2))
   const gone = study.archiveDeck(cfg, d.path)
@@ -2261,8 +2269,9 @@ test('drawings: kept with the board in their space; bad kinds, colours and numbe
   assert.equal(got[2].points.length, 2000, 'a stroke is cut to 2,000 points')
   assert.equal(got[2].color, 'ink', 'an unknown colour becomes ink')
 
-  const lots = Array.from({ length: 1200 }, (_, i) => ({ id: `p${i}`, kind: 'pen', color: 'ink', points: [[i, i]] }))
-  assert.equal(saveBoard({ cards: [], viewport: null, drawings: lots }).drawings, 1000)
+  const lots = n => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, kind: 'pen', color: 'ink', points: [[i, i]] }))
+  assert.equal(saveBoard({ cards: [], viewport: null, drawings: lots(1200) }).drawings, 1200)
+  assert.throws(() => saveBoard({ cards: [], viewport: null, drawings: lots(4001) }), /4001 drawings/, 'more than it holds: refused, not cut off')
 
   // a board file written before drawings existed
   const file = path.join(process.env.COCKPIT_DATA, 'board.json')

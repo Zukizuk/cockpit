@@ -112,6 +112,11 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   }
   // (what's typed and not yet saved goes when the card leaves the board or the page closes)
   useEffect(() => () => void (cur.current.dirty && save()), [save])
+  useEffect(() => {
+    const leave = () => void (cur.current.dirty && cur.current.d && put('/api/drafts', { path: ref, ...cur.current.f }).catch(() => {}))
+    addEventListener('pagehide', leave)
+    return () => removeEventListener('pagehide', leave)
+  }, [ref])
 
   useEffect(() => {
     live.set(ref, {

@@ -41,6 +41,9 @@ export const onOwnSection = (f: (name: string) => boolean) => void (ownSection =
 /** What the Allow checks need of a card, by its name, from the board itself: the snapshot lists only the first 100
  *  components, so on a full board the newest cards aren't in it (undefined: no one card by that name). */
 export type CardFacts = { madeBy?: string; caption?: string; captionBy?: string; space?: string; kind?: string; section?: string }
+/** Whether a card of that title that the agent may see shows that thing (a note's path, a file's id). */
+let cardShows: (title: string, ref: string) => boolean = () => true
+export const onCardShows = (f: (title: string, ref: string) => boolean) => void (cardShows = f)
 let cardFacts: (name: string) => CardFacts | undefined = () => undefined
 export const onCardFacts = (f: (name: string) => CardFacts | undefined) => void (cardFacts = f)
 
@@ -162,9 +165,9 @@ async function findEvery(query: (input: QueryInput) => Promise<unknown>, input: 
  * line the words are in. Before, "Julie" in the body of the sticky "Meriplex" found nothing (15 Dec review).
  */
 async function inTheText(query: (input: QueryInput) => Promise<unknown>, input: QueryInput): Promise<unknown[] | null> {
-  let hits: { title?: string; snippet?: string }[] = []
+  let hits: { title?: string; snippet?: string; ref?: string }[] = []
   try {
-    hits = await get<{ title?: string; snippet?: string }[]>(`/api/search?q=${encodeURIComponent(String(input.text))}`)
+    hits = await get<{ title?: string; snippet?: string; ref?: string }[]>(`/api/search?q=${encodeURIComponent(String(input.text))}`)
   } catch {
     return null
   }
@@ -176,7 +179,9 @@ async function inTheText(query: (input: QueryInput) => Promise<unknown>, input: 
   }
   const out = new Map<string, unknown>()
   for (const h of (Array.isArray(hits) ? hits : []).slice(0, 10)) {
-    if (!h.title || !holds(h)) continue
+    // (the search reads everything kept: a hit in a private note that shares its title with a card on the board is not that
+    // card's, and its words stay private)
+    if (!h.title || !holds(h) || (h.ref && !cardShows(h.title, h.ref))) continue
     const each = await query({ ...input, text: h.title })
     if (!Array.isArray(each)) continue
     for (const c of each as { ref?: unknown; label?: unknown; component?: unknown; offPage?: unknown }[])
@@ -187,7 +192,13 @@ async function inTheText(query: (input: QueryInput) => Promise<unknown>, input: 
 
 let started = false
 let me = 0
-/** The steps of the call running now that the person has already allowed, all at once: how many of each action. */
+/** Allows on screen now: what the board does meanwhile is the person's doing. */
+let asking = 0
+/** Whether an agent's change is being made on the board just now (its Undo steps are told from the person's by this). */
+export const agentActing = () => !!current && !asking
+/** What an Allow was for: the action, the card and what it's given, so it covers that step and no other. */
+const stepKey = (action: unknown, label: unknown, arg: unknown) => JSON.stringify([String(action ?? ''), String(label ?? ''), String(arg ?? '')])
+/** The steps of the call running now that the person has already allowed, all at once: how many of each (stepKey). */
 let allowed = new Map<string, number>()
 
 /** The last Allow nobody pressed: whether Cockpit's window was out of sight while it waited (for what Claude is told). */
@@ -283,7 +294,8 @@ export function startAgentBridge(asker: Ask) {
     // (the agent gave up on this call, or its chat was stopped: nothing more is asked or done for it)
     if (current && cancelled.has(current.id)) return false
     const away = document.hidden
-    const said = await asker(text, button, { ...opts, chat: current?.chat, agent: current?.agent })
+    asking++
+    const said = await asker(text, button, { ...opts, chat: current?.chat, agent: current?.agent }).finally(() => asking--)
     if (said !== true) unanswered = { away: away || document.hidden, refused: said === 'no', later: said === 'later' }
     return said === true
   }
@@ -346,9 +358,10 @@ export function startAgentBridge(asker: Ask) {
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
       emit('agent-asking', { component, action, label: String(label ?? ''), arg: String(args?.[0] ?? '') })
       // allowed with the rest of its call
-      const left = allowed.get(action) ?? 0
+      const step = stepKey(action, label, args?.[0])
+      const left = allowed.get(step) ?? 0
       if (left > 0) {
-        allowed.set(action, left - 1)
+        allowed.set(step, left - 1)
         return true
       }
       // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking (not
@@ -645,7 +658,11 @@ export function startAgentBridge(asker: Ask) {
       ...(asks.length > SHOWN + 1 ? [`…and ${asks.length - SHOWN} more like these`] : []),
     ].join('\n')
     const ok = await ask(`Claude wants to do ${asks.length} things:\n${list}`, 'Allow all', { action: 'several' })
-    if (ok) for (const a of asks) allowed.set(a.action, (allowed.get(a.action) ?? 0) + 1)
+    if (ok)
+      for (const a of asks) {
+        const step = stepKey(a.action, a.label, a.arg)
+        allowed.set(step, (allowed.get(step) ?? 0) + 1)
+      }
     return ok
   }
   // the server says which window this is; the one used last answers the board tools

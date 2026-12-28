@@ -70,6 +70,8 @@ interface Snap {
   savedAt: number
   disk: { text: string; mtime: number } | null
   error: string
+  /** its file has been read: until then nothing typed is taken, as saving it would write over words never seen */
+  loaded: boolean
 }
 
 /**
@@ -78,7 +80,7 @@ interface Snap {
  * that wrote the same text) never count as "changed elsewhere"; only a real edit elsewhere over unsaved typing does.
  */
 class NoteStore {
-  snap: Snap = { text: '', status: 'loading', savedAt: 0, disk: null, error: '' }
+  snap: Snap = { text: '', status: 'loading', savedAt: 0, disk: null, error: '', loaded: false }
   private subs = new Set<() => void>()
   private base: number | null = null
   private latest = ''
@@ -128,18 +130,18 @@ class NoteStore {
     return get<NoteRead>(`/api/notes/file?p=${encodeURIComponent(this.path)}`)
   }
 
-  private async load() {
+  load = async () => {
     try {
       const n = await this.read()
       this.base = n.mtime
       this.latest = this.saved = n.text
-      this.set({ text: n.text, savedAt: n.mtime, status: 'saved', error: '' })
+      this.set({ text: n.text, savedAt: n.mtime, status: 'saved', error: '', loaded: true })
     } catch (e: any) {
       // a sticky note left empty is cleaned away; brought back (Undo), it starts empty and is written at the first word
       if (this.path.startsWith('stickies/') && /gone/i.test(e.message)) {
         this.base = null
         this.latest = this.saved = ''
-        this.set({ text: '', savedAt: 0, status: 'saved', error: '' })
+        this.set({ text: '', savedAt: 0, status: 'saved', error: '', loaded: true })
         return
       }
       this.set({ error: e.message, status: 'error' })
@@ -153,6 +155,7 @@ class NoteStore {
   /** The file changed on disk (our own save, a sync, an agent, another program). */
   private async fromDisk() {
     if (this.snap.status === 'loading') return
+    if (!this.snap.loaded) return void this.load()
     if (this.saving) {
       this.recheck = true
       return
@@ -181,7 +184,15 @@ class NoteStore {
     }
   }
 
+  /** The page is going: what's typed and not yet saved goes with it, now (nothing can be waited for). */
+  leave = () => {
+    if (!this.snap.loaded || !this.dirty() || this.snap.status === 'conflict') return
+    // (with a save of its own still out, the time it goes by is about to change)
+    put('/api/notes/file', { path: this.path, text: this.latest, baseMtime: this.saving ? null : this.base }).catch(() => {})
+  }
+
   save = async (force = false): Promise<void> => {
+    if (!this.snap.loaded) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     if (this.saving) {
@@ -245,7 +256,7 @@ class NoteStore {
   }
 
   change = (t: string) => {
-    if (t === this.latest) return
+    if (t === this.latest || !this.snap.loaded) return
     this.latest = t
     // typed back to the other version: nothing left to choose
     if (this.snap.status === 'conflict' && this.snap.disk && t === this.snap.disk.text) return this.takeDisk()
@@ -265,6 +276,7 @@ class NoteStore {
 }
 
 const stores = new Map<string, NoteStore>()
+if (typeof window !== 'undefined') addEventListener('pagehide', () => stores.forEach(s => s.leave()))
 /** Notes no card shows just now, as last read (the most recent 800) */
 const resting = new Map<string, NoteStore>()
 const rest = (s: NoteStore) => {
@@ -300,12 +312,12 @@ export function useNote(path: string) {
     return s
   }, [path])
   const snap = useSyncExternalStore(store.subscribe, () => store.snap)
-  const { text, status, savedAt, disk, error } = snap
+  const { text, status, savedAt, disk, error, loaded } = snap
 
   const statusText =
-    status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Unsaved' : status === 'saved' ? (savedAt ? `Saved ${clock(savedAt)}` : '') : status === 'conflict' ? 'Changed elsewhere' : status === 'error' ? 'Not saved' : ''
+    status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Unsaved' : status === 'saved' ? (savedAt ? `Saved ${clock(savedAt)}` : '') : status === 'conflict' ? 'Changed elsewhere' : status === 'error' ? (loaded ? 'Not saved' : 'Not read') : ''
 
-  return { text, status, statusText, error, disk, change: store.change, save: store.save, settle: store.settle, takeDisk: () => store.takeDisk(), archive: () => post('/api/notes/archive', { path }) }
+  return { text, status, statusText, error, disk, loaded, load: store.load, change: store.change, save: store.save, settle: store.settle, takeDisk: () => store.takeDisk(), archive: () => post('/api/notes/archive', { path }) }
 }
 
 // CodeMirror is its own file: a note shows plain text (NoteLite) until it's written in. The file is fetched once the
@@ -396,6 +408,16 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   const resolveAsset = useCallback((href: string) => `/api/notes/asset?p=${encodeURIComponent(joinRel(path, href))}`, [path])
   const hint = placeholder || 'Start writing'
   if (note.status === 'loading') return <p className="text-muted-foreground">Loading…</p>
+  // (never read: nothing to write in, or a word typed would be saved over all that's in the file)
+  if (!note.loaded)
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        <span className="text-destructive">{note.error || "This note couldn't be read."}</span>
+        <Button size="sm" variant="secondary" onClick={() => void note.load()}>
+          Try again
+        </Button>
+      </div>
+    )
   return (
     <div className="note-pane flex min-h-0 flex-col gap-3">
       {note.status === 'conflict' && note.disk && (

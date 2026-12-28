@@ -138,11 +138,29 @@ export function wantAll({ first = false } = {}) {
   return allProgress()
 }
 
+/** The sentences of the first tours whose audio fits in that many bytes, a tour at a time (each second of a clip is about
+ *  48 KB: 24,000 samples of two bytes). */
+export function fitting(perTour, bytes) {
+  const out = []
+  const counted = new Set()
+  let left = bytes
+  for (const texts of perTour) {
+    const need = speechIn(texts.filter(t => !counted.has(t))) * 48_000
+    if (need > left) continue
+    left -= need
+    for (const t of texts) counted.add(t)
+    out.push(...texts)
+  }
+  return out
+}
+
 /** With "Make tour audio ahead" on: every tour's audio asked for, by itself (as tours come, and when Cockpit starts). */
 export function autoMake() {
   if (paused || !loadConfig().tourVoice?.ahead || !voicepack.isReady() || failureNow()) return
   try {
-    wantAll()
+    // (no more than there is room to keep: past it, each clip made would push out another tour's, to be made again)
+    const voice = voiceNow()
+    if (voice) want(voice, fitting(tours().map(t => t.texts), tourAudio.usage().cap * 0.9))
   } catch (e) {
     log(`voice pack: making tours ahead: ${e.message}`)
   }

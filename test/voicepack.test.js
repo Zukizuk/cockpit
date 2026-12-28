@@ -422,3 +422,13 @@ test('tour voice: an explanation\'s made sentences join into one WAV, pauses bet
   assert.equal(out.readInt16LE(44 + (100 + 8400) * 2), 2)
   assert.equal(out.readInt16LE(44 + (100 + 8400 + 200 + 21600) * 2), 3)
 })
+
+test('tour voice: audio made ahead stops at the tours there is room to keep, the same ones each time', async () => {
+  const { fitting } = await import('../server/lib/tour-voice.js')
+  const words = n => Array(n).fill('word').join(' ')
+  // 26 words are about 10 seconds, 480 KB
+  const tours = [[words(26)], [words(260)], [`${words(25)} end`]]
+  assert.deepEqual(fitting(tours, 1_000_000), [...tours[0], ...tours[2]], 'one too long for what is left is passed over')
+  assert.deepEqual(fitting(tours, 100_000_000).length, 3)
+  assert.deepEqual(fitting([tours[0], tours[0]], 500_000).length, 2, 'a sentence said twice is one clip')
+})

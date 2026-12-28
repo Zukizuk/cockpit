@@ -23,12 +23,21 @@ export const SOMETHING_WRONG = "Something went wrong. Try again. If it keeps hap
 // GETs of one address asked for at once (the board, Settings and the orb all asking for the config as the page
 // starts) share one request; each caller still gets its own copy of the answer
 const inFlight = new Map<string, Promise<{ ok: boolean; status: number; text: string }>>()
-const send = (method: string, url: string, body?: unknown) =>
-  fetch(url, {
+// the page is going (closed, reloaded): what is saved now must outlive it. (keepalive carries at most 64 KB)
+let leaving = false
+if (typeof window !== 'undefined') {
+  addEventListener('pagehide', () => (leaving = true))
+  addEventListener('pageshow', () => (leaving = false))
+}
+const send = (method: string, url: string, body?: unknown) => {
+  const text = body === undefined ? undefined : JSON.stringify(body)
+  return fetch(url, {
     method,
+    keepalive: leaving && !!text && text.length < 20_000,
     headers: method === 'GET' ? {} : { 'X-Cockpit': '1', 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: text,
   }).then(async res => ({ ok: res.ok, status: res.status, text: await res.text() }))
+}
 
 /** A read (GET changes nothing) that failed for a moment (Cockpit restarting, a slow disk: no answer, or a 500) is
  * asked again twice, 0.4 s then 1.2 s later, before anyone is told. Changes are never sent twice. */

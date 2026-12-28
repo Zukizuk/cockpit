@@ -918,16 +918,18 @@ async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
       }
       list.push(lc)
     }
-    // taken off here
+    // taken off here (still in what was read from there: not new, or it would come straight back for a round)
+    const off = new Set()
     for (const [lid, m] of Object.entries(st.map)) {
       if (local.some(x => x.id === lid)) continue
+      off.add(m.id)
       if (byCloud.has(m.id)) ops.push({ by: 'you', item: { kind: 'uncomment', card: c.cloud, id: m.id }, done: () => {} })
       delete st.map[lid]
     }
     // new there
     const mapped = new Set(Object.values(st.map).map(m => m.id))
     for (const cm of thread) {
-      if (mapped.has(cm.id)) continue
+      if (mapped.has(cm.id) || off.has(cm.id)) continue
       list.push({ id: cm.id, by: nbCom(cm.by), text: cm.text, at: cm.at, ...(cm.quote ? { quote: cm.quote } : {}), ...(cm.edited ? { edited: cm.edited } : {}) })
       st.map[cm.id] = { id: cm.id, text: cm.text }
       dirty = true
@@ -986,8 +988,14 @@ async function syncWith(cfg, s, nodes, call, progress = {}, extra = {}) {
       mine.forEach((o, i) => o.done(got[i], later))
     }
   }
+  // (saving there took a moment: what was written, changed or taken off here meanwhile stays, and goes up next round)
+  const threadsNow = writes.length ? listComments().cards : {}
   for (const [bid, list] of writes) {
-    setThread(bid, list)
+    const first = new Map((localThreads[bid] || []).map(x => [x.id, x]))
+    const now = new Map((threadsNow[bid] || []).map(x => [x.id, x]))
+    const kept = list.filter(x => !first.has(x.id) || now.has(x.id)).map(x => (first.has(x.id) && now.get(x.id).text !== first.get(x.id).text ? now.get(x.id) : x))
+    const have = new Set(kept.map(x => x.id))
+    setThread(bid, [...kept, ...[...now.values()].filter(x => !first.has(x.id) && !have.has(x.id))])
     changed.comments = true
   }
 
