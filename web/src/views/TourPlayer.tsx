@@ -94,14 +94,18 @@ function findPoint(card: HTMLElement, cardId: string, point: TourPoint, zoom: nu
     const img = card.querySelector<HTMLImageElement>('.image-view img, img')
     if (!img || !img.naturalWidth) return null
     // the picture as drawn inside its box (it keeps its shape: object-fit contain)
-    const b = img.getBoundingClientRect()
-    const s = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight)
-    const w = img.naturalWidth * s
-    const h = img.naturalHeight * s
-    const x0 = b.x + (b.width - w) / 2
-    const y0 = b.y + (b.height - h) / 2
     const [x, y, aw, ah] = point.area
-    return { kind: 'area', rect: { x: x0 + x * w, y: y0 + y * h, w: aw * w, h: ah * h } }
+    const areaRect = (): Rect => {
+      const b = img.getBoundingClientRect()
+      const s = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight)
+      const w = img.naturalWidth * s
+      const h = img.naturalHeight * s
+      return { x: b.x + (b.width - w) / 2 + x * w, y: b.y + (b.height - h) / 2 + y * h, w: aw * w, h: ah * h }
+    }
+    // (at actual size the picture scrolls in its card: the part is brought into view first)
+    const zoomed = img.closest('.image-view:not(.fit)')
+    if (zoomed) scrollWithin(card, zoomed, areaRect(), zoom)
+    return { kind: 'area', rect: zoomed ? inView(card, img, areaRect()) : areaRect() }
   }
   const spotsRect = (spots: Spot[]) => {
     const first = card.querySelector(`td[data-at="${CSS.escape(spots[0].name)}"], [data-mark="${CSS.escape(spots[0].name)}"]`)

@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Pictures: a click on a picture card now zooms. It goes to actual size with the spot you clicked still under the pointer, you scroll to see the rest, and the next click fits it again; full screen does the same. Before, the click changed nothing and the magnifier's plus and minus were swapped. A picture already at its own size no longer shows a magnifier.
+
 ## 21 December 2026 (version 0.2.109)
 
 **Fixed**

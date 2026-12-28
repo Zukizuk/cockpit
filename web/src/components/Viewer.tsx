@@ -1,6 +1,6 @@
 // Draws one item, whatever it is, in a card on the board or full screen: articles, markdown, code, tables,
 // Word, Excel, PowerPoint, images, PDF, HTML, media. What can't be drawn gets a big "open it in its own program".
-import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import {
   AppWindow, FileCode2, FileSpreadsheet, FileText, FileType2, Film, Globe, Image as ImageIcon, NotebookText, Presentation, SquareSplitHorizontal,
@@ -647,10 +647,65 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
   return <iframe ref={frame} className={cn('frame white', loading && 'loading')} src={src} title={title} onLoad={() => setLoading(false)} aria-busy={loading} />
 }
 
+/** A picture, fitted to its card. When it is really bigger than shown, a click shows it at actual size, with the spot
+ *  clicked still under the pointer (scroll to see the rest), and the next click fits it again. */
+function ImageView({ src, alt, onLoad }: { src: string; alt: string; onLoad?: (img: HTMLImageElement) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const img = useRef<HTMLImageElement>(null)
+  const [fit, setFit] = useState(true)
+  // a picture already at its own size (or near enough that a click would seem to do nothing) has nothing to zoom to
+  const [bigger, setBigger] = useState(false)
+  const measure = useCallback(() => {
+    const i = img.current
+    if (i && fit) setBigger(i.clientWidth > 0 && i.naturalWidth > i.clientWidth * 1.05)
+  }, [fit])
+  useEffect(() => {
+    const seen = new ResizeObserver(measure)
+    seen.observe(img.current!)
+    return () => seen.disconnect()
+  }, [measure])
+  // the spot clicked: where in the picture (0 to 1), and where in the box
+  const spot = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const at = spot.current
+    const b = box.current
+    const i = img.current
+    spot.current = null
+    if (fit || !at || !b || !i) return
+    b.scrollLeft = at.fx * i.offsetWidth - at.x
+    b.scrollTop = at.fy * i.offsetHeight - at.y
+  }, [fit])
+  const click = (ev: React.MouseEvent) => {
+    if (fit && !bigger) return
+    const b = box.current!.getBoundingClientRect()
+    const i = img.current!.getBoundingClientRect()
+    const scale = b.width / box.current!.offsetWidth || 1 // (the board's own zoom)
+    const part = (v: number) => Math.min(1, Math.max(0, v))
+    spot.current = { fx: part((ev.clientX - i.left) / i.width), fy: part((ev.clientY - i.top) / i.height), x: (ev.clientX - b.left) / scale, y: (ev.clientY - b.top) / scale }
+    setFit(!fit)
+  }
+  return (
+    <Tip label={!fit ? 'Fit' : bigger ? 'Actual size' : undefined}>
+      <div ref={box} className={cn('image-view', fit && 'fit', fit && bigger && 'bigger')} onClick={click}>
+        <img
+          ref={img}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          onLoad={ev => {
+            onLoad?.(ev.currentTarget)
+            measure()
+          }}
+        />
+      </div>
+    </Tip>
+  )
+}
+
 export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
-  const [fit, setFit] = useState(true)
   // a tour pointing into this PDF: drawn by pdf.js for the stop, as a marked one is
   const toured = useDrawsPdf(e.id)
   const fileUrl = e.path ? `/api/shown/${e.id}/files/${encodeURIComponent(basename(e.path))}?v=${Math.round(read.mtime)}` : ''
@@ -750,9 +805,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
       )
     case 'image':
       return (
-        <Tip label={fit ? 'Actual size' : 'Fit'}><div className={cn('image-view', fit && 'fit')} onClick={() => setFit(!fit)}>
-          <img src={fileUrl} alt={e.title} loading="lazy" decoding="async" onLoad={ev => onImageLoad?.(ev.currentTarget)} />
-        </div></Tip>
+        <ImageView src={fileUrl} alt={e.title} onLoad={onImageLoad} />
       )
     case 'pdf': {
       // marked by Claude: drawn by pdf.js, its words found and lit up; else the browser's own viewer

@@ -2348,6 +2348,73 @@ test('a question comes out of a tucked section; moving into a tucked section bri
   await clearSelection()
 })
 
+test('a picture bigger than its card: a click shows it at actual size, the spot clicked under the pointer, and it scrolls; the next click fits it; a small one has no magnifier (28 Dec)', async () => {
+  await clearSelection()
+  const picture = async (name, w, h) => {
+    const data = await page.evaluate(([w, h]) => {
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const x = c.getContext('2d')
+      x.fillStyle = '#888'
+      x.fillRect(0, 0, w, h)
+      x.fillStyle = '#c33'
+      x.fillRect(w * 0.7, h * 0.7, w * 0.1, h * 0.1)
+      return c.toDataURL('image/png').split(',')[1]
+    }, [w, h])
+    const made = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data, type: 'image/png', name }) })
+    const out = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [made.path] }, { ref: name, action: 'focus' }] })
+    assert.notEqual(out.output?.ok, false, JSON.stringify(out).slice(0, 300))
+    const view = page.locator('.react-flow__node-item', { hasText: name }).locator('.image-view')
+    await view.locator('img').waitFor()
+    assert.ok(await until(() => view.locator('img').evaluate(i => i.complete && i.naturalWidth > 0)), 'loaded')
+    await page.waitForTimeout(900) // (the card fits itself to the picture, and the board glides to it)
+    return view
+  }
+  const at = view =>
+    view.evaluate(b => {
+      const i = b.querySelector('img')
+      const r = i.getBoundingClientRect()
+      return { shown: i.offsetWidth, natural: i.naturalWidth, box: b.clientWidth, cursor: getComputedStyle(b).cursor, left: r.left, top: r.top, width: r.width, height: r.height, scrollLeft: b.scrollLeft, scrollTop: b.scrollTop, maxLeft: b.scrollWidth - b.clientWidth }
+    })
+  const big = await picture('Big shot', 2400, 1500)
+  assert.ok(await until(async () => (await at(big)).cursor === 'zoom-in'), 'a plus on the magnifier')
+  const was = await at(big)
+  assert.ok(was.shown <= was.box && was.shown < was.natural, `fitted: ${JSON.stringify(was)}`)
+  // a click on a spot (not the middle): actual size, and that spot is still under the pointer
+  const p = { x: was.left + was.width * 0.7, y: was.top + was.height * 0.6 }
+  await page.mouse.click(p.x, p.y)
+  assert.ok(await until(async () => (await at(big)).shown === 2400), 'actual size')
+  const now = await at(big)
+  assert.equal(now.cursor, 'zoom-out', 'a minus on the magnifier')
+  assert.ok(Math.abs((p.x - now.left) / now.width - 0.7) < 0.01 && Math.abs((p.y - now.top) / now.height - 0.6) < 0.01, `the spot stays: ${JSON.stringify(now)}`)
+  await featureShot('picture-actual-size')
+  // the wheel scrolls the picture, not the board, to its very corner
+  const view = await viewAt()
+  await page.mouse.wheel(-4000, -4000)
+  assert.ok(await until(async () => { const a = await at(big); return a.scrollLeft === 0 && a.scrollTop === 0 }), 'scrolled to the top left')
+  assert.deepEqual(await viewAt(), view, 'the board stayed')
+  await page.mouse.click(p.x, p.y)
+  assert.ok(await until(async () => (await at(big)).shown === was.shown), 'the next click fits it again')
+  assert.equal((await at(big)).cursor, 'zoom-in')
+  // the same in full screen
+  await page.locator('.react-flow__node-item', { hasText: 'Big shot' }).getByRole('button', { name: 'Open full screen' }).click()
+  const full = page.locator('.reader .image-view')
+  assert.ok(await until(async () => (await at(full).catch(() => null))?.cursor === 'zoom-in'), 'a plus in full screen')
+  await full.click()
+  assert.ok(await until(async () => (await at(full)).shown === 2400), 'actual size in full screen')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await page.locator('.reader').count()) === 0), 'closed')
+  // one already at its own size: no magnifier, and a click changes nothing
+  const small = await picture('Small shot', 200, 120)
+  const s = await at(small)
+  assert.equal(s.cursor, 'auto', 'no magnifier')
+  await small.locator('img').click()
+  assert.deepEqual([(await at(small)).shown, (await at(small)).cursor], [s.shown, 'auto'], 'as it was')
+  await agent('act', { steps: [{ ref: 'Big shot', action: 'remove' }, { ref: 'Small shot', action: 'remove' }] })
+  await clearSelection()
+})
+
 test('a picture: Claude draws on it, the user draws on it and saves, and goes back to the original', async () => {
   await clearSelection()
   // a picture pasted into Cockpit (made here: a grey square with a dark band)
