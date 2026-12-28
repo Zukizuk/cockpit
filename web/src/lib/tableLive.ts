@@ -2,7 +2,14 @@
 // giving. Shared by the table card (which draws them) and the board's agent layer (which tells Claude, and starts a
 // walk-through). Kept in memory only: a reload starts afresh.
 import { useSyncExternalStore } from 'react'
+import type { TableData } from '../api'
+import { onEvent } from '../lib'
 import type { Range } from './tableFormat'
+
+/** Tables as their cards have just read them: the agents' side of the page, which starts a moment later, takes them from
+ *  here. Dropped as soon as any table changes. */
+export const tablesRead = new Map<string, TableData>()
+if (typeof window !== 'undefined') for (const e of ['tables', 'hello']) onEvent(e, () => tablesRead.clear())
 
 export type GuideStep = { cells: Range[]; names: string[]; say: string }
 export type Guide = { steps: GuideStep[]; at: number; by: string }

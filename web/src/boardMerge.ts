@@ -124,22 +124,3 @@ export function rebaseStep<S extends UndoStep>(step: S, base: Partial<UndoStep>,
     ...(step.spaces ? { spaces: base.spaces ? rebaseList(step.spaces, base.spaces, now.spaces) : step.spaces } : {}),
   }
 }
-
-/** A table saved from rows another window or an agent has changed since: cell by cell, ours where we changed it
- * since base, theirs everywhere else (rows they added stay; rows we added come after theirs). */
-export function mergeCells(base: string[][], ours: string[][], theirs: string[][]): string[][] {
-  const at = (rows: string[][], r: number, c: number) => rows[r]?.[c] ?? ''
-  const cols = Math.max(...[base, ours, theirs].flatMap(rows => rows.map(r => r.length)), 0)
-  // rows we added (beyond base) go after theirs, so an agent's added rows aren't written over
-  const added = ours.slice(base.length)
-  const out: string[][] = []
-  for (let r = 0; r < Math.max(theirs.length, Math.min(ours.length, base.length)); r++) {
-    const row: string[] = []
-    for (let c = 0; c < cols; c++) {
-      const mine = r < base.length ? at(ours, r, c) : at(theirs, r, c)
-      row.push(r < base.length && mine !== at(base, r, c) ? mine : at(theirs, r, c))
-    }
-    out.push(row)
-  }
-  return [...out, ...added.map(row => Array.from({ length: cols }, (_, c) => row[c] ?? ''))]
-}

@@ -294,7 +294,7 @@ function PinnedBody() {
     if (!board.pinnedOpen) return
     const onKey = (e: KeyboardEvent) => {
       // (what's over the board has the keys, full screen or a tour: a digit there doesn't open something behind them)
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest('input, textarea') || !boardHasKeys()) return
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], .cm-editor') || !boardHasKeys()) return
       const i = Number(e.key) - 1
       if (Number.isInteger(i) && i >= 0 && i < 9 && order[i]) {
         e.preventDefault()
@@ -309,8 +309,7 @@ function PinnedBody() {
     const v = text.trim().replace(/^"(.*)"$/, '$1')
     if (!v) return
     if (!isUrl(v) && !isPath(v)) return board.toast('Paste a file or folder path, or a web link')
-    await board.pin(isUrl(v) ? { url: v } : { path: v })
-    setText('')
+    if (await board.pin(isUrl(v) ? { url: v } : { path: v })) setText('')
   }
 
   return (

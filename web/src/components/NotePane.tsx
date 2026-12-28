@@ -303,6 +303,12 @@ if (typeof window !== 'undefined') onEvent('hello', () => void (allChangedAt = D
 export const noteFirstLine = (path: string) =>
   (stores.get(path) ?? resting.get(path))?.snap.text?.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').replace(/^\s*([-•*]|\d+\.)\s+/, '').trim()).find(Boolean)
 
+/** A note's text as its card has it from the file (undefined: not read yet, or being written in) */
+export const noteAsRead = (path: string) => {
+  const s = stores.get(path)?.snap
+  return s?.loaded && s.status === 'saved' ? s.text : undefined
+}
+
 export function useNote(path: string) {
   const store = useMemo(() => {
     let s = stores.get(path) ?? resting.get(path)
@@ -327,6 +333,26 @@ const Editor = lazy(() => importEditor().then(m => ({ default: m.Editor })))
 if (typeof window !== 'undefined') {
   if ('requestIdleCallback' in window) requestIdleCallback(() => void importEditor(), { timeout: 1500 })
   else setTimeout(() => void importEditor(), 600)
+}
+
+/** What's typed between the click that opens a note and its editor being there (the first note opened, on a slow start):
+ *  held here and put in as the editor comes, never taken as the board's keys (Space opens a card full screen). */
+function HoldKeys({ into, children }: { into: React.RefObject<string>; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || t?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return
+      if (e.key.length === 1) into.current += e.key
+      else if (e.key === 'Enter') into.current += '\n'
+      else if (e.key === 'Backspace') into.current = into.current.slice(0, -1)
+      else return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [into])
+  return children
 }
 
 interface PaneProps {
@@ -365,6 +391,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   // (a note just made has the cursor at once; a formatted sticky goes back to formatted once the cursor leaves it)
   const [rested, setRested] = useState(false)
   const live = !!wake || !compact || (!!autoFocus && !rested)
+  const early = useRef('')
   const liveRef = useRef(live)
   liveRef.current = live
   useEffect(() => {
@@ -437,7 +464,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
         {mode !== 'read' && (
           <div ref={editRef} className="note-edit nokey">
             {live ? (
-              <Suspense fallback={rich ? <NoteRich text={note.text} resolveAsset={resolveAsset} onNoteLink={openNote} onWake={() => {}} /> : <NoteLite text={note.text} placeholder={hint} onWake={() => {}} />}>
+              <Suspense fallback={<HoldKeys into={early}>{rich ? <NoteRich text={note.text} resolveAsset={resolveAsset} onNoteLink={openNote} onWake={() => {}} /> : <NoteLite text={note.text} placeholder={hint} onWake={() => {}} />}</HoldKeys>}>
                 <Editor
                   docKey={path}
                   value={note.text}
@@ -448,6 +475,7 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
                   at={wake?.at}
                   to={wake?.to}
                   typed={wake?.typed}
+                  early={early}
                   focusId={focusId}
                   notes={journal ? choices : undefined}
                   onOpenNote={journal ? openNote : undefined}

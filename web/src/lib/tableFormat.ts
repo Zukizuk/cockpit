@@ -76,9 +76,13 @@ export function cellRefsIn(text: string): { at: number; text: string; range: Ran
 
 // ---- values -------------------------------------------------------------------------------------------------
 
-/** A number as people write it: "1,200", "€30", "GH₵ 12.50", "-4.5"; anything else is null. */
+/** A number as people write it: "1,200", "€30", "GH₵ 12.50", "-4.5", "12,50"; anything else is null. */
 export function numberIn(v: string): number | null {
-  const s = String(v ?? '').trim().replace(/GH₵|[\s,€$£%]/g, '')
+  let s = String(v ?? '').trim().replace(/GH₵|[\s€$£%]/g, '')
+  // a comma with anything but three digits after it is a decimal comma (12,50 is 12.5; 1,200 is 1200), and so is one
+  // after dots (1.234,56) or after a lone 0 (0,125)
+  if (/^[-+]?(\d*,(\d{1,2}|\d{4,})|0,\d+|\d{1,3}(\.\d{3})+,\d+)$/.test(s)) s = s.replace(/\./g, '').replace(',', '.')
+  s = s.replace(/,/g, '')
   return s && /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(s) ? Number(s) : null
 }
 

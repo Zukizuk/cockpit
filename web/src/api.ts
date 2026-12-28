@@ -127,9 +127,10 @@ const keep = (list: Kept[]) => {
  * page starts. The server refuses it then if the first one came, or if someone has changed it since.
  */
 export function putLeaving(url: string, body: object, typedOn: object) {
-  keep([...keptNow(), { url, body: { ...body, ...typedOn }, at: Date.now() }])
+  keepLeaving(url, { ...body, ...typedOn })
   put(url, body).catch(() => {})
 }
+export const keepLeaving = (url: string, body: object) => keep([...keptNow(), { url, body, at: Date.now() }])
 /** At the start, before anything is read: what the last page may not have got through. */
 export async function sendKept() {
   const list = keptNow()

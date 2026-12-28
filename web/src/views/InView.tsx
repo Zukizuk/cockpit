@@ -58,18 +58,25 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
   // (the box changes at once, not when the save comes back)
   const [tasks, setTasks] = useState(prefs.tasks)
   useEffect(() => setTasks(prefs.tasks), [prefs.tasks])
+  // the thoughts as last saved from here, before the list comes back with them (a click on × right after a change)
+  const latest = useRef(prefs.lines)
+  useEffect(() => void (latest.current = prefs.lines), [prefs.lines])
   const save = async (patch: { lines?: string[]; tasks?: boolean }) => {
+    if (patch.lines) latest.current = patch.lines = patch.lines.filter(l => l.trim())
     try {
       await post('/api/config', { inView: patch })
       board.reloadPrefs()
     } catch (e: any) {
+      if (patch.lines) latest.current = prefs.lines
       board.toast(e.message)
     }
   }
+  /** Where the thought shown i-th is now (one above it may have just gone). */
+  const placeOf = (i: number) => (latest.current.length === prefs.lines.length ? i : latest.current.indexOf(prefs.lines[i]))
   const commit = () => {
     if (!editing) return
-    const lines = prefs.lines.slice()
-    lines[editing.i] = editing.text
+    const lines = latest.current.slice()
+    lines[placeOf(editing.i)] = editing.text
     setEditing(null)
     if (editing.text.trim() !== prefs.lines[editing.i]) void save({ lines })
   }
@@ -77,7 +84,7 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
     const t = adding.trim()
     if (!t) return
     setAdding('')
-    void save({ lines: [...prefs.lines, t] })
+    void save({ lines: [...latest.current, t] })
   }
   return (
     <div
@@ -119,7 +126,7 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
                   {line}
                 </button></Tip>
               )}
-              <Tip label="Remove"><button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} onClick={() => void save({ lines: prefs.lines.filter((_, j) => j !== i) })}>
+              <Tip label="Remove"><button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} onClick={() => void save({ lines: latest.current.filter((_, j) => j !== placeOf(i)) })}>
                 <X strokeWidth={1.75} />
               </button></Tip>
             </li>

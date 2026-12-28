@@ -853,6 +853,7 @@ function TasksSection({ cfg, save, setMsg }: { cfg: Config; save: Save; setMsg: 
 
 function NotesSection({ cfg, save }: { cfg: Config; save: Save }) {
   const [notesDir, setNotesDir] = useState(cfg.notesDir)
+  useEffect(() => setNotesDir(cfg.notesDir), [cfg.notesDir]) // (chosen with Browse, or changed in another window)
   const [typing, setTyping] = useState(false)
   const choose = async () => {
     try {

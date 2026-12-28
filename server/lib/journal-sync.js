@@ -99,8 +99,27 @@ export function gate(cfg, request, { sshPath } = {}) {
         reject(new Error(why ? `Could not reach Kokoro: ${why}` : `Could not reach Kokoro (ssh exited ${code})`))
       }
     })
+    p.stdin.on('error', () => {}) // (ssh gone before it was all sent: 'close' says why)
     p.stdin.end(Buffer.from(JSON.stringify(request), 'utf8'))
   })
+}
+
+// what the gate takes in one go (scripts/kokoro-gate.py: 60 entries, 8 MB, 50,000 characters each)
+const MAX_SAVES = 60
+const MAX_TEXT = 50_000
+function batches(saves) {
+  const out = []
+  let size = 0
+  for (const s of saves) {
+    const n = Buffer.byteLength(JSON.stringify(s.entry)) + 2
+    if (!out.length || out.at(-1).length >= MAX_SAVES || size + n > 7_000_000) {
+      out.push([])
+      size = 0
+    }
+    out.at(-1).push(s)
+    size += n
+  }
+  return out
 }
 
 function localFiles(cfg) {
@@ -201,11 +220,10 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
 
     // our changes, then a second round for those that clashed with an edit made there
     let round = saves
+    const refused = []
     for (let pass = 0; pass < 2 && round.length; pass++) {
-      const { results = [] } = await call({ op: 'save', entries: round.map(s => s.entry) })
       const again = []
-      round.forEach((s, i) => {
-        const r = results[i] || { status: 0, error: 'no answer' }
+      const took = (s, r) => {
         if (r.status === 200) {
           state.files[s.rel] = { id: r.entry.id, rev: r.entry.rev, hash: s.h }
           done.pushed++
@@ -220,14 +238,18 @@ async function doSync(cfg, { call = req => gate(cfg, req), now = () => Date.now(
           delete state.files[s.rel]
           again.push({ ...s, entry: { title: s.entry.title, text: s.entry.text } })
           done.conflicts++
-        } else {
-          throw new Error(`Kokoro refused ${s.rel}: ${r.error || r.status}`)
-        }
-      })
+        } else refused.push(`${s.rel}: ${r.error || r.status}`) // (one it won't take stops none of the others)
+      }
+      const fits = round.filter(s => [...s.entry.text].length <= MAX_TEXT || void took(s, { status: 0, error: `over ${MAX_TEXT.toLocaleString('en-US')} characters, the most an entry there holds` }))
+      for (const some of batches(fits)) {
+        const { results = [] } = await call({ op: 'save', entries: some.map(s => s.entry) })
+        some.forEach((s, i) => took(s, results[i] || { status: 0, error: 'no answer' }))
+      }
       round = again
     }
 
     state.lastSync = now()
+    if (refused.length) throw new Error(`Kokoro refused ${refused.slice(0, 3).join('; ')}${refused.length > 3 ? `; and ${refused.length - 3} more` : ''}. The rest is synced`)
     state.lastError = ''
     state.lastResult = done
     return { ...done, at: state.lastSync }

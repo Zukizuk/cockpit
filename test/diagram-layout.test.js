@@ -165,6 +165,11 @@ test('layout: an architecture given as grouped nodes and edges is lanes, each bl
   assert.ok(g.elements.find(e => e.id === 'c').y > g.elements.find(e => e.id === 'b').y, 'C below B below A')
 })
 
+test('layout: a block without an id never gets one another block was given (28 Dec)', () => {
+  const { elements } = layoutDiagram({ kind: 'flow', steps: ['Start', { id: 'n1', text: 'Named' }, 'End'] })
+  assert.equal(new Set(elements.map(e => e.id).filter(Boolean)).size, elements.filter(e => e.id).length)
+})
+
 test('layout: what Claude sent on 8 Dec now draws: a flow with [from, to] pairs, columns given as nodes', () => {
   // the orb's "how the internet works": edges as pairs failed with 'No block ""'
   const f = layoutDiagram({ type: 'flow', title: 'Open a website', nodes: [{ id: 'you', label: 'You type it', note: 'the address' }, { id: 'dns', label: 'DNS lookup', note: 'name to number' }, { id: 'srv', label: 'The server' }], edges: [['you', 'dns'], ['dns', 'srv', 'asks']] })

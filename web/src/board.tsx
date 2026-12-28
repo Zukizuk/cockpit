@@ -14,7 +14,7 @@ import { pendingCard } from './views/PendingCards'
 import { readHere } from './lib/usualWay'
 import { did } from './lib/did'
 import { agentSeen } from './agent/seen'
-import { ApiError, get, post, put, track, type InkColor, type ShapeData, type TourData, type ListenData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
+import { ApiError, get, keepLeaving, post, put, track, type InkColor, type ShapeData, type TourData, type ListenData, type Board, type BoardCard, type CaptionColor, type BoardLink, type CardType, type Drawing, type Config, type DrawColor, type Editor, type Extras, type InView, type NotesList, type OutputGroup, type Often, type Pin, type PinInput, type PinnedList, type CardComment, type ShownEntry, type Shelf, type LeftOff, type Space, type StickyColor, type Tracker, type AgentMark, type Caption } from './api'
 import { freeSpotAmong, pack } from './layout'
 import { mergeBoards, rebaseStep, type UndoStep } from './boardMerge'
 
@@ -27,6 +27,8 @@ const ownPart = (b: Board) => canon({ viewport: b.viewport, space: b.space, view
 
 /** Room round what a view is fitted to, so no card ends up under the controls: the space's name and Claude's face at
  * the top left, the dock at the bottom, the zoom at the bottom right (found by the eval of 2 Dec 2026). */
+/** This page, for the board's saves (server/lib/board.js: which window made the last one) */
+const WINDOW_ID = Math.random().toString(36).slice(2)
 export const CLEAR_OF_CONTROLS = { top: '92px', right: '56px', bottom: '112px', left: '56px' } as const
 
 export { STRAY, gatherStrays, strayIds } from './layout'
@@ -463,11 +465,12 @@ interface Ctx {
   /** A pasted or dropped image (the browser has its bytes, not a path): kept as a file, shown as a card. */
   showImage: (file: File, opts?: PlaceOpts) => Promise<string | undefined>
   /** Keeps a link or a short note on the Later list (and puts the list on the board if it isn't there). */
-  saveLater: (body: { url?: string; path?: string; text?: string; title?: string }) => Promise<void>
+  /** (this, setLaterText and pin say whether it was saved: if not, what was typed is kept in its box) */
+  saveLater: (body: { url?: string; path?: string; text?: string; title?: string }) => Promise<boolean>
   /** Moves a kept thing on the Later list: to check, reading, done, or off the list (null). */
   setLater: (id: string, later: ShownEntry['later'] | null) => Promise<void>
   /** Changes the words of a note kept on Later. */
-  setLaterText: (id: string, text: string) => Promise<void>
+  setLaterText: (id: string, text: string) => Promise<boolean>
   /** Star it or take the star off: a favourite is on the Later card's Favourites tab. */
   setStarred: (id: string, starred: boolean) => Promise<void>
   /** Names a kept thing by hand (a form whose page has no useful title, say). */
@@ -533,7 +536,7 @@ interface Ctx {
   quickKept: boolean
   setQuickKept: (on: boolean) => void
   pinned: PinnedList
-  pin: (body: PinInput) => Promise<void>
+  pin: (body: PinInput) => Promise<boolean>
   openPin: (p: Pin, how?: 'default' | 'reveal') => Promise<void>
   /** Opens something from Often opened the way it is usually opened (in Cockpit or outside). */
   openOften: (o: Often, how?: 'usual' | 'outside') => Promise<void>
@@ -580,7 +583,7 @@ interface Ctx {
   drawing: boolean
   setDrawing: (on: boolean) => void
   /** Adds a drawing to the space shown (Undo takes it off); returns its id. */
-  addDrawing: (d: Omit<Drawing, 'id' | 'space'>) => string
+  addDrawing: (d: Omit<Drawing, 'id' | 'space'> & { space?: string }) => string
   /** Rubs out drawings (one Undo brings back what one rub took). `again`: the same rub carries on. */
   eraseDrawings: (ids: string[], again?: boolean) => void
   /** Puts a space's drawings as given (what the cloud space brings down); not in Undo. */
@@ -1065,7 +1068,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // save after it (the page would look fine and lose what changed at its next reload)
       let timer: ReturnType<typeof setTimeout> | undefined
       const r = await Promise.race([
-        put<{ rev: number; stamped?: [string, number, number][]; since?: number }>('/api/board', { ...body, baseRev: savedRev.current }),
+        put<{ rev: number; stamped?: [string, number, number][]; since?: number }>('/api/board', { ...body, baseRev: savedRev.current, win: WINDOW_ID }),
         new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('The save got no answer')), 15_000))),
       ]).finally(() => clearTimeout(timer))
       savedRev.current = r.rev
@@ -1179,7 +1182,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (saveTimer.current) clearTimeout(saveTimer.current)
       saveTimer.current = null
       saveAgain.current = false
-      const text = JSON.stringify({ ...bodyNow(), baseRev: savedRev.current })
+      // (with a save still out, the board is at the version before it or the one after)
+      const body = { ...bodyNow(), baseRev: savedRev.current, ...(saving.current ? { orRev: savedRev.current + 1 } : {}), win: WINDOW_ID }
+      const text = JSON.stringify(body)
+      // (the browser drops such a request now and then: kept too, and sent at the next start, as notes are)
+      keepLeaving('/api/board', body)
       try {
         // (keepalive carries it past the page's end, up to 64 KB)
         void fetch('/api/board', { method: 'PUT', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: text, keepalive: text.length < 60_000 }).catch(() => {})
@@ -2207,10 +2214,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf],
   )
   const addDrawing = useCallback(
-    (d: Omit<Drawing, 'id' | 'space'>) => {
+    (d: Omit<Drawing, 'id' | 'space'> & { space?: string }) => {
       remember()
       const id = `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-      setDrawings([...drawingsRef.current, { ...d, id, space: spaceRef.current }])
+      setDrawings([...drawingsRef.current, { ...d, id, space: d.space ?? spaceRef.current }])
       persist()
       return id
     },
@@ -2591,8 +2598,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         // L and the dock's Later do
         const shown = rf.getNodes().some(n => n.type === 'later' && !n.hidden && spaceOf(n) === spaceRef.current)
         toast('Saved to Later', shown ? undefined : { label: 'Show', run: () => latestRef.current.addCard('later', 'later') })
+        return true
       } catch (err: any) {
         toast(err.message)
+        return false
       }
     },
     [addCard, items, rf, toast],
@@ -2629,8 +2638,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       try {
         await post(`/api/shown/${id}`, { text })
         items.reload()
+        return true
       } catch (err: any) {
         toast(err.message)
+        return false
       }
     },
     [items, toast],
@@ -3504,8 +3515,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         const p = await post<Pin & { already?: boolean }>('/api/pinned', body)
         pinned.reload()
         toast(p.already ? `${p.title} is already pinned` : `Pinned ${p.title}`)
+        return true
       } catch (e: any) {
         toast(e.message)
+        return false
       }
     },
     [toast, pinned],

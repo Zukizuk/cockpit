@@ -56,11 +56,18 @@ function heightAt(text: string, w: number, kind: string): number {
 }
 
 let counter = 0
+/** the ids the spec gives, which a made-up one keeps clear of */
+let given = new Set<string>()
+const newId = (): string => {
+  const id = `n${++counter}`
+  return given.has(id) ? newId() : id
+}
+const idsIn = (x: unknown): string[] => (Array.isArray(x) ? x.flatMap(idsIn) : x && typeof x === 'object' ? [words((x as { id?: unknown }).id), ...Object.values(x).flatMap(idsIn)].filter(Boolean) : [])
 function itemOf(raw: unknown, what: string): Item {
   if (typeof raw === 'string' || typeof raw === 'number') {
     const text = words(raw)
     if (!text) throw new Error(`An empty ${what}. Give its words.`)
-    return { id: `n${++counter}`, text }
+    return { id: newId(), text }
   }
   if (!raw || typeof raw !== 'object') throw new Error(`A ${what} is text, or { text, id?, color?, kind? }.`)
   const r = raw as Record<string, unknown>
@@ -70,7 +77,7 @@ function itemOf(raw: unknown, what: string): Item {
   // used to be dropped, leaving only the label)
   const note = words(r.note ?? r.description ?? r.detail ?? r.subtitle)
   const text = note && !head.includes(note) ? `**${head.replace(/^\*\*|\*\*$/g, '')}**\n${note}` : head
-  return { id: words(r.id) || `n${++counter}`, text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
+  return { id: words(r.id) || newId(), text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
 }
 const listOf = (raw: unknown, what: string): unknown[] => {
   if (!Array.isArray(raw) || !raw.length) throw new Error(`Give the ${what} as an array.`)
@@ -429,6 +436,7 @@ export function layoutDiagram(input: unknown): { kind: LayoutKind; elements: Ele
   const kind = KINDS[words(spec.kind).toLowerCase()]
   if (!kind) throw new Error(`A layout's kind is flow (steps in order), cycle (steps that come round again), tree (root with children), columns (groups side by side: stages, a roadmap) or lanes (groups stacked: who does what, layers), not "${words(spec.kind)}".`)
   counter = 0
+  given = new Set(idsIn(spec))
   const elements = kind === 'flow' || kind === 'cycle' ? flow(spec, kind === 'cycle') : kind === 'tree' ? tree(spec) : groups(spec, kind === 'lanes')
   const ids = elements.filter(e => e.type !== 'arrow').map(e => e.id)
   const twice = ids.find((id, i) => ids.indexOf(id) !== i)

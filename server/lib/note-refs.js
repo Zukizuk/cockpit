@@ -6,7 +6,9 @@ import { readNote } from './notes.js'
 
 export const NOTE_LINK = /\[([^\]\n]*)\]\(note:([^)\s]+)\)/g
 const HEADING = 'Notes referred to (from Cockpit)'
-const BLOCK = /\n*-{3,}[ \t]*\n+Notes referred to \(from Cockpit\)[ \t]*\n[\s\S]*$/
+const END = '(End of the notes from Cockpit)'
+// (what is written under its end line there stays; a page sent before 28 Dec has none)
+const BLOCK = /\n*-{3,}[ \t]*\n+Notes referred to \(from Cockpit\)[ \t]*\n(?:[\s\S]*\n\(End of the notes from Cockpit\)[ \t]*(?:\n|$)|[\s\S]*$)/
 const MAX_NOTE = 6000
 
 const decode = p => {
@@ -44,11 +46,14 @@ export function withNotes(cfg, file) {
     parts.push(`### ${r.title || r.path.split('/').pop().replace(/\.md$/i, '')}\n\n${body || '(empty)'}`)
   }
   if (!parts.length) return own
-  return `${own.replace(/\s+$/, '')}\n\n---\n\n${HEADING}\n\n${parts.join('\n\n')}\n`
+  return `${own.replace(/\s+$/, '')}\n\n---\n\n${HEADING}\n\n${parts.join('\n\n')}\n\n${END}\n`
 }
 
 /** The page as it's kept here: the notes block from Kokoro taken off. */
 export function withoutNotes(text) {
   const s = String(text || '').replace(/\r\n/g, '\n')
-  return BLOCK.test(s) ? s.replace(BLOCK, '\n') : s
+  const at = BLOCK.exec(s)
+  if (!at) return s
+  const after = s.slice(at.index + at[0].length).trim()
+  return `${s.slice(0, at.index)}\n${after ? `\n${after}\n` : ''}`
 }

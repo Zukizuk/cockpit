@@ -727,9 +727,11 @@ function addTracker(file) {
 /** ~/.cockpit/inbox/*.json: requests written by other programs ({path} | {url} | {left, right} | {outputs} | {tracker}). */
 const inboxDir = () => path.join(DATA_DIR, 'inbox')
 let inboxBusy = false
+let inboxAgain = false
 async function drainInbox() {
-  if (inboxBusy) return
+  if (inboxBusy) return void (inboxAgain = true)
   inboxBusy = true
+  inboxAgain = false
   try {
     let names = []
     try {
@@ -767,6 +769,8 @@ async function drainInbox() {
     }
   } finally {
     inboxBusy = false
+    // (one that came while a link was being read)
+    if (inboxAgain) void drainInbox()
   }
 }
 

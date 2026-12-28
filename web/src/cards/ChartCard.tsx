@@ -12,7 +12,7 @@ import { get, post, type TableData } from '../api'
 import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
-import { evaluate, hasFormulas, totalRows } from '../lib/formula'
+import { evaluate, hasFormulas, moveBlock, movedTo, OPEN_END, totalRows, type TableMove } from '../lib/formula'
 import { colIndex, colLetters, dateIn, display, numberIn, parseRange, rangeName, settingOf, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
 import { cn } from '@/lib/utils'
 import { copyPng } from '../lib/markup'
@@ -44,11 +44,30 @@ export function newChart(board: Pick<BoardActions, 'addCard'>, nearId: string, p
   return board.addCard('chart', chartRef(path, g, kind, group), { near: nearId })
 }
 
+/** Rows or columns put in or taken out of a table: the charts of it keep to the same cells. `nodes`: every card on the
+ *  board; `rows`: the table as it was. Gives back what puts the charts as they were. */
+export function chartsFollow(board: Pick<BoardActions, 'retarget'>, nodes: CardNode[], path: string, rows: string[][], m: TableMove) {
+  const back: (() => void)[] = []
+  for (const n of nodes) {
+    if (n.type !== 'chart') continue
+    const was = parseChartRef(n.data.ref)
+    if (was.path !== path || !was.range) continue
+    const g = moveBlock(was.range, m, rows)
+    if (!g) continue
+    const by = was.group && m.axis === 'col' ? movedTo(m)(was.group.by) : (was.group?.by ?? -1)
+    const ref = chartRef(path, g, was.kind, was.group && by >= 0 ? { ...was.group, by } : null, was.values)
+    if (ref === n.data.ref) continue
+    board.retarget(n.id, ref)
+    back.push(() => board.retarget(n.id, n.data.ref))
+  }
+  return () => back.forEach(b => b())
+}
+
 /** Totals by a column: the whole table, its rows grouped by that column, each number column summed (only counted, when
  *  there is none). */
 export function newGroupChart(board: Pick<BoardActions, 'addCard'>, nearId: string, path: string, rows: string[][], by: number, meta?: TableMeta | null) {
   const cols = Math.max(1, ...rows.map(r => r.length))
-  const all: Range = { r0: 0, c0: 0, r1: Math.max(1, rows.length - 1), c1: cols - 1 }
+  const all: Range = { r0: 0, c0: 0, r1: OPEN_END, c1: cols - 1 }
   const how: Agg = valueColumns(rows, all, by, meta).length ? 'sum' : 'count'
   return newChart(board, nearId, path, all, 'bar', { by, how })
 }
@@ -91,7 +110,7 @@ export async function chartFromRows(board: Pick<BoardActions, 'addCard' | 'toast
   if (by >= 0) return newGroupChart(board, tableId, t.path, kept, by)
   const cols = Math.min(wide, MAX_COLS)
   const dated = clean.slice(1).every(r => !String(r[0] ?? '').trim() || dateIn(String(r[0])))
-  return newChart(board, tableId, t.path, { r0: 0, c0: 0, r1: kept.length - 1, c1: cols - 1 }, dated ? 'line' : 'bar')
+  return newChart(board, tableId, t.path, { r0: 0, c0: 0, r1: OPEN_END, c1: cols - 1 }, dated ? 'line' : 'bar')
 }
 
 type Series = { name: string; values: (number | null)[]; set: ColumnSetting | null }
@@ -116,7 +135,10 @@ export function chartData(shown: string[][], g: Range, meta?: TableMeta | null, 
   const one = g.c0 === g.c1
   const labelCol = one ? (g.c0 > 0 ? 0 : -1) : g.c0
   const labels: string[] = []
-  const drawn = chartRowsIn(r0, g.r1, totals)
+  // (rows at the end still empty: just added, not filled in yet)
+  let r1 = g.r1
+  while (r1 > r0 && shown[r1]?.every(v => !String(v ?? '').trim())) r1--
+  const drawn = chartRowsIn(r0, r1, totals)
   for (const r of drawn) labels.push((labelCol >= 0 ? shown[r]?.[labelCol] : '') || `Row ${r}`)
   const series: Series[] = []
   for (let c = one ? g.c0 : g.c0 + 1; c <= g.c1 && series.length < MAX_SERIES; c++) {
@@ -502,9 +524,10 @@ export function ChartCard({ id, data, selected }: NodeProps<CardNode>) {
     return group ? groupData(shown, g, group, t.meta, totals) : chartData(shown, g, t.meta, totals)
   }, [t, range, shown, group?.by, group?.how]) // eslint-disable-line react-hooks/exhaustive-deps
   const tableName = t?.title ?? path.split('/').pop()?.replace(/\.csv$/i, '') ?? 'Table'
+  const whole = range?.r0 === 0 && range.r1 === OPEN_END
   const title = chart?.groups
     ? `${tableName}: ${chart.groups.how === 'count' ? 'rows' : chart.series.map(s => s.name).join(', ') || 'numbers'} by ${chart.groups.by}${chart.groups.how === 'avg' ? ' (average)' : ''}`
-    : `${tableName}${range ? `, ${rangeName(range)}` : ''}`
+    : `${tableName}${range && !whole ? `, ${rangeName({ ...range, r1: Math.max(range.r0, Math.min(range.r1, shown.length - 1)) })}` : ''}`
   const empty = !chart || !chart.series.some(s => s.values.some(v => v !== null))
   const to = (k: ChartKind, gr = group, v = values) => range && board.retarget(id, chartRef(path, range, k, gr, v))
   const actions: CardAction[] = [

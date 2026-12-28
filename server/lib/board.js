@@ -297,11 +297,14 @@ const revNow = () => {
   }
 }
 
+/** The last save, and the window it came from */
+let lastSave = { rev: 0, win: '' }
 /**
  * Saves the board whole. A save names the version it started from (baseRev): when another window (or a page left
  * open from before) saved since, it's refused with the board as it is now, { conflict, board }, for the window to
  * merge its change into and save again, never written over. A save that names no version (an older window, a
- * script) is taken as before.
+ * script) is taken as before. One sent as the page closed, with a save before it still out, can also be on the version
+ * that save makes (orRev): only when that version is that window's own (win).
  */
 export function saveBoard(body) {
   if (!Array.isArray(body?.cards)) throw new UserError('No cards')
@@ -312,7 +315,7 @@ export function saveBoard(body) {
   full(body.links, MAX_LINKS, 'arrows')
   full(body.drawings, MAX_DRAWINGS, 'drawings')
   const before = revNow()
-  if (Number.isInteger(body.baseRev) && body.baseRev !== before) return { conflict: true, board: readBoard() }
+  if (Number.isInteger(body.baseRev) && body.baseRev !== before && !(body.orRev === before && body.win && lastSave.win === body.win && lastSave.rev === before)) return { conflict: true, board: readBoard() }
   // when each card came on the board and last changed: kept from the board as saved (a card new to it is added now; one
   // that was there before these were kept has none, and is "added before" the day they started: since)
   const was = readBoard()
@@ -395,6 +398,7 @@ export function saveBoard(body) {
   backup()
   const rev = before + 1
   writeFileAtomic(file(), JSON.stringify({ rev, ...(since ? { since } : {}), cards, viewport, spaces, space, links, drawings }, null, 1) + '\n')
+  lastSave = { rev, win: String(body.win ?? '') }
   return { ok: true, rev, count: cards.length, links: links.length, drawings: drawings.length, ...(stamped.length ? { stamped } : {}), ...(since ? { since } : {}) }
 }
 

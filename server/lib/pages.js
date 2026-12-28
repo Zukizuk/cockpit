@@ -338,7 +338,7 @@ const KEEPER = `(function () {
   function tellPick() {
     setTimeout(function () {
       var sel = getSelection()
-      var text = sel && !sel.isCollapsed && sel.rangeCount ? String(sel).replace(/\s+/g, ' ').trim() : ''
+      var text = sel && !sel.isCollapsed && sel.rangeCount ? String(sel).replace(/\\s+/g, ' ').trim() : ''
       var at = document.activeElement
       if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) text = ''
       if (!text && !lastPick) return
@@ -388,13 +388,16 @@ export function isWorkingPage(cfg, file) {
   }
 }
 
+/** Where the page's body ends: the last </body> (one before it is in a script's words). -1 if it has none. */
+const bodyEnd = html => [...html.matchAll(/<\/body>/gi)].at(-1)?.index ?? -1
+
 /** The page as served on the board: the keeper put in at the top of its head (or of the page); a working page gets its "Anything else for Claude" box at the end. */
 export function withKeeper(html, { note = false, to = '' } = {}) {
   const tag = `<script>${STORAGE}</script><script>${KEEPER}</script>`
   if (note) {
     // its "Anything else for Claude" box (unless it has its own), then Send (unless it has its own: data-cockpit-send)
     const add = (hasOwnNote(html) ? '' : ANYTHING_ELSE) + (/data-cockpit-send/i.test(html) ? '' : sendBar(to))
-    const end = html.search(/<\/body>/i)
+    const end = bodyEnd(html)
     html = end >= 0 ? html.slice(0, end) + add + html.slice(end) : html + add
   }
   const head = /<head[^>]*>/i.exec(html)
@@ -463,7 +466,7 @@ export function rewritePage(cfg, file, html, { append = false, whole = false, wa
   let page
   if (whole) page = body
   else if (append) {
-    const end = now.search(/<\/body>/i)
+    const end = bodyEnd(now)
     page = end >= 0 ? `${now.slice(0, end)}${body}\n${now.slice(end)}` : now + body
   } else page = wrapPage(title, body)
   if (Buffer.byteLength(page) > MAX_PAGE) throw new UserError('That page is over 2 MB')

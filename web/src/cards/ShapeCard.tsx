@@ -136,6 +136,10 @@ export function ShapeCard({ id, data, selected, width, height }: NodeProps<CardN
     setEditing(false)
     if (keep && draft !== startText.current) board.setShape(id, { text: draft })
   }
+  // (gone from view while typing, as when Claude shows another board: the words are kept)
+  const doneRef = useRef(done)
+  doneRef.current = done
+  useEffect(() => () => doneRef.current(true), [])
   const w = width ?? 240
   const h = height ?? 120
   const kind = shape.kind

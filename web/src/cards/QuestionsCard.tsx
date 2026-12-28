@@ -55,7 +55,7 @@ export function useSpaceQuestions(space: string) {
     open: mine.filter(q => !q.answeredAt).sort(newest),
     answeredNow: mine.filter(q => q.answeredAt && isRecent(q)).sort(newest),
     answered: mine.filter(q => q.answeredAt && !isRecent(q)).sort(newest),
-    answer: (q: Question, text: string) => post(`/api/questions/${q.id}`, { answer: text }).then(() => qs.reload(), (e: Error) => board.toast(e.message)),
+    answer: (q: Question, text: string) => post(`/api/questions/${q.id}`, { answer: text }).then(() => (qs.reload(), true), (e: Error) => (board.toast(e.message), false)), // (false: not sent, so what was typed stays)
     remove: (q: Question) => post(`/api/questions/${q.id}/remove`).then(() => qs.reload(), (e: Error) => board.toast(e.message)),
   }
 }
@@ -247,7 +247,7 @@ function QuestionRow({ q, where, onAnswer, onRemove }: { q: Question; where?: st
   const keep = async () => {
     const t = text.trim()
     if (!t) return
-    await onAnswer(t)
+    if (!(await onAnswer(t))) return
     setText('')
     setEditing(false)
   }
@@ -288,7 +288,7 @@ function QuestionRow({ q, where, onAnswer, onRemove }: { q: Question; where?: st
                   key={c}
                   type="button"
                   className={cn('question-choice', c === q.guess && 'is-guess', c === q.answer && 'is-picked')}
-                  onClick={() => onAnswer(c).then(() => setEditing(false))}
+                  onClick={() => onAnswer(c).then(ok => ok && setEditing(false))}
                 >
                   {c}
                   {c === q.guess && <span className="question-guess-mark">{q.by === 'Claude' ? "Claude's guess" : 'the guess'}</span>}

@@ -26,10 +26,11 @@ import { get, post, put, recentFailures, type ApiError, type Question, type Upda
 import { newTable, rowsFromText, sortRows } from '../cards/TableCard'
 import { newStudy, studySummary } from '../cards/StudyCard'
 import { draftHold, draftNow, newDraft, type DraftFields } from '../cards/DraftCard'
-import { newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/ChartCard'
-import { evaluate, hasFormulas } from '../lib/formula'
+import { chartsFollow, newChart, parseChartRef, type ChartKind, type GroupBy } from '../cards/ChartCard'
+import { evaluate, hasFormulas, OPEN_END, removeRow, type TableMove } from '../lib/formula'
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
-import { tableLive, useAllTableLive, type GuideStep } from '../lib/tableLive'
+import { noteAsRead } from '../components/NotePane'
+import { tableLive, tablesRead, useAllTableLive, type GuideStep } from '../lib/tableLive'
 import { currentCaller, hasLabel, lookDone, onCardFacts, onCardShows, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
@@ -982,8 +983,9 @@ export function BoardAgent() {
   const tableRefs = useMemo(() => [...new Set((JSON.parse(cardsKey) as Row[]).filter(r => r[1] === 'table').map(r => r[2]))].sort(), [cardsKey])
   // what is selected in each table, and any walk-through showing
   const live = useAllTableLive()
+  const tablesHad = useRef(new Set<string>()) // (from its card's own read the first time, from the file after that)
   const tables = useData(
-    () => Promise.all(tableRefs.map(p => get<TableData>(`/api/tables?p=${encodeURIComponent(p)}`).catch(() => null))),
+    () => Promise.all(tableRefs.map(p => (!tablesHad.current.has(p) && tablesHad.current.add(p) && tablesRead.get(p)) || get<TableData>(`/api/tables?p=${encodeURIComponent(p)}`).catch(() => null))),
     [tableRefs.join('|')],
     { refreshOn: ['tables'] },
   )
@@ -1112,12 +1114,13 @@ export function BoardAgent() {
         // named by its kind and cells, not its table's name: a name holding the table's would make the table's own
         // name hit both cards (the table it charts is in its value, ofTable)
         const byName = p.group ? t?.rows?.[0]?.[p.group.by]?.trim() || colLetters(p.group.by) : ''
+        const whole = p.range?.r0 === 0 && p.range.r1 === OPEN_END
         const how = p.group ? { sum: 'totals', avg: 'averages', count: 'row counts' }[p.group.how] : ''
-        title = p.group ? `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${how} by ${byName}` : `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${p.range ? rangeName(p.range) : 'no cells'}`
+        title = p.group ? `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${how} by ${byName}` : `${p.kind[0].toUpperCase()}${p.kind.slice(1)} chart, ${whole ? 'all rows' : p.range ? rangeName(p.range) : 'no cells'}`
         chartOf = t?.title || p.path.split('/').pop()?.replace(/\.csv$/i, '') || 'a table'
         peek = p.group
           ? `A ${p.kind} chart of the table "${chartOf}": its rows grouped by ${byName}, ${how} of each number column; it follows the table as it changes.`
-          : `A ${p.kind} chart of cells ${p.range ? rangeName(p.range) : '?'} of the table "${chartOf}"; it follows the table as it changes.`
+          : `A ${p.kind} chart of ${whole ? 'all the rows' : `cells ${p.range ? rangeName(p.range) : '?'}`} of the table "${chartOf}"; it follows the table as it changes.`
       } else if (type === 'tour') {
         title = tour?.title || 'Tour'
         peek = tour ? stopsText(tour.stops) : ''
@@ -1380,7 +1383,15 @@ export function BoardAgent() {
   const noteRefsRef = useRef(noteRefs)
   noteRefsRef.current = noteRefs
   useEffect(() => {
-    void readNotes(noteRefs.filter(r => !noteCache.current.has(r)))
+    const missing = noteRefs.filter(r => !noteCache.current.has(r))
+    // (one its card has read already isn't read again)
+    for (const r of missing) {
+      const text = noteAsRead(r)
+      if (text !== undefined) noteCache.current.set(r, text)
+    }
+    const rest = missing.filter(r => !noteCache.current.has(r))
+    if (rest.length < missing.length) setNotesRead(v => v + 1)
+    void readNotes(rest)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteRefs.join('|')])
   // read again when one of them changed (a sync writing other notes leaves these alone); connected again, all of them
@@ -2057,7 +2068,7 @@ export function BoardAgent() {
         const h = words(howArg).toLowerCase()
         group = { by, how: /av|mean/.test(h) ? 'avg' : /count|rows|how many/.test(h) ? 'count' : 'sum' }
       }
-      const g = group && !words(r) ? { r0: 0, c0: 0, r1: Math.max(1, rows.length - 1), c1: Math.max(0, head.length - 1) } : blockOf(r)
+      const g = group && !words(r) ? { r0: 0, c0: 0, r1: OPEN_END, c1: Math.max(0, head.length - 1) } : blockOf(r)
       place(newChart(board, cardId, ref, g, kind, group))
       said(group ? `Claude made a ${kind} chart of ${title} by ${head[group.by] || 'a column'}` : `Claude made a ${kind} chart of ${title}, ${rangeName(g)}`)
       return
@@ -2080,6 +2091,7 @@ export function BoardAgent() {
       return i
     }
     let done = ''
+    let move: TableMove | null = null // (the charts of the table keep to their cells)
     if (ch.setCell) {
       const [r, c, text] = ch.setCell
       const ri = row(r)
@@ -2095,13 +2107,17 @@ export function BoardAgent() {
         if (odd.length) throw new Error(`No column ${odd.map(k => `"${k}"`).join(', ')} in ${title}: its columns are ${(rows[0] ?? []).map(h => `"${h}"`).join(', ')}.`)
         return head.map(h => r[Object.keys(r).find(k => words(k).toLowerCase() === h) ?? ''] ?? '')
       })
+      move = { axis: 'row', at: rows.length, n: added.length }
       rows.push(...added)
       done = `Claude added ${ch.addRows.length === 1 ? 'a row' : `${ch.addRows.length} rows`} to ${title}`
     } else if (ch.setRows) {
       rows = ch.setRows
+      if (rows.length > t.rows.length) move = { axis: 'row', at: t.rows.length, n: rows.length - t.rows.length }
       done = `Claude rewrote ${title}`
     } else if (ch.removeRow !== undefined) {
-      rows.splice(row(ch.removeRow), 1)
+      const r = row(ch.removeRow)
+      rows = removeRow(rows, r)
+      move = { axis: 'row', at: r, n: -1 }
       done = `Claude took a row out of ${title}`
     } else if (ch.sortBy) {
       const c = col(ch.sortBy[0])
@@ -2145,11 +2161,12 @@ export function BoardAgent() {
       done = `Claude took the highlights off ${title}`
     }
     await put('/api/tables', { path: ref, rows, baseMtime: t.mtime, by: 'Claude', ...(meta ? { meta } : {}) })
+    const chartsBack = move && chartsFollow(board, rf.getNodes() as CardNode[], ref, t.rows, move)
     // what Claude reads next is the table as it is now, not as it was before this change (read again, then drawn)
     await tables.reload()
     await frame()
     // replacing it or taking a row out happens at once (it isn't asked first): Undo puts the table back as it was
-    if (ch.setRows || ch.removeRow !== undefined) undoable(done, () => put('/api/tables', { path: ref, rows: t.rows, by: 'you' }).then(() => tables.reload()))
+    if (ch.setRows || ch.removeRow !== undefined) undoable(done, () => put('/api/tables', { path: ref, rows: t.rows, by: 'you' }).then(() => (chartsBack?.(), tables.reload())))
     else said(done)
   }
 

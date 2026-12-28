@@ -142,6 +142,24 @@ function dpapiAsync(op, b64) {
   })
 }
 
+/** The key's file, whole, only if there is none: another process (the MCP server) may be making one at this moment, and a
+ *  secret sealed with the key that lost could never be read. False when there is one. */
+function placeNew(file, text) {
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+  fs.writeFileSync(tmp, text, { mode: 0o600 })
+  try {
+    fs.linkSync(tmp, file)
+    return true
+  } catch (e) {
+    if (e.code === 'EEXIST') return false
+    // (a disk without links)
+    fs.copyFileSync(tmp, file, fs.constants.COPYFILE_EXCL)
+    return true
+  } finally {
+    fs.rmSync(tmp, { force: true })
+  }
+}
+
 /** Makes the key the first time it's needed. Sync: used when a secret is saved (the MCP tool, a save in the app). */
 function keySync() {
   if (keyCache) return keyCache
@@ -154,8 +172,7 @@ function keySync() {
   fs.mkdirSync(DATA_DIR, { recursive: true })
   // on a Mac into the Keychain first, so a key that can't be kept leaves no file behind
   const raw = mac ? newMacKey() : crypto.randomBytes(32).toString('base64')
-  writeFileAtomic(file, (win ? dpapiSync('Protect', raw) : mac ? IN_KEYCHAIN : raw) + '\n')
-  if (!win) fs.chmodSync(file, 0o600)
+  if (!placeNew(file, (win ? dpapiSync('Protect', raw) : mac ? IN_KEYCHAIN : raw) + '\n')) return keySync()
   keyCache = Buffer.from(raw, 'base64')
   return keyCache
 }
@@ -398,6 +415,8 @@ export async function updateSnippet(id, { title, keep, secret } = {}, now = Date
   if (typeof secret === 'boolean' && secret !== s.secret) {
     const k = await key()
     if (secret) {
+      // (named after its own first line, as a snippet without a title is: that would leave the secret in sight)
+      if (s.title === firstLine(s.text).slice(0, 80)) s.title = 'Secret'
       s.enc = seal(k, s.text)
       delete s.text
     } else {

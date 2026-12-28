@@ -6,10 +6,10 @@
 // Each column can have a type (Number, Currency, Date, Choice, Checkbox) and highlight rules, kept beside the .csv:
 // the cells stay plain for Excel; only how they show changes.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { NodeProps } from '@xyflow/react'
+import { useReactFlow, type NodeProps } from '@xyflow/react'
 import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
 import { ApiError, get, openOutside, post, put, putLeaving, type TableData } from '../api'
-import { mergeCells } from '../boardMerge'
+import { mergeCells } from '../lib/tableMerge'
 import { useBoardActions, useBoardData, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
@@ -18,11 +18,11 @@ import { ColumnPanel } from './ColumnPanel'
 import { cn } from '@/lib/utils'
 import { escFree } from '../layers'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { evaluate, hasFormulas, isTotalRow, shiftRows } from '../lib/formula'
+import { evaluate, hasFormulas, insertColumn, insertRow, isTotalRow, removeColumn, removeRow, shiftRows, type TableMove } from '../lib/formula'
 import { block, cellName, cellRefsIn, colLetters, display, emptyMeta, guessColumns, inRange, isTicked, numberIn, metaDrop, metaInsert, rangeName, rowShadeFor, settingOf, shadeFor, stored, withSetting, type ColumnSetting, type Range, type TableMeta } from '../lib/tableFormat'
-import { GUIDE_COLORS, tableLive, useTableLive, type GuideStep } from '../lib/tableLive'
+import { GUIDE_COLORS, tableLive, tablesRead, useTableLive, type GuideStep } from '../lib/tableLive'
 import { useListening } from '../agent/presence'
-import { newChart, newGroupChart } from './ChartCard'
+import { chartsFollow, newChart, newGroupChart } from './ChartCard'
 import { Tip } from '../components/Tip'
 
 type Board = Pick<BoardActions, 'addCard' | 'toast'>
@@ -131,6 +131,7 @@ const TYPE_ICON = { number: Hash, currency: Coins, date: CalendarDays, choice: C
 
 export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
+  const rf = useReactFlow<CardNode>()
   const focusing = useBoardData(d => d.focusing)
   const listening = useListening()
   const [t, setT] = useState<TableData | null>(null)
@@ -156,6 +157,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const load = useCallback(async () => {
     try {
       const r = await get<TableData>(`/api/tables?p=${encodeURIComponent(data.ref)}`)
+      tablesRead.set(data.ref, r)
       mtime.current = r.mtime
       rowsRef.current = r.rows
       baseRows.current = r.rows
@@ -188,6 +190,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     metaDirty.current = false
     const run = (async () => {
       try {
+        tablesRead.delete(data.ref)
         const r = await put<{ mtime: number }>('/api/tables', { path: data.ref, rows, baseMtime: mtime.current, ...(withMeta ? { meta: metaRef.current } : {}) })
         mtime.current = r.mtime
         baseRows.current = rows
@@ -361,10 +364,15 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     board.toast(`Sorted by ${rows[0]?.[c]?.trim() || `column ${c + 1}`}, ${desc ? 'Z to A' : 'A to Z'}`)
   }
   const set = (r: number, c: number, v: string) => change(rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)))
-  const addRow = (at = rows.length) => change([...rows.slice(0, at), Array(cols).fill(''), ...rows.slice(at)])
+  // rows and columns put in or taken out: formulas, charts of the table and the filter boxes keep to their cells
+  const moved = (m: TableMove) => {
+    chartsFollow(board, rf.getNodes(), data.ref, rows, m)
+    if (m.axis === 'col') setFilters(f => f && (m.n > 0 ? [...f.slice(0, m.at), '', ...f.slice(m.at)] : f.filter((_, i) => i !== m.at)))
+  }
+  const addRow = (at = rows.length) => (change(insertRow(rows, at)), moved({ axis: 'row', at, n: 1 }))
   const addCol = () => change(rows.map((row, i) => [...row, i === 0 ? `Column ${cols + 1}` : '']))
-  const dropRow = (r: number) => rows.length > 1 && change(rows.filter((_, i) => i !== r))
-  const dropCol = (c: number) => cols > 1 && change(rows.map(row => row.filter((_, j) => j !== c)), metaDrop(metaRef.current, c))
+  const dropRow = (r: number) => rows.length > 1 && (change(removeRow(rows, r)), moved({ axis: 'row', at: r, n: -1 }))
+  const dropCol = (c: number) => cols > 1 && (change(removeColumn(rows, c), metaDrop(metaRef.current, c)), moved({ axis: 'col', at: c, n: -1 }))
 
   /** A block's cells emptied: never the header, nor a row the filter hides (the person can't see it go). */
   const emptyBlock = (g: Range) => change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 && shown[r] ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
@@ -505,6 +513,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       line.forEach((v, j) => (next[r + i][c + j] = v))
     })
     change(next)
+    if (next.length > rows.length) moved({ axis: 'row', at: rows.length, n: next.length - rows.length })
   }
 
   const copy = () => board.copy(toTsv(rows), 'Copied. Paste it into Excel')
@@ -547,7 +556,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
 
   // what was right-clicked: a cell's menu is only about it, its row and its column (the card's own menu is the title's)
   const [at, setAt] = useState<{ r: number; c: number } | null>(null)
-  const insertCol = (at: number) => change(rows.map((row, i) => [...row.slice(0, at), i === 0 ? `Column ${cols + 1}` : '', ...row.slice(at)]), metaInsert(metaRef.current, at))
+  const insertCol = (at: number) => (change(insertColumn(rows, at, `Column ${cols + 1}`), metaInsert(metaRef.current, at)), moved({ axis: 'col', at, n: 1 }))
   const colName = (c: number) => rows[0]?.[c]?.trim() || `column ${c + 1}`
   const block_ = at && sel && multi(sel) && inRange(sel, at.r, at.c) ? sel : null
   const repeats = (c: number) => {

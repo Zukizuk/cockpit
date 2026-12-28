@@ -141,6 +141,8 @@ interface Props {
   typed?: string
   /** A "note-focus" event with this id puts the cursor at the end (typing on a selected note card). */
   focusId?: string
+  /** Keys typed while the editor was on its way, after `typed`. */
+  early?: React.RefObject<string>
   /** Notes to refer to: [[ lists them, and Ctrl+click on a link to one opens it. */
   notes?: () => NoteChoice[]
   onOpenNote?: (path: string) => void
@@ -148,7 +150,7 @@ interface Props {
   onBlur?: (e: FocusEvent) => void
 }
 
-export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, to, typed, focusId, notes, onOpenNote, onBlur }: Props) {
+export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus, at, to, typed: first, early, focusId, notes, onOpenNote, onBlur }: Props) {
   const notesRef = useRef(notes)
   const openRef = useRef(onOpenNote)
   notesRef.current = notes
@@ -225,10 +227,12 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
     })
     const v = new EditorView({ state, parent: host.current })
     view.current = v
+    const typed = `${first ?? ''}${early?.current ?? ''}` || first
+    if (early) early.current = ''
     if (autoFocus || at !== undefined || typed !== undefined) {
       const pos = Math.min(at ?? v.state.doc.length, v.state.doc.length)
       // (scrolled to the cursor: a click low in a long formatted note lands below where the editor opens)
-      v.dispatch(typed ? { changes: { from: pos, insert: typed }, selection: { anchor: pos + typed.length }, scrollIntoView: true } : { selection: { anchor: pos, ...(to !== undefined ? { head: Math.min(to, v.state.doc.length) } : {}) }, scrollIntoView: at !== undefined })
+      v.dispatch(typed ? { changes: { from: pos, to: Math.max(pos, Math.min(to ?? pos, v.state.doc.length)), insert: typed }, selection: { anchor: pos + typed.length }, scrollIntoView: true } : { selection: { anchor: pos, ...(to !== undefined ? { head: Math.min(to, v.state.doc.length) } : {}) }, scrollIntoView: at !== undefined })
       v.focus()
       // (woken by a click on the plain text: the board gives its card the focus as that click ends, after this; the
       // cursor goes back in, so Esc and typing are the note's, as when the editor was there before the click)
@@ -254,9 +258,12 @@ export function Editor({ docKey, value, onChange, onSave, placeholder, autoFocus
   }, [focusId])
 
   // Text replaced from outside (reloaded from disk): swap it in, keeping the cursor where it can be.
+  // (not as the editor comes up: it starts with that text, and what was typed on the way is in it already)
+  const given = useRef(value)
   useEffect(() => {
     const v = view.current
-    if (!v) return
+    if (!v || given.current === value) return
+    given.current = value
     const current = v.state.doc.toString()
     if (current === value) return
     const head = Math.min(v.state.selection.main.head, value.length)

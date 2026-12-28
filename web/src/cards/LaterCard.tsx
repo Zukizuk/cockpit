@@ -118,7 +118,7 @@ function NoteEdit({ e, onDone }: { e: ShownEntry; onDone: () => void }) {
   const keep = () =>
     void once.commit(async () => {
       const v = (text ?? '').trim()
-      if (text !== null && v && v !== was.trim()) await board.setLaterText(e.id, v)
+      if (text !== null && v && v !== was.trim()) if (!(await board.setLaterText(e.id, v))) return once.begin() // (not saved: still open, with the words)
       onDone()
     })
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -344,7 +344,7 @@ export function LaterCard({ id, data, selected }: NodeProps<CardNode>) {
             ev.preventDefault()
             const v = text.trim()
             if (!v) return
-            await board.saveLater(/^https?:\/\/\S+$/i.test(v) ? { url: v } : { text: v })
+            if (!(await board.saveLater(/^https?:\/\/\S+$/i.test(v) ? { url: v } : { text: v }))) return
             setText('')
             setTab('todo')
           }}

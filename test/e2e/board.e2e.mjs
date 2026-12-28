@@ -994,6 +994,10 @@ test('a section folds to its bar and opens, tucks away with its cards, and goes 
 
 test("a folded group opening over a group put under its bar moves that group down, whole, instead of taking it in (18 Dec)", async () => {
   // a board of its own: a folded group (open, 400 high) with a group put right under its bar
+  // (the page is left first: open, it would take these cards up and save its own space back as the one shown)
+  await page.waitForTimeout(700)
+  await page.goto('about:blank')
+  await page.waitForTimeout(300)
   let b = await api('/api/board')
   const shape = (id, text, x, y, extra = {}) => ({ id, type: 'shape', ref: '', space: 'room-t', x, y, w: 200, h: 120, shape: { kind: 'rounded', text }, ...extra })
   const cards = [
@@ -1005,13 +1009,15 @@ test("a folded group opening over a group put under its bar moves that group dow
     shape('room-side', 'Side card', 1900, 1100),
   ]
   await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, { id: 'room-t', name: 'Room test' }], space: 'room-t', cards: [...b.cards, ...cards] }) })
-  await page.reload()
+  await page.goto(base)
   const bar = page.locator('.react-flow__node[data-id="room-up"] .section-bar')
   await bar.waitFor()
   await bar.click()
   const byId = async () => Object.fromEntries((await api('/api/board')).cards.map(c => [c.id, c]))
   assert.ok(await until(async () => !(await byId())['room-up'].folded), 'open')
-  await page.waitForTimeout(600)
+  // (both moves are in one save, or the lower group's in the next: waited for, not timed)
+  await until(async () => (c => c['room-low'].y >= c['room-up'].y + c['room-up'].h)(await byId()))
+  await page.waitForTimeout(700)
   const c = await byId()
   const mid = (n, s) => n.x + n.w / 2 > s.x && n.x + n.w / 2 < s.x + s.w && n.y + n.h / 2 > s.y && n.y + n.h / 2 < s.y + s.h
   assert.ok(c['room-low'].y >= c['room-up'].y + c['room-up'].h, `the lower group moved below the opened one (${c['room-low'].y} vs ${c['room-up'].y + c['room-up'].h})`)
@@ -1224,11 +1230,11 @@ test('Claude asks a question with its guess in grey and carries on; the person a
 
   // a chat listening gets the answer straight away (no Tell Claude needed), and the card says it has it
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Which room?', 'The big one'] }] })
-  const listener = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`, { headers: H }).then(r => r.json())
+  const listener = api(`/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`)
   await page.waitForTimeout(300)
   await page.getByRole('button', { name: 'Use the guess' }).click()
   const heard = await listener
-  assert.match(heard.ping?.text || '', /answered your question "Which room\?": The big one/, 'the answer, to the listening chat')
+  assert.match(heard.ping?.text || '', /answered your question "Which room\?": The big one/, `the answer, to the listening chat: ${JSON.stringify(heard)}`)
   assert.ok(await until(async () => (await read()).some(q => q.question === 'Which room?' && q.answer === 'The big one')), 'the guess taken as the answer')
   assert.ok(await until(async () => (await api('/api/questions')).find(q => q.question === 'Which room?')?.told === 'Claude · answers'), 'it knows who has it')
 
@@ -1244,7 +1250,7 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Starters?', 'Soup', '', ['Soup', 'Salad']] }, { ref: 'Questions list', action: 'ask', args: ['Dessert?', 'Cake', '', ['Cake', 'Fruit']] }] })
   const salad = page.getByRole('button', { name: 'Salad' })
   assert.ok(await until(async () => (await salad.count()) === 1), 'both asked')
-  const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`, { headers: H }).then(r => r.json())
+  const waiting = api(`/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`)
   await page.waitForTimeout(300)
   await salad.click()
   const bar = page.getByRole('status').filter({ hasText: 'Your answer waits' })
@@ -1284,7 +1290,7 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   for (const q of (await api('/api/questions')).filter(q => q.kind === 'proposal')) await api(`/api/questions/${q.id}/remove`, { method: 'POST' })
   const both = agent('act', { steps: two })
   const all = page.getByRole('button', { name: 'Allow all' })
-  assert.ok(await until(async () => (await all.count()) === 1), 'Allow all')
+  assert.ok(await until(async () => (await all.count()) === 1, 15_000), `Allow all: ${await Promise.race([both, page.locator('.agent-hud, [role="alertdialog"], [role="dialog"]').allInnerTexts()]).then(x => JSON.stringify(x).slice(0, 400))}`)
   assert.ok((await all.boundingBox()).height <= 30, '"Allow all" on one line')
   await all.click()
   assert.equal((await both).output.ok, true)
@@ -3514,6 +3520,18 @@ test('charts: totals by a column from raw rows (sum, average, count), money as i
   assert.ok(await until(async () => /Rows: 2/.test(await chart.locator('.chart-tip').innerText().catch(() => ''))), 'Data has 2 rows')
   assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|by=B:count$/.test(c.ref))), 'kept in its ref')
 
+  // a row put in, a row and a column taken out: the chart still counts by Team, every row in it (28 Dec)
+  const chartRef = async () => (await api('/api/board')).cards.find(c => c.type === 'chart' && c.id === chartId)?.ref ?? ''
+  const chartId = await chart.getAttribute('data-id')
+  const grew = await agent('act', { steps: [{ ref: 'Spend test', action: 'addRows', args: [[['2026-11-22', 'Data', 'Cables', '40']]] }, { ref: 'Spend test', action: 'removeRow', args: [1] }] })
+  assert.equal(grew.output.ok, true, JSON.stringify(grew).slice(0, 300))
+  assert.ok(await until(async () => /count of 6 rows|6 rows/.test(await chart.innerText())), 'six rows: one added, one out')
+  await card.locator('[data-cell="1:0"]').click({ button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Delete Date' }).click()
+  assert.ok(await until(async () => /\|by=A:count$/.test(await chartRef())), 'still by Team, now column A')
+  assert.deepEqual(await chart.locator('.chart-label').allTextContents(), ['Data', 'Design', 'Ops'])
+
   // sized by its corner: the chart fills it
   await chart.locator('.card-title, header').first().click()
   const before = await chart.locator('.chart-plot svg').boundingBox()
@@ -3533,7 +3551,7 @@ test('charts: totals by a column from raw rows (sum, average, count), money as i
   assert.ok(seen, 'Claude sees it by what it adds up')
   const byAgent = await agent('act', { steps: [{ ref: 'Spend test', action: 'makeChart', args: ['', 'pie', 'Team', 'sum'] }] })
   assert.equal(byAgent.output.ok, true, JSON.stringify(byAgent).slice(0, 300))
-  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|pie\|by=B:sum$/.test(c.ref))), 'a pie of totals by Team')
+  assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.type === 'chart' && /\|pie\|by=A:sum$/.test(c.ref))), 'a pie of totals by Team')
 
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
@@ -5736,6 +5754,15 @@ test('drafts: Claude puts an email on the board, the user edits it, Claude chang
   assert.match(JSON.stringify(next.output), /pressed Check it on a draft you made[\s\S]*Security review: Thursday\?/, 'in its next board call')
   const after = await agent('snapshot', {})
   assert.ok(!JSON.stringify(after.output).includes('pressed Check it'), 'only once')
+
+  // changed elsewhere (another window) while it's typed in here: both kept, neither written over (28 Dec)
+  await card2.getByRole('textbox', { name: 'Body' }).click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' Typed here.')
+  await api('/api/drafts', { method: 'PUT', body: JSON.stringify({ path: file.path, to: 'emma@example.com' }) })
+  const both = async () => (d => d.to === 'emma@example.com' && /Typed here\.$/.test(d.body))(await api(`/api/drafts?p=${encodeURIComponent(file.path)}`))
+  assert.ok(await until(both), JSON.stringify(await api(`/api/drafts?p=${encodeURIComponent(file.path)}`)))
+  assert.ok(await until(async () => (await card2.getByRole('textbox', { name: 'To' }).inputValue()) === 'emma@example.com'), 'and shown')
 })
 
 // A box with words (the evaluation of 5 Dec 2026): the six tasks done in every whiteboard
@@ -6680,10 +6707,9 @@ test('Always in view (an add-on): a card in the top right goes round thoughts an
   assert.match(await list.innerText(), /Ship small[\s\S]*A long thought e2e/)
   await list.getByRole('button', { name: 'Change: Ship small, ship often.' }).click()
   await card.getByLabel('Change this thought').fill('Talk less, build more')
-  await page.keyboard.press('Enter')
-  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.[0] === 'Talk less, build more'), 'changed')
+  // (straight to another's ×, before the change has come back: it stays changed, 28 Dec)
   await list.getByRole('button', { name: `Remove: ${long}` }).click()
-  assert.ok(await until(async () => (await api('/api/config')).inView?.lines?.length === 1), 'removed')
+  assert.ok(await until(async () => JSON.stringify((await api('/api/config')).inView?.lines) === '["Talk less, build more"]'), `changed, and the other removed: ${JSON.stringify((await api('/api/config')).inView?.lines)}`)
   await card.getByLabel('Add a thought').fill('One more e2e')
   await page.keyboard.press('Enter')
   assert.ok(await until(async () => JSON.stringify((await api('/api/config')).inView?.lines) === '["Talk less, build more","One more e2e"]'), 'added')
@@ -7998,6 +8024,83 @@ test('words typed just before the page closes are kept (28 Dec)', async () => {
   await page.waitForTimeout(800)
   assert.equal(fs.readFileSync(file, 'utf8'), 'Written by someone else')
   assert.equal(await kept(), null, 'refused, and not kept')
+})
+
+test("a card moved as the page closes is where it was put, even when the browser drops that last save; words typed while a note's editor is still coming are all in the note (28 Dec)", async () => {
+  await spaceForTest('Audit last')
+  const { c: { id }, card } = await stickyMade('Move me')
+  const at = async () => (await api('/api/board')).cards.find(c => c.id === id)
+  assert.ok(await until(async () => !!(await at())), 'saved')
+  await page.waitForTimeout(900)
+  const was = await at()
+  await page.evaluate(() => {
+    const real = window.fetch
+    window.fetch = (url, how) => (how?.method === 'PUT' && String(url) === '/api/board' ? new Promise(() => {}) : real(url, how))
+  })
+  const b = await card.boundingBox()
+  await page.mouse.move(b.x + 125, b.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 128, b.y + 10)
+  await page.mouse.move(b.x + 129, b.y + 10)
+  await page.mouse.move(b.x + 285, b.y + 90, { steps: 6 })
+  await page.mouse.up()
+  // the editor's file comes late, as on a slow start
+  let letGo
+  const held = new Promise(r => (letGo = r))
+  const editorFile = url => /\/Editor-[^/]*\.js$/.test(url.pathname)
+  await page.route(editorFile, async route => (await held, route.continue()))
+  assert.ok((await card.boundingBox()).x > b.x + 60, 'dragged')
+  await page.reload()
+  await card.waitFor()
+  assert.ok(await until(async () => (await at()).x > was.x + 60), `moved ${JSON.stringify([was.x, (await at()).x])}`)
+  assert.equal(await page.evaluate(() => localStorage.getItem('cockpit.leaving')), null, 'nothing left to send')
+
+  await card.locator('.note-body').click()
+  const editor = card.locator('.editor:not(.is-lite) .cm-content')
+  assert.equal(await editor.count(), 0, 'its editor is not here yet')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' and me too')
+  assert.equal(await page.locator('[role="dialog"]').count(), 0, 'Space did not open it full screen')
+  letGo()
+  await editor.waitFor()
+  await page.keyboard.type('!')
+  assert.ok(await until(async () => /and me too!/.test(await card.innerText())), await card.innerText())
+  await page.unroute(editorFile)
+  await page.keyboard.press('Escape')
+})
+
+test("digits typed in a note stay in it with Quick access open; what's typed for Later is kept when it can't be saved (28 Dec)", async () => {
+  await spaceForTest('Audit typed')
+  const { c, card } = await stickyMade('Room')
+  const pin = await api('/api/pinned', { method: 'POST', body: JSON.stringify({ note: c.ref }) })
+  await page.reload()
+  await card.waitFor()
+  await clearSelection()
+  await page.keyboard.press('q')
+  await page.getByRole('button', { name: 'Keep open beside the board' }).click()
+  await card.locator('.note-body').click()
+  const editor = card.locator('.editor:not(.is-lite) .cm-content')
+  await editor.waitFor()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' 1213')
+  assert.ok(await until(async () => /Room 1213/.test(await editor.innerText())), await editor.innerText())
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Kept open/ }).click()
+  await page.keyboard.press('q')
+  await api(`/api/pinned/${pin.id}/remove`, { method: 'POST' })
+
+  await clearSelection()
+  await page.keyboard.press('l')
+  const box = page.getByPlaceholder('Add a link or a note…')
+  await box.waitFor()
+  await page.route('**/api/later', r => r.fulfill({ status: 400, json: { error: 'The disk is full' } }))
+  await box.fill('Ask about the lease')
+  await box.press('Enter')
+  await page.getByText('The disk is full').first().waitFor()
+  assert.equal(await box.inputValue(), 'Ask about the lease', 'still there to send again')
+  await page.unroute('**/api/later')
+  await box.press('Enter')
+  assert.ok(await until(async () => (await box.inputValue()) === ''), 'saved now')
 })
 
 test("a private board stays unnamed: not in Claude's check-up, nor the names of its groups in a tour it can't make; an arrow between private cards isn't in its picture (28 Dec)", async () => {

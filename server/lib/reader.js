@@ -77,7 +77,20 @@ export async function readArticle(raw, fetchImpl = fetch) {
   const buf = Buffer.from(await res.arrayBuffer())
   if (buf.length > MAX_BYTES) throw new UserError('That page is too large to read here', 413)
   const finalUrl = res.url || url.href
-  return inWorker(buf.toString('utf8'), finalUrl, url.host)
+  return inWorker(pageText(buf, type), finalUrl, url.host)
+}
+
+/** A page's bytes as text, in the charset it says it is in (its header, a byte-order mark, its <meta>); UTF-8 if none. */
+export function pageText(buf, type = '') {
+  const said =
+    (buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : '') ||
+    /charset\s*=\s*["']?([\w:-]+)/i.exec(type)?.[1] ||
+    /<(?:meta|\?xml)[^>]*?(?:charset|encoding)\s*=\s*["']?([\w:-]+)/i.exec(buf.subarray(0, 4096).toString('latin1'))?.[1]
+  try {
+    return new TextDecoder(said || 'utf-8').decode(buf)
+  } catch {
+    return buf.toString('utf8') // a charset nobody knows
+  }
 }
 
 // Making the article out of the page takes from a tenth of a second to over a second for a big one, and nothing else

@@ -279,6 +279,9 @@ export function DrawText() {
   const edit = useEditing()
   const [x, y, zoom] = useStore(s => s.transform)
   const box = useRef<HTMLTextAreaElement>(null)
+  // the board it was begun on: Claude may show another before it's finished
+  const begun = useRef({ stamp: 0, space: board.space })
+  if (edit && begun.current.stamp !== edit.stamp) begun.current = { stamp: edit.stamp, space: board.space }
   // what's written is kept when the box is left (a click elsewhere, Esc, or another text started); once
   const finish = () => {
     if (!edit || editing?.stamp !== edit.stamp) return
@@ -287,7 +290,7 @@ export function DrawText() {
     finishEditing = null
     if (edit.id) {
       if (text !== edit.text) board.setDrawingText(edit.id, text)
-    } else if (text.trim()) board.addDrawing({ kind: 'text', color: edit.color, at: edit.at, text })
+    } else if (text.trim()) board.addDrawing({ kind: 'text', color: edit.color, at: edit.at, text, space: begun.current.space })
   }
   useEffect(() => {
     finishEditing = edit ? finish : null

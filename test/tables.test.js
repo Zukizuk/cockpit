@@ -117,3 +117,48 @@ test('tables: a date column keeps what is typed after the day', () => {
   assert.equal(f.stored('2026-12-03 14:00', date), '2026-12-03 14:00')
   assert.equal(f.stored('2026-12-03 (to confirm)', date), '2026-12-03 (to confirm)')
 })
+
+test('tables: a decimal comma is a decimal comma, a thousands comma is not (28 Dec)', () => {
+  const cases = { '12,50': 12.5, '€12,50': 12.5, '-1,5': -1.5, '0,125': 0.125, '1.234,56': 1234.56, '1,200': 1200, '1,234.50': 1234.5, '1,234,567': 1234567, 'GH₵ 1,200': 1200, '1 234,50': 1234.5, '12.5': 12.5, '5%': 5 }
+  for (const [text, n] of Object.entries(cases)) {
+    assert.equal(f.numberIn(text), n, text)
+    assert.equal(calc.cellNumber(text), n, `${text} in a formula`)
+  }
+  for (const text of ['1.2.2026', 'a,b', ',', '']) assert.equal(f.numberIn(text), null, text)
+  assert.equal(calc.evaluate([['a'], ['12,50'], ['7,50'], ['=SUM(A2:A3)']])[3][0].value, '20')
+})
+
+test('tables: formulas follow rows and columns put in and taken out, as in Excel (28 Dec)', () => {
+  const rows = [['Item', 'Each', 'How many', 'Cost'], ['Pens', '2', '3', '=B2*C2'], ['Pads', '4', '5', '=B3*C3'], ['Total', '', '', '=SUM(D2:D3)']]
+  const col = (r, c) => r.map(x => x[c])
+  assert.deepEqual(col(calc.insertRow(rows, 2), 3), ['Cost', '=B2*C2', '', '=B4*C4', '=SUM(D2:D4)'], 'one put in the middle')
+  assert.deepEqual(col(calc.insertRow(rows, 3), 3), ['Cost', '=B2*C2', '=B3*C3', '', '=SUM(D2:D4)'], 'a total takes in the line put right over it')
+  assert.deepEqual(col(calc.insertRow(rows, 1), 3), ['Cost', '', '=B3*C3', '=B4*C4', '=SUM(D3:D4)'])
+  assert.deepEqual(col(calc.insertRow(rows, 4), 3).slice(0, 4), col(rows, 3), 'at the end: nothing moves')
+  assert.deepEqual(col(calc.removeRow(rows, 1), 3), ['Cost', '=B2*C2', '=SUM(D2:D2)'])
+  assert.deepEqual(col(calc.insertColumn(rows, 1, 'New'), 4), ['Cost', '=C2*D2', '=C3*D3', '=SUM(E2:E3)'])
+  assert.deepEqual(col(calc.removeColumn(rows, 0), 2), ['Cost', '=A2*B2', '=A3*B3', '=SUM(C2:C3)'])
+  // what a formula was about is gone: it says so, never another cell's number
+  assert.equal(calc.removeColumn(rows, 1)[1][2], '=#REF!*B2')
+  assert.equal(calc.evaluate(calc.removeColumn(rows, 1))[1][2].value, '#REF!')
+  const same = i => i
+  assert.equal(calc.mapRefs('=ROUND($B$5/B1, 1)+1e5', r => r + 1, same), '=ROUND($B$6/B2, 1)+1e5')
+  assert.equal(calc.mapRefs('a B2 note', r => r + 1, same), 'a B2 note')
+})
+
+test('charts: the block follows rows and columns, and takes in rows added at its end (28 Dec)', () => {
+  const rows = [['Item', 'Cost'], ['Pens', '2'], ['Pads', '4'], ['Total', '=SUM(B2:B3)']]
+  const g = { r0: 0, c0: 0, r1: 2, c1: 1 }
+  const move = (b, axis, at, n, t = rows) => calc.moveBlock(b, { axis, at, n }, t)
+  assert.deepEqual(move(g, 'row', 1, 1), { ...g, r1: 3 })
+  assert.deepEqual(move(g, 'row', 3, 1), { ...g, r1: 3 }, 'over the total')
+  assert.deepEqual(move(g, 'row', 3, 4, rows.slice(0, 3)), { ...g, r1: 6 }, 'four at the end')
+  assert.deepEqual(move({ ...g, r1: 1 }, 'row', 2, 1), { ...g, r1: 1 }, 'a part of the table stays that part')
+  assert.deepEqual(move(g, 'row', 1, -1), { ...g, r1: 1 })
+  assert.deepEqual(move({ r0: 1, c0: 0, r1: 2, c1: 1 }, 'col', 0, 1), { r0: 1, c0: 1, r1: 2, c1: 2 })
+  assert.deepEqual(move(g, 'col', 1, -1), { ...g, c1: 0 })
+  assert.equal(move({ r0: 1, c0: 1, r1: 1, c1: 1 }, 'row', 1, -1), null)
+  const all = { ...g, r1: calc.OPEN_END }
+  assert.deepEqual(move(all, 'row', 1, -1), all, 'the whole table stays the whole table')
+  assert.deepEqual(f.parseRange(f.rangeName(all)), all)
+})

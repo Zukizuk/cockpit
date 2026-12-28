@@ -65,11 +65,14 @@ export function startRun({ groupId, index, shell, cwd }) {
       run.truncated = true
       return
     }
-    run.out += stripAnsi(chunk.toString('utf8'))
+    run.out += stripAnsi(chunk)
   }
   // off Windows in a process group of its own, so Stop can end everything it started
   const child = spawn(exe, args, { cwd: dir, windowsHide: true, detached: !win, env: { ...process.env, TERM: 'dumb', NO_COLOR: '1', FORCE_COLOR: '0', GIT_TERMINAL_PROMPT: '0' } })
   run.child = child
+  // (a letter of several bytes can come in two pieces: held until whole)
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
   child.stdout.on('data', add)
   child.stderr.on('data', add)
   child.stdin.end() // nothing to type into: a command that waits for input ends instead of hanging
@@ -84,7 +87,7 @@ export function startRun({ groupId, index, shell, cwd }) {
     setTimeout(() => runs.delete(id), KEEP_MS).unref()
   }
   child.on('error', e => {
-    add(Buffer.from(`\n${e.message}\n`))
+    add(`\n${e.message}\n`)
     finish('failed', null)
   })
   child.on('close', code => finish(code === 0 ? 'done' : 'failed', code))
@@ -143,6 +146,9 @@ if (!win) {
     })
 }
 
+/** The command, then a shell that stays open. Through eval, so a comment at its end doesn't take the rest with it. */
+const thenStay = (command, shell) => `eval ${quote(command)}; exec ${shell}`
+
 const quote = s => `'${String(s).replace(/'/g, "'\\''")}'`
 
 /**
@@ -154,7 +160,7 @@ const quote = s => `'${String(s).replace(/'/g, "'\\''")}'`
 function openInMacTerminal(sh, command, dir, launch) {
   if (sh === 'bash' && !BASH) throw new UserError('Git Bash is not installed')
   if (sh === 'pwsh' && !PWSH) throw new UserError('PowerShell is not installed')
-  const inner = sh === 'bash' ? [BASH, '-lic', `${command}; exec ${quote(BASH)} -l`] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
+  const inner = sh === 'bash' ? [BASH, '-lic', thenStay(command, `${quote(BASH)} -l`)] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
   const file = path.join(os.tmpdir(), `cockpit-${crypto.randomBytes(6).toString('hex')}.command`)
   const lines = ['#!/bin/sh', 'rm -f -- "$0"', `cd ${quote(dir)} || exit 1`, `exec ${inner.map(quote).join(' ')}`, '']
   fs.writeFileSync(file, lines.join('\n'), { mode: 0o700, flag: 'wx' })
@@ -183,7 +189,7 @@ function openInLinuxTerminal(sh, command, dir, launch, has) {
   if (sh === 'pwsh' && !PWSH) throw new UserError('PowerShell is not installed')
   const term = LINUX_TERMINALS.find(([cmd]) => has(cmd))
   if (!term) throw new UserError('No terminal found (gnome-terminal, konsole, xterm…); use Run instead')
-  const inner = sh === 'bash' ? [BASH, '-lic', `${command}; exec ${quote(BASH)} -l`] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
+  const inner = sh === 'bash' ? [BASH, '-lic', thenStay(command, `${quote(BASH)} -l`)] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
   const file = path.join(os.tmpdir(), `cockpit-${crypto.randomBytes(6).toString('hex')}.sh`)
   const lines = ['#!/bin/sh', 'rm -f -- "$0"', `cd ${quote(dir)} || exit 1`, `exec ${inner.map(quote).join(' ')}`, '']
   fs.writeFileSync(file, lines.join('\n'), { mode: 0o700, flag: 'wx' })
@@ -210,7 +216,7 @@ export function openInTerminal({ groupId, index, shell, cwd }, { launch = detach
     return { ok: true, shell: sh }
   }
   const wt = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'wt.exe')
-  const inner = sh === 'bash' ? [BASH, '-lc', `${command}; exec bash`] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
+  const inner = sh === 'bash' ? [BASH, '-lc', thenStay(command, 'bash')] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
   // Windows Terminal splits its own command line at ';': escape them so the command arrives whole
   const [exe, args] = fs.existsSync(wt) ? [wt, ['-w', '0', 'new-tab', '-d', dir, '--title', 'Cockpit', ...inner.map(a => a.replace(/;/g, '\\;'))]] : [inner[0], inner.slice(1)]
   const child = spawn(exe, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })

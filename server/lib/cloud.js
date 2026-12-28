@@ -100,6 +100,7 @@ function sshGate(host, request) {
         reject(new Error(why ? `Could not reach the cloud: ${why}` : `Could not reach the cloud (ssh exited ${code})`))
       }
     })
+    p.stdin.on('error', () => {}) // (ssh gone before it was all sent: 'close' says why)
     p.stdin.end(Buffer.from(JSON.stringify(request), 'utf8'))
   })
 }

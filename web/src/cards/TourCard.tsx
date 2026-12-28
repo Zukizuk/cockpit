@@ -165,6 +165,7 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
                     className="tour-edit-say"
                     aria-label={`Words for stop ${i + 1}`}
                     placeholder="What to say here (optional)"
+                    key={s.say /* (Claude changed it: the box shows the new words, and leaving it doesn't put the old ones back) */}
                     defaultValue={s.say}
                     rows={2}
                     onBlur={e => e.target.value !== s.say && setStops(stops.map((x, k) => (k === i ? { ...x, say: e.target.value.trim() } : x)))}

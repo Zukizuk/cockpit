@@ -1616,6 +1616,8 @@ test('board: each save is a version; a save from an older one is refused with th
   // this window saves from version 1; another window, also from 1, comes second
   assert.equal(board.saveBoard({ baseRev: 1, cards: [card('a', 50)], viewport: null }).rev, 2)
   const late = board.saveBoard({ baseRev: 1, cards: [], viewport: null })
+  // one sent as a page closed, its save before it still out: taken on that window's own save, never on another's (28 Dec)
+  assert.ok(board.saveBoard({ baseRev: 1, orRev: 2, win: 'w1', cards: [], viewport: null }).conflict)
   assert.equal(late.conflict, true, 'refused')
   assert.equal(late.board.rev, 2)
   assert.equal(late.board.cards[0].x, 50, 'with the board as it is now')
@@ -1706,7 +1708,7 @@ test('journal notes: a page refers to notes; Kokoro gets their text at the end; 
   assert.deepEqual(refs.refsIn(page).map(r => r.path), ['stickies/a b.md', 'stickies/none.md'], 'each note once, the path decoded')
 
   const full = refs.withNotes(cfg, page)
-  assert.match(full, /---\n\nNotes referred to \(from Cockpit\)\n\n### Pricing\n\npricing ideas\n- tiered\n$/)
+  assert.match(full, /---\n\nNotes referred to \(from Cockpit\)\n\n### Pricing\n\npricing ideas\n- tiered\n\n\(End of the notes from Cockpit\)\n$/)
   assert.ok(!full.includes('### gone'), 'a note that is gone adds nothing')
   assert.equal(refs.withoutNotes(full), page, 'taken off again, the page is as written')
   assert.equal(refs.withNotes(cfg, full), full, 'never added twice')

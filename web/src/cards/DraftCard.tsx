@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Check, Copy, Mail, MessageSquare, Send, SquarePen, Trash2, Undo2, X } from 'lucide-react'
-import { get, post, put, putLeaving, type DraftData } from '../api'
+import { ApiError, get, post, put, putLeaving, type DraftData } from '../api'
 import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { copy, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
@@ -65,6 +65,9 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const saving = useRef<Promise<void> | null>(null)
 
+  // the draft as it was when typing began (its version, and what it said): what a save is made on
+  const base = useRef<{ rev: number; f: DraftFields } | null>(null)
+
   const load = useCallback(async () => {
     try {
       const got = await get<DraftData>(`/api/drafts?p=${encodeURIComponent(ref)}`)
@@ -72,7 +75,10 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
       setD(was => {
         // (an answer older than what's shown is dropped; what's being typed is never written over)
         if (was && got.rev < was.rev) return was
-        if (!cur.current.dirty) setF(fieldsOf(got))
+        if (!cur.current.dirty) {
+          setF(fieldsOf(got))
+          base.current = { rev: got.rev, f: fieldsOf(got) }
+        }
         return got
       })
     } catch (e: any) {
@@ -91,13 +97,29 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
     if (!changed || !was) return
     const run = (async () => {
       try {
-        const got = await put<DraftData>('/api/drafts', { path: ref, ...now })
+        const got = await put<DraftData>('/api/drafts', { path: ref, ...now, ...(base.current ? { baseRev: base.current.rev } : {}) })
+        base.current = { rev: got.rev, f: fieldsOf(got) }
         setD(got)
         // typed on while it saved: still to save
         if (sameFields(cur.current.f, now)) setDirty(false)
         else timer.current = setTimeout(() => void save(), 600)
       } catch (e: any) {
-        board.toast(e.message)
+        if (!(e instanceof ApiError && e.status === 409)) return board.toast(e.message)
+        // changed elsewhere while it was typed in: the fields typed in stay as typed, the others are as they are now
+        try {
+          const got = await get<DraftData>(`/api/drafts?p=${encodeURIComponent(ref)}`)
+          const theirs = fieldsOf(got)
+          const was = base.current?.f ?? theirs
+          const both = { ...theirs }
+          for (const k of Object.keys(theirs) as (keyof DraftFields)[]) if (cur.current.f[k] !== was[k]) both[k] = cur.current.f[k]
+          base.current = { rev: got.rev, f: theirs }
+          setD(got)
+          setF(both)
+          board.toast('This draft was changed elsewhere too. What you typed is kept')
+          timer.current = setTimeout(() => void save(), 50)
+        } catch (e2: any) {
+          board.toast(e2.message)
+        }
       }
     })()
     saving.current = run
@@ -113,7 +135,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   // (what's typed and not yet saved goes when the card leaves the board or the page closes)
   useEffect(() => () => void (cur.current.dirty && save()), [save])
   useEffect(() => {
-    const leave = () => void (cur.current.dirty && cur.current.d && putLeaving('/api/drafts', { path: ref, ...cur.current.f }, { baseRev: cur.current.d.rev }))
+    const leave = () => void (cur.current.dirty && cur.current.d && putLeaving('/api/drafts', { path: ref, ...cur.current.f }, { baseRev: base.current?.rev ?? cur.current.d.rev }))
     addEventListener('pagehide', leave)
     return () => removeEventListener('pagehide', leave)
   }, [ref])
@@ -139,6 +161,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   const settle = async (undo: boolean) => {
     try {
       const got = await post<DraftData>(`/api/drafts/${undo ? 'undo' : 'keep'}`, { path: ref })
+      base.current = { rev: got.rev, f: fieldsOf(got) }
       setD(got)
       setF(fieldsOf(got))
       setDirty(false)
