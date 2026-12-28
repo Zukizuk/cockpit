@@ -5,9 +5,14 @@
   "downloads": {
     "mac": [
       {
-        "label": "See all downloads",
-        "ext": "",
-        "url": "https://github.com/Zukizuk/cockpit/releases/latest"
+        "label": "Apple silicon",
+        "ext": ".zip",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-0.2.109-mac-arm64.zip"
+      },
+      {
+        "label": "Intel",
+        "ext": ".zip",
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.109/Cockpit-0.2.109-mac-x64.zip"
       }
     ],
     "win": [

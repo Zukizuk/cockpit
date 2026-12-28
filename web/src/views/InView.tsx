@@ -58,33 +58,43 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
   // (the box changes at once, not when the save comes back)
   const [tasks, setTasks] = useState(prefs.tasks)
   useEffect(() => setTasks(prefs.tasks), [prefs.tasks])
-  // the thoughts as last saved from here, before the list comes back with them (a click on × right after a change)
-  const latest = useRef(prefs.lines)
-  useEffect(() => void (latest.current = prefs.lines), [prefs.lines])
-  const save = async (patch: { lines?: string[]; tasks?: boolean }) => {
-    if (patch.lines) latest.current = patch.lines = patch.lines.filter(l => l.trim())
-    try {
-      await post('/api/config', { inView: patch })
-      board.reloadPrefs()
-    } catch (e: any) {
-      if (patch.lines) latest.current = prefs.lines
-      board.toast(e.message)
-    }
+  // (the thoughts too: a change is made to the list as it is now, not as last read. A thought added just after one was
+  // removed, before that was read back, brought the removed one back)
+  const [lines, setLines] = useState(prefs.lines)
+  const now = useRef(lines)
+  const show = (l: string[]) => setLines((now.current = l))
+  const [saving, setSaving] = useState(0)
+  const saved = useRef(Promise.resolve())
+  // (read back once nothing is being saved: what Cockpit kept, or the list as it was if a save failed)
+  useEffect(() => {
+    if (!saving) show(prefs.lines)
+  }, [prefs.lines, saving])
+  // (one save after the other, so the last one made is the one kept)
+  const save = (patch: { lines?: string[]; tasks?: boolean }) => {
+    if (patch.lines) show(patch.lines)
+    setSaving(n => n + 1)
+    saved.current = saved.current.then(async () => {
+      try {
+        await post('/api/config', { inView: patch })
+        await Promise.resolve(board.reloadPrefs())
+      } catch (e: any) {
+        board.toast(e.message)
+      }
+      setSaving(n => n - 1)
+    })
   }
-  /** Where the thought shown i-th is now (one above it may have just gone). */
-  const placeOf = (i: number) => (latest.current.length === prefs.lines.length ? i : latest.current.indexOf(prefs.lines[i]))
   const commit = () => {
     if (!editing) return
-    const lines = latest.current.slice()
-    lines[placeOf(editing.i)] = editing.text
+    const { i, text } = editing
     setEditing(null)
-    if (editing.text.trim() !== prefs.lines[editing.i]) void save({ lines })
+    if (text.trim() !== now.current[i]) save({ lines: now.current.map((l, j) => (j === i ? text.trim() : l)).filter(Boolean) })
   }
+  const remove = (line: string) => save({ lines: now.current.filter(l => l !== line) })
   const add = () => {
     const t = adding.trim()
     if (!t) return
     setAdding('')
-    void save({ lines: [...latest.current, t] })
+    save({ lines: [...now.current, t] })
   }
   return (
     <div
@@ -95,9 +105,9 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
         e.stopPropagation()
       }}
     >
-      {prefs.lines.length > 0 ? (
+      {lines.length > 0 ? (
         <ul aria-label="Thoughts to keep in view">
-          {prefs.lines.map((line, i) => (
+          {lines.map((line, i) => (
             <li key={`${i} ${line}`} className="inview-row">
               <Quote className="inview-row-icon" strokeWidth={1.75} aria-hidden />
               {editing?.i === i ? (
@@ -126,7 +136,7 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
                   {line}
                 </button></Tip>
               )}
-              <Tip label="Remove"><button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} onClick={() => void save({ lines: latest.current.filter((_, j) => j !== placeOf(i)) })}>
+              <Tip label="Remove"><button type="button" className="inview-row-del" aria-label={`Remove: ${line}`} onClick={() => remove(line)}>
                 <X strokeWidth={1.75} />
               </button></Tip>
             </li>
@@ -154,7 +164,7 @@ export function InViewList({ autoFocus = false, onClose }: { autoFocus?: boolean
         />
       </form>
       <label className="study-check inview-tasks">
-        <input type="checkbox" checked={tasks} onChange={e => (setTasks(e.target.checked), void save({ tasks: e.target.checked }))} /> Go round my open tasks too
+        <input type="checkbox" checked={tasks} onChange={e => (setTasks(e.target.checked), save({ tasks: e.target.checked }))} /> Go round my open tasks too
       </label>
     </div>
   )

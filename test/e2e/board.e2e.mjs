@@ -1147,6 +1147,53 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   await page.keyboard.press('Escape')
 })
 
+test('comments: the bubble clicked as soon as the pointer reaches it: Esc right after closes the thread for good, and it stays open when the pointer leaves', async () => {
+  await clearSelection()
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: 'plain', text: 'Quick one', by: 'you' }) })
+  const bubble = page.locator('.react-flow__node[data-id="plain"] .comment-bubble')
+  const open = async () => (await page.locator('.comment-pop[data-state=open]').count()) === 1
+  assert.ok(await until(async () => (await bubble.innerText()) === '1'), 'the comment is on its bubble')
+  // (the pointer resting there opens it by itself after 350 ms: all of this comes sooner)
+  await bubble.click()
+  assert.ok(await until(open), 'open')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(800)
+  assert.equal(await open(), false, 'closed, and it stays closed')
+  await page.mouse.move(EMPTY.x, EMPTY.y)
+  await page.waitForTimeout(500)
+  await bubble.click()
+  await page.waitForTimeout(600)
+  await page.mouse.move(EMPTY.x, EMPTY.y)
+  await page.waitForTimeout(800)
+  assert.equal(await open(), true, 'clicked open, it stays')
+  await page.getByRole('button', { name: 'Delete comment' }).click()
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => !(await open())), 'closed')
+})
+
+test('the first note clicked after Cockpit opens has the cursor at once: what is typed goes into it, not to the board', async () => {
+  await page.reload()
+  await page.locator('.react-flow__node[data-id="plain"] .cm-content').waitFor()
+  // (the editor's file comes once the board has been drawn)
+  assert.ok(await until(() => page.evaluate(() => performance.getEntriesByType('resource').some(r => /\/Editor-[^/]*\.js/.test(r.name))), 10000), "the editor's file is here")
+  await page.waitForTimeout(1000)
+  await orbAside(true)
+  await page.evaluate(() => {
+    window.__cursorAfter = null
+    addEventListener('mouseup', () => {
+      const from = performance.now()
+      const look = () => (document.activeElement?.closest('.cm-editor') ? (window.__cursorAfter = performance.now() - from) : requestAnimationFrame(look))
+      look()
+    }, { capture: true, once: true })
+  })
+  await page.locator('.react-flow__node[data-id="plain"] .cm-content').click()
+  assert.ok(await until(() => page.evaluate(() => window.__cursorAfter !== null)), 'the cursor is in it')
+  const ms = Math.round(await page.evaluate(() => window.__cursorAfter))
+  assert.ok(ms < 250, `the cursor came after ${ms} ms`)
+  await page.keyboard.press('Escape')
+  await clearSelection()
+})
+
 test('words selected on a card (a page too): Comment opens its thread with them quoted, the comment keeps them; your own comment can be edited (17 Dec)', async () => {
   await clearSelection()
   const thread = async () => (await api('/api/comments')).cards?.plain || []
@@ -5801,11 +5848,16 @@ test('a box with words: the Box tool makes a shape to type in, centred as typed,
   await page.waitForTimeout(400)
   const shapes = () => page.locator('.react-flow__node-shape')
   const words = () => page.getByRole('textbox', { name: "The shape's words" })
+  // (typed once the box has the cursor, a frame or two after it shows: before that, a letter is the board's key)
+  const ready = async () => {
+    await words().waitFor()
+    assert.ok(await until(() => words().evaluate(el => el === document.activeElement)), 'the words have the cursor')
+  }
   const boxShape = async (text, [x, y]) => {
     await drawMode()
     await page.getByRole('button', { name: 'Box', exact: true }).click()
     await pen([x - 100, y - 50], [x + 100, y + 50])
-    await words().waitFor()
+    await ready()
     // the words are centred while typed too, not only once the shape is left
     assert.equal(await words().evaluate(el => getComputedStyle(el).textAlign), 'center', 'centred while typing')
     await page.keyboard.type(text)
@@ -5879,7 +5931,7 @@ test('a box with words: the Box tool makes a shape to type in, centred as typed,
   await page.mouse.down()
   await page.mouse.move(down.x, down.y + 260, { steps: 10 })
   await page.mouse.up()
-  await words().waitFor()
+  await ready()
   await page.keyboard.type('Next step')
   await page.keyboard.press('Control+Enter')
   assert.equal(await shapes().count(), shapesBefore + 1, 'one new shape')

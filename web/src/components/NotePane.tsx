@@ -328,8 +328,11 @@ export function useNote(path: string) {
 
 // CodeMirror is its own file: a note shows plain text (NoteLite) until it's written in. The file is fetched once the
 // board has painted, so by the time anyone clicks a note it's already here.
-const importEditor = () => import('./Editor')
-const Editor = lazy(() => importEditor().then(m => ({ default: m.Editor })))
+// (once it's here it is used as it is: a lazy one waits even then, and React keeps what stands in for it up for 300 ms,
+// so the first note clicked had no cursor for that long and what was typed went to the board as its keys)
+let editorHere: typeof import('./Editor').Editor | undefined
+const importEditor = () => import('./Editor').then(m => ((editorHere = m.Editor), m))
+const LazyEditor = lazy(() => importEditor().then(m => ({ default: m.Editor })))
 if (typeof window !== 'undefined') {
   if ('requestIdleCallback' in window) requestIdleCallback(() => void importEditor(), { timeout: 1500 })
   else setTimeout(() => void importEditor(), 600)
@@ -394,6 +397,10 @@ export function NotePane({ path, mode, note, compact, autoFocus, focusId, placeh
   const early = useRef('')
   const liveRef = useRef(live)
   liveRef.current = live
+  // (which of the two is settled as it opens and kept while it's open: changing over would lose the cursor)
+  const editor = useRef<typeof LazyEditor | typeof editorHere>(undefined)
+  editor.current = live ? (editor.current ?? editorHere ?? LazyEditor) : undefined
+  const Editor = editor.current ?? LazyEditor
   useEffect(() => {
     if (!focusId) return
     // Typing on the selected card: the key that did it (the board let it go) is put in the note for it

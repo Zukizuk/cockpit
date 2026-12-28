@@ -25,14 +25,11 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Tables: when you and Claude change a table at the same moment, both changes stay on their own rows, even if one of you deleted, added or sorted rows.
 - Charts: a chart of a whole table takes in rows added later, and every chart keeps to its own cells when rows or columns move.
 - Board: a card you move just before closing Cockpit is where you left it when you come back.
-- Notes: keys typed right after clicking a note, before it is ready to write in, go into the note. Digits do too with Quick access open.
 - When something can't be saved, what you typed stays in its box: a new item or note in Later, a pin, an answer to a question.
 - Drafts: changed in two places at once, what you typed is kept with the other change instead of replacing it.
 - Questions: an answer you give in the moment Claude isn't listening reaches it as soon as it listens again, instead of waiting for its next look at the board.
-- Always in view: removing one thought right after changing another keeps the change.
 - Snippets: making a snippet secret also hides its title when that was the text itself.
 - Pages: words you select in a page to comment on keep every letter "s".
-- Comments: closed right after you click the bubble, they no longer open again by themselves.
 - Delete no longer stops working after an Esc pressed while a tooltip was showing.
 - One Esc closes comments or a panel even while a tooltip is showing; it used to take two.
 - Pages: the Comment button for words you select right after clicking the page no longer disappears.
@@ -44,6 +41,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Cloud space: a card this board hasn't taken yet is no longer removed from the VPS, Undo on a removed card stays undone, and cards only the VPS knows keep their place.
 - Cloud space: private cards stay on this PC. One that had gone up is taken off the VPS, so it leaves your other computer's board too; its file stays.
 - Tours: making the sound ahead of time stops when its space is full, instead of making the same tours again and again.
+- Notes: the first note you click after opening Cockpit takes what you type at once. Before, it had no cursor for about a third of a second, so the first letters were lost or set off the board's keys (Enter opened the note full screen). Digits go into the note too with Quick access open.
+- Comments: Esc pressed right after you open a card's comments closes them for good. Before, they could come straight back; and comments opened with a quick click no longer close when the pointer moves away.
+- Always in view: a thought you remove stays removed when you add or change another straight after.
 
 ## 21 December 2026 (version 0.2.109)
 

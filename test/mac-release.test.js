@@ -55,6 +55,23 @@ const stopPort = port => {
   for (const pid of pids) process.kill(Number(pid))
 }
 
+// This Node, in a form that runs from inside the app. Homebrew's is a small program that finds its library
+// (libnode) beside it, so a copy of it alone can't start: that copy is pointed at the library where it is.
+const nodeToCopy = () => {
+  const real = fs.realpathSync(process.execPath)
+  const lib = /@rpath\/(libnode\S*\.dylib)/.exec(spawnSync('otool', ['-L', real], { encoding: 'utf8' }).stdout)?.[1]
+  if (!lib) return real
+  const copy = path.join(T, 'node')
+  fs.copyFileSync(real, copy)
+  fs.chmodSync(copy, 0o755)
+  const at = path.resolve(path.dirname(real), '..', 'lib', lib)
+  for (const [cmd, ...args] of [['install_name_tool', '-change', `@rpath/${lib}`, at, copy], ['codesign', '--force', '--sign', '-', copy]]) {
+    const r = spawnSync(cmd, args, { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+  }
+  return copy
+}
+
 const out = path.join(T, 'release')
 const zip = path.join(out, `Cockpit-${pkg.version}-mac-${arch}.zip`)
 let built
@@ -63,7 +80,7 @@ before(() => {
   // this Mac's kind only, with the Node running this test (the release downloads one for each kind)
   built = spawnSync(process.execPath, [path.join(root, 'scripts', 'package-mac.mjs')], {
     encoding: 'utf8',
-    env: { ...process.env, COCKPIT_PACKAGE_OUT: out, COCKPIT_PACKAGE_ARCHS: arch, COCKPIT_PACKAGE_NODE: process.execPath },
+    env: { ...process.env, COCKPIT_PACKAGE_OUT: out, COCKPIT_PACKAGE_ARCHS: arch, COCKPIT_PACKAGE_NODE: nodeToCopy() },
     timeout: 300_000,
   })
 })

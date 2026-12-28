@@ -270,6 +270,16 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   assert.ok(ctl.calls.includes('make first'), 'the tour waited for is asked for first')
   await card.getByText(/Making the audio in the Heart voice: 0 of 3/).waitFor()
   assert.equal(await card.getByRole('button', { name: 'Make it first' }).count(), 1)
+  // (where there's room for its card can be under the tour's panel, top right: the board scrolled clear of it first)
+  const under = async () => {
+    const c = await card.boundingBox()
+    return c.x + c.width + 20 - (await panel.boundingBox()).x
+  }
+  await page.mouse.move(650, 700)
+  for (let i = 0; i < 8 && (await under()) > 0; i++) {
+    await page.mouse.wheel(await under(), 0)
+    await page.waitForTimeout(150)
+  }
   // Stop: making stops (what is made stays), and Make its audio goes on from there
   await card.getByRole('button', { name: 'Stop', exact: true }).click()
   for (let i = 0; i < 60 && !ctl.calls.includes('stop'); i++) await page.waitForTimeout(50)
