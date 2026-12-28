@@ -20,7 +20,24 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Flashcards: Done keeps cards Claude added while you were editing.
 - A chat's card on the board no longer misses the step Claude is on when it first appears.
 - Settings: a settings file with a mistake in it is left as it is, not replaced by an almost empty one.
+- Tables: formulas follow when you add or delete rows and columns, as in Excel, and a line added right above a total is counted in it. A formula whose cell is gone says #REF!. Filters stay on their own column.
+- Tables: 12,50 is read as twelve and a half, not 1,250. 1,200 is still twelve hundred.
+- Tables: when you and Claude change a table at the same moment, both changes stay on their own rows, even if one of you deleted, added or sorted rows.
+- Charts: a chart of a whole table takes in rows added later, and every chart keeps to its own cells when rows or columns move.
+- Board: a card you move just before closing Cockpit is where you left it when you come back.
+- Notes: keys typed right after clicking a note, before it is ready to write in, go into the note. Digits do too with Quick access open.
+- When something can't be saved, what you typed stays in its box: a new item or note in Later, a pin, an answer to a question.
+- Drafts: changed in two places at once, what you typed is kept with the other change instead of replacing it.
+- Always in view: removing one thought right after changing another keeps the change.
+- Snippets: making a snippet secret also hides its title when that was the text itself.
+- Pages: words you select in a page to comment on keep every letter "s".
+- Reading a link: pages in older encodings no longer show broken accents.
+- Journal sync with Kokoro: one page it refuses no longer stops the others or sends them twice, any number of changed pages goes up, and what you add there under a page's notes comes back.
+- Send to Cockpit: files sent while a link is still being read are taken too.
+- Commands: one that ends in a comment leaves its terminal open.
 - Cloud space: a comment you type while it syncs is kept, and one you take off stays off.
+- Cloud space: a card this board hasn't taken yet is no longer removed from the VPS, Undo on a removed card stays undone, and cards only the VPS knows keep their place.
+- Cloud space: private cards stay on this PC. One that had gone up is taken off the VPS, so it leaves your other computer's board too; its file stays.
 - Tours: making the sound ahead of time stops when its space is full, instead of making the same tours again and again.
 
 ## 21 December 2026 (version 0.2.109)
