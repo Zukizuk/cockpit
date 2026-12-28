@@ -120,7 +120,8 @@ arrows and drawings. v1 items (note, table, layout, remove) stay as they are, so
 (a shown entry: a page Claude wrote, written text, a picture, a file, a link), draft, study, chart, shape, tour, listen,
 folder (its listing at the time, read-only on the VPS). The PC's own panels stay on the PC and never go up: tasks, later,
 snippets (it holds secrets), outputs, tracker, command, questions, chat. A card on the board's own data (captions,
-colour, locked, veiled, madeBy, agents) goes up with it, notes and tables included.
+colour, locked, veiled, madeBy, agents) goes up with it, notes and tables included. A card marked private from agents
+never goes up (since 28 Dec): marked while it is up there, it is taken off there and stays on the PC.
 
 **Store** (beside v1's): `cards/<id>.json` `{id, rev, updated, by, type, card, files}`.
 - `type`: Cockpit's card type (web/src/api.ts CardType).

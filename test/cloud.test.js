@@ -678,3 +678,87 @@ test('cloud v2: a comment written, changed or taken off here while a sync is out
   await cloud.sync(cfg, nodes, opts)
   assert.deepEqual(there().threads[noteId].comments.map(c => c.text).sort(), here(), 'and the VPS has the same after the next round')
 })
+
+test('cloud: a card made there that this board never took (closed before the answer) is not taken off there (28 Dec)', async () => {
+  fresh()
+  write('stickies/mine.md', 'Mine\n')
+  const mine = node('m1', 'note', 'stickies/mine.md')
+  await cloud.sync(cfg, [mine])
+  const made = vps({ kind: 'note', text: 'From the VPS\n' }).item
+  const shape = vpsCard('shape', { ref: '', shape: { kind: 'rect', text: 'there' } })
+  // the round brings them down, but the board never puts them on: twice, it still sends only its own card
+  let r = await cloud.sync(cfg, [mine])
+  assert.ok(r.cards.some(c => c.cloud === made.id))
+  r = await cloud.sync(cfg, [mine])
+  assert.ok(there().notes.some(n => n.id === made.id) && there().cards.some(c => c.id === shape.id), 'both still there')
+  assert.ok(r.cards.some(c => c.cloud === made.id) && r.cards.some(c => c.cloud === shape.id), 'and sent down again')
+  // the board says it took them, and lacks them now: taken off here, so off there
+  r = await cloud.sync(cfg, [mine], { got: [made.id, shape.id] })
+  assert.ok(!there().notes.some(n => n.id === made.id) && !there().cards.some(c => c.id === shape.id))
+})
+
+test('cloud: a card taken off here and brought back (Undo) goes up again and stays (28 Dec)', async () => {
+  fresh()
+  write('stickies/keep.md', 'Keep\n')
+  const keep = node('k1', 'note', 'stickies/keep.md')
+  const made = vps({ kind: 'note', text: 'Undone\n' }).item
+  const sh = { id: 'u1', type: 'shape', ref: 'u1', x: 0, y: 400, w: 200, h: 100, shape: { kind: 'rect', text: 'undone' } }
+  let r = await cloud.sync(cfg, [keep, sh])
+  const note = { ...nodeFor(r, made.id), id: `cloud-${made.id}` }
+  await cloud.sync(cfg, [keep, sh, note])
+  await cloud.sync(cfg, [keep])
+  assert.equal(there().notes.length, 1)
+  assert.equal(there().cards.length, 0, 'both off there')
+  for (let i = 0; i < 2; i++) {
+    r = await cloud.sync(cfg, [keep, sh, note])
+    assert.deepEqual([r.drop, r.dropNodes], [[], []], 'neither is taken off here')
+    assert.ok(there().notes.some(n => n.text === 'Undone\n') && there().cards.some(c => c.card.shape.text === 'undone'), 'both there again')
+  }
+  assert.equal(there().notes.length, 2, 'once each')
+  // and taken off there after that, they go here too
+  vps({ kind: 'remove', id: there().notes.find(n => n.text === 'Undone\n').id })
+  r = await cloud.sync(cfg, [keep, sh, note])
+  assert.deepEqual(r.drop, [note.ref])
+  r = await cloud.sync(cfg, [keep, sh, note])
+  assert.deepEqual(r.drop, [note.ref], 'and it is not sent up again')
+})
+
+test('cloud: moving a card here keeps the places of cards only the VPS knows (28 Dec)', async () => {
+  fresh()
+  write('stickies/move.md', 'Move\n')
+  const m = node('mv', 'note', 'stickies/move.md')
+  await cloud.sync(cfg, [m])
+  const odd = vpsCard('hologram', { ref: '' })
+  const lay = there().layout
+  cloud.standinGate({ op: 'save', items: [{ kind: 'layout', rev: lay.rev, cards: lay.cards.map(c => (c.id === odd.id ? { ...c, x: 1234, y: 777 } : c)) }] })
+  await cloud.sync(cfg, [m])
+  await cloud.sync(cfg, [{ ...m, x: 60 }])
+  const after = there().layout.cards
+  assert.deepEqual(after.filter(c => c.id === odd.id).map(c => [c.x, c.y]), [[1234, 777]])
+  assert.ok(after.some(c => c.x === 60), 'and the move is there')
+  // a section taken off here doesn't come back through it
+  const sec = { id: 'sx', type: 'section', title: 'Part', x: 0, y: 0, w: 600, h: 400 }
+  await cloud.sync(cfg, [{ ...m, x: 60 }, sec])
+  const r = await cloud.sync(cfg, [{ ...m, x: 60 }])
+  assert.ok(!r.cards.some(c => c.type === 'section') && !there().layout.cards.some(c => c.type === 'section'))
+})
+
+test('cloud: a private card never goes up; made private, it is taken off there and stays here; made open again, it goes up (28 Dec)', async () => {
+  fresh()
+  write('stickies/open.md', 'Open\n')
+  write('stickies/secret.md', 'Secret\n')
+  const open = node('o1', 'note', 'stickies/open.md')
+  const secret = node('p1', 'note', 'stickies/secret.md', 400, 0, { agents: 'private' })
+  let r = await cloud.sync(cfg, [open, secret])
+  assert.deepEqual(there().notes.map(n => n.text), ['Open\n'])
+  await cloud.sync(cfg, [open, { ...secret, agents: undefined }])
+  assert.equal(there().notes.length, 2)
+  for (let i = 0; i < 2; i++) {
+    r = await cloud.sync(cfg, [open, secret])
+    assert.deepEqual(there().notes.map(n => n.text), ['Open\n'], 'off there')
+    assert.deepEqual([r.drop, r.dropNodes], [[], []], 'and still on this board')
+  }
+  r = await cloud.sync(cfg, [open, { ...secret, agents: undefined }])
+  assert.equal(there().notes.length, 2, 'open again: up again')
+  assert.deepEqual(r.drop, [])
+})

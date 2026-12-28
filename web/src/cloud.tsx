@@ -4,7 +4,7 @@
 // table edited); every 5 minutes for 30 minutes after the last change, here or on the VPS; and on Sync now (the space
 // menu). Idle, it doesn't run. What comes back is applied here: cards made there appear, cards moved there move, cards
 // taken off there go. Every kind of card a space can hold goes (not the PC's own panels: tasks, later, snippets, outputs,
-// tracker, command, questions, chat), with their captions, arrows, drawings, comments and questions. Nothing runs while
+// tracker, command, questions, chat, nor a card marked private from agents), with their captions, arrows, drawings, comments and questions. Nothing runs while
 // another space is shown.
 import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
@@ -62,6 +62,9 @@ export function CloudSync() {
   // still loading), so the VPS is told to take them off too
   const lastCount = useRef<{ space: string; n: number }>({ space: '', n: 0 })
   const known = useRef<Set<string>>(new Set()) // the refs the cloud had last time: one gone from there leaves here
+  // the cloud's ids of the cards the last answer put on this board: told to the next round, so a card made there that this
+  // board never took (closed, or on another space, before the answer came) isn't read as one taken off here
+  const got = useRef<string[]>([])
   // where each card was when the sync went out: one moved here meanwhile (a drag, Alt+drag, a nudge) keeps its new place
   const sent = useRef<Map<string, string>>(new Map())
   // and each card's own data (caption, shape words...) as it went out: one edited here meanwhile keeps its edit
@@ -104,16 +107,17 @@ export function CloudSync() {
     sentFields.current = new Map(rf.getNodes().map(n => [n.id, JSON.stringify(fieldsOf(n))]))
     try {
       // (the arrows between this space's synced cards, and the drawings of this space)
-      const ids = new Set(nodesHere().map(n => n.id))
+      const ids = new Set(nodesHere().filter(n => n.agents !== 'private').map(n => n.id))
       const links = rf.getEdges().filter(e => ids.has(e.source) && ids.has(e.target)).map(fromEdge)
       const drawings = live.current.board.drawings.filter(d => d.space === here)
       const sending = nodesHere()
       const emptied = !sending.length && lastCount.current.space === here && lastCount.current.n > 0
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, ...(emptied ? { emptied: true } : {}) })
+      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, got: got.current, ...(emptied ? { emptied: true } : {}) })
       lastSync.current = Date.now()
       lastCount.current = { space: here, n: r.cards.length }
       // the person moved to another space meanwhile: what came back is for later
       if (live.current.spaceId !== here) return
+      got.current = r.cards.map(c => c.cloud)
       // something came from the VPS: a lively spell, as after a change here
       if (apply(r.cards, r.drop ?? [], r.dropNodes ?? [], r.links, r.drawings) || r.written.length) lastChange.current = Date.now()
       // a card taken off here that the VPS wouldn't take off: said, and tried again next time (it stays off this board)
@@ -198,6 +202,8 @@ export function CloudSync() {
     const now = new Set(cards.map(c => c.ref).filter(Boolean) as string[])
     for (const n of rf.getNodes()) {
       if (spaceOf(n) !== live.current.spaceId || (n.type !== 'note' && n.type !== 'table')) continue
+      // (one brought back by Undo while the round was out, or private, isn't in the answer: it stays)
+      if (!sent.current.has(n.id) || n.data.agents === 'private') continue
       if (known.current.has(n.data.ref) && !now.has(n.data.ref)) {
         b.removeCard(n.id, { quiet: true, undo: false })
         changed = true
@@ -206,7 +212,7 @@ export function CloudSync() {
     known.current = now
     // arrows and drawings changed there (merged with ours by the sync): put as the cloud has them
     if (links) {
-      const inSpace = new Set(rf.getNodes().filter(n => SYNCED.has(String(n.type)) && spaceOf(n) === live.current.spaceId).map(n => n.id))
+      const inSpace = new Set(rf.getNodes().filter(n => SYNCED.has(String(n.type)) && spaceOf(n) === live.current.spaceId && n.data.agents !== 'private').map(n => n.id))
       const mine = (e: { source: string; target: string }) => inSpace.has(e.source) && inSpace.has(e.target)
       rf.setEdges(es => [...es.filter(e => !mine(e)), ...links.filter(l => inSpace.has(l.from) && inSpace.has(l.to)).map(toEdge)])
       changed = true
