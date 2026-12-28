@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 28 December 2026 (version 0.2.110)
 
 **Improved**
 - Hover text looks the same everywhere: folders, snippets, tasks, Outputs, Later and table edges now use Cockpit's own, not the browser's plain box.
