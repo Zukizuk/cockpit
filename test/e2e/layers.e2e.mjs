@@ -307,6 +307,16 @@ test('comments: one Esc closes them though a tooltip is showing, and closed righ
   await page.locator('[data-slot="tooltip-content"]').waitFor()
   await page.keyboard.press('Escape')
   const closed = await until(async () => (await pop.count()) === 0, 2000)
+  // and the next key is the board's as usual: Delete takes the picked card off
+  const risks = page.locator('.react-flow__node[data-id="risks"]')
+  const rb = await risks.boundingBox()
+  await page.mouse.click(rb.x + 14, rb.y + 14)
+  await page.locator('.react-flow__node[data-id="risks"].selected').waitFor()
+  await page.keyboard.press('Delete')
+  const deleted = await until(async () => (await risks.count()) === 0, 2000)
+  if (deleted) await page.keyboard.press('Control+z')
+  assert.ok(deleted, 'Delete works after it')
+  await risks.waitFor()
   await reset()
   // the pointer resting on the bubble opens the thread by itself after a moment: not once it was clicked
   await page.mouse.move(5, 5)

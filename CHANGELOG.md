@@ -33,6 +33,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Snippets: making a snippet secret also hides its title when that was the text itself.
 - Pages: words you select in a page to comment on keep every letter "s".
 - Comments: closed right after you click the bubble, they no longer open again by themselves.
+- Delete no longer stops working after an Esc pressed while a tooltip was showing.
 - One Esc closes comments or a panel even while a tooltip is showing; it used to take two.
 - Pages: the Comment button for words you select right after clicking the page no longer disappears.
 - Reading a link: pages in older encodings no longer show broken accents.

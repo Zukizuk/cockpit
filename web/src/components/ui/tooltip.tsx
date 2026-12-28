@@ -51,7 +51,10 @@ function TooltipContent({
         onEscapeKeyDown={e => {
           props.onEscapeKeyDown?.(e)
           if (document.querySelector('[role=menu][data-state=open]') || topSurface(s => !!s.esc))
-            setTimeout(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+            setTimeout(() => {
+              // (let go too: React Flow takes a key it only sees go down for held, and Delete did nothing from then on)
+              for (const type of ['keydown', 'keyup']) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(type, { key: 'Escape', bubbles: true }))
+            })
         }}
       >
         {children}

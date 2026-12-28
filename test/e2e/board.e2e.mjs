@@ -217,6 +217,14 @@ const viewStill = async () => {
     'the board stops moving',
   )
 }
+/** Writes the board's file as something else would, and opens the board again. The page is left first: open, it takes
+ *  the change up and saves its own board back as the one shown. */
+const rewriteBoard = async change => {
+  await page.goto('about:blank')
+  await page.waitForTimeout(300) // (what it saved as it closed is in)
+  await api('/api/board', { method: 'PUT', body: JSON.stringify(change(await api('/api/board'))) })
+  await page.goto(base)
+}
 /** Scrolls the board (the wheel pans it) until the view is back at `to` from viewAt(). */
 const panBack = async to => {
   for (let i = 0; i < 12; i++) {
@@ -1009,11 +1017,7 @@ test('a section folds to its bar and opens, tucks away with its cards, and goes 
 
 test("a folded group opening over a group put under its bar moves that group down, whole, instead of taking it in (18 Dec)", async () => {
   // a board of its own: a folded group (open, 400 high) with a group put right under its bar
-  // (the page is left first: open, it would take these cards up and save its own space back as the one shown)
   await page.waitForTimeout(700)
-  await page.goto('about:blank')
-  await page.waitForTimeout(300)
-  let b = await api('/api/board')
   const shape = (id, text, x, y, extra = {}) => ({ id, type: 'shape', ref: '', space: 'room-t', x, y, w: 200, h: 120, shape: { kind: 'rounded', text }, ...extra })
   const cards = [
     { id: 'room-up', type: 'section', ref: '', space: 'room-t', title: 'Room upper', x: 1000, y: 1000, w: 600, h: 400, folded: true },
@@ -1023,8 +1027,7 @@ test("a folded group opening over a group put under its bar moves that group dow
     // (beside it, further right: not in its way, stays put)
     shape('room-side', 'Side card', 1900, 1100),
   ]
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, { id: 'room-t', name: 'Room test' }], space: 'room-t', cards: [...b.cards, ...cards] }) })
-  await page.goto(base)
+  await rewriteBoard(b => ({ ...b, spaces: [...b.spaces, { id: 'room-t', name: 'Room test' }], space: 'room-t', cards: [...b.cards, ...cards] }))
   const bar = page.locator('.react-flow__node[data-id="room-up"] .section-bar')
   await bar.waitFor()
   await bar.click()
@@ -1042,9 +1045,7 @@ test("a folded group opening over a group put under its bar moves that group dow
   assert.ok(!c['room-up-a'].inside, 'held no more')
   assert.deepEqual([c['room-side'].x, c['room-side'].y], [1900, 1100], 'what is beside it stays put')
   // (its board of its own taken off again)
-  b = await api('/api/board')
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(x => x.id !== 'room-t'), space: 'main', cards: b.cards.filter(x => x.space !== 'room-t') }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, spaces: b.spaces.filter(x => x.id !== 'room-t'), space: 'main', cards: b.cards.filter(x => x.space !== 'room-t') }))
   await page.locator('.react-flow').waitFor()
 })
 
@@ -2293,12 +2294,12 @@ test('Claude sees cards on top of each other, a section lays them out, a whole s
   await page.waitForTimeout(1500)
 
   // two of them put on top of each other (as Claude's first layout left the user's board), the board reloaded
-  const b = await api('/api/board')
-  const notesNow = b.cards.filter(c => c.type === 'note').slice(-3)
   const spots = [[5000, 5000], [5040, 5030], [5000, 5700]]
-  notesNow.forEach((c, i) => Object.assign(c, { x: spots[i][0], y: spots[i][1] }))
-  await api('/api/board', { method: 'PUT', body: JSON.stringify(b) })
-  await page.reload()
+  await rewriteBoard(b => {
+    const notesNow = b.cards.filter(c => c.type === 'note').slice(-3)
+    notesNow.forEach((c, i) => Object.assign(c, { x: spots[i][0], y: spots[i][1] }))
+    return b
+  })
   assert.ok(await until(async () => (await card('Lay B'))?.overlaps?.includes('Lay A'), 15000), 'a card says what it lies on top of')
   assert.ok((await boardOf()).overlapping?.some(p => p.includes('"Lay A"') && p.includes('"Lay B"')), 'the board lists the pair')
   assert.equal((await card('Lay C'))?.overlaps, undefined, 'one apart from them overlaps nothing')
@@ -6198,15 +6199,13 @@ test("Claude's Tidy moves only the cards it can see: a private one stays where t
   fs.writeFileSync(path.join(notesDir, 'stickies', 'tidy-seen.md'), 'Tidy seen e2e\n')
   fs.writeFileSync(path.join(notesDir, 'stickies', 'tidy-private.md'), 'Tidy private e2e\n')
   if ((await api('/api/board')).spaces.length >= 20) await dropSpacesForTest()
-  const b = await api('/api/board')
   const card = (id, ref, x, y, agents) => ({ id, type: 'note', ref, x, y, w: 300, h: 280, agents, space: 'tidy-e2e' })
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({
+  await rewriteBoard(b => ({
     ...b,
     spaces: [...b.spaces, { id: 'tidy-e2e', name: 'Tidy e2e' }],
     cards: [...b.cards, card('tidy-private', 'stickies/tidy-private.md', 0, 0, 'private'), card('tidy-seen', 'stickies/tidy-seen.md', 1400, 900, 'shared')],
     space: 'tidy-e2e',
-  }) })
-  await page.reload()
+  }))
   await page.getByRole('button', { name: /^Board: Tidy e2e/ }).waitFor()
   await page.waitForTimeout(600)
   const at = async id => {
@@ -6502,8 +6501,7 @@ async function dropEmptySpaces(which = () => true, most = 1) {
   const empty = b.spaces.filter(s => s.id !== 'main' && which(s) && !b.cards.some(c => c.space === s.id))
   const drop = new Set(empty.slice(0, most).map(s => s.id))
   if (!drop.size) return
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), space: drop.has(b.space) ? 'main' : b.space }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), space: drop.has(b.space) ? 'main' : b.space }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
 }
@@ -6514,8 +6512,7 @@ async function dropSpacesForTest(which = () => true, most = 1) {
   const can = b.spaces.filter(s => s.id !== 'main' && s.id !== b.space && which(s))
   const drop = new Set([...can.filter(s => / e2e$/.test(s.name)), ...can.filter(s => !/ e2e$/.test(s.name))].slice(0, most).map(s => s.id))
   if (!drop.size) return
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), cards: b.cards.filter(c => !drop.has(c.space)) }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, spaces: b.spaces.filter(s => !drop.has(s.id)), cards: b.cards.filter(c => !drop.has(c.space)) }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
 }
@@ -6560,10 +6557,8 @@ test("moving a card to another board: one side menu, 2 starred boards at its top
   if (b.spaces.length > 17) await dropEmptySpaces(() => true, b.spaces.length - 17)
   b = await api('/api/board')
   if (b.spaces.length > 17) await dropSpacesForTest(() => true, b.spaces.length - 17)
-  b = await api('/api/board')
   const names = ['Stars A', 'Stars C', 'Stars D']
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, spaces: [...b.spaces, ...names.map(n => ({ id: n.toLowerCase().replace(' ', '-'), name: n }))], space: 'main' }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, spaces: [...b.spaces, ...names.map(n => ({ id: n.toLowerCase().replace(' ', '-'), name: n }))], space: 'main' }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
   const have = (await api('/api/board')).spaces.map(s => s.name)
@@ -6619,9 +6614,7 @@ test("moving a card to another board: one side menu, 2 starred boards at its top
   await page.getByRole('menuitem', { name: 'Stars D', exact: true }).click()
   assert.ok(await until(async () => (await api('/api/board')).cards.find(c => c.space === 'stars-d')), 'moved to Stars D')
   // tidy up: the note and the three boards go
-  b = await api('/api/board')
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.space !== 'stars-d'), spaces: b.spaces.filter(s => !names.includes(s.name)), space: 'main' }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, cards: b.cards.filter(c => c.space !== 'stars-d'), spaces: b.spaces.filter(s => !names.includes(s.name)), space: 'main' }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
 })
@@ -6657,9 +6650,7 @@ test('removing a board: its cards to Main, or taken off with it; Undo brings the
   assert.ok(await until(async () => !(await idOf('Gone board'))), 'the board is gone')
   assert.ok(await until(async () => (await api('/api/board')).cards.some(c => c.ref === ref && !c.space)), 'its card is in Main')
   // tidy up
-  const b = await api('/api/board')
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.filter(c => c.ref !== ref), space: 'main' }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, cards: b.cards.filter(c => c.ref !== ref), space: 'main' }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(600)
 })
@@ -6888,9 +6879,7 @@ test('opening an empty folded section keeps it: Claude takes off only a section 
   // folded with nothing held (as a tour used to leave one): its card let go by hand, the section still folded
   let s0
   assert.ok(await until(async () => !!(s0 = await sec())), 'the section is saved')
-  const b = await api('/api/board')
-  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.map(c => (c.id === s0.id ? { ...c, folded: true, h: 360 } : c.type === 'note' && c.space === s0.space ? { ...c, x: c.x + 2000 } : c)) }) })
-  await page.reload()
+  await rewriteBoard(b => ({ ...b, cards: b.cards.map(c => (c.id === s0.id ? { ...c, folded: true, h: 360 } : c.type === 'note' && c.space === s0.space ? { ...c, x: c.x + 2000 } : c)) }))
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   assert.ok(await until(async () => (await sec())?.folded), 'folded, empty')
   const opened = await act([{ ref: 'Board', action: 'foldSection', args: ['Kept group', false] }])
@@ -7898,8 +7887,11 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   await page.keyboard.press('Escape')
   // taken off, the next change doesn't bring it back
   // (picked by a click low on it, the view may have moved its header out of sight; then Delete)
+  await viewStill()
   const cb = await card.boundingBox()
   await page.mouse.click(cb.x + cb.width - 30, cb.y + cb.height - 12)
+  const pickedNow = () => page.locator('.react-flow__node.selected').evaluateAll(ns => ns.map(n => n.className.replace(/\s+/g, ' ')))
+  assert.ok(await until(async () => (await pickedNow()).some(c => /node-chat/.test(c))), `the card is picked: ${JSON.stringify({ cb, picked: await pickedNow() })}`)
   await page.keyboard.press('Delete')
   assert.ok(await until(async () => (await cardOf().count()) === 0), 'off the board')
   await clearSelection()
