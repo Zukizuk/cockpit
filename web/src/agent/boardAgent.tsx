@@ -2833,7 +2833,7 @@ export function BoardAgent() {
     const to = space ? spaceId(space) : board.space
     const pool = visible.filter(c => c.spaceId === to)
     // (the groups it may see, by the names it knows them by)
-    const sections = sectionList.filter(s => s.spaceId === to && !s.state)
+    const sections = sectionList.filter(s => s.spaceId === to && s.state !== 'tucked' && s.shelf < 0)
     const stops: TourStop[] = given.map((st, i) => {
       const ids: string[] = []
       const names: string[] = []

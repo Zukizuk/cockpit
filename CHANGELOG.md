@@ -6,6 +6,18 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Pictures: a click on a picture card now zooms. It goes to actual size with the spot you clicked still under the pointer, you scroll to see the rest, and the next click fits it again; full screen does the same. Before, the click changed nothing and the magnifier's plus and minus were swapped. A picture already at its own size no longer shows a magnifier.
+- Two windows: a card you delete in one no longer comes back from the other, and Ctrl+Z only takes back your own changes. It leaves what the other window or Claude added, a new board and its name, and whether a board is shared with agents.
+- The orb's Undo takes back only what Claude did in that turn, not what you changed meanwhile.
+- Big boards: up to 2,000 cards across all boards (it was 400, and cards past it were dropped with no word). Past the limit Cockpit says the save didn't go through and why.
+- Notes, drafts and tables: the last words you type before closing or reloading are kept. A note that couldn't be loaded can't be typed over; it offers Try again.
+- Tables: with a filter on, Delete, Empty and copy leave the hidden rows alone. GH₵ amounts count in formulas and sort as numbers. A table with a SUM on every row can be sorted. Text after a date in a date cell stays.
+- Charts: a table's total row is no longer drawn as one more bar or slice. Chart this uses the sheet you have open, and says when a file is too long to chart whole.
+- What Claude can see: its picture of the board leaves out arrows between private cards, and its check-up, tours and search no longer give the names of private boards, groups or cards.
+- What Claude can change: it asks before removing your card linked to its group, and before removing a board with only your drawings on it. Allow all covers only the removals it listed. Claude's tour or explanation no longer replaces yours of the same name.
+- Flashcards: Done keeps cards Claude added while you were editing.
+- Settings: a settings file with a mistake in it is left as it is, not replaced by an almost empty one.
+- Cloud space: a comment you type while it syncs is kept, and one you take off stays off.
+- Tours: making the sound ahead of time stops when its space is full, instead of making the same tours again and again.
 
 ## 21 December 2026 (version 0.2.109)
 

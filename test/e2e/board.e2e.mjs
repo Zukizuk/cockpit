@@ -3556,6 +3556,7 @@ test('Chart this on a CSV or Excel file: its rows go into a table beside it, and
   const XLSX = await import('xlsx')
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Day', 'Visits'], ['2026-12-01', 40], ['2026-12-02', 55], ['2026-12-03', 48]]), 'Traffic')
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Month', 'Sales'], ['2026-10-01', 7], ['2026-11-01', 9]]), 'Sales')
   const book = path.join(T, 'traffic.xlsx')
   fs.writeFileSync(book, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }))
   await clearSelection()
@@ -3571,6 +3572,14 @@ test('Chart this on a CSV or Excel file: its rows go into a table beside it, and
   await line.waitFor()
   assert.ok(await until(async () => (await line.locator('path.chart-line').count()) === 1), 'a line')
   assert.equal(await line.locator('circle.chart-dot').count(), 3, 'a point a day')
+  // its other tab open: that sheet is the one charted (28 Dec)
+  await bookCard.getByRole('button', { name: 'Sales', exact: true }).evaluate(b => b.click())
+  assert.ok(await until(async () => (await bookCard.innerText()).includes('Month')), 'the other sheet shows')
+  await bookCard.locator('.card-title, header').first().click({ button: 'right' })
+  await menu.waitFor()
+  await menu.getByRole('menuitem', { name: 'Chart this' }).click()
+  const second = page.locator('.react-flow__node-chart', { hasText: 'traffic, Sales' })
+  assert.ok(await until(async () => (await second.locator('circle.chart-dot').count()) === 2, 8000), 'the open sheet, a point a month')
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -5278,6 +5287,8 @@ test('a plain sticky turns formatted: when an agent writes a table into it, and 
   await page.keyboard.press('Escape')
   await elsewhere()
   await todo.locator('.cm-content').click()
+  // (the first note written in fetches the editor: a person types once the cursor is there)
+  assert.ok(await until(() => todo.locator('.cm-content').evaluate(el => el.contains(document.activeElement))), 'the cursor is in it')
   await page.waitForTimeout(150)
   await page.keyboard.press('ControlOrMeta+End')
   // (Enter in a list carries it on, as a person typing it sees)
@@ -7768,7 +7779,7 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   assert.ok(await until(() => card.isVisible(), 8000), 'its card comes')
   assert.ok(await until(async () => /is working/.test(await card.innerText())), `it says it is working: ${await card.innerText().catch(e => e.message)}`)
   assert.match(await card.innerText(), /You asked\s+tidy my plan slowly/, 'what was asked')
-  assert.match(await card.innerText(), /board_snapshot|board/i, 'and the step it is on')
+  assert.ok(await until(async () => /board/i.test(await card.innerText())), 'and the step it is on')
   await featureShot('chat-card-working')
   // a second change: still one card
   await orbCall({ steps: [{ ref: 'Board', action: 'addSticky', args: ['Second thing'] }] })
@@ -7818,6 +7829,191 @@ test("a chat's card: the orb's chat changing the board gets a card that says wha
   await page.waitForTimeout(600)
   assert.equal(await cardOf().count(), 0, 'it stays off')
   await api(`/api/chats/${chat.id}/stop`, { method: 'POST' }).catch(() => {})
+  await page.keyboard.press('Escape')
+  await orbAside(true)
+})
+
+// ---- the audit of 28 Dec ----------------------------------------------------------------------------------------------
+
+/** Picks a card without going into it (its icon, at the left of its strip). */
+const selectOnly = async card => {
+  const b = await card.boundingBox()
+  await page.mouse.click(b.x + 14, b.y + 14)
+  assert.ok(await until(async () => /\bselected\b/.test(await card.getAttribute('class')), 3000), 'the card is picked')
+  await page.waitForTimeout(200)
+}
+
+test('a table with a filter on: Delete empties only the rows that show; its total row is no bar in its chart (28 Dec)', async () => {
+  await spaceForTest('Audit table')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Filter wipe', [['Name', 'Amount'], ['banana', '1'], ['pear', '2'], ['bandana', '3'], ['Total', '=SUM(B2:B4)']]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Filter wipe' })
+  await card.waitFor()
+  const charted = await agent('act', { steps: [{ ref: 'Filter wipe', action: 'makeChart', args: ['A1:B5', 'bar'] }] })
+  assert.notEqual(charted.output?.ok, false, JSON.stringify(charted).slice(0, 300))
+  const chart = page.locator('.react-flow__node-chart').filter({ hasText: 'Filter wipe' })
+  await chart.waitFor()
+  assert.ok(await until(async () => JSON.stringify(await chart.locator('.chart-label').allTextContents()) === JSON.stringify(['banana', 'pear', 'bandana'])), `the total is left out: ${await chart.locator('.chart-label').allTextContents()}`)
+  await card.locator('input[data-cell="1:0"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Filter rows' }).click()
+  await card.getByLabel('Filter Name').fill('ban')
+  await card.getByText(/Showing 2 of/).waitFor()
+  await card.locator('input[data-cell="1:1"]').click()
+  await card.locator('input[data-cell="3:1"]').click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Delete')
+  const amounts = async () => (await agent('act', { steps: [{ ref: 'Filter wipe', action: 'read' }] })).output?.steps?.[0]?.result?.rows?.slice(1, 4).map(r => r[1])
+  assert.ok(await until(async () => JSON.stringify(await amounts()) === JSON.stringify(['', '2', ''])), `the hidden row keeps its amount: ${JSON.stringify(await amounts())}`)
+})
+
+test("Undo of a change made before a new board leaves the board there, by its name; what agents may see of a board isn't undone (28 Dec)", async () => {
+  await spaceForTest('Audit undo')
+  const { c, card } = await stickyMade('Nudged by the audit')
+  const placeOf = async () => (await api('/api/board')).cards.find(x => x.id === c.id)
+  await page.keyboard.press('Escape')
+  // (picked, not gone into: Ctrl+arrows move a picked card)
+  await clearSelection()
+  await selectOnly(card)
+  const x0 = (await placeOf()).x
+  await page.keyboard.press('Control+ArrowRight')
+  assert.ok(await until(async () => (await placeOf()).x > x0), 'nudged')
+  await page.waitForTimeout(800)
+  // the person makes a board, names it, and makes this one private
+  await page.locator('.space-switch').first().click()
+  await page.getByRole('menuitem', { name: 'New board' }).click()
+  await page.getByRole('textbox', { name: 'Board name' }).waitFor()
+  await page.keyboard.type('Made after')
+  await page.keyboard.press('Enter')
+  const spaces = async () => (await api('/api/board')).spaces
+  assert.ok(await until(async () => (await spaces()).some(s => s.name === 'Made after')), 'made and named')
+  await page.waitForTimeout(400)
+  await page.evaluate(() => document.activeElement?.blur?.())
+  await page.keyboard.press('Control+z')
+  assert.ok(await until(async () => (await placeOf()).x === x0), 'the nudge is undone')
+  assert.ok((await spaces()).some(s => s.name === 'Made after'), `the new board is still there: ${(await spaces()).map(s => s.name)}`)
+  await dropSpacesForTest(s => s.name === 'Made after')
+})
+
+test('a note whose file could not be read takes no typing, says so, and Try again reads it (28 Dec)', async () => {
+  await spaceForTest('Audit note')
+  const { c } = await stickyMade('Never to be lost\n\nall of these words')
+  await page.waitForTimeout(800)
+  const wanted = url => url.pathname === '/api/notes/file' && url.searchParams.get('p') === c.ref
+  await page.route(wanted, route => (route.request().method() === 'GET' ? route.fulfill({ status: 400, json: { error: 'The disk is asleep' } }) : route.continue()))
+  try {
+    await page.reload()
+    const card = page.locator(`.react-flow__node[data-id="${c.id}"]`)
+    await card.getByText('The disk is asleep').waitFor({ timeout: 15000 })
+    assert.equal(await card.locator('.cm-content').count(), 0, 'nothing to type in')
+    await card.locator('.card-title, header').first().click()
+    await page.keyboard.type('zz')
+    await page.waitForTimeout(1500)
+    assert.match(fs.readFileSync(path.join(notesDir, c.ref), 'utf8'), /all of these words/, 'the file is as it was')
+    await page.unroute(wanted)
+    await card.getByRole('button', { name: 'Try again' }).evaluate(b => b.click())
+    assert.ok(await until(async () => /all of these words/.test(await card.innerText())), 'read')
+  } finally {
+    await page.unroute(wanted).catch(() => {})
+  }
+  await clearSelection()
+})
+
+test('words typed just before the page closes are kept (28 Dec)', async () => {
+  await spaceForTest('Audit leave')
+  const { c, card } = await stickyMade('Typed at the end')
+  await card.locator('.note-body').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' last words')
+  await page.reload()
+  assert.ok(await until(() => /last words/.test(fs.readFileSync(path.join(notesDir, c.ref), 'utf8'))), 'saved as the page went')
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(800)
+})
+
+test("a private board stays unnamed: not in Claude's check-up, nor the names of its groups in a tour it can't make; an arrow between private cards isn't in its picture (28 Dec)", async () => {
+  await spaceForTest('Audit private')
+  const id = await until(async () => (await api('/api/board')).spaces.find(s => s.name === 'Audit private')?.id)
+  assert.ok(id, 'saved')
+  const shape = (cid, x, y, more = {}) => ({ id: cid, type: 'shape', ref: cid, x, y, w: 160, h: 80, space: id, sized: true, shape: { kind: 'rect', text: cid }, ...more })
+  const put = async (spaceMark, cardMark) => {
+    const now = await api('/api/board')
+    await api('/api/board', {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...now,
+        baseRev: now.rev,
+        space: id,
+        viewport: { x: 60, y: 120, zoom: 1 },
+        spaces: now.spaces.map(s => (s.id === id ? { ...s, agents: spaceMark, viewport: { x: 60, y: 120, zoom: 1 } } : s)),
+        cards: [
+          ...now.cards.filter(c => c.space !== id),
+          shape('au-open', 0, 0, { agents: 'shared' }),
+          shape('au-one', 0, 260, cardMark),
+          shape('au-two', 460, 260, cardMark),
+          { id: 'au-group', type: 'section', ref: 'au-group', title: 'Salaries of the team', x: 700, y: 0, w: 400, h: 200, space: id },
+        ],
+        links: [...now.links.filter(l => !l.id.startsWith('au-')), { id: 'au-l', from: 'au-one', to: 'au-two', label: 'secretlabel' }],
+      }),
+    })
+    await page.reload()
+    await page.locator('.react-flow__node[data-id="au-two"]').waitFor()
+    await page.waitForTimeout(1200)
+  }
+  // a shared board with two private cards joined by an arrow: the picture has neither them nor the arrow's words
+  await put('shared', { agents: 'private' })
+  await page.evaluate(() => {
+    const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+    window.__drawn = []
+    Object.defineProperty(HTMLImageElement.prototype, 'src', { ...d, set(v) { if (String(v).startsWith('data:image/svg')) window.__drawn.push(decodeURIComponent(v)); d.set.call(this, v) } })
+  })
+  const looked = await agent('act', { steps: [{ ref: 'Board', action: 'look' }] })
+  assert.equal(looked.output.ok, true, JSON.stringify(looked.output).slice(0, 300))
+  const drawn = await page.evaluate(() => window.__drawn.join('\n'))
+  assert.match(drawn, /au-open/, 'the shared card is in the picture')
+  const near = w => (drawn.includes(w) ? drawn.slice(Math.max(0, drawn.indexOf(w) - 160), drawn.indexOf(w) + 60) : '')
+  assert.deepEqual([near('secretlabel'), near('au-one')], ['', ''], 'not the private cards, nor the words on their arrow')
+  // the board made private: not named, its groups neither
+  await put('private', {})
+  const check = JSON.stringify((await agent('act', { steps: [{ ref: 'Board', action: 'checkUp' }] })).output)
+  assert.match(check, /not shared with you/)
+  assert.ok(!check.includes('Audit private'), check.slice(0, 600))
+  const tour = JSON.stringify((await agent('act', { steps: [{ ref: 'Board', action: 'tour', args: ['T', [{ card: 'Nothing here', say: 'x' }]] }] })).output)
+  assert.match(tour, /"ok":false/)
+  assert.ok(!tour.includes('Salaries'), tour.slice(0, 600))
+  await dropSpacesForTest(s => s.name === 'Audit private')
+})
+
+test("the orb's Undo takes back what the chat did and leaves what the person did meanwhile (28 Dec)", async () => {
+  await spaceForTest('Audit orb')
+  const { c, card } = await stickyMade('Moved by me')
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  await clearSelection()
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  await orb.click()
+  await box.fill('take a moment e2e')
+  await box.press('Enter')
+  let chat
+  assert.ok(await until(async () => (chat = (await api('/api/chats')).find(x => x.state === 'working')), 10000), 'at work')
+  await api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps: [{ ref: 'Board', action: 'addSticky', args: ['Added by the chat'] }] }, agent: 'claude-code', label: 'Claude', chat: chat.id }) })
+  const added = page.locator('.react-flow__node-note', { hasText: 'Added by the chat' })
+  await added.waitFor()
+  // meanwhile the person moves their own card
+  const placeOf = async () => (await api('/api/board')).cards.find(x => x.id === c.id)
+  const x0 = (await placeOf()).x
+  await page.keyboard.press('Escape')
+  // (picked, not gone into: Ctrl+arrows move a picked card)
+  await clearSelection()
+  await selectOnly(card)
+  await page.keyboard.press('Control+ArrowRight')
+  await page.keyboard.press('Control+ArrowRight')
+  assert.ok(await until(async () => (await placeOf()).x > x0), 'moved')
+  const x1 = (await placeOf()).x
+  const undo = page.locator('.orb-ask-buttons').getByRole('button', { name: 'Undo', exact: true })
+  await undo.waitFor({ timeout: 12000 })
+  await undo.evaluate(b => b.click())
+  assert.ok(await until(async () => (await added.count()) === 0), "the chat's note is gone")
+  assert.equal((await placeOf()).x, x1, "the person's own move stays")
   await page.keyboard.press('Escape')
   await orbAside(true)
 })

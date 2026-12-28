@@ -218,8 +218,10 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
     const arrow = el.getAttribute?.('data-arrow')
     if (arrow) return arrows.has(arrow)
     if (cl.contains('react-flow__node')) return cards.has((el as HTMLElement).dataset.id ?? '')
-    if (cl.contains('react-flow__edge')) {
-      const id = el.getAttribute('data-id') ?? el.getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''
+    // (each arrow's line is in an svg of its own, and an svg is copied whole: the svg is what is kept or left out)
+    const line = cl.contains('react-flow__edge') ? el : el.localName === 'svg' ? el.querySelector(':scope > .react-flow__edge') : null
+    if (line) {
+      const id = line.getAttribute('data-id') ?? line.getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? ''
       return arrows.has(id)
     }
     return !LEAVE_OUT.some(c => cl.contains(c))
