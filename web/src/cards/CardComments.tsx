@@ -178,11 +178,12 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
           onPointerEnter={peekIn}
           onPointerLeave={peekOut}
           // a click on a peek keeps it open (instead of closing what the pointer opened)
+          // (and no peek comes after it: closed again at once, the thread came back by itself)
           onClick={e => {
+            clearTimeout(peekTimer.current)
             if (!peeking.current) return
             e.preventDefault()
             peeking.current = false
-            clearTimeout(peekTimer.current)
           }}
         >
           {inReader ? (

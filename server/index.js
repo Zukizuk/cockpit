@@ -308,9 +308,10 @@ const isQuestion = q => q.kind !== 'proposal' && q.by !== 'you'
 const openOfAsker = q => questions.listQuestions().filter(x => isQuestion(x) && !x.answeredAt && askerOfQ(x) === askerOfQ(q))
 /**
  * The answers a chat hasn't had yet, to it as one message: the agent wakes once for them all, not once an answer. Told
- * only when a listener (or a Cockpit chat) took them; else they come with its next board call (withAnswers).
+ * only when a listener (or a Cockpit chat) took them; else they come with its next board call (withAnswers), or go to
+ * its next listener as it starts (to: answeredFor).
  */
-function sendAnswers(q) {
+function sendAnswers(q, to = null) {
   const ready = questions.listQuestions().filter(x => isQuestion(x) && x.answeredAt && !x.told && askerOfQ(x) === askerOfQ(q))
   if (!ready.length) return []
   const open = openOfAsker(q).length
@@ -326,9 +327,9 @@ function sendAnswers(q) {
     ...(abouts.length === 1 ? { about: abouts[0] } : {}),
     answers: ready.map(x => ({ id: x.id, question: x.question, answer: x.answer })),
   }
-  // (not kept for later: the answers stay on the Questions list, where the agent reads them; a chat Cockpit runs is
-  // started on them)
-  const sent = handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
+  // (not queued: the answers stay on the Questions list, where the agent reads them; a chat Cockpit runs is started on
+  // them)
+  const sent = to ? (answerWaiter(to, { ping }), [to.label]) : handBack({ label: q.label || '', chat: q.chat || '' }, ping, { queue: false }).to
   if (!sent.length) return []
   const who = [...new Set(sent)].join(', ')
   for (const x of ready) questions.markTold(x.id, who)
@@ -336,6 +337,16 @@ function sendAnswers(q) {
   logAgentCall({ agent: 'You', tool: 'ping', kind: 'answered', subject: ready.map(x => x.question).join('\n'), to: [...new Set(sent)], what: `${ready.length === 1 ? `answered "${ready[0].question.slice(0, 60)}"` : `${ready.length} answers`} for ${who}` })
   return sent
 }
+/**
+ * A question of this listener's chat answered while it wasn't listening (it ends after each message and has to start
+ * again): the chat hears it now instead of sleeping on. Its other questions still open: they go together, as always.
+ */
+const answeredFor = w =>
+  questions.listQuestions().find(q => {
+    if (!isQuestion(q) || !q.answeredAt || q.told || Date.now() - Date.parse(q.answeredAt) > QUEUE_CHAT_FOR) return false
+    const mine = q.chat && w.chat ? q.chat === w.chat : !!q.label && (w.label === q.label || w.from === q.label)
+    return mine && !openOfAsker(q).length
+  })
 // agents listening for the user's Tell Claude (GET /api/agent/wait): each an open response, answered when the user pings
 const pingWaiters = new Set()
 const listeningLabels = () => [...new Set([...pingWaiters].map(w => w.label))]
@@ -1077,6 +1088,8 @@ async function api(req, res, url) {
     }
     w.timer = setTimeout(() => answerWaiter(w, { again: true }), 4 * 60_000)
     pingWaiters.add(w)
+    const answered = answeredFor(w)
+    if (answered) return void sendAnswers(answered, w)
     sayListening()
     req.on('close', () => {
       if (!pingWaiters.delete(w)) return

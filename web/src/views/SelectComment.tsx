@@ -7,7 +7,7 @@ import { MessageSquare } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
 import { emit } from '../lib'
 
-type Picked = { card: string; inReader: boolean; quote: string; x: number; y: number; /** words in a page's frame: it is told to let them go */ frame?: HTMLIFrameElement }
+type Picked = { card: string; inReader: boolean; quote: string; x: number; y: number; /** words in a page's frame: it is told to let them go */ frame?: HTMLIFrameElement; /** when the page told of them */ at?: number }
 
 /** Where the words are: the card (or the card open full screen) an element is in. */
 function cardOf(start: Element, end: Element): { card: string; inReader: boolean } | null {
@@ -74,11 +74,13 @@ export function SelectComment() {
     // (looked at again a little later: a note woken by the drag brings its editor, with the words selected, just after)
     const look = () => {
       window.clearTimeout(t)
+      const from = performance.now()
+      // (a click on the board, outside the page, lets a page's words go too; words picked in the page since that click,
+      // the one that woke the page say, stay)
+      const see = () => setP(was => picked() ?? (was?.frame && (was.at ?? 0) > from ? was : null))
       t = window.setTimeout(() => {
-        const now = picked()
-        // (a click on the board, outside the page, lets a page's words go too)
-        setP(now)
-        if (!now) t = window.setTimeout(() => setP(picked()), 350)
+        see()
+        if (!picked()) t = window.setTimeout(see, 350)
       }, 120)
     }
     // (gone when the words are: CodeMirror's own selection, or the page's)
@@ -92,7 +94,7 @@ export function SelectComment() {
       const d = (e as CustomEvent<{ frame: HTMLIFrameElement; quote: string; rect: { left: number; right: number; top: number } | null }>).detail
       const where = d?.frame && cardOf(d.frame, d.frame)
       const quote = (d?.quote || '').trim()
-      setP(was => (where && d.rect && quote.length >= 2 ? { ...where, quote, frame: d.frame, ...place(d.rect) } : was?.frame === d?.frame ? null : was))
+      setP(was => (where && d.rect && quote.length >= 2 ? { ...where, quote, frame: d.frame, at: performance.now(), ...place(d.rect) } : was?.frame === d?.frame ? null : was))
     }
     window.addEventListener('cockpit:frame-selection', fromFrame)
     // (in the capture: a card may keep its mouseup to itself)

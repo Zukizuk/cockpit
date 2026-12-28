@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { topSurface } from "@/layers"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 function TooltipProvider({
@@ -45,11 +46,11 @@ function TooltipContent({
           className
         )}
         {...props}
-        // a tooltip over an open menu (its button's, or one in it, like a board's star) took the Escape meant for the
-        // menu, which stayed open: the tooltip goes, and the Escape is passed on to the menu
+        // a tooltip over an open menu, comments or a panel (its button's, or one in it, like a board's star) took the
+        // Escape meant for that, which stayed open: the tooltip goes, and the Escape is passed on
         onEscapeKeyDown={e => {
           props.onEscapeKeyDown?.(e)
-          if (document.querySelector('[role=menu][data-state=open]'))
+          if (document.querySelector('[role=menu][data-state=open]') || topSurface(s => !!s.esc))
             setTimeout(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
         }}
       >

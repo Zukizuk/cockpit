@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from 'playwright-core'
 import fc from 'fast-check'
+import { freePort } from '../free-port.js'
 
 const require = createRequire(import.meta.url)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -24,7 +25,7 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-layers-'))
 const home = path.join(T, 'home')
 const data = path.join(home, '.cockpit')
 const notesDir = path.join(home, 'Documents', 'Cockpit')
-const port = 5100 + Math.floor(Math.random() * 50)
+const port = await freePort()
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
 const inWebKit = process.env.COCKPIT_E2E_BROWSER === 'webkit'
@@ -77,7 +78,8 @@ before(async () => {
   page.setDefaultTimeout(6000)
   await page.route('**/api/open-url', route => route.fulfill({ json: { ok: true } }))
   await page.addInitScript(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1 })))
-  await page.goto(base + '/')
+  // (the first load, with other browsers starting beside it, can take longer than a step may)
+  await page.goto(base + '/', { timeout: 30_000 })
   await until(async () => (await page.locator('.react-flow__node', { hasText: 'running late' }).count()) >= 1, 15000)
   await page.waitForTimeout(800)
   // a comment on the plan, so its bubble is there to open the thread
@@ -296,6 +298,27 @@ test('every pair of states: the top one is on top, has the keys if it takes them
   assert.deepEqual(failures, [], `${failures.length} of ${NAMES.length * (NAMES.length - 1)} pairs went wrong:\n${failures.join('\n')}`)
 })
 
+test('comments: one Esc closes them though a tooltip is showing, and closed right after the click they stay closed', async () => {
+  await reset()
+  const pop = page.locator('.comment-pop')
+  const bubble = page.locator('.react-flow__node[data-id="plan"] .comment-bubble')
+  await STATES.comments.open()
+  await pop.getByRole('button', { name: 'Delete comment' }).hover()
+  await page.locator('[data-slot="tooltip-content"]').waitFor()
+  await page.keyboard.press('Escape')
+  const closed = await until(async () => (await pop.count()) === 0, 2000)
+  await reset()
+  // the pointer resting on the bubble opens the thread by itself after a moment: not once it was clicked
+  await page.mouse.move(5, 5)
+  await bubble.click()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(900)
+  const back = await pop.count()
+  await reset()
+  assert.ok(closed, 'closed by the one Esc')
+  assert.equal(back, 0, 'it stays closed')
+})
+
 test('random sequences of opening and Esc keep one top, one owner of the keys, and close one thing per Esc (fast-check)', async () => {
   await reset()
   await fc.assert(
@@ -335,7 +358,8 @@ test('every state: no axe-core violations, light and dark at a narrow width', as
   page = await ctx.newPage()
   page.setDefaultTimeout(4000)
   await page.addInitScript(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1 })))
-  await page.goto(base + '/')
+  // (the first load, with other browsers starting beside it, can take longer than a step may)
+  await page.goto(base + '/', { timeout: 30_000 })
   await until(async () => (await page.locator('.react-flow__node', { hasText: 'running late' }).count()) >= 1, 15000)
   await page.waitForTimeout(800)
   const withAxe = () => page.evaluate(() => !!window.axe).then(has => has || page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') }))

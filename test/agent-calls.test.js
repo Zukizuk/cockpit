@@ -6,13 +6,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { freePort } from './free-port.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-calls-'))
 after(() => fs.rmSync(T, { recursive: true, force: true }))
 
 async function withServer(fn, env = {}) {
-  const port = 4960 + Math.floor(Math.random() * 9)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], {
     env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_HOME: T, COCKPIT_DATA: path.join(T, `data-${port}`), ...env },
     stdio: 'ignore',
@@ -20,7 +21,7 @@ async function withServer(fn, env = {}) {
   const base = `http://127.0.0.1:${port}`
   const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
   const post = (p, body, signal) => fetch(`${base}${p}`, { method: 'POST', headers: H, body: JSON.stringify(body ?? {}), signal })
-  const get = p => fetch(`${base}${p}`, { headers: H })
+  const get = (p, init = {}) => fetch(`${base}${p}`, { headers: H, ...init })
   // a window: an event stream we read from
   const window = async () => {
     const ac = new AbortController()
@@ -208,6 +209,28 @@ test('answers: a chat with several questions open hears its answers once, togeth
     const list = await get('/api/questions').then(r => r.json())
     assert.ok(list.filter(x => x.chat === 'run-7').every(x => x.told), 'all three told')
     assert.equal(list.find(x => x.id === other.id).answeredAt, undefined)
+  })
+})
+
+test('answers: a question answered between two listens wakes the chat as it listens again, once, and no other chat', async () => {
+  await withServer(async ({ post, get }) => {
+    const ask = (question, chat = 'run-7') => post('/api/questions', { question, guess: 'x', by: 'Claude', label: 'Claude · gap', chat }).then(r => r.json())
+    // null: nothing heard in that time, and the server knows this listener is gone
+    const listen = async (chat, ms = 5000) => {
+      const got = await get(`/api/agent/wait?label=${encodeURIComponent('Claude · gap')}&chat=${chat}`, { signal: AbortSignal.timeout(ms) }).then(r => r.json(), () => null)
+      for (let i = 0; i < 100 && (await get('/api/agent/listening').then(r => r.json())).listening.length; i++) await new Promise(r => setTimeout(r, 50))
+      return got
+    }
+    const q1 = await ask('Which room?')
+    const q2 = await ask('Which day?')
+    await post('/api/questions/' + q1.id, { answer: 'The big one' })
+    assert.equal(await listen('run-7', 400), null, 'one still open: they wait to go together')
+    await post('/api/questions/' + q2.id, { answer: 'Friday' })
+    assert.equal(await listen('run-8', 400), null, 'another chat in the same folder hears nothing')
+    const got = await listen('run-7')
+    assert.deepEqual(got?.ping?.answers.map(x => x.answer), ['The big one', 'Friday'])
+    assert.ok((await get('/api/questions').then(r => r.json())).every(x => x.told === 'Claude · gap'), 'the card says the chat has them')
+    assert.equal(await listen('run-7', 400), null, 'once only')
   })
 })
 
@@ -411,7 +434,14 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
         child.stdin.end(JSON.stringify({ hook_event_name: event, cwd: path.join(T, 'demo'), ...extra }))
       })
     assert.deepEqual(await turns(), [], 'no turn heard of yet')
-    const boardCall = () => post('/api/agent/call', { tool: 'snapshot', input: {}, chat: `run-${process.pid}`, label: 'Claude · demo' }, AbortSignal.timeout(300)).catch(() => {})
+    // (no window answers it: given up once the server has it, however long a busy PC takes)
+    const boardCall = async () => {
+      const ac = new AbortController()
+      const call = post('/api/agent/call', { tool: 'snapshot', input: {}, chat: `run-${process.pid}`, label: 'Claude · demo' }, ac.signal).catch(() => {})
+      for (let i = 0; i < 100 && !(await turns()).length; i++) await new Promise(r => setTimeout(r, 50))
+      ac.abort()
+      await call
+    }
     assert.equal(await hook('UserPromptSubmit'), null, 'nothing waiting: nothing said')
     assert.deepEqual(await turns(), [], 'a chat at work that has not touched the board: not shown')
     await boardCall()

@@ -9,12 +9,13 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from 'playwright-core'
+import { freePort } from '../free-port.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-reload-'))
 const home = path.join(T, 'home')
 const data = path.join(home, '.cockpit')
-const port = 5160 + Math.floor(Math.random() * 40)
+const port = await freePort()
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
 let server

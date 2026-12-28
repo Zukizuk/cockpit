@@ -12,6 +12,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from 'playwright-core'
+import { freePort } from '../free-port.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-e2e-'))
@@ -28,7 +29,7 @@ let nth = 0
 const test = (...a) => (Math.floor((nth++ * shards) / total) === shardAt - 1 ? nodeTest(...a) : undefined)
 // a test that builds on the one before it (what that one drew, say): always in the same part as it
 const withPrevious = (...a) => (nth--, test(...a))
-const port = 4900 + (shardAt - 1) * 20 + Math.floor(Math.random() * 20)
+const port = await freePort()
 const base = `http://127.0.0.1:${port}`
 const H = { 'X-Cockpit': '1', 'Content-Type': 'application/json' }
 const inWebKit = process.env.COCKPIT_E2E_BROWSER === 'webkit'
@@ -202,6 +203,20 @@ const viewAt = () =>
     const m = new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')).transform)
     return { x: m.e, y: m.f }
   })
+/** The board's glide to a new card has ended (a click during it can land beside what it was meant for). */
+const viewStill = async () => {
+  let was = await viewAt()
+  assert.ok(
+    await until(async () => {
+      await page.waitForTimeout(200)
+      const now = await viewAt()
+      const same = now.x === was.x && now.y === was.y
+      was = now
+      return same
+    }, 15_000),
+    'the board stops moving',
+  )
+}
 /** Scrolls the board (the wheel pans it) until the view is back at `to` from viewAt(). */
 const panBack = async to => {
   for (let i = 0; i < 12; i++) {
@@ -1169,9 +1184,14 @@ test('words selected on a card (a page too): Comment opens its thread with them 
   const card = page.locator('.react-flow__node', { hasText: 'Select page e2e' })
   const words2 = card.frameLocator('iframe').getByText('Budget review notes')
   await words2.waitFor()
-  await words2.dblclick()
+  await viewStill()
+  // (tried again: on a busy PC the browser doesn't hand a page that just opened its first clicks)
+  assert.ok(await until(async () => (await words2.click({ clickCount: 3 }), await page.waitForTimeout(400), (await chip.count()) === 1), 20_000), 'Comment, above the words')
+  // selected right after a click on the board or the page's card: Comment stays (28 Dec: that click took it away)
+  await page.evaluate(() => document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })))
   await words2.click({ clickCount: 3 })
-  await chip.waitFor()
+  await page.waitForTimeout(900)
+  assert.equal(await chip.count(), 1, 'and it stays')
   await featureShot('comment-on-page-words')
   await chip.click()
   await page.locator('.comment-quoting', { hasText: 'Budget review' }).waitFor()
@@ -1230,8 +1250,10 @@ test('Claude asks a question with its guess in grey and carries on; the person a
 
   // a chat listening gets the answer straight away (no Tell Claude needed), and the card says it has it
   await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Which room?', 'The big one'] }] })
+  // (once the server has it as listening: under load that can take longer than any fixed wait)
+  const listening = async () => (await api('/api/agent/listening')).listening.includes('Claude · answers')
   const listener = api(`/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`)
-  await page.waitForTimeout(300)
+  assert.ok(await until(listening), 'the chat listens')
   await page.getByRole('button', { name: 'Use the guess' }).click()
   const heard = await listener
   assert.match(heard.ping?.text || '', /answered your question "Which room\?": The big one/, `the answer, to the listening chat: ${JSON.stringify(heard)}`)
@@ -1251,7 +1273,7 @@ test('Claude asks a question with its guess in grey and carries on; the person a
   const salad = page.getByRole('button', { name: 'Salad' })
   assert.ok(await until(async () => (await salad.count()) === 1), 'both asked')
   const waiting = api(`/api/agent/wait?label=${encodeURIComponent('Claude · answers')}`)
-  await page.waitForTimeout(300)
+  assert.ok(await until(listening), 'it listens again')
   await salad.click()
   const bar = page.getByRole('status').filter({ hasText: 'Your answer waits' })
   assert.ok(await until(async () => (await bar.count()) === 1), 'the card says the answer waits for the other question')
@@ -1312,6 +1334,8 @@ test('Claude asks a question with its guess in grey and carries on; the person a
 
 test('a chat listening for the board shows on the pill; Tell Claude wakes it with what was typed', async () => {
   await clearSelection()
+  // (Claude looks once: an answer it hasn't had yet, the test before's, would go to it as soon as it listens)
+  await agent('snapshot')
   // what scripts/wait-ping.mjs does: an open request, answered when the user pings
   const waiting = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · e2e')}`, { headers: H }).then(r => r.json())
   // (the pill says "Claude is listening", or, in the half minute after Claude worked, that it did; the button either way)

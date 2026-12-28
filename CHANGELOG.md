@@ -28,9 +28,13 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Notes: keys typed right after clicking a note, before it is ready to write in, go into the note. Digits do too with Quick access open.
 - When something can't be saved, what you typed stays in its box: a new item or note in Later, a pin, an answer to a question.
 - Drafts: changed in two places at once, what you typed is kept with the other change instead of replacing it.
+- Questions: an answer you give in the moment Claude isn't listening reaches it as soon as it listens again, instead of waiting for its next look at the board.
 - Always in view: removing one thought right after changing another keeps the change.
 - Snippets: making a snippet secret also hides its title when that was the text itself.
 - Pages: words you select in a page to comment on keep every letter "s".
+- Comments: closed right after you click the bubble, they no longer open again by themselves.
+- One Esc closes comments or a panel even while a tooltip is showing; it used to take two.
+- Pages: the Comment button for words you select right after clicking the page no longer disappears.
 - Reading a link: pages in older encodings no longer show broken accents.
 - Journal sync with Kokoro: one page it refuses no longer stops the others or sends them twice, any number of changed pages goes up, and what you add there under a page's notes comes back.
 - Send to Cockpit: files sent while a link is still being read are taken too.

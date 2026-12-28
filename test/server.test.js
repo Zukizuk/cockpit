@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { freePort } from './free-port.js'
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-unit-'))
 process.env.COCKPIT_HOME = T
@@ -785,7 +786,7 @@ test('mcp: show waits for a Word file\'s text; a read still being read is asked 
 })
 
 test('http: health, refusals, a note made through the API, and no way out of a shown folder', async () => {
-  const port = 4800 + Math.floor(Math.random() * 150)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], {
     env: { ...process.env, COCKPIT_PORT: String(port) },
     stdio: 'ignore',
@@ -1205,7 +1206,7 @@ test('journal sync: when it is due', async () => {
 })
 
 test('inbox: a request file (the Claude app button) becomes an item and is removed', async () => {
-  const port = 4960 + Math.floor(Math.random() * 30)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port) }, stdio: 'ignore' })
   try {
     for (let i = 0; i < 100; i++) {
@@ -1528,7 +1529,7 @@ test('telemetry: on by default but sent only once the notice is answered; only c
 })
 
 test('page errors: what and where go in server.log on one line, cut short; only the count goes in telemetry', async () => {
-  const port = 4980 + Math.floor(Math.random() * 9)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_TELEMETRY_KEY: 'phc_test' }, stdio: 'ignore' })
   const base = `http://127.0.0.1:${port}`
   const logFile = path.join(process.env.COCKPIT_DATA, 'server.log')
@@ -1738,7 +1739,7 @@ test('journal notes: a page refers to notes; Kokoro gets their text at the end; 
 })
 
 test('send to: a file and a folder sent with no window open come up when one connects', async () => {
-  const port = 4990 + Math.floor(Math.random() * 9)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port) }, stdio: 'ignore' })
   const base = `http://127.0.0.1:${port}`
   const ac = new AbortController()
@@ -1787,7 +1788,7 @@ test('send to: a file and a folder sent with no window open come up when one con
 })
 
 test('board tools: a call goes to the open window, its answer comes back; with no window it says so', async () => {
-  const port = 4980 + Math.floor(Math.random() * 9)
+  const port = await freePort()
   const child = spawn(process.execPath, [path.join(here, '..', 'server', 'index.js')], { env: { ...process.env, COCKPIT_PORT: String(port) }, stdio: 'ignore' })
   const base = `http://127.0.0.1:${port}`
   const call = body => fetch(`${base}/api/agent/call`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
