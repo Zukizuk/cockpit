@@ -69,6 +69,7 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
       onEvent('comments-open', (d: { id?: string; text?: string; ask?: boolean; focus?: boolean; inReader?: boolean; quote?: string }) => {
         if (d.id !== nodeId || !!d.inReader !== !!inReader) return
         openedAt.current = Date.now()
+        clearTimeout(peekTimer.current)
         peeking.current = false
         setOpen(true)
         // a comment on words of the card: they show over the box, and go with it
@@ -164,6 +165,9 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
     <Popover
       open={open}
       onOpenChange={o => {
+        // (a click or Esc soon after the pointer came: the peek still waiting would open the thread again after Esc, or
+        // make the one just clicked open a peek, which closes as the pointer leaves)
+        clearTimeout(peekTimer.current)
         setOpen(o)
         if (!o) setToClaude(null)
         if (!o) peeking.current = false

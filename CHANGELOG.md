@@ -6,6 +6,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Pictures: a click on a picture card now zooms. It goes to actual size with the spot you clicked still under the pointer, you scroll to see the rest, and the next click fits it again; full screen does the same. Before, the click changed nothing and the magnifier's plus and minus were swapped. A picture already at its own size no longer shows a magnifier.
+- Notes: the first note you click after opening Cockpit takes what you type at once. Before, it had no cursor for about a third of a second, so the first letters were lost or set off the board's keys (Enter opened the note full screen).
+- Comments: Esc pressed right after you open a card's comments closes them for good. Before, they could come straight back; and comments opened with a quick click no longer close when the pointer moves away.
+- Always in view: a thought you remove stays removed when you add or change another straight after.
 
 ## 21 December 2026 (version 0.2.109)
 
