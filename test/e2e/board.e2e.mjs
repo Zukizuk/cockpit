@@ -3889,6 +3889,9 @@ test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its sl
   await card.getByText('needs PowerPoint or LibreOffice').waitFor({ timeout: 10000 })
   assert.equal(await card.getByRole('tab', { name: 'Text' }).getAttribute('aria-selected'), 'true', 'on the text')
   await card.getByText('Revenue up').waitFor()
+  // (into view whole: the board leaves the view be for 4 s after a click, and a card mostly in view where it is)
+  await agent('act', { steps: [{ ref: 'Quarter review.pptx', action: 'focus' }] })
+  await viewStill()
   // Slides again: still the reason, not an empty frame
   await card.getByRole('tab', { name: 'Slides' }).click()
   await card.getByText('needs PowerPoint or LibreOffice').waitFor()
