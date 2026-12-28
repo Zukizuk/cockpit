@@ -3,8 +3,8 @@
 // pastes across the cells; Copy gives it back for Excel. The first row is the header. Claude can make a table, read it
 // and fill it in, see the cells selected, and walk the person through cells step by step.
 //
-// Each column can have a type (Number, Currency, Date, Choice, Checkbox) and highlight rules, kept beside the .csv
-// (docs/tables-next.md): the cells stay plain for Excel; only how they show changes.
+// Each column can have a type (Number, Currency, Date, Choice, Checkbox) and highlight rules, kept beside the .csv:
+// the cells stay plain for Excel; only how they show changes.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
@@ -658,6 +658,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       <input
         {...common}
         value={editing === key ? v : shows.text}
+        // (the browser's own box, not Tip: Tip would remake the box you type in as the formula's "=" is typed)
         title={formula ? v : undefined}
         className={cn(formula && 'is-formula', values?.[r][c].error && 'is-error', shows.right && 'is-number')}
         placeholder={r === 0 && !cornerOverNames ? `Column ${c + 1}` : ''}
@@ -717,9 +718,11 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                   <td className="tbl-corner" />
                   {rows[0]?.map((_, c) => (
                     <td key={c}>
-                      <button type="button" tabIndex={-1} title={`Select column ${colLetters(c)}`} onClick={() => ((anchor.current = { r: 0, c }), select({ r0: 0, c0: c, r1: rows.length - 1, c1: c }))}>
-                        {colLetters(c)}
-                      </button>
+                      <Tip label={`Select column ${colLetters(c)}`}>
+                        <button type="button" tabIndex={-1} aria-label={`Select column ${colLetters(c)}`} onClick={() => ((anchor.current = { r: 0, c }), select({ r0: 0, c0: c, r1: rows.length - 1, c1: c }))}>
+                          {colLetters(c)}
+                        </button>
+                      </Tip>
                     </td>
                   ))}
                 </tr>
@@ -749,9 +752,11 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                     {shown[r] && (
                       <tr className={cn(r === 0 && 'tbl-head')}>
                         <td className="tbl-num">
-                          <button type="button" tabIndex={-1} title={`Select row ${r + 1}`} onClick={() => ((anchor.current = { r, c: 0 }), select({ r0: r, c0: 0, r1: r, c1: cols - 1 }))}>
-                            {r + 1}
-                          </button>
+                          <Tip label={`Select row ${r + 1}`} side="left">
+                            <button type="button" tabIndex={-1} aria-label={`Select row ${r + 1}`} onClick={() => ((anchor.current = { r, c: 0 }), select({ r0: r, c0: 0, r1: r, c1: cols - 1 }))}>
+                              {r + 1}
+                            </button>
+                          </Tip>
                         </td>
                         {row.map((v, c) => {
                           const setting = settingOf(meta, c)
@@ -770,15 +775,15 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
                               onMouseEnter={e => overCell(e, r, c)}
                             >
                               {r === 0 && setting?.type && setting.type !== 'text' && (
-                                <span className="tbl-type" title={`${setting.type[0].toUpperCase()}${setting.type.slice(1)} column`}>
-                                  {Icon && <Icon className="size-3" strokeWidth={2} />}
-                                </span>
+                                <span className="tbl-type">{Icon && <Icon className="size-3" strokeWidth={2} />}</span>
                               )}
                               {cell(r, c, v)}
                               {r === 0 && cols > 1 && (
-                                <button type="button" className="tbl-drop-col" aria-label={`Delete ${colName(c)}`} title="Delete this column" onClick={() => dropCol(c)}>
-                                  <X className="size-3" strokeWidth={2} />
-                                </button>
+                                <Tip label="Delete this column">
+                                  <button type="button" className="tbl-drop-col" aria-label={`Delete ${colName(c)}`} onClick={() => dropCol(c)}>
+                                    <X className="size-3" strokeWidth={2} />
+                                  </button>
+                                </Tip>
                               )}
                             </td>
                           )

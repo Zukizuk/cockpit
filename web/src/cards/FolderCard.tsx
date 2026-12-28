@@ -140,25 +140,26 @@ export function FolderCard({ id, data, selected }: NodeProps<CardNode>) {
           const Icon = e.dir && open.has(e.path) ? FolderOpen : iconOf(e)
           return (
             <div key={e.path}>
-              <div
-                className="folder-row group/row"
-                style={{ paddingLeft: 6 + depth * 16 }}
-                title={e.path}
-                onClick={() => openRow(e)}
-                onDoubleClick={() => !e.dir && outside(e, 'default')}
-                {...dragToBoard({ kind: e.dir ? 'folder' : 'file', target: e.path, title: e.name })}
-              >
-                <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', !e.dir && 'invisible', open.has(e.path) && 'rotate-90')} strokeWidth={1.75} />
-                <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-                <span className="min-w-0 flex-1 truncate text-[13.5px]">{e.name}</span>
-                <span className="folder-meta">{e.dir ? '' : `${size(e.size)} · ${day(e.mtime)}`}</span>
-                <div className="folder-actions">
-                  {!e.dir && viewable(e) && <RowButton icon={ExternalLink} label="Open in its own program" onClick={() => outside(e, 'default')} />}
-                  {e.dir && <RowButton icon={Folder} label="Open as its own card" onClick={() => asCard(e)} />}
-                  <RowButton icon={Pin} label="Pin to Quick access" onClick={() => board.pin({ path: e.path, title: e.name })} />
-                  <RowButton icon={FolderOpen} label={`Show in ${fileManager}`} onClick={() => outside(e, 'reveal')} />
+              <Tip label={e.path} side="left">
+                <div
+                  className="folder-row group/row"
+                  style={{ paddingLeft: 6 + depth * 16 }}
+                  onClick={() => openRow(e)}
+                  onDoubleClick={() => !e.dir && outside(e, 'default')}
+                  {...dragToBoard({ kind: e.dir ? 'folder' : 'file', target: e.path, title: e.name })}
+                >
+                  <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', !e.dir && 'invisible', open.has(e.path) && 'rotate-90')} strokeWidth={1.75} />
+                  <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+                  <span className="min-w-0 flex-1 truncate text-[13.5px]">{e.name}</span>
+                  <span className="folder-meta">{e.dir ? '' : `${size(e.size)} · ${day(e.mtime)}`}</span>
+                  <div className="folder-actions">
+                    {!e.dir && viewable(e) && <RowButton icon={ExternalLink} label="Open in its own program" onClick={() => outside(e, 'default')} />}
+                    {e.dir && <RowButton icon={Folder} label="Open as its own card" onClick={() => asCard(e)} />}
+                    <RowButton icon={Pin} label="Pin to Quick access" onClick={() => board.pin({ path: e.path, title: e.name })} />
+                    <RowButton icon={FolderOpen} label={`Show in ${fileManager}`} onClick={() => outside(e, 'reveal')} />
+                  </div>
                 </div>
-              </div>
+              </Tip>
               {e.dir && open.has(e.path) && rows(e.path, depth + 1)}
             </div>
           )

@@ -1,4 +1,4 @@
-// Getting around a board without hunting for it (docs/navigation-plan.md). Inside <ReactFlow>:
+// Getting around a board without hunting for it. Inside <ReactFlow>:
 // - Z zooms to the selected cards; Z, Esc or Backspace glides back to where you were. Shift+Z: Focus (others folded aside).
 // - Alt+← and Alt+→ go back and forward through where you've looked (every jump remembers the view before it).
 // - Tab and Shift+Tab: the next or previous card in reading order; arrows: the nearest card that way; Ctrl+arrows

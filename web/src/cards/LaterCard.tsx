@@ -250,13 +250,15 @@ function LaterRow({ e, tab }: { e: ShownEntry; tab: Tab }) {
               />
             ) : (
             <>
-              <button type="button" className={cn('later-title', state === 'done' && tab !== 'fav' && 'is-done')} onClick={open} title={isLink ? e.url : e.title}>
-                {e.title}
-              </button>
+              <Tip label={isLink ? e.url : e.title} side="left">
+                <button type="button" className={cn('later-title', state === 'done' && tab !== 'fav' && 'is-done')} onClick={open}>
+                  {e.title}
+                </button>
+              </Tip>
               {e.starred && tab !== 'fav' && <Star className="later-star" aria-label="A favourite" strokeWidth={1.75} />}
-              <span className={cn('later-detail', old && 'is-old')} title={[where, when, status, old && 'waiting a while'].filter(Boolean).join(' · ')}>
-                {[where, when, status].filter(Boolean).join(' · ')}
-              </span>
+              <Tip label={[where, when, status, old && 'waiting a while'].filter(Boolean).join(' · ')}>
+                <span className={cn('later-detail', old && 'is-old')}>{[where, when, status].filter(Boolean).join(' · ')}</span>
+              </Tip>
               <div className="later-actions">
                 {actions
                   .filter(a => !a.more)

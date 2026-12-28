@@ -2441,6 +2441,15 @@ test("What's new: the changelog as versions, newest first, and an update's notes
   // the real changelog parses, newest first
   const real = parseChangelog(fs.readFileSync(path.join(here, '..', 'CHANGELOG.md'), 'utf8'))
   assert.ok(real.length > 20 && real[0].groups.length)
+  // "Coming next" too, before its release: only **New**, **Improved** and **Fixed** over its lists (### New fails the
+  // Release run, after the tag)
+  const coming = /^## Coming next\r?\n([\s\S]*?)(?=^## )/m.exec(fs.readFileSync(path.join(here, '..', 'CHANGELOG.md'), 'utf8'))?.[1] ?? ''
+  if (coming.trim()) {
+    const [next] = parseChangelog(`## today (version 9.9.9)\n${coming}`)
+    assert.ok(next?.groups.length, 'Coming next has a **New**, **Improved** or **Fixed** heading')
+    assert.deepEqual(next.notes, [], 'every line of Coming next is under one of the three headings')
+    assert.doesNotMatch(coming, /^#/m, 'no ### headings in Coming next')
+  }
 
   // an update waiting: its CHANGELOG (kept from an earlier read) gives what it brings, on top, marked ahead
   const next = VERSION.replace(/\d+$/, n => String(Number(n) + 1))

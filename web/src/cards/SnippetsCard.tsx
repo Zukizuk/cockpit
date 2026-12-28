@@ -28,6 +28,7 @@ import { get, post, type Snippet, type SnippetKeep } from '../api'
 import { useBoardActions, type CardNode } from '../board'
 import { ago, emit, onEvent, useData } from '../lib'
 import { Markdown } from '../components/Markdown'
+import { Tip } from '../components/Tip'
 import { CardShell, IconButton } from './CardShell'
 import { RowButton } from './OutputsCard'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -171,72 +172,73 @@ function SnippetRow({ s }: { s: Snippet }) {
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div className="snip-wrap">
-          <div
-            role="button"
-            tabIndex={0}
-            className={cn('snip-row group/row', copied && 'is-copied')}
-            title={hint}
-            onClick={() => !naming && copy()}
-            onKeyDown={e => {
-              if (!naming && (e.key === 'Enter' || e.key === ' ')) {
-                e.preventDefault()
-                copy()
-              }
-            }}
-          >
-            <span className="snip-icon" aria-hidden>
-              <Icon className="snip-icon-a" strokeWidth={1.75} />
-              <Check className="snip-icon-b" strokeWidth={2} />
-            </span>
-            <span className="min-w-0 flex-1">
-              {naming ? (
-                <input
-                  autoFocus
-                  defaultValue={s.title}
-                  aria-label="Name"
-                  className="snip-name"
-                  onClick={e => e.stopPropagation()}
-                  onFocus={e => e.currentTarget.select()}
-                  onKeyDown={e => {
-                    e.stopPropagation()
-                    if (e.key === 'Enter') e.currentTarget.blur()
-                    if (e.key === 'Escape') {
-                      once.cancel()
-                      setNaming(false)
-                    }
-                  }}
-                  onBlur={e => {
-                    // Enter blurs it: one save; Escape saves nothing
-                    const v = e.currentTarget.value.trim()
-                    once.commit(() => {
-                      if (v && v !== s.title) update({ title: v })
-                      setNaming(false)
-                    })
-                  }}
-                />
-              ) : (
-                // no name given: the title is just the value again, so the row shows the value once
-                !untitled && <span className="snip-title">{s.title}</span>
-              )}
-              <span className={cn('snip-value', revealed !== null && 'is-open')}>{value}</span>
-            </span>
-            {left(s) && <span className="snip-left">{left(s)}</span>}
-            <span className="snip-actions" onClick={e => e.stopPropagation()}>
-              {s.secret && <RowButton icon={revealed !== null ? EyeOff : Eye} label={revealed !== null ? 'Hide' : 'Show (hides again in 30 s)'} onClick={reveal} />}
-              {many && <RowButton icon={open ? ChevronUp : ChevronDown} label={open ? 'Show less' : 'Show all'} onClick={expand} />}
-              <RowButton icon={Trash2} label="Delete" onClick={remove} />
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" aria-label="More" className="snip-more">
-                    <MoreVertical className="size-[14px]" strokeWidth={1.75} />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-48">
-                  <MenuItems actions={actions} Item={DropdownMenuItem} Sep={DropdownMenuSeparator} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </span>
-          </div>
+          <Tip label={hint} side="left">
+            <div
+              role="button"
+              tabIndex={0}
+              className={cn('snip-row group/row', copied && 'is-copied')}
+              onClick={() => !naming && copy()}
+              onKeyDown={e => {
+                if (!naming && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  copy()
+                }
+              }}
+            >
+              <span className="snip-icon" aria-hidden>
+                <Icon className="snip-icon-a" strokeWidth={1.75} />
+                <Check className="snip-icon-b" strokeWidth={2} />
+              </span>
+              <span className="min-w-0 flex-1">
+                {naming ? (
+                  <input
+                    autoFocus
+                    defaultValue={s.title}
+                    aria-label="Name"
+                    className="snip-name"
+                    onClick={e => e.stopPropagation()}
+                    onFocus={e => e.currentTarget.select()}
+                    onKeyDown={e => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter') e.currentTarget.blur()
+                      if (e.key === 'Escape') {
+                        once.cancel()
+                        setNaming(false)
+                      }
+                    }}
+                    onBlur={e => {
+                      // Enter blurs it: one save; Escape saves nothing
+                      const v = e.currentTarget.value.trim()
+                      once.commit(() => {
+                        if (v && v !== s.title) update({ title: v })
+                        setNaming(false)
+                      })
+                    }}
+                  />
+                ) : (
+                  // no name given: the title is just the value again, so the row shows the value once
+                  !untitled && <span className="snip-title">{s.title}</span>
+                )}
+                <span className={cn('snip-value', revealed !== null && 'is-open')}>{value}</span>
+              </span>
+              {left(s) && <span className="snip-left">{left(s)}</span>}
+              <span className="snip-actions" onClick={e => e.stopPropagation()}>
+                {s.secret && <RowButton icon={revealed !== null ? EyeOff : Eye} label={revealed !== null ? 'Hide' : 'Show (hides again in 30 s)'} onClick={reveal} />}
+                {many && <RowButton icon={open ? ChevronUp : ChevronDown} label={open ? 'Show less' : 'Show all'} onClick={expand} />}
+                <RowButton icon={Trash2} label="Delete" onClick={remove} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button type="button" aria-label="More" className="snip-more">
+                      <MoreVertical className="size-[14px]" strokeWidth={1.75} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-48">
+                    <MenuItems actions={actions} Item={DropdownMenuItem} Sep={DropdownMenuSeparator} />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            </div>
+          </Tip>
           {open && many && (
             <div className="snip-full">
               <Markdown text={'```' + (s.language || '') + '\n' + (full ?? s.preview) + '\n```'} className="md-compact" />

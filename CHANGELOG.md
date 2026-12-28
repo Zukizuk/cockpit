@@ -4,6 +4,9 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**Improved**
+- Hover text looks the same everywhere: folders, snippets, tasks, Outputs, Later and table edges now use Cockpit's own, not the browser's plain box.
+
 **Fixed**
 - Pictures: a click on a picture card now zooms. It goes to actual size with the spot you clicked still under the pointer, you scroll to see the rest, and the next click fits it again; full screen does the same. Before, the click changed nothing and the magnifier's plus and minus were swapped. A picture already at its own size no longer shows a magnifier.
 - Two windows: a card you delete in one no longer comes back from the other, and Ctrl+Z only takes back your own changes. It leaves what the other window or Claude added, a new board and its name, and whether a board is shared with agents.

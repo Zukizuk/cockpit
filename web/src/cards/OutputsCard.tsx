@@ -14,6 +14,7 @@ import { basename, tidyPath } from '../components/Viewer'
 import { dragToBoard } from '../drag'
 import { CardShell, type CardAction } from './CardShell'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Tip } from '../components/Tip'
 import { draftFromText, newDraft } from './DraftCard'
 import { cn } from '@/lib/utils'
 import { terminalApp } from '../platform'
@@ -235,13 +236,17 @@ export function OutputRow({ group, item, index, near, onView, counts }: { group:
         )}
       >
         <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
-        <button type="button" className="min-w-0 shrink text-left" onClick={item.kind === 'command' ? () => setRunning(true) : view} title={item.target || item.text}>
-          <span className="block truncate text-[13.5px]">{label}</span>
-        </button>
+        <Tip label={(item.target || item.text || '').slice(0, 400)} side="left">
+          <button type="button" className="min-w-0 shrink text-left" onClick={item.kind === 'command' ? () => setRunning(true) : view}>
+            <span className="block truncate text-[13.5px]">{label}</span>
+          </button>
+        </Tip>
         {shown ? (
-          <span className="out-detail ml-auto shrink-0 font-mono text-[12px] tabular-nums" title={`${shown.label} · ${detail}`}>
-            <span className="text-emerald-400">+{shown.added}</span> <span className="text-red-400">−{shown.removed}</span>
-          </span>
+          <Tip label={`${shown.label} · ${detail}`}>
+            <span className="out-detail ml-auto shrink-0 font-mono text-[12px] tabular-nums">
+              <span className="text-emerald-400">+{shown.added}</span> <span className="text-red-400">−{shown.removed}</span>
+            </span>
+          </Tip>
         ) : (
           <span className="out-detail ml-auto max-w-[45%] truncate text-right text-[12px] text-muted-foreground">{detail}</span>
         )}

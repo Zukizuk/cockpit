@@ -371,7 +371,9 @@ const SheetTable = memo(function SheetTable({
           {Array.from({ length: cols }, (_, c) => (
             <th key={c} className="colhead">
               {colName(c)}
-              <span className="col-grip" onPointerDown={e => drag(e, c)} onDoubleClick={() => onFit(c)} title="Drag to widen. Double-click to fit." />
+              <Tip label="Drag to widen. Double-click to fit.">
+                <span className="col-grip" onPointerDown={e => drag(e, c)} onDoubleClick={() => onFit(c)} />
+              </Tip>
             </th>
           ))}
         </tr>

@@ -19,7 +19,7 @@ export const Tip = forwardRef<HTMLButtonElement, { label?: ReactNode; side?: Sid
     return (
       <Tooltip>
         <TooltipTrigger asChild ref={ref} {...rest}>{children}</TooltipTrigger>
-        <TooltipContent side={side} className="max-w-[320px]">
+        <TooltipContent side={side} className="max-w-[320px] [overflow-wrap:anywhere]">
           {label}
         </TooltipContent>
       </Tooltip>

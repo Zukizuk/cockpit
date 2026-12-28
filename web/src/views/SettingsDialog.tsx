@@ -1215,9 +1215,11 @@ function ActivitySection() {
             const r = describeActivity(e)
             return (
               <li key={`${e.at}-${i}`} className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 border-b border-ink/[0.06] py-2.5 last:border-0">
-                <time className="pt-px text-[12px] tabular-nums text-muted-foreground" dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
-                  {ago(e.at)}
-                </time>
+                <Tip label={new Date(e.at).toLocaleString()}>
+                  <time className="pt-px text-[12px] tabular-nums text-muted-foreground" dateTime={new Date(e.at).toISOString()}>
+                    {ago(e.at)}
+                  </time>
+                </Tip>
                 <div className="grid min-w-0 gap-1">
                   <p className="text-[13px] font-normal leading-snug">
                     <span className="font-medium">{r.who}</span>

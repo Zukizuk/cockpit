@@ -88,6 +88,13 @@ function seed() {
 
 before(async () => {
   if (!fs.existsSync(path.join(root, 'web', 'dist', 'index.html'))) throw new Error('Build the web app first: npm run build')
+  // the tests use the built app: one older than its source would test yesterday's app
+  const built = fs.statSync(path.join(root, 'web', 'dist', 'index.html')).mtimeMs
+  const newer = fs.readdirSync(path.join(root, 'web', 'src'), { recursive: true, withFileTypes: true })
+    .filter(f => f.isFile())
+    .map(f => path.join(f.parentPath ?? f.path, f.name))
+    .find(f => fs.statSync(f).mtimeMs > built)
+  if (newer) throw new Error(`${path.relative(root, newer)} changed after the last build: npm run build`)
   seed()
   server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
     // (no PowerPoint or LibreOffice for decks: the same on every computer; a deck shows its text)
@@ -5731,7 +5738,7 @@ test('drafts: Claude puts an email on the board, the user edits it, Claude chang
   assert.ok(!JSON.stringify(after.output).includes('pressed Check it'), 'only once')
 })
 
-// A box with words (the evaluation of 5 Dec 2026, docs/shapes-evaluation.md): the six tasks done in every whiteboard
+// A box with words (the evaluation of 5 Dec 2026): the six tasks done in every whiteboard
 // tool, by hand. The Box tool makes the same shape card an agent makes; a drawn box with words written in it becomes one
 test('a box with words: the Box tool makes a shape to type in, centred as typed, an outline until filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
   await clearSelection()

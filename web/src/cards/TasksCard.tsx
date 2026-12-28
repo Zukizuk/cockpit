@@ -10,6 +10,7 @@ import { get, post, type LocalTask, type Task, type TodoState } from '../api'
 import { clock, useData } from '../lib'
 import { useBoardActions, type CardNode } from '../board'
 import { CardShell, IconButton } from './CardShell'
+import { Tip } from '../components/Tip'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -68,40 +69,43 @@ function TaskRow({ row, onToggle, onRename, onRemove }: { row: Row; onToggle: ()
             }}
           />
         ) : (
-          <button
-            type="button"
-            className={cn('block w-full text-left text-[14px] leading-snug', row.done && 'text-muted-foreground line-through', row.pending && 'opacity-60')}
-            title="Click to change"
-            onClick={() => !row.pending && setEditing(true)}
-          >
-            {row.content}
-          </button>
+          <Tip label="Click to change" side="left">
+            <button
+              type="button"
+              className={cn('block w-full text-left text-[14px] leading-snug', row.done && 'text-muted-foreground line-through', row.pending && 'opacity-60')}
+              onClick={() => !row.pending && setEditing(true)}
+            >
+              {row.content}
+            </button>
+          </Tip>
         )}
         {row.detail && <div className={cn('text-[12px] text-muted-foreground', row.overdue && 'text-red-400')}>{row.detail}</div>}
       </div>
       {!editing && !row.pending && (
         <div className="task-actions">
           {row.url && (
-            <a
-              href={row.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open in Todoist"
-              title="Open in Todoist"
-              className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-ink/[0.08] hover:text-foreground"
-            >
-              <ExternalLink className="size-[13px]" strokeWidth={1.75} />
-            </a>
+            <Tip label="Open in Todoist">
+              <a
+                href={row.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open in Todoist"
+                className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-ink/[0.08] hover:text-foreground"
+              >
+                <ExternalLink className="size-[13px]" strokeWidth={1.75} />
+              </a>
+            </Tip>
           )}
-          <button
-            type="button"
-            aria-label="Remove"
-            title="Remove"
-            className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-ink/[0.08] hover:text-foreground"
-            onClick={onRemove}
-          >
-            <Trash2 className="size-[13px]" strokeWidth={1.75} />
-          </button>
+          <Tip label="Remove">
+            <button
+              type="button"
+              aria-label="Remove"
+              className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-ink/[0.08] hover:text-foreground"
+              onClick={onRemove}
+            >
+              <Trash2 className="size-[13px]" strokeWidth={1.75} />
+            </button>
+          </Tip>
         </div>
       )}
     </li>
