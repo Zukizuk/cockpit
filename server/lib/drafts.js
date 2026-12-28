@@ -114,6 +114,8 @@ export function newDraft(cfg, { kind, to, subject, body, by, madeFor } = {}) {
 /** The person's edit (only the fields given change). It keeps Claude's marked change as kept: the marks go. */
 export function saveDraft(cfg, rel, patch = {}) {
   const was = readDraft(cfg, rel)
+  // (words kept as a page closed, sent again at the next start: only on the draft they were typed on)
+  if (patch.baseRev !== undefined && patch.baseRev !== was.rev) throw new UserError('Changed since', 409)
   const next = {
     ...was,
     ...(patch.to !== undefined ? { to: line(patch.to, MAX_TO) } : {}),

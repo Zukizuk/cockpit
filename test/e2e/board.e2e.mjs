@@ -2529,6 +2529,17 @@ test("a card taken off isn't in what Claude sees any more", async () => {
   assert.deepEqual((await agent('query', { text: 'Gone soon' })).output, [], 'not found either')
 })
 
+/** The table three tests below use: made by whichever of them runs first (they can fall in different parts). */
+const sortTable = async () => {
+  const card = page.locator('.react-flow__node-table', { hasText: 'Sort test' })
+  if (!(await card.count())) {
+    const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Sort test', [['Name', 'Amount'], ['pear', '10'], ['Apple', '9'], ['fig', ''], ['banana', '1,200']]] }] })
+    assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+    await card.waitFor()
+  }
+  return card
+}
+
 test('a table: sort by a column from its menu, filter rows by what is typed, and Claude sorts it too', async () => {
   await clearSelection()
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Sort test', [['Name', 'Amount'], ['pear', '10'], ['Apple', '9'], ['fig', ''], ['banana', '1,200']]] }] })
@@ -2702,7 +2713,7 @@ test('Approve on the board: Claude proposes a change, Do it wakes the listening 
 
 test('a folded card: Unfold is in the menu itself, and a folded table says how many rows it has', async () => {
   await clearSelection()
-  const table = page.locator('.react-flow__node-table', { hasText: 'Sort test' })
+  const table = await sortTable()
   await table.scrollIntoViewIfNeeded()
   await agent('act', { steps: [{ ref: 'Sort test', action: 'fold' }] })
   await table.locator('.bare-sub', { hasText: '4 rows · folded' }).waitFor()
@@ -2748,7 +2759,7 @@ const where = async card => {
 
 test("a table's menus: a cell's is only about the cell, its row and column; the title's is the table's; typing in a cell keeps the browser's", async () => {
   await clearSelection()
-  const card = page.locator('.react-flow__node-table', { hasText: 'Sort test' })
+  const card = await sortTable()
   await card.scrollIntoViewIfNeeded()
   const items = async () => (await page.locator('[role=menu]').last().locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
   await card.locator('input[data-cell="2:1"]').click({ button: 'right' })
@@ -3575,7 +3586,8 @@ test('Chart this on a CSV or Excel file: its rows go into a table beside it, and
   // its other tab open: that sheet is the one charted (28 Dec)
   await bookCard.getByRole('button', { name: 'Sales', exact: true }).evaluate(b => b.click())
   assert.ok(await until(async () => (await bookCard.innerText()).includes('Month')), 'the other sheet shows')
-  await bookCard.locator('.card-title, header').first().click({ button: 'right' })
+  // (the view may have gone to the chart just made, the card's header out of it)
+  await bookCard.locator('header').first().dispatchEvent('contextmenu', { button: 2, clientX: 600, clientY: 400 })
   await menu.waitFor()
   await menu.getByRole('menuitem', { name: 'Chart this' }).click()
   const second = page.locator('.react-flow__node-chart', { hasText: 'traffic, Sales' })
@@ -7923,12 +7935,49 @@ test('words typed just before the page closes are kept (28 Dec)', async () => {
   await spaceForTest('Audit leave')
   const { c, card } = await stickyMade('Typed at the end')
   await card.locator('.note-body').click()
+  // (the first note written in fetches the editor: a person types once the cursor is there)
+  assert.ok(await until(() => card.locator('.cm-content').evaluateAll(els => els.some(el => el.contains(document.activeElement)))), 'the cursor is in it')
   await page.keyboard.press('Control+End')
   await page.keyboard.type(' last words')
   await page.reload()
   assert.ok(await until(() => /last words/.test(fs.readFileSync(path.join(notesDir, c.ref), 'utf8'))), 'saved as the page went')
   await page.getByRole('button', { name: /^Board: / }).first().waitFor()
   await page.waitForTimeout(800)
+
+  // the browser drops that last save (it does, now and then): the next start sends it, once, and only on the text it
+  // was typed on
+  const typeAndLeave = async words => {
+    await clearSelection()
+    await card.locator('.note-body').click()
+    assert.ok(await until(() => card.locator('.cm-content').evaluateAll(els => els.some(el => el.contains(document.activeElement)))), 'the cursor is in it again')
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(words)
+  }
+  const file = path.join(notesDir, c.ref)
+  const kept = () => page.evaluate(() => localStorage.getItem('cockpit.leaving'))
+  const dropSaves = () =>
+    page.evaluate(() => {
+      const real = window.fetch
+      window.fetch = (url, how) => (how?.method === 'PUT' && String(url).includes('/api/notes/file') ? new Promise(() => {}) : real(url, how))
+    })
+  await dropSaves()
+  await typeAndLeave(', dropped')
+  assert.ok(!/dropped/.test(fs.readFileSync(file, 'utf8')), 'not saved yet')
+  await page.reload()
+  assert.ok(await until(() => /last words, dropped/.test(fs.readFileSync(file, 'utf8'))), 'sent at the next start')
+  assert.ok(await until(async () => (await card.innerText()).includes('last words, dropped')), 'and the card shows it')
+  assert.equal(await kept(), null, 'nothing left to send')
+  // changed by someone else before the next start: theirs stays
+  await page.waitForTimeout(800)
+  await dropSaves()
+  await typeAndLeave(', too late')
+  await page.goto('about:blank')
+  fs.writeFileSync(file, 'Written by someone else')
+  await page.goto(base)
+  await page.getByRole('button', { name: /^Board: / }).first().waitFor()
+  await page.waitForTimeout(800)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Written by someone else')
+  assert.equal(await kept(), null, 'refused, and not kept')
 })
 
 test("a private board stays unnamed: not in Claude's check-up, nor the names of its groups in a tour it can't make; an arrow between private cards isn't in its picture (28 Dec)", async () => {

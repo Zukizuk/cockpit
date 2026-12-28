@@ -3,7 +3,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { NotebookPen } from 'lucide-react'
-import { get, post, put, type NoteRead, type NoteSaved } from '../api'
+import { get, post, put, putLeaving, type NoteRead, type NoteSaved } from '../api'
 import { clock, onEvent } from '../lib'
 import type { NoteChoice } from './Editor'
 import { NoteLite } from './NoteLite'
@@ -188,7 +188,7 @@ class NoteStore {
   leave = () => {
     if (!this.snap.loaded || !this.dirty() || this.snap.status === 'conflict') return
     // (with a save of its own still out, the time it goes by is about to change)
-    put('/api/notes/file', { path: this.path, text: this.latest, baseMtime: this.saving ? null : this.base }).catch(() => {})
+    putLeaving('/api/notes/file', { path: this.path, text: this.latest, baseMtime: this.saving ? null : this.base }, { baseMtime: this.base })
   }
 
   save = async (force = false): Promise<void> => {

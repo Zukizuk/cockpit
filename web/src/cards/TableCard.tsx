@@ -8,7 +8,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { ArrowDownAZ, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, ArrowUpZA, CalendarDays, ChartColumn, ChevronDown, Coins, Copy, Eraser, ExternalLink, Filter, FilterX, Hash, Heading, MessageCircleQuestion, Paintbrush, Plus, SquareCheck, Table2, Trash2, X } from 'lucide-react'
-import { ApiError, get, openOutside, post, put, type TableData } from '../api'
+import { ApiError, get, openOutside, post, put, putLeaving, type TableData } from '../api'
 import { mergeCells } from '../boardMerge'
 import { useBoardActions, useBoardData, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
@@ -253,7 +253,7 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       if (!dirty.current && !metaDirty.current) return
       const body = { path: data.ref, rows: rowsRef.current, ...(saving.current ? {} : { baseMtime: mtime.current }), ...(metaDirty.current ? { meta: metaRef.current } : {}) }
       dirty.current = metaDirty.current = false
-      put('/api/tables', body).catch(() => {})
+      putLeaving('/api/tables', body, { baseMtime: mtime.current })
     }
     addEventListener('pagehide', leave)
     return () => {

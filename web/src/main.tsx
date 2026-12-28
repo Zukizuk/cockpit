@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { countPageErrors } from './api'
+import { countPageErrors, sendKept } from './api'
 import { startEvents } from './lib'
 import './styles.css'
 
@@ -9,10 +9,14 @@ import './styles.css'
 if (!new URLSearchParams(location.search).has('static')) startEvents()
 countPageErrors()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// (what was typed as the last page closed is sent first, so the cards read it: at once when there's nothing, and never
+// waited for longer than 2 s)
+void Promise.race([sendKept(), new Promise(r => setTimeout(r, 2000))]).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 )
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

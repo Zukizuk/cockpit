@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Check, Copy, Mail, MessageSquare, Send, SquarePen, Trash2, Undo2, X } from 'lucide-react'
-import { get, post, put, type DraftData } from '../api'
+import { get, post, put, putLeaving, type DraftData } from '../api'
 import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { copy, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
@@ -113,7 +113,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   // (what's typed and not yet saved goes when the card leaves the board or the page closes)
   useEffect(() => () => void (cur.current.dirty && save()), [save])
   useEffect(() => {
-    const leave = () => void (cur.current.dirty && cur.current.d && put('/api/drafts', { path: ref, ...cur.current.f }).catch(() => {}))
+    const leave = () => void (cur.current.dirty && cur.current.d && putLeaving('/api/drafts', { path: ref, ...cur.current.f }, { baseRev: cur.current.d.rev }))
     addEventListener('pagehide', leave)
     return () => removeEventListener('pagehide', leave)
   }, [ref])

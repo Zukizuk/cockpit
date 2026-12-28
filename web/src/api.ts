@@ -102,6 +102,46 @@ export const get = <T,>(url: string) => request<T>('GET', url)
 export const post = <T,>(url: string, body: unknown = {}) => request<T>('POST', url, body)
 export const put = <T,>(url: string, body: unknown = {}) => request<T>('PUT', url, body)
 
+/** What was typed as the page went, kept in this browser until the next start. */
+const KEPT = 'cockpit.leaving'
+type Kept = { url: string; body: object; at: number }
+const keptNow = (): Kept[] => {
+  try {
+    const k = JSON.parse(localStorage.getItem(KEPT) || '[]')
+    return Array.isArray(k) ? k : []
+  } catch {
+    return []
+  }
+}
+const keep = (list: Kept[]) => {
+  try {
+    if (list.length) localStorage.setItem(KEPT, JSON.stringify(list.slice(-20)))
+    else localStorage.removeItem(KEPT)
+  } catch {
+    // no room, or none allowed: the send below is all there is
+  }
+}
+/**
+ * A save as the page goes. The browser drops such a request now and then (about 1 in 10 on a busy PC, 28 Dec), and
+ * nobody is there to see it: so it is kept too, with the version it was typed on (typedOn), and sent again as the next
+ * page starts. The server refuses it then if the first one came, or if someone has changed it since.
+ */
+export function putLeaving(url: string, body: object, typedOn: object) {
+  keep([...keptNow(), { url, body: { ...body, ...typedOn }, at: Date.now() }])
+  put(url, body).catch(() => {})
+}
+/** At the start, before anything is read: what the last page may not have got through. */
+export async function sendKept() {
+  const list = keptNow()
+  if (!list.length) return
+  keep([])
+  for (const k of list) {
+    if (!(Date.now() - k.at < 7 * 86_400_000)) continue
+    // (Cockpit not answering yet: kept for the next start. Refused: it is there already, or changed since)
+    await put(k.url, k.body).catch((e: ApiError) => (!e.status || e.status >= 500) && keep([...keptNow(), k]))
+  }
+}
+
 export type Format = 'markdown' | 'html' | 'code' | 'text' | 'diff' | 'json' | 'csv' | 'mermaid' | 'image' | 'pdf' | 'video' | 'audio' | 'binary' | 'article' | 'link' | 'compare' | 'docx' | 'sheet' | 'slides'
 
 /** Something kept to copy (see server/lib/snippets.js). A secret's text never comes with the list. */

@@ -47,6 +47,10 @@ test('drafts: Claude\'s change is marked against what the user had, kept or undo
   assert.equal(kept.before, undefined)
   drafts.claudeChange(cfg, d.path, { body: 'Bring it.' }, fieldsOf(kept))
   const typed = drafts.saveDraft(cfg, d.path, { body: 'Bring it now.' })
+  // words kept as a page closed, sent again later: refused once the draft has moved on, taken on the one they were typed on
+  assert.throws(() => drafts.saveDraft(cfg, d.path, { body: 'Old words', baseRev: typed.rev - 1 }), /Changed since/)
+  assert.equal(drafts.readDraft(cfg, d.path).body, 'Bring it now.')
+  assert.equal(drafts.saveDraft(cfg, d.path, { body: 'Bring it now.', baseRev: typed.rev }).rev, typed.rev)
   assert.equal(typed.before, undefined, 'typing in it keeps the change')
   assert.ok(c3.rev < typed.rev)
 })
