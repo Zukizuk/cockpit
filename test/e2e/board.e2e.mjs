@@ -2725,6 +2725,57 @@ test('a video card: a double-click opens it full screen, an upright one fits the
   await clearSelection()
 })
 
+test('a recording opens where you stopped, on the board and full screen; dragged back to the start, or near the end, it starts from the top', async () => {
+  await clearSelection()
+  await spaceForTest('Media place')
+  // two minutes of silence, small enough to write here
+  const secs = 120
+  const rate = 4000
+  const wav = Buffer.alloc(44 + secs * rate, 128)
+  wav.write('RIFF', 0)
+  wav.writeUInt32LE(36 + secs * rate, 4)
+  wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(rate, 24)
+  wav.writeUInt32LE(rate, 28)
+  wav.writeUInt16LE(1, 32)
+  wav.writeUInt16LE(8, 34)
+  wav.write('data', 36)
+  wav.writeUInt32LE(secs * rate, 40)
+  const file = path.join(T, 'Long talk.wav')
+  fs.writeFileSync(file, wav)
+  const out = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [file] }] })
+  assert.notEqual(out.output?.ok, false, JSON.stringify(out).slice(0, 300))
+  const card = page.locator('.react-flow__node-item', { hasText: 'Long talk' })
+  const audio = card.locator('audio')
+  const loaded = async loc => (await loc.waitFor(), assert.ok(await until(() => loc.evaluate(a => a.readyState >= 1)), 'loaded'))
+  const goTo = t => audio.evaluate((a, t) => new Promise(r => (a.addEventListener('seeked', () => r(), { once: true }), (a.currentTime = t))), t)
+  const at = loc => loc.evaluate(a => a.currentTime)
+  await loaded(audio)
+  await goTo(70)
+  await page.reload()
+  await loaded(audio)
+  assert.ok(await until(async () => Math.abs((await at(audio)) - 70) < 1), `where it was: ${await at(audio)}`)
+  await selectOnly(card)
+  await page.keyboard.press('Space')
+  const full = page.locator('.reader audio')
+  await loaded(full)
+  assert.ok(await until(async () => Math.abs((await at(full)) - 70) < 1), 'full screen too')
+  await page.keyboard.press('Escape')
+  // near the end, or back at the start: nothing to go back to
+  for (const t of [110, 0]) {
+    await goTo(70)
+    await goTo(t)
+    await page.reload()
+    await loaded(audio)
+    await page.waitForTimeout(300)
+    assert.equal(await at(audio), 0, `stopped at ${t}: from the top`)
+  }
+  await dropTestSpace('Media place', [{ ref: 'Long talk', action: 'remove' }])
+})
+
 test('a picture: Claude draws on it, the user draws on it and saves, and goes back to the original', async () => {
   await clearSelection()
   // a picture pasted into Cockpit (made here: a grey square with a dark band)

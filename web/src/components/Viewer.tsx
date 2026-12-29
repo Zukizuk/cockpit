@@ -16,6 +16,7 @@ import { Marked } from './Marked'
 import { PdfView } from './PdfView'
 import { useDrawsPdf } from '../tour'
 import { Tip } from './Tip'
+import { useMediaPlace } from '../lib/mediaPlace'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -718,6 +719,7 @@ const CONTROLS = 64
  *  is never playing twice; closed, the card is where you got to. */
 function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compact?: boolean; onLoad?: (el: HTMLVideoElement) => void; onFullScreen?: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
+  useMediaPlace(video, src)
   useEffect(() => {
     const v = video.current
     if (compact || !v) return
@@ -726,7 +728,7 @@ function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compac
     const playing = !card.paused && !card.ended
     card.pause()
     const start = () => {
-      if (!card.ended) v.currentTime = card.currentTime
+      if (!card.ended && card.readyState >= 1) v.currentTime = card.currentTime
       if (playing) v.play().catch(() => {})
     }
     if (v.readyState >= 1) start()
@@ -779,6 +781,16 @@ function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compac
           v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + (ev.key === 'ArrowRight' ? 5 : -5)))
         }}
       />
+    </div>
+  )
+}
+
+function AudioView({ src, onLoad }: { src: string; onLoad?: (el: HTMLMediaElement) => void }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  useMediaPlace(audio, src)
+  return (
+    <div className="media-view is-audio">
+      <audio ref={audio} className="media" src={src} controls preload="metadata" onLoadedMetadata={ev => onLoad?.(ev.currentTarget)} />
     </div>
   )
 }
@@ -913,11 +925,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
     case 'video':
       return <VideoView src={fileUrl} compact={compact} onLoad={onMediaLoad} onFullScreen={onFullScreen} />
     case 'audio':
-      return (
-        <div className="media-view is-audio">
-          <audio className="media" src={fileUrl} controls preload="metadata" onLoadedMetadata={ev => onMediaLoad?.(ev.currentTarget)} />
-        </div>
-      )
+      return <AudioView src={fileUrl} onLoad={onMediaLoad} />
     default:
       return <OpenNatively what="kind of file" onOpen={onOpenNative} />
   }
