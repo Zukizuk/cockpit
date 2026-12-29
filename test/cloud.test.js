@@ -762,3 +762,110 @@ test('cloud: a private card never goes up; made private, it is taken off there a
   assert.equal(there().notes.length, 2, 'open again: up again')
   assert.deepEqual(r.drop, [])
 })
+
+test('cloud: an answer the board never took (another space opened, the window closed) is told again; its old arrows, captions and places never go up over the VPS (28 Dec)', async () => {
+  fresh()
+  write('stickies/told.md', 'Told\n')
+  const shape = { kind: 'diamond', text: 'old', color: 'blue' }
+  const board = [node('n1', 'note', 'stickies/told.md'), { id: 'sh1', type: 'shape', ref: 'sh1', x: 400, y: 0, w: 200, h: 100, shape }]
+  const links = [{ id: 'l1', from: 'n1', to: 'sh1' }]
+  const drawings = [{ id: 'd1', space: 'cloud', kind: 'pen', color: 'ink', w: 2, points: [[0, 0], [10, 10]] }]
+  const sync = (nodes, took, more = {}) => cloud.sync(cfg, nodes, { space: 'cloud', links, drawings, took, ...more })
+  let r = await sync(board, '')
+  const kept = r.round
+  assert.ok(kept, 'an answer has its number')
+  const nid = there().notes[0].id
+  const sh = there().cards.find(c => c.type === 'shape')
+  // the VPS changes everything a board holds by itself: a shape's words, an arrow, a place, a caption, a drawing; and makes a card
+  vps({ kind: 'card', type: 'shape', id: sh.id, rev: sh.rev, card: { ...sh.card, shape: { ...shape, text: 'NEW from the VPS' } } })
+  const made = vpsCard('shape', { ref: '', shape: { kind: 'rect', text: 'made there' } })
+  vps({ kind: 'arrows', rev: there().arrows.rev, items: [...there().arrows.items, { id: 'v1', from: sh.id, to: nid }, { id: 'v2', from: nid, to: made.id }] })
+  vps({ kind: 'drawings', rev: there().drawings.rev, items: [...there().drawings.items, { ...there().drawings.items[0], id: 'd2' }] })
+  vps({ kind: 'card', type: 'note', id: nid, card: { caption: { text: 'said there', by: 'Claude' } } })
+  const lay = there().layout
+  cloud.standinGate({ op: 'save', items: [{ kind: 'layout', rev: lay.rev, cards: lay.cards.map(c => (c.id === nid ? { ...c, x: 777 } : c)) }] })
+  const asThere = () => {
+    const t = there()
+    return { words: t.cards.filter(c => c.type === 'shape').map(c => c.card.shape.text).sort(), arrows: t.arrows.items.map(l => l.id).sort(), drawings: t.drawings.items.map(d => d.id).sort(), caption: t.cards.find(c => c.id === nid)?.card.caption?.text, x: t.layout.cards.find(c => c.id === nid)?.x }
+  }
+  const want = asThere()
+  assert.deepEqual(want, { words: ['NEW from the VPS', 'made there'], arrows: ['l1', 'v1', 'v2'], drawings: ['d1', 'd2'], caption: 'said there', x: 777 })
+  // three rounds whose answers are lost: the VPS keeps all of it, and each answer says all of it again
+  for (let i = 0; i < 3; i++) {
+    r = await sync(board, kept)
+    assert.deepEqual(asThere(), want, `round ${i + 1}: nothing there was put back`)
+    assert.equal(r.conflicts.length, 0)
+    assert.equal(r.cards.find(c => c.id === 'sh1').fields?.shape.text, 'NEW from the VPS', `round ${i + 1}: the words`)
+    assert.equal(r.cards.find(c => c.cloud === made.id).fields?.shape.text, 'made there', `round ${i + 1}: the new card's own words`)
+    assert.equal(r.cards.find(c => c.id === 'n1').fields?.caption.text, 'said there')
+    assert.equal(r.cards.find(c => c.id === 'n1').x, 777)
+    assert.deepEqual(r.links?.map(l => l.id).sort(), ['l1', 'v1', 'v2'], `round ${i + 1}: the arrows`)
+    assert.deepEqual(r.drawings?.map(d => d.id).sort(), ['d1', 'd2'])
+  }
+  // what is changed on the board meanwhile still goes up beside it: a new arrow, a move
+  const l3 = { id: 'l3', from: 'sh1', to: 'n1' }
+  r = await sync(board.map(n => (n.id === 'sh1' ? { ...n, y: 500 } : n)), kept, { links: [...links, l3] })
+  assert.deepEqual(asThere(), { ...want, arrows: ['l1', 'l3', 'v1', 'v2'] })
+  assert.equal(there().layout.cards.find(c => c.id === sh.id).y, 500)
+  // a card changed on both sides since: theirs stays, the board's words are kept as a card of their own
+  r = await sync(board.map(n => (n.id === 'sh1' ? { ...n, y: 500, shape: { ...shape, text: 'mine' } } : n)), kept, { links: [...links, l3] })
+  assert.deepEqual(asThere().words, ['NEW from the VPS', 'made there', 'mine'])
+  assert.equal(r.conflicts.length, 1)
+  // taken at last: nothing is told again, and an arrow taken off here goes there
+  const boardOf = r2 => r2.cards.map(c => ({ ...(board.find(n => n.id === c.id) ?? {}), id: c.id ?? `cloud-${c.cloud}`, type: c.type, ref: c.ref, x: c.x, y: c.y, w: c.w, h: c.h, ...(c.fields ?? {}) }))
+  const now = boardOf(r)
+  const nowLinks = r.links
+  const nowDrawings = r.drawings
+  r = await sync(now, r.round, { links: nowLinks, drawings: nowDrawings })
+  assert.ok(!r.links && !r.drawings && !r.cards.some(c => c.fields), 'nothing more to tell')
+  await sync(now, r.round, { links: nowLinks.filter(l => l.id !== 'v1'), drawings: nowDrawings })
+  assert.deepEqual(asThere().arrows, ['l1', 'l3', 'v2'])
+})
+
+test('cloud: a round that failed after a note was taken off there still takes it off here (28 Dec)', async () => {
+  fresh()
+  write('stickies/off.md', 'Off\n')
+  write('stickies/on.md', 'On\n')
+  const board = [node('b', 'note', 'stickies/off.md'), node('c', 'note', 'stickies/on.md', 400), { id: 'gs', type: 'shape', ref: 'gs', x: 0, y: 400, w: 200, h: 100, shape: { kind: 'rect', text: 'off too' } }, { id: 'cs', type: 'shape', ref: 'cs', x: 300, y: 400, w: 200, h: 100, shape: { kind: 'rect', text: 'before' } }]
+  let r = await cloud.sync(cfg, board, { took: '' })
+  const took = r.round
+  vps({ kind: 'remove', id: there().notes.find(n => n.text === 'Off\n').id })
+  vps({ kind: 'remove', id: there().cards.find(c => c.card.shape.text === 'off too').id })
+  const cs = there().cards.find(c => c.card.shape.text === 'before')
+  vps({ kind: 'card', type: 'shape', id: cs.id, rev: cs.rev, card: { ...cs.card, shape: { kind: 'rect', text: 'after' } } })
+  // the network goes as this board's own arrangement is sent, once the rest came down
+  const dying = async q => {
+    if (q.op === 'save' && q.items.some(i => i.kind === 'layout')) throw new Error('connection lost')
+    return cloud.standinGate(q)
+  }
+  await assert.rejects(cloud.sync(cfg, board.map(n => ({ ...n, y: n.y + 5 })), { gate: dying, took }), /connection lost/)
+  r = await cloud.sync(cfg, board, { took })
+  assert.deepEqual(there().notes.map(n => n.text), ['On\n'], 'not sent up again as new')
+  assert.deepEqual(there().cards.map(c => c.card.shape.text), ['after'], "nor the shape taken off, and the VPS's words stay")
+  assert.deepEqual([r.drop, r.dropNodes], [['stickies/off.md'], ['gs']], 'both taken off here')
+  assert.equal(r.cards.find(c => c.id === 'cs').fields?.shape.text, 'after', 'and the words come down')
+})
+
+test('cloud: another VPS with an empty space takes nothing off this board: its cards go up there; the same space at a new address goes on as it was (28 Dec)', async () => {
+  fresh()
+  write('stickies/move-a.md', 'MoveA\n')
+  const board = [node('ma', 'note', 'stickies/move-a.md')]
+  await cloud.sync(cfg, board)
+  await cloud.sync(cfg, board.map(n => ({ ...n, x: 90 })))
+  const id = there().notes[0].id
+  // the same space, the VPS at another address
+  cloud.setup('zuki@203.0.113.8')
+  let r = await cloud.sync(cfg, board.map(n => ({ ...n, x: 90 })), { gate: async q => cloud.standinGate(q) })
+  assert.equal(r.cards[0].cloud, id, 'known as before')
+  assert.equal(there().notes.length, 1)
+  // another VPS, nothing on it yet
+  const other = path.join(T, 'other-vps')
+  cloud.setup('zuki@203.0.113.9')
+  r = await cloud.sync(cfg, board, { gate: async q => cloud.standinGate(q, other) })
+  assert.deepEqual([r.drop, r.dropNodes, r.cards.length], [[], [], 1], 'nothing taken off here')
+  assert.deepEqual(cloud.standinGate({ op: 'list' }, other).notes.map(n => n.text), ['MoveA\n'], 'and it went up there')
+  // emptied there on purpose is still emptied here
+  cloud.standinGate({ op: 'save', vps: true, by: 'Claude (VPS)', items: [{ kind: 'remove', id: r.cards[0].cloud }] }, other)
+  r = await cloud.sync(cfg, board, { gate: async q => cloud.standinGate(q, other) })
+  assert.deepEqual(r.drop, ['stickies/move-a.md'])
+})
