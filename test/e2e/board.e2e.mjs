@@ -7404,6 +7404,36 @@ test('removing a board: its cards to Main, or taken off with it; Undo brings the
   await page.waitForTimeout(600)
 })
 
+test("a group moved to a new board gives it its name; a board with nothing on it is removed in one step, with Undo", async () => {
+  await spaceForTest('From here')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Book the van'] }] })
+  await note('Book the van').waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Moving day', ['Book the van']] }] })
+  const group = page.locator('.react-flow__node-section', { hasText: 'Moving day' })
+  await group.waitFor()
+  await clearSelection()
+  await group.getByText('Moving day').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Move to another board' }).hover()
+  await page.getByRole('menuitem', { name: 'A new board' }).click()
+  await page.getByRole('button', { name: /^Board: Moving day/ }).waitFor()
+  await group.waitFor()
+  // the board it came from is empty now: no choice to make
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['From here'] }] })
+  const names = async () => (await api('/api/board')).spaces.map(s => s.name)
+  await page.getByRole('button', { name: /^Board: From here/ }).click()
+  await page.getByRole('menuitem', { name: 'Remove this board' }).click()
+  assert.ok(await until(async () => !(await names()).includes('From here')), 'gone')
+  await page.locator('.toast', { hasText: 'Removed From here' }).getByRole('button', { name: 'Undo' }).click()
+  assert.ok(await until(async () => (await names()).includes('From here')), 'Undo brings it back')
+  // one with cards still asks what to do with them
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Moving day'] }] })
+  await page.getByRole('button', { name: /^Board: Moving day/ }).click()
+  await page.getByRole('menuitem', { name: 'Remove this board' }).hover()
+  await page.getByRole('menuitem', { name: 'Move its cards to Main' }).waitFor()
+  await clearSelection()
+  await dropSpacesForTest(s => ['From here', 'Moving day'].includes(s.name))
+})
+
 test('Always in view (an add-on): a card in the top right goes round thoughts and open tasks, shows a while and folds to a mark in the corner, resting on the mark brings it back (the top middle no longer does); Done ticks a task; the pencil lists the thoughts to add, change and remove; nothing at all when empty; Hide for an hour', async () => {
   const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) })
   const long = 'A long thought e2e: the important thing is not to do everything, it is to do the next right thing and leave the rest for later.'

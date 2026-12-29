@@ -178,9 +178,11 @@ export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubCont
             onSelect={() => {
               const ids = moving()
               const was = space
-              const to = board.newSpace()
+              // (named after the group it is for)
+              const name = data.title?.trim().slice(0, 40)
+              const to = board.newSpace(name)
               board.moveToSpace(ids, to)
-              board.toast('Moved to a new board', { label: 'Go back', run: () => board.switchSpace(was) })
+              board.toast(name ? `Moved to a new board, ${name}` : 'Moved to a new board', { label: 'Go back', run: () => board.switchSpace(was) })
             }}
           >
             <Plus strokeWidth={1.75} />A new board
