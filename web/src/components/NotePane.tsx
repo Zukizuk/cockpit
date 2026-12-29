@@ -322,7 +322,9 @@ export const noteAsRead = (path: string) => {
   return s?.loaded && s.status === 'saved' ? s.text : undefined
 }
 
-export function useNote(path: string) {
+/** covered: what shows it is behind full screen, so it isn't drawn again for each key typed there (~200 ms a key in a
+ *  long sticky note); it has the latest as soon as it is uncovered. */
+export function useNote(path: string, covered = false) {
   const store = useMemo(() => {
     let s = stores.get(path) ?? resting.get(path)
     resting.delete(path)
@@ -330,7 +332,11 @@ export function useNote(path: string) {
     stores.set(path, s)
     return s
   }, [path])
-  const snap = useSyncExternalStore(store.subscribe, () => store.snap)
+  const held = useRef({ store, snap: store.snap })
+  const snap = useSyncExternalStore(store.subscribe, () => {
+    if (!covered || held.current.store !== store || !held.current.snap.loaded) held.current = { store, snap: store.snap }
+    return held.current.snap
+  })
   const { text, status, savedAt, disk, error, loaded } = snap
 
   const statusText =

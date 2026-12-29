@@ -2596,6 +2596,26 @@ test('a picture bigger than its card: a click shows it at actual size, the spot 
   await clearSelection()
 })
 
+test('typing in a full-screen note leaves the card behind it undrawn (each key took ~200 ms in a long one), and the card has the words once full screen closes (29 Dec)', async () => {
+  await spaceForTest('Held card e2e')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Held note\n\n**first** words'] }] })
+  const card = note('Held note')
+  await card.waitFor()
+  await page.keyboard.press('0')
+  await page.waitForTimeout(600)
+  await card.hover()
+  await card.getByRole('button', { name: 'Open full screen' }).click()
+  const content = page.locator('.reader-page .cm-content')
+  await content.waitFor()
+  await content.press('Control+End')
+  await page.keyboard.type(' typedfullscreen')
+  assert.ok(await until(async () => (await content.innerText()).includes('typedfullscreen')), 'typed in full screen')
+  assert.doesNotMatch(await card.innerText(), /typedfullscreen/, 'the card behind is not drawn again for each key')
+  await page.locator('.reader').getByRole('button', { name: /close/i }).first().click()
+  assert.ok(await until(async () => (await card.innerText()).includes('typedfullscreen')), 'the card has the words once full screen closes')
+  await dropTestSpace('Held card e2e', [])
+})
+
 test('full screen, card to card: the next document opens at its top, not as far down as the last one was; one put away meanwhile is gone past', async () => {
   await spaceForTest('Step docs e2e')
   const doc = n => {
