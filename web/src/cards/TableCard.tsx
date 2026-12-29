@@ -12,6 +12,7 @@ import { ApiError, get, openOutside, post, put, putLeaving, type TableData } fro
 import { mergeCells } from '../lib/tableMerge'
 import { useBoardActions, useBoardData, type BoardActions, type CardNode } from '../board'
 import { onEvent } from '../lib'
+import { nobodyListening } from '../agent/nobody'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
 import { ColumnPanel } from './ColumnPanel'
@@ -549,8 +550,10 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     // a formula or a block: how it works; one plain cell: what it is, and anything worth knowing about it
     const asking = multi(g) || formula ? 'walk me through how it works' : 'tell me about it'
     try {
-      const r = await post<{ told: string[] }>('/api/agent/ping', { text: `About ${what} in the table "${title}": ${asking}, on the board.`, about: title })
-      board.toast(r.told.length ? 'Asked Claude. It will walk you through it' : 'No Claude chat is listening for the board right now')
+      const text = `About ${what} in the table "${title}": ${asking}, on the board.`
+      const r = await post<{ told: string[]; at: string }>('/api/agent/ping', { text, about: title })
+      if (r.told.length) board.toast('Asked Claude. It will walk you through it')
+      else nobodyListening(board.toast, { text, about: title, at: r.at })
     } catch (e: any) {
       board.toast(e.message)
     }

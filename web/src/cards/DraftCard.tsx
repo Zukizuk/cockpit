@@ -8,6 +8,7 @@ import { Check, Copy, Mail, MessageSquare, Send, SquarePen, Trash2, Undo2, X } f
 import { ApiError, get, post, put, putLeaving, type DraftData } from '../api'
 import { useBoardActions, type BoardActions, type CardNode } from '../board'
 import { copy, onEvent } from '../lib'
+import { nobodyListening } from '../agent/nobody'
 import { CardShell, type CardAction } from './CardShell'
 import { cn } from '@/lib/utils'
 import { wordDiff, type DraftFields } from '../lib/draftText'
@@ -173,9 +174,10 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
     setAsking(null)
     try {
       await save()
-      const r = await post<{ how: string; when?: string; to: string[]; label: string }>('/api/drafts/check', { path: ref, note })
+      const r = await post<{ how: string; when?: string; to: string[]; label: string; at: string }>('/api/drafts/check', { path: ref, note })
       const who = r.to.join(', ') || r.label || 'Claude'
-      setSaid(r.how === 'chat' ? (r.when === 'now' ? `${who} is looking at it` : `${who} looks once it's done`) : r.how === 'listening' ? `Sent to ${who}` : `${r.label || 'Its chat'} isn't listening. It gets this with its next board call`)
+      setSaid(r.how === 'chat' ? (r.when === 'now' ? `${who} is looking at it` : `${who} looks once it's done`) : r.how === 'listening' ? `Sent to ${who}` : r.label ? `${r.label} isn't listening. It gets this with its next board call` : 'No chat is listening now')
+      if (r.how === 'waiting') nobodyListening(board.toast, { text: note.trim() ? `Check this draft: ${note.trim()}` : 'Check this draft', about: d?.title || 'Draft', at: r.at, draft: ref })
     } catch (e: any) {
       board.toast(e.message)
     }

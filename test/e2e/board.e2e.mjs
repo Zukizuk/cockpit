@@ -5496,6 +5496,35 @@ test('a comment wakes a listening Claude only when it says @Claude, and brings t
   assert.equal((await api('/api/comments')).cards.shared.at(-1).to, 'Claude', 'kept as sent to Claude')
 })
 
+test("a comment for Claude with no chat listening says so, and one press takes its words to Cockpit's own chat, where Enter sends them; no copy is left for the next listener", async () => {
+  await orbAside(false)
+  await spaceForTest('Nobody listening e2e')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Unheard card'] }] })
+  await note('Unheard card').waitFor()
+  await clearSelection()
+  const card = (await api('/api/board')).cards.find(c => c.type === 'note' && /Unheard card/.test(c.ref))?.id ?? (await note('Unheard card').getAttribute('data-id'))
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card, text: '@Claude is this still right?', by: 'you' }) })
+  const toast = page.locator('.toast', { hasText: 'No chat is listening now' })
+  await toast.waitFor()
+  await toast.getByRole('button', { name: "Ask in Cockpit's chat" }).click()
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  await box.waitFor()
+  assert.ok(await until(async () => (await box.inputValue()) === '@Claude is this still right?'), `its words are in the line: ${await box.inputValue()}`)
+  assert.equal(await page.locator('.orb-chip', { hasText: 'Unheard card' }).count(), 1, 'about its card')
+  // the copy that waited is gone: a chat that listens now isn't handed it
+  let woke = null
+  const listener = fetch(`${base}/api/agent/wait?label=${encodeURIComponent('Claude · late')}`, { headers: H }).then(r => r.json()).then(r => (woke = r))
+  await page.waitForTimeout(1200)
+  assert.equal(woke, null, `nothing waited for it: ${JSON.stringify(woke)}`)
+  await api('/api/agent/ping', { method: 'POST', body: JSON.stringify({ text: 'done' }) })
+  await listener
+  // nothing was sent until Enter
+  assert.equal(await page.locator('.orb-you', { hasText: 'is this still right?' }).count(), 0, 'not sent by itself')
+  await box.press('Enter')
+  await page.locator('.orb-whisper').getByText(/is this still right\?/).waitFor()
+  await dropTestSpace('Nobody listening e2e', [])
+})
+
 test('a working card comes with its name and a line for a note to Claude; F2 renames a file card; in Focus a new card is put aside', async () => {
   await page.keyboard.press('Escape')
   // (its own board: Focus lays out what is on the board shown, and Main is full by now)
