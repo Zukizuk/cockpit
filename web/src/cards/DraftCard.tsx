@@ -90,6 +90,9 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
   }, [load])
   useEffect(() => onEvent('drafts', (e: { path?: string; rev?: number }) => e.path === ref && (!e.rev || e.rev !== cur.current.d?.rev) && load()), [ref, load])
 
+  const [failed, setFailed] = useState(false)
+  const failing = useRef(failed)
+  failing.current = failed
   const save = useCallback(async () => {
     clearTimeout(timer.current)
     if (saving.current) await saving.current
@@ -99,12 +102,22 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
       try {
         const got = await put<DraftData>('/api/drafts', { path: ref, ...now, ...(base.current ? { baseRev: base.current.rev } : {}) })
         base.current = { rev: got.rev, f: fieldsOf(got) }
+        setFailed(false)
         setD(got)
         // typed on while it saved: still to save
         if (sameFields(cur.current.f, now)) setDirty(false)
         else timer.current = setTimeout(() => void save(), 600)
       } catch (e: any) {
-        if (!(e instanceof ApiError && e.status === 409)) return board.toast(e.message)
+        if (!(e instanceof ApiError && e.status === 409)) {
+          // (refused for good, the file gone say: said, not tried again)
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500) return board.toast(e.message)
+          // no answer from the server: tried again till it takes it, said once
+          if (!failing.current) board.toast(`${e.message}. Trying again`)
+          setFailed(true)
+          clearTimeout(timer.current)
+          timer.current = setTimeout(() => void save(), 3000)
+          return
+        }
         // changed elsewhere while it was typed in: the fields typed in stay as typed, the others are as they are now
         try {
           const got = await get<DraftData>(`/api/drafts?p=${encodeURIComponent(ref)}`)
@@ -280,7 +293,7 @@ export function DraftCard({ id, data, selected }: NodeProps<CardNode>) {
           ) : (
             <div className="draft-foot">
               <span className="draft-say" aria-live="polite">
-                {locked ? 'Claude is writing…' : said || (waiting ? `Waiting for ${d.madeFor?.label || 'Claude'} to look` : dirty ? 'Saving…' : d.check?.told ? 'Claude has it' : '')}
+                {locked ? 'Claude is writing…' : said || (waiting ? `Waiting for ${d.madeFor?.label || 'Claude'} to look` : dirty ? (failed ? 'Not saved yet. Trying again…' : 'Saving…') : d.check?.told ? 'Claude has it' : '')}
               </span>
               <Tip label={kind === 'email' ? 'Copy the subject and the body' : 'Copy the message'}><button type="button" className="draft-chip" onClick={doCopy}>
                 <Copy className="size-3.5" strokeWidth={2} /> Copy
