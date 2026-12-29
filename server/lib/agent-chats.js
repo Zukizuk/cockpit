@@ -264,17 +264,34 @@ export const onChatChange = fn => (notify = fn)
 function save(chat) {
   writeFileAtomic(fileOf(chat.id), JSON.stringify(chat) + '\n')
 }
+/** While a turn runs or ends: a file that can't be written now (the disk full, held by another program) stops neither
+ * the turn nor Cockpit, and the window is still told. */
+function saveIfPossible(chat) {
+  try {
+    save(chat)
+  } catch {}
+}
+/** A chat as it is on disk. One left working by a Cockpit that stopped isn't: it says so, however it is asked for. */
+function load(file) {
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (c.state === 'working' && !live.has(c.id)) {
+    c.state = 'stopped'
+    c.items.push({ kind: 'note', text: 'Cockpit stopped while this was running', at: Date.now() })
+    saveIfPossible(c)
+  }
+  return c
+}
 
 export function readChat(id) {
   if (!validId(id)) throw new UserError('No such chat', 404)
   try {
-    return JSON.parse(fs.readFileSync(fileOf(id), 'utf8'))
+    return load(fileOf(id))
   } catch {
     throw new UserError('That chat is gone', 404)
   }
 }
 
-/** The chats, newest first, without their messages (and one that was mid-turn when Cockpit stopped says so). */
+/** The chats, newest first, without their messages. */
 export function listChats(limit = 30) {
   let names = []
   try {
@@ -285,13 +302,7 @@ export function listChats(limit = 30) {
   const all = []
   for (const n of names) {
     try {
-      const c = JSON.parse(fs.readFileSync(path.join(dir(), n), 'utf8'))
-      if (c.state === 'working' && !live.has(c.id)) {
-        c.state = 'stopped'
-        c.items.push({ kind: 'note', text: 'Cockpit stopped while this was running', at: Date.now() })
-        save(c)
-      }
-      all.push(c)
+      all.push(load(path.join(dir(), n)))
     } catch {
       // half-written
     }
@@ -423,9 +434,10 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
   const on = aboutCards(about)
   chat.items.push({ kind: 'you', text: String(text).trim(), agent, at: Date.now(), ...(on ? { about: about.slice(0, 20).map(String) } : {}) })
   save(chat)
-  notify(chat)
+  // (working from here on: whoever is told of it and reads it sees a turn that is running)
   const ac = new AbortController()
   live.set(chat.id, ac)
+  notify(chat)
   const t0 = Date.now()
   const at = { first: 0, text: 0, done: 0 }
   const mark = k => (at[k] ||= Date.now() - t0)
@@ -446,7 +458,7 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
       // long chat ten times a second kept the server busy)
       if (Date.now() - savedAt >= 1000) {
         savedAt = Date.now()
-        save(chat)
+        saveIfPossible(chat)
       }
       notify(chat)
     }, 100)
@@ -497,7 +509,7 @@ function send(chat, text, { agent, model, edit, space, about = [] }) {
     chat.updatedAt = Date.now()
     finished = true
     live.delete(chat.id)
-    save(chat)
+    saveIfPossible(chat)
     notify(chat)
   }
   const first = !chat.sessions[agent]
@@ -603,6 +615,7 @@ export function chatModels() {
 const claudes = new Map() // chat id -> its running Claude
 const CLAUDE_IDLE = 10 * 60_000
 const CLAUDES_AT_MOST = 3
+const STOP_WAIT = Number(process.env.COCKPIT_STOP_WAIT) || 5000 // (the tests make it short)
 process.once('exit', () => {
   for (const c of claudes.values()) c.close()
 })
@@ -654,10 +667,14 @@ async function startClaude(chat, { session, model, edit, space, key }) {
   }
 }
 
+let standIn = null
+/** For tests: the SDK's query, stood in for (no Claude is started). */
+export const setClaudeQuery = query => (standIn = query)
+
 async function launchClaude(c, chat, { session, model, edit, space }) {
-  const exe = await pathOf('claude')
+  const exe = standIn ? 'claude' : await pathOf('claude')
   if (!exe) throw new Error((await agentStatus()).find(a => a.id === 'claude').problem || "Claude isn't installed")
-  const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  const query = standIn ?? (await import('@anthropic-ai/claude-agent-sdk')).query
   const abortController = new AbortController()
   const input = inbox()
   const q = query({
@@ -710,17 +727,35 @@ async function launchClaude(c, chat, { session, model, edit, space }) {
   return c
 }
 
-async function claudeTurn({ chat, text, session, model, edit, space, signal, emit, changed, setSession, done }) {
+/** A kept Claude whose process ended while it rested: it never had the message, so a new one can be given it. */
+class KeptClaudeGone extends Error {}
+
+async function claudeTurn(turn) {
+  const { chat, model, edit, signal } = turn
   const key = JSON.stringify({ edit: !!edit, allTools: loadConfig().chat.allTools, cwd: chat.cwd })
-  let c = claudes.get(chat.id)
-  if (c && (c.closed || c.busy || c.key !== key)) {
-    c.close()
-    c = null
+  const kept = claudes.get(chat.id)
+  if (kept && (kept.closed || kept.busy || kept.key !== key)) kept.close()
+  else if (kept) {
+    try {
+      return await turnOn(kept, turn)
+    } catch (e) {
+      if (!(e instanceof KeptClaudeGone) || signal.aborted) throw e
+    }
   }
-  if (!c) c = await startClaude(chat, { session, model, edit, space, key })
-  else {
+  return turnOn(await startClaude(chat, { ...turn, model, key }), turn, { isNew: true })
+}
+
+/** One turn on a running Claude, just started (isNew) or kept from the turn before. */
+async function turnOn(c, { text, model, space, signal, emit, changed, setSession, done }, { isNew = false } = {}) {
+  if (!isNew) {
+    clearTimeout(c.idle)
     if (c.model !== model) {
-      await c.q.setModel(model || undefined)
+      try {
+        await c.q.setModel(model || undefined)
+      } catch (e) {
+        c.close()
+        throw new KeptClaudeGone(e?.message || String(e))
+      }
       c.model = model
     }
     // it was started on another space: told where the user is now
@@ -736,34 +771,35 @@ async function claudeTurn({ chat, text, session, model, edit, space, signal, emi
   clearTimeout(c.idle)
   c.busy = true
   c.usedAt = Date.now()
-  // Stop: Claude is interrupted and stays running; if it doesn't stop within a few seconds, it's closed
+  // Stop: Claude is interrupted and stays running; if its turn hasn't ended within a few seconds, it's closed (it can
+  // take the interrupt and still not end: the chat then said it was working for good, with Stop pressed already)
+  let force = null
   const stop = () => {
-    const force = setTimeout(c.close, 5000)
-    c.q.interrupt().then(
-      () => clearTimeout(force),
-      () => c.close(),
-    )
+    force = setTimeout(c.close, STOP_WAIT)
+    c.q.interrupt().catch(() => c.close())
   }
   signal.addEventListener('abort', stop, { once: true })
   c.push(text)
   let failed = ''
   let live = null // the text being written now
   let streamed = false // this message's text came word by word already
+  let heard = false // it has said something since it was given the message
   try {
     while (true) {
       const { value: m, done: ended } = await c.next.next()
       if (ended) {
         // its process ended under it
-        c.close()
-        if (signal.aborted) return
+        if (signal.aborted) return void c.close()
         throw new Error('Claude stopped' + (c.errText ? ` (${c.errText.trim().split('\n').pop()})` : ''))
       }
+      heard = true
       if (handleClaude(m)) break
     }
   } catch (e) {
     c.close()
-    throw e
+    throw isNew || heard ? e : new KeptClaudeGone(e?.message || String(e))
   } finally {
+    clearTimeout(force)
     signal.removeEventListener('abort', stop)
     c.busy = false
     if (!c.closed) c.rest()
