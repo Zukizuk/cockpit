@@ -76,7 +76,7 @@ export function Tips() {
     },
     {
       id: 'tour-or-walk',
-      text: 'Ask Claude to "walk me through this file" and it marks the parts that matter in that one card, step by step. "Give me a tour of this board" goes card to card. To present it yourself, select cards and press Tour.',
+      text: 'Ask your agent to "walk me through this file" and it marks the parts that matter in that one card, step by step. "Give me a tour of this board" goes card to card. To present it yourself, select cards and press Tour.',
       when: s => s.cards.length >= 5 && s.minutes >= 8,
     },
     {

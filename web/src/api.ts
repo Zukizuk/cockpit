@@ -57,10 +57,18 @@ const failures = new Set<(error: string, where: string) => void>()
 const recent: { at: number; error: string; where: string }[] = []
 /** The last few errors the server didn't expect, in this window (for Claude's check-up). */
 export const recentFailures = () => [...recent]
-/** Hears each error the server didn't expect (a 500: written in its log), with the request it came from. */
+/** Hears each error the server didn't expect (a 500: written in its log) and each answer that isn't JSON, with the
+ * request it came from. */
 export function onFailure(fn: (error: string, where: string) => void) {
   failures.add(fn)
   return () => void failures.delete(fn)
+}
+
+/** Kept for the check-up, and said to whoever listens, so the person can hand it on. */
+function unexpected(error: string, where: string) {
+  recent.push({ at: Date.now(), error, where })
+  if (recent.length > 8) recent.shift()
+  for (const f of failures) f(error, where)
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -81,16 +89,17 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   try {
     data = text ? JSON.parse(text) : null
   } catch {
-    throw new ApiError(SOMETHING_WRONG, res.status, null, `${method} ${url.split('?')[0]}: the server answered ${res.status} with something that isn't JSON: ${text.slice(0, 200)}`)
+    const error = `the server answered ${res.status} with something that isn't JSON: ${text.slice(0, 200)}`
+    const where = `${method} ${url.split('?')[0]}`
+    unexpected(error, where)
+    throw new ApiError(SOMETHING_WRONG, res.status, null, `${where}: ${error}`)
   }
   if (!res.ok) {
-    // something the server didn't expect (it's in its log): said to whoever listens, so the person can hand it on
+    // something the server didn't expect (it's in its log)
     if (res.status >= 500) {
       const error = data?.error || `HTTP ${res.status}`
       const where = `${method} ${url.split('?')[0]}`
-      recent.push({ at: Date.now(), error, where })
-      if (recent.length > 8) recent.shift()
-      for (const f of failures) f(error, where)
+      unexpected(error, where)
       throw new ApiError(SOMETHING_WRONG, res.status, data, `${where}: ${error}`)
     }
     throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data)

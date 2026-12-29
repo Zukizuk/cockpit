@@ -97,7 +97,7 @@ function TourVoiceRows() {
   const prefs = useVoicePrefs()
   return (
     <>
-      <Row name="Tours speak" hint="Claude's tours read their words aloud (M in a tour). Walk-throughs read aloud with R">
+      <Row name="Tours speak" hint="Tours read their words aloud (M in a tour). Walk-throughs read aloud with R">
         <OnOff on={prefs.on} onChange={on => setVoicePrefs({ on })} />
       </Row>
       <TourVoicePick />
@@ -430,7 +430,7 @@ function BoardSection({ cfg, save }: { cfg: Config; save: Save }) {
 function VoiceSection() {
   return (
     <section className="grid gap-6">
-      <Heading hint="Claude's tours, and walk-throughs of highlights, can be read aloud.">Voice</Heading>
+      <Heading hint="Tours, and walk-throughs of highlights, can be read aloud.">Voice</Heading>
       <Group title="Tours">
         <TourVoiceRows />
       </Group>
@@ -609,7 +609,7 @@ function AllTours() {
           {making && all.queued >= all.sentences ? 'Making…' : 'Make all now'}
         </Button>
       </Row>
-      <Row name="Make tour audio ahead" hint="Every tour Claude makes, on every board, is made into audio by itself as it comes, so it plays at once. Off: only when you ask. It takes about 1 GB of memory while it works">
+      <Row name="Make tour audio ahead" hint="Every tour an agent makes, on every board, is made into audio by itself as it comes, so it plays at once. Off: only when you ask. It takes about 1 GB of memory while it works">
         <OnOff on={all.ahead} onChange={on => void setMakeAhead(on)} />
       </Row>
     </>
