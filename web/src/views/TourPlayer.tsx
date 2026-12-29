@@ -294,7 +294,9 @@ function Playing({ run }: { run: TourRun }) {
   const aside = useBoardData(d => !!d.expanded)
   // on the overlay stack: a panel that has the bare keys (the board keeps Ctrl+Z and the like) and ends on Esc; set
   // aside by full screen, it has neither until full screen closes
-  useSurface('tour', true, { layer: 'panel', keys: aside ? false : 'bare', esc: aside ? undefined : endTour, el: () => document.querySelector('.tour-panel') })
+  // (while drawing on the board it hasn't the keys either: draw mode has Esc, and the board its T for text)
+  const drawing = useBoardData(d => d.drawing)
+  useSurface('tour', true, { layer: 'panel', keys: aside || drawing ? false : 'bare', esc: aside ? undefined : endTour, el: () => document.querySelector('.tour-panel') })
   // the screen blanked (B black, W white, as in PowerPoint and Keynote): any key or a click brings it back
   const [blank, setBlank] = useState<'black' | 'white' | null>(null)
   // the presenter's tools: H hides the words, L is a laser dot, D a pen whose strokes fade; all off when the tour ends
@@ -321,6 +323,25 @@ function Playing({ run }: { run: TourRun }) {
     if (!node || !tour || spaceOf(node) !== space) endTour()
   }, [!node, !tour, node && spaceOf(node), space])
 
+  // a tour needs the whole board: draw mode left, and Focus too (its cards put aside were stops with nothing to show).
+  // Draw mode turned on while it plays pauses it, as a click on the board does.
+  const focusing = useBoardData(d => d.focusing)
+  const wasDrawing = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (wasDrawing.current === null) {
+      wasDrawing.current = false
+      if (drawing) board.setDrawing(false)
+      if (!focusing) return
+      before.current.fit = true
+      board.exitFocus()
+      // (the stop shown again once the cards are back)
+      requestAnimationFrame(() => requestAnimationFrame(() => tourTo(at)))
+    } else if (drawing && run.playing) {
+      hush()
+      tourPlay(false)
+    }
+  }, [drawing]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // where the view was, to go back there at the end (in the same space: a tour ended by leaving it stays left); the
   // board's own chrome made quiet meanwhile
   // (a tour carried on into from another: where the first began)
@@ -342,7 +363,9 @@ function Playing({ run }: { run: TourRun }) {
       // (another tour took over: it goes back there at its own end)
       const now = tourNow()
       if (now && now.id !== run.id) return
-      if (spaceNow.current === was.space) void rf.setViewport(was.vp, { duration: still() ? 0 : 650, interpolate: 'smooth' })
+      if (spaceNow.current !== was.space) return
+      if (was.fit) void rf.fitView({ duration: still() ? 0 : 650, maxZoom: 1, padding: 0.15 })
+      else void rf.setViewport(was.vp, { duration: still() ? 0 : 650, interpolate: 'smooth' })
     }
   }, [rf])
 

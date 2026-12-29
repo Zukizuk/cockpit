@@ -92,7 +92,7 @@ export function tourWalked() {
 }
 /** The view a tour went back to at its end, handed on to the tour it carries on into: at the end of the last one the
  *  board goes back to where it was before the first. */
-export type TourView = { vp: { x: number; y: number; zoom: number }; space: string }
+export type TourView = { vp: { x: number; y: number; zoom: number }; space: string; /** Focus was on: fit everything instead */ fit?: boolean }
 let carried: TourView | null = null
 /** Carries on into the next tour (its first stop, playing), keeping where to go back to at the end. */
 export function chainTour(id: string, view: TourView) {

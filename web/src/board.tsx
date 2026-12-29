@@ -35,6 +35,7 @@ export { STRAY, gatherStrays, strayIds } from './layout'
 import { fileManager, linux, mac } from './platform'
 import { ago, emit, onEvent, useData, useEvent } from './lib'
 import { noteFirstLine } from './components/NotePane'
+import { endTour, tourNow } from './tour'
 
 export const SIZES: Record<CardType, { w: number; h: number }> = {
   item: { w: 620, h: 700 },
@@ -2843,6 +2844,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const ids = Array.isArray(id) ? id : id ? (picked.length > 1 && picked.some(n => n.id === id) ? picked.map(n => n.id) : [id]) : picked.map(n => n.id)
       const targets = ids.map(i => rf.getNode(i)).filter((n): n is CardNode => !!n && !n.hidden)
       if (!targets.length) return toast('Select a card first')
+      // a tour playing ends (its other stops would be cards put aside); its card keeps the place
+      if (tourNow() && !tourNow()!.offered) endTour()
       // side by side, left to right as they are on the board (or in the order named), from the first one's place
       if (!Array.isArray(id)) targets.sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y)
       const target = targets[0]

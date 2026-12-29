@@ -7009,6 +7009,9 @@ body:has(.tour-panel) .inview {
 body.tour-on .react-flow__node { transition: opacity 420ms ease; }
 body.tour-on .react-flow__edge { opacity: 0.12; transition: opacity 420ms ease; }
 body.tour-on [data-testid^='drawings'] { opacity: 0.15; transition: opacity 420ms ease; }
+/* drawing during a tour: the strokes are seen; the map, under the tour's panel, waits for the tour to end */
+body.tour-on:has(.draw-sheet) [data-testid^='drawings'] { opacity: 1; }
+body.tour-on :is(.board-map, .board-map-bar) { display: none; }
 /* while a tour plays the dock stays, quiet till the pointer comes to it; the off-view hints step back */
 body.tour-on .dock { opacity: 0.45; transition: opacity 300ms ease; }
 body.tour-on .dock:hover, body.tour-on .dock:focus-within { opacity: 1; }

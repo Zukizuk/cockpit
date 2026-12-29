@@ -8164,6 +8164,64 @@ test('a tour stop on a folded section opens it, and after the tour it is folded 
   await dropTestSpace('Fold tour e2e', [{ ref: 'Fold tour', action: 'remove' }, { ref: 'Fold first', action: 'remove' }])
 })
 
+test('a tour and drawing or Focus: Play leaves both, Draw pauses the tour and Esc leaves draw mode first, Focus ends the tour', async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1 })))
+  await spaceForTest('Tour clash e2e')
+  const act = steps => agent('act', { steps })
+  for (const t of ['Clash A', 'Clash B']) assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: [t] }])).output?.ok, false)
+  const made = await act([{ ref: 'Board', action: 'tour', args: ['Clash tour', [{ card: 'Clash A', say: 'First.' }, { card: 'Clash B', say: 'Second.' }]] }])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.locator('.tour-offer').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  const b = page.locator('.react-flow__node-note', { hasText: 'Clash B' })
+  const panel = page.locator('.tour-panel')
+  const sheet = page.locator('.draw-sheet')
+  const play = async () => {
+    await page.locator('.react-flow__node-tour', { hasText: 'Clash tour' }).locator('.tour-play').dispatchEvent('click')
+    await panel.locator('.tour-count').waitFor()
+    await page.waitForTimeout(900)
+  }
+  const draw = () => page.getByRole('button', { name: /^Draw/ }).first().click()
+
+  await page.keyboard.press('0')
+  await page.waitForTimeout(700)
+  // Focus on one card, then the tour: Focus ends, so the second stop has its card
+  await page.locator('.react-flow__node-note', { hasText: 'Clash A' }).click({ position: { x: 14, y: 14 } })
+  await page.keyboard.press('Shift+Z')
+  await page.locator('.focus-bar', { hasText: 'Bring everything back' }).waitFor()
+  await play()
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(() => b.isVisible()), 'Focus then tour: the second stop shows its card')
+
+  // Draw while it plays: paused, and one Esc leaves draw mode, the tour still there
+  await page.keyboard.press('p')
+  await page.keyboard.press('p')
+  await panel.getByRole('button', { name: 'Pause (P)' }).waitFor()
+  await draw()
+  await sheet.waitFor()
+  assert.ok(await until(async () => (await panel.getByRole('button', { name: 'Play (P)' }).count()) === 1), 'drawing pauses the tour')
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await sheet.count()) === 0), 'Esc leaves draw mode')
+  assert.equal(await panel.count(), 1, 'and only that: the tour is still there')
+
+  // Focus from a card while it plays: the tour ends
+  await page.locator('.react-flow__node-note', { hasText: 'Clash B' }).click({ button: 'right', position: { x: 14, y: 14 } })
+  await page.getByRole('menuitem', { name: 'Focus on this card' }).click()
+  assert.ok(await until(async () => (await panel.count()) === 0), 'Focus ends the tour')
+  await page.getByRole('button', { name: 'Bring everything back' }).click()
+  await page.locator('.focus-bar', { hasText: 'Bring everything back' }).waitFor({ state: 'detached' })
+
+  // draw mode on, then the tour: draw mode is left
+  await draw()
+  await sheet.waitFor()
+  await play()
+  assert.ok(await until(async () => (await sheet.count()) === 0), 'a tour leaves draw mode')
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  await dropTestSpace('Tour clash e2e', [{ ref: 'Clash tour', action: 'remove' }, { ref: 'Clash A', action: 'remove' }, { ref: 'Clash B', action: 'remove' }])
+})
+
 test("a card Claude adds keeps out of a folded section's ground, so opening the section covers nothing", async () => {
   await spaceForTest('Fold room e2e')
   const act = steps => agent('act', { steps })
