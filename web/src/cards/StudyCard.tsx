@@ -34,15 +34,51 @@ export function studySummary(d: StudyDeck): string {
   return `${right} of ${cards.length} right${missed ? `, ${missed} missed` : ''}${tried ? `, ${tried} not tried` : ''}`
 }
 
+/** The key that does what a button does, said on it. */
+const Key = ({ n }: { n: number }) => (
+  <span className="study-key" aria-hidden>
+    {n}
+  </span>
+)
+
 type Run = { order: string[] | null; pos: number; outcomes: Record<string, boolean>; picked: Record<string, string> }
 const fresh = (order: string[] | null = null): Run => ({ order, pos: 0, outcomes: {}, picked: {} })
+
+// A run part-way through is kept in this window's storage, per deck: a reload, or the card taken off and put back, goes
+// on from the same question.
+const RUNS = 'cockpit.study.runs'
+const KEEP = 50
+type Kept = Record<string, { run: Run; at: number }>
+function keptRuns(): Kept {
+  try {
+    const all = JSON.parse(localStorage.getItem(RUNS) || '{}')
+    return all && typeof all === 'object' ? all : {}
+  } catch {
+    return {}
+  }
+}
+const keptRun = (ref: string): Run => {
+  const run = keptRuns()[ref]?.run
+  return run && Array.isArray(run.order) && Number.isInteger(run.pos) && run.outcomes && run.picked ? run : fresh()
+}
+function keepRun(ref: string, run: Run) {
+  const all = keptRuns()
+  if (!run.order && !all[ref]) return
+  if (run.order) all[ref] = { run, at: Date.now() }
+  else delete all[ref]
+  try {
+    localStorage.setItem(RUNS, JSON.stringify(Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, KEEP))))
+  } catch {
+    // storage full or off: nothing kept
+  }
+}
 
 export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
   const [deck, setDeck] = useState<StudyDeck | null>(null)
   const [err, setErr] = useState('')
   const [naming, setNaming] = useState(false)
-  const [run, setRun] = useState<Run>(fresh)
+  const [run, setRun] = useState<Run>(() => keptRun(data.ref))
   const [flipped, setFlipped] = useState(false)
   const [hint, setHint] = useState(false)
   const [typed, setTyped] = useState('')
@@ -59,9 +95,15 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     return () => removeEventListener('pointerdown', away, true)
   }, [])
 
+  useEffect(() => keepRun(data.ref, run), [data.ref, run])
+  const first = useRef(true)
   const load = useCallback(async () => {
     try {
-      setDeck(await get<StudyDeck>(`/api/study?p=${encodeURIComponent(data.ref)}`))
+      const got = await get<StudyDeck>(`/api/study?p=${encodeURIComponent(data.ref)}`)
+      // (a run kept from before whose results were cleared since: over)
+      if (first.current) setRun(r => (Object.keys(r.outcomes).some(i => got.cards.some(c => c.id === i) && !got.results[i]) ? fresh() : r))
+      first.current = false
+      setDeck(got)
       setErr('')
     } catch (e: any) {
       setErr(e.message)
@@ -92,6 +134,8 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
   const answered = card ? run.outcomes[card.id] : undefined
   const missedIds = order.filter(i => run.outcomes[i] === false)
   const rightCount = order.filter(i => run.outcomes[i] === true).length
+  // at the start of a new run: the ones missed the last time they were answered, if that isn't all of them
+  const missedBefore = !run.order && run.pos === 0 && deck ? order.filter(i => deck.results[i]?.last?.right === false) : []
 
   // after a click on a button that goes away (Got it, Next), the card keeps the keyboard: arrows and Space go on working.
   // It holds on (a later redraw, the results coming back, can drop the focus again) till the person goes somewhere else.
@@ -101,6 +145,10 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
     const now = document.activeElement
     if (el && (!now || now === document.body || (!el.contains(now) && now.closest('.react-flow__node') === el.closest('.react-flow__node')))) el.focus({ preventScroll: true })
   })
+
+  const answerBox = useCallback((el: HTMLInputElement | null) => {
+    if (el && refocus.current) el.focus({ preventScroll: true })
+  }, [])
 
   const go = (pos: number) => {
     refocus.current = true
@@ -138,7 +186,25 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
   const onKey = (e: React.KeyboardEvent) => {
     if (draft || e.altKey || e.ctrlKey || e.metaKey) return
     const t = e.target as HTMLElement
-    if (t.closest('input, textarea')) return
+    const arrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft'
+    // (the answer box with nothing typed yet lets the arrows go by)
+    if (t.closest('input, textarea') && !(arrow && t.closest('.study-write') && !typed)) return
+    // the keyboard does what the buttons do: a number picks that choice; 1 missed it, 2 had it; Enter goes on
+    const act =
+      !card || e.repeat || e.shiftKey ? null
+      : e.key === 'Enter' ? (answered !== undefined && !t.closest('button') ? () => go(run.pos + 1) : null)
+      : !/^[1-9]$/.test(e.key) || answered !== undefined ? null
+      : card.choices ? (card.choices[+e.key - 1] !== undefined ? () => record(card, isRight(card, card.choices![+e.key - 1]), card.choices![+e.key - 1]) : null)
+      : +e.key > 2 ? null
+      : card.write ? (checked ? () => record(card, e.key === '2', typed.trim()) : null)
+      : flipped ? () => mark(e.key === '2')
+      : null
+    if (act) {
+      act()
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const next = run.pos + (e.key === 'ArrowRight' ? 1 : -1)
       // past the last card only once it is answered (that is the end of the run)
@@ -297,7 +363,10 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
                 check()
               }}
             >
-              <input className="study-input" aria-label="Your answer" placeholder="Type your answer" value={typed} onChange={e => setTyped(e.target.value)} />
+              <input
+                // (the keyboard is on the card already: it goes on into the box)
+                ref={answerBox}
+                className="study-input" aria-label="Your answer" placeholder="Type your answer" value={typed} onChange={e => setTyped(e.target.value)} />
               <button type="submit" className="study-btn is-primary" disabled={!typed.trim()}>
                 Check
               </button>
@@ -318,10 +387,10 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
           {answered === undefined && checked && (
             <div className="study-actions">
               <button type="button" className="study-btn" onClick={() => record(card, false, typed.trim())}>
-                Missed it
+                <Key n={1} /> Missed it
               </button>
               <button type="button" className="study-btn is-primary" onClick={() => record(card, true, typed.trim())}>
-                I had it
+                <Key n={2} /> I had it
               </button>
             </div>
           )}
@@ -348,7 +417,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
             )}
             {card.hint && hint && answered === undefined && <p className="study-hint">{card.hint}</p>}
             <div className="study-choices" role="group" aria-label="Choices">
-              {card.choices!.map(ch => {
+              {card.choices!.map((ch, i) => {
                 const correct = isRight(card, ch)
                 return (
                   <button
@@ -358,7 +427,7 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
                     disabled={answered !== undefined}
                     onClick={() => record(card, correct, ch)}
                   >
-                    {ch}
+                    {i < 9 && <Key n={i + 1} />} {ch}
                   </button>
                 )
               })}
@@ -391,10 +460,10 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
                 {answered === undefined ? (
                   <>
                     <button type="button" className="study-btn" onClick={() => mark(false)}>
-                      Missed it
+                      <Key n={1} /> Missed it
                     </button>
                     <button type="button" className="study-btn is-primary" onClick={() => mark(true)}>
-                      Got it
+                      <Key n={2} /> Got it
                     </button>
                   </>
                 ) : (
@@ -433,6 +502,11 @@ export function StudyCard({ id, data, selected }: NodeProps<CardNode>) {
         aria-label={`${title}. Arrow keys move between cards`}
       >
         {body()}
+        {!draft && !flipped && missedBefore.length > 0 && missedBefore.length < total && (
+          <button type="button" className="study-hint-btn" onClick={() => start(missedBefore)}>
+            Just the {missedBefore.length} missed last time
+          </button>
+        )}
         {deck && !draft && total > 0 && (
           <div className="study-foot">
             <div className="study-bar" aria-hidden>
