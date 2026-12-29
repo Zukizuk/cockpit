@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Circle, Crop, Highlighter, Pencil, Redo2, Square, Type, Undo2, X, EyeOff, Check } from 'lucide-react'
 import { get, post, type ShownRead } from '../api'
-import { emit, onEvent } from '../lib'
+import { emit, onEvent, useLocal } from '../lib'
 import { takeWaitingEdit } from '../imageEdit'
 import { useBoard } from '../board'
 import { COLORS, baseSize, drawMark, exportPng, imageUrl, loadImage, norm, render, type ColorName, type Mark, type Pt, type Rect } from '../lib/markup'
@@ -35,8 +35,16 @@ export function ImageEditor() {
   const [id, setId] = useState<string | null>(null)
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [title, setTitle] = useState('')
-  const [tool, setTool] = useState<Tool>('pen')
-  const [color, setColor] = useState<ColorName>('red')
+  const [tool, pickTool] = useState<Tool>('pen')
+  // the tool and colour used last, for the next picture (Crop is for the one picture)
+  const [lastTool, setLastTool] = useLocal<Tool>('image.tool', 'pen')
+  const [color, setColor] = useLocal<ColorName>('image.color', 'red')
+  const setTool = (t: Tool) => {
+    pickTool(t)
+    if (t !== 'crop') setLastTool(t)
+  }
+  const startTool = useRef(lastTool)
+  startTool.current = TOOLS.some(t => t.tool === lastTool) ? lastTool : 'pen'
   const [state, setState] = useState<State>({ marks: [], crop: null })
   const [past, setPast] = useState<State[]>([])
   const [future, setFuture] = useState<State[]>([])
@@ -99,7 +107,7 @@ export function ImageEditor() {
           resetEdit()
           setImg(i)
           setTitle(r.entry.title)
-          setTool('pen')
+          pickTool(startTool.current)
           setId(d.id)
         } catch (e: any) {
           board.toast(e.message)
@@ -119,8 +127,29 @@ export function ImageEditor() {
     setId(null)
     setImg(null)
   }, [resetEdit])
+  /** Esc or Cancel: what was drawn goes, and Undo in the toast opens the picture again with it. */
+  const leave = () => {
+    if (id && img && openNow.current.dirty) {
+      const was = { id, img, title, state, past, future }
+      board.toast('Closed without saving', {
+        label: 'Undo',
+        ms: 10_000,
+        run: () => {
+          if (openNow.current.id) return board.toast("Save or close the picture you're drawing on first")
+          resetEdit()
+          setImg(was.img)
+          setTitle(was.title)
+          setState(was.state)
+          setPast(was.past)
+          setFuture(was.future)
+          setId(was.id)
+        },
+      })
+    }
+    close()
+  }
   // on the overlay stack: a modal dialog with every key (its own listener takes them first, Esc included)
-  useSurface('image-editor', !!id, { layer: 'dialog', keys: true, modal: true, esc: close, el: () => document.querySelector('.img-editor') })
+  useSurface('image-editor', !!id, { layer: 'dialog', keys: true, modal: true, esc: leave, el: () => document.querySelector('.img-editor') })
   const commit = (next: State) => {
     setPast(p => [...p, state])
     setFuture([])
@@ -171,7 +200,7 @@ export function ImageEditor() {
     const onKey = (e: KeyboardEvent) => {
       if (typing) return
       e.stopPropagation()
-      if (e.key === 'Escape') return close()
+      if (e.key === 'Escape') return leave()
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return void save()
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
@@ -275,7 +304,7 @@ export function ImageEditor() {
           <Redo2 className="size-[16px]" strokeWidth={1.75} />
         </button></Tip>
         <span className="img-editor-fill" />
-        <button type="button" className="img-btn" onClick={close}>
+        <button type="button" className="img-btn" onClick={leave}>
           <X className="size-[15px]" strokeWidth={1.75} />
           Cancel
         </button>

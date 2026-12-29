@@ -2824,6 +2824,65 @@ test('a picture: Claude draws on it, the user draws on it and saves, and goes ba
   await clearSelection()
 })
 
+test('drawing on a picture closed without saving: Undo opens it again with what was drawn; the tool and colour used last are there next time', async () => {
+  await clearSelection()
+  await spaceForTest('Picture undo')
+  const data = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 400
+    c.height = 240
+    c.getContext('2d').fillRect(0, 0, 400, 240)
+    return c.toDataURL('image/png').split(',')[1]
+  })
+  const made = await api('/api/shown/image', { method: 'POST', body: JSON.stringify({ data, type: 'image/png', name: 'Undo shot' }) })
+  await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [made.path] }] })
+  const node = page.locator('.react-flow__node-item', { hasText: 'Undo shot' })
+  const editor = page.getByRole('dialog', { name: 'Draw on Undo shot' })
+  const open = async () => {
+    await node.hover()
+    await node.getByRole('button', { name: 'Draw on it' }).click()
+    await editor.waitFor()
+  }
+  const save = editor.getByRole('button', { name: 'Save' })
+  const on = name => editor.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')
+  await open()
+  await editor.getByRole('button', { name: 'Arrow' }).click()
+  await editor.getByRole('radio', { name: 'blue' }).click()
+  // nothing drawn: it just closes
+  await page.keyboard.press('Escape')
+  await editor.waitFor({ state: 'detached' })
+  assert.equal(await page.getByText('Closed without saving').count(), 0, 'nothing to say')
+  await page.reload()
+  await open()
+  assert.equal(await on('Arrow'), 'true', 'the tool used last')
+  assert.equal(await editor.getByRole('radio', { name: 'blue' }).getAttribute('aria-checked'), 'true', 'and the colour')
+  const box = await editor.locator('canvas').boundingBox()
+  await page.mouse.move(box.x + 40, box.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 200, box.y + 120, { steps: 5 })
+  await page.mouse.up()
+  assert.ok(await until(async () => !(await save.isDisabled())), 'an arrow to save')
+  await page.keyboard.press('Escape')
+  await editor.waitFor({ state: 'detached' })
+  await page.locator('.toast', { hasText: 'Closed without saving' }).getByRole('button', { name: 'Undo' }).click()
+  await editor.waitFor()
+  assert.equal(await save.isDisabled(), false, 'the arrow is back')
+  await editor.getByRole('button', { name: 'Undo' }).click()
+  assert.ok(await until(() => save.isDisabled()), 'with its own Undo')
+  // Crop isn't the tool the next picture starts with
+  await editor.getByRole('button', { name: 'Crop' }).click()
+  await page.keyboard.press('Escape')
+  await editor.waitFor({ state: 'detached' })
+  await open()
+  assert.equal(await on('Arrow'), 'true')
+  await page.keyboard.press('Escape')
+  await editor.waitFor({ state: 'detached' })
+  await page.evaluate(() => (localStorage.removeItem('cockpit.image.tool'), localStorage.removeItem('cockpit.image.color')))
+  await page.reload()
+  await node.waitFor()
+  await dropTestSpace('Picture undo', [{ ref: 'Undo shot', action: 'remove' }])
+})
+
 // after the last: a card made and taken off (making one moves the view)
 test("a card taken off isn't in what Claude sees any more", async () => {
   await clearSelection()
