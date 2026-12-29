@@ -4,7 +4,29 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 ## Coming next
 
+**New**
+- Ctrl+K finds your boards and groups by name.
+- The orb has Send again under a message that failed.
+
+**Improved**
+- Tables have Undo for a deleted column or row, emptied cells, a sort and a paste over cells.
+- Deleting a comment has Undo.
+- When Undo or Redo changes another board, Cockpit says which one, with a button to go there.
+- Tours and explanations can go on from where you stopped, and videos and recordings open there.
+- Study cards keep your place through a reload, take answers from the keyboard, and offer just the ones you missed last time.
+- Workbooks open on the sheet you left, and Ctrl+C copies the cell you picked.
+- Drawing keeps your last colour and tool, on the board and on pictures. Close a picture without saving and Undo brings your marks back.
+- G also finds cards that are tucked away, on the shelf or in a folded group.
+- Text you drag in or type in Ctrl+K is read like pasted text: links, paths, tables and secrets. You can drop up to 60 files at once (it was 12).
+- When no chat is listening to a comment, a draft check or a table question, one press takes it to Cockpit's own chat.
+- A group moved to a new board names it, and an empty board is removed in one step.
+- When an update doesn't install, Try again is right there.
+
 **Fixed**
+- Sync now says when it failed, the same sync error isn't repeated, and Cockpit syncs again once you're back online.
+- A draft that couldn't be saved is saved again by itself.
+- Undo after colouring a group takes back only the colour.
+- The offer to connect an agent on your PC waits until you're looking at Cockpit.
 - Esc pressed while a tooltip is showing closes one thing. Since 0.2.110 it could close more: full screen along with the comments over it, or the words of a box you had just double-clicked to edit.
 - Drawing on a picture: in the light theme, the hover text of its buttons was a dark box on a dark background, so you hardly saw it. It is a light box there now. The colours of the board's Draw strip have hover text too.
 
