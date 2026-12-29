@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appPath } from './lib/app-root.js'
 import { holderOf, isSameServer } from './lib/takeover.js'
+import { watchStalls } from './lib/stall.js'
 import { AGENTS, DATA_DIR, HOST, PORT, VERSION, UserError, loadConfig, publicConfig, saveConfig, settleJournalExtra, within } from './lib/config.js'
 import { checkApiRequest, checkHost } from './lib/security.js'
 import { admit, apiKey } from './lib/access.js'
@@ -2151,10 +2152,13 @@ export function start() {
   }, 3600_000).unref()
   const server = http.createServer((req, res) => {
     lastRequest = `${req.method} ${String(req.url).split('?')[0]}`
+    stalls.request(lastRequest)
     handle(req, res)
   })
+  const stalls = watchStalls(LOG)
   // the server stuck (its one thread busy, so nothing answers): said in the log with what it was last asked, so the
-  // cause can be found (18 Dec 2026: stuck for 20 minutes, with nothing to say why)
+  // cause can be found (18 Dec 2026: stuck for 20 minutes, with nothing to say why). Said by the watcher while it is
+  // stuck (it may never come back), and here how long it was, once it has
   let tick = Date.now()
   setInterval(() => {
     const lag = Date.now() - tick - 1000
