@@ -110,6 +110,7 @@ export const KEY_TABS: KeyTab[] = [
       { keys: ['Home'], what: 'First stop', more: 'End: the last' },
       { keys: ['2', 'Enter'], what: 'Go to a stop', more: "Its number, then Enter" },
       { keys: ['F'], what: 'Full screen', more: "The stop's file, page or note; the tour waits, and Esc comes back to it" },
+      { keys: ['T'], what: 'Walk through its highlights', more: "When the stop's file or note has some; the tour waits" },
       { keys: ['L'], what: 'Laser dot', more: 'Follows the mouse' },
       { keys: ['D'], what: 'Pen', more: 'Its strokes fade' },
       { keys: ['H'], what: 'Hide or show the words' },

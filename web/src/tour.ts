@@ -57,6 +57,13 @@ export function tourStopEnded() {
   run = { ...run, ended: true }
   changed()
 }
+/** The last stop was a document's walk-through, and it is over: the tour is at its end, still playing (the pause was only
+ *  for full screen), so what comes after the last stop comes. */
+export function tourWalked() {
+  if (!run) return
+  run = { ...run, playing: true, ended: true }
+  changed()
+}
 /** The view a tour went back to at its end, handed on to the tour it carries on into: at the end of the last one the
  *  board goes back to where it was before the first. */
 export type TourView = { vp: { x: number; y: number; zoom: number }; space: string }

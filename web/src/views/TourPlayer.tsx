@@ -20,7 +20,7 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, chainTour, drawPdf, endTour, hush, takeCarried, tourNow, type TourView, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
+import { acceptTour, chainTour, drawPdf, endTour, hush, takeCarried, tourNow, type TourView, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourWalked, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
 import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
@@ -562,8 +562,10 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   const board = useBoardActions()
   const expanded = useBoardData(d => d.expanded)
   const walking = useRef(-1)
+  // (the showing of the last stop whose walk-through is over: it isn't opened again by itself)
+  const walked = useRef(-1)
   useEffect(() => {
-    if (!run.ended || !run.playing || !stop?.walk || !cards[0] || walking.current === at) return
+    if (!run.ended || !run.playing || !stop?.walk || !cards[0] || walking.current === at || walked.current === run.beat) return
     const t = window.setTimeout(() => {
       walking.current = at
       // (read aloud when the tour speaks: the passages and their notes in the same voice)
@@ -575,7 +577,10 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   useEffect(() => {
     if (aside || walking.current !== at) return
     walking.current = -1
-    if (last) tourStopEnded()
+    if (last) {
+      walked.current = run.beat
+      tourWalked()
+    }
     else tourTo(at + 1, true)
   }, [aside]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -590,7 +595,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
   const openFullNow = useRef(openFull)
   openFullNow.current = openFull
   // a document at this stop that has highlights (Claude's, from before the tour): walked through from here on request
-  // (W, or its button), read aloud when the tour speaks; the tour waits, and comes back to this stop when it ends
+  // (T, or its button), read aloud when the tour speaks; the tour waits, and comes back to this stop when it ends
   const items = useBoardData(d => d.items)
   const noteList = useBoardData(d => d.notes?.notes)
   const marksOf = (n: CardNode) => (n.type === 'note' ? noteList?.find(x => x.path === n.data.ref)?.marks : items.find(x => x.id === n.data.ref)?.marks) ?? []
@@ -686,7 +691,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
       else if (k === 'l' || k === 'L') setLaser(v => !v)
       else if (k === 'd' || k === 'D') setPen(v => !v)
       else if (k === 'f' || k === 'F') openFullNow.current()
-      else if (k === 'w' || k === 'W') walkMarksNow.current()
+      else if (k === 't' || k === 'T') walkMarksNow.current()
       else if (!manual && (k === 'p' || k === 'P' || k === 'k' || k === 'K')) toggle()
       else if (!manual && (k === 'm' || k === 'M')) setVoicePrefs({ on: !prefs.on })
       else return
@@ -838,7 +843,7 @@ ${edges.length ? `${edges.join(',')} { opacity: 1; }` : ''}`
             <div className="tour-acts">
             {markCount > 0 && (
               <Tip label="Goes through what's highlighted in it, one part at a time, read aloud when the tour speaks. The tour waits, and comes back here after"><button type="button" className="tour-ask" onClick={walkMarks}>
-                <Highlighter className="size-3.5" strokeWidth={1.75} /> Walk through its {markCount} highlight{markCount === 1 ? '' : 's'} <kbd className="tour-kbd">W</kbd>
+                <Highlighter className="size-3.5" strokeWidth={1.75} /> Walk through its {markCount} highlight{markCount === 1 ? '' : 's'} <kbd className="tour-kbd">T</kbd>
               </button></Tip>
             )}
             {roomy.length > 0 && (
