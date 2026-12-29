@@ -5676,11 +5676,14 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 
 /* ---- the floating chat (views/AgentChat.tsx) ------------------------------------------------------------------ */
 .chat-btn { position: relative; }
-/* the chat open: Questions sits beside it, to its left (its tab too), rather than over it; a narrow window keeps them
-   where they are, the one opened last on top */
-@media (min-width: 900px) {
-  body:has(.chat-panel) .qpanel { right: calc(16px + min(420px, 100vw - 32px) + 12px); width: min(380px, 100vw - 480px); }
-  body:has(.chat-panel) .qpanel-tab { right: calc(16px + min(420px, 100vw - 32px) + 6px); border-radius: 10px; }
+/* the orb in a right corner: Questions keeps clear of it (it lay over the orb, so the chat couldn't be opened) */
+body:has(.orb.at-top-right) .qpanel { top: 110px; max-height: calc(100vh - 206px); }
+body:has(.orb.at-bottom-right) .qpanel { max-height: calc(100vh - 196px); }
+/* the orb's chat open at a right corner: Questions sits beside it, to its left (its tab too), rather than over it; a
+   narrow window (the chat takes its width) keeps them where they are, Questions on top */
+@media (min-width: 721px) {
+  body:has(.orb-panel:is(.at-top-right, .at-bottom-right)) .qpanel { right: calc(min(520px, 48vw) + 12px); width: min(380px, 52vw - 24px); }
+  body:has(.orb-panel:is(.at-top-right, .at-bottom-right)) .qpanel-tab { right: calc(min(520px, 48vw) + 6px); border-radius: 10px; }
 }
 .chat-btn.is-on { background: oklch(var(--contrast) / 0.1); color: var(--foreground); }
 .chat-btn-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary, #3b82f6); box-shadow: 0 0 0 2px var(--background); animation: chat-pulse 1.4s ease-in-out infinite; }

@@ -177,7 +177,7 @@ export function QuestionsPanel() {
     if (!open) return
     const away = (e: PointerEvent) => {
       const el = e.target as HTMLElement
-      if (!el.closest?.('.qpanel, .qpanel-tab, .tour-panel, [data-radix-popper-content-wrapper], [role=menu], [data-sonner-toast]')) setOpen(false)
+      if (!el.closest?.('.qpanel, .qpanel-tab, .orb, .orb-panel, .orb-whisper, .tour-panel, [data-radix-popper-content-wrapper], [role=menu], [data-sonner-toast]')) setOpen(false)
     }
     addEventListener('pointerdown', away, true)
     return () => {

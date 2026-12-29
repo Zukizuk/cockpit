@@ -367,7 +367,7 @@ export function AgentHud() {
     if (!open) return
     const away = (e: PointerEvent) => {
       const el = e.target as HTMLElement
-      if (!el.closest?.('.orb, .orb-panel, .orb-whisper, .toast, [role=menu]')) fold()
+      if (!el.closest?.('.orb, .orb-panel, .orb-whisper, .qpanel, .qpanel-tab, .toast, [role=menu]')) fold()
     }
     addEventListener('pointerdown', away, true)
     return () => removeEventListener('pointerdown', away, true)
