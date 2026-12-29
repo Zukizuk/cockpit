@@ -169,32 +169,33 @@ export function CloudSync() {
       changed = true
     }
     // moved or resized there, and its own data (caption, words, ...) changed there
-    rf.setNodes(ns =>
-      ns.map(n => {
-        const c = byId.get(n.id)
-        if (!c || spaceOf(n) !== live.current.spaceId) return n
-        if (c.fields) {
-          // (edited here since the sync went out: this edit wins, and goes up next time)
-          const mine = sentFields.current.get(n.id)
-          if (mine === undefined || mine === JSON.stringify(fieldsOf(n))) {
-            const data: Record<string, unknown> = { ...n.data }
-            for (const k of FIELD_KEYS) if (c.fields[k] === undefined) delete data[k]
-            Object.assign(data, c.fields)
-            if (c.ref && n.type !== 'note' && n.type !== 'table') data.ref = c.ref
-            const lock = c.fields.locked ? { draggable: false, deletable: false } : { draggable: undefined, deletable: undefined }
-            n = { ...n, data: data as CardNode['data'], ...lock }
-            changed = true
-          }
+    const asThere = (n: CardNode): CardNode => {
+      const c = byId.get(n.id)
+      if (!c || spaceOf(n) !== live.current.spaceId) return n
+      if (c.fields) {
+        // (edited here since the sync went out: this edit wins, and goes up next time)
+        const mine = sentFields.current.get(n.id)
+        if (mine === undefined || mine === JSON.stringify(fieldsOf(n))) {
+          const data: Record<string, unknown> = { ...n.data }
+          for (const k of FIELD_KEYS) if (c.fields[k] === undefined) delete data[k]
+          Object.assign(data, c.fields)
+          if (c.ref && n.type !== 'note' && n.type !== 'table') data.ref = c.ref
+          const lock = c.fields.locked ? { draggable: false, deletable: false } : { draggable: undefined, deletable: undefined }
+          n = { ...n, data: data as CardNode['data'], ...lock }
+          changed = true
         }
-        // in the person's hand now, or moved since the sync went out: theirs wins (it goes up next time)
-        if (n.dragging || (sent.current.has(n.id) && sent.current.get(n.id) !== placeOf(n))) return n
-        const same = Math.abs(n.position.x - c.x) < 1 && Math.abs(n.position.y - c.y) < 1 && (n.data.folded || ((n.width ?? 0) === c.w && (n.height ?? 0) === c.h))
-        const title = c.type === 'section' && c.title !== undefined && c.title !== n.data.title
-        if (same && !title) return n
-        changed = true
-        return { ...n, position: { x: c.x, y: c.y }, ...(n.data.folded ? {} : { width: c.w, height: c.h }), ...(title ? { data: { ...n.data, title: c.title } } : {}) }
-      }),
-    )
+      }
+      // in the person's hand now, or moved since the sync went out: theirs wins (it goes up next time)
+      if (n.dragging || (sent.current.has(n.id) && sent.current.get(n.id) !== placeOf(n))) return n
+      const same = Math.abs(n.position.x - c.x) < 1 && Math.abs(n.position.y - c.y) < 1 && (n.data.folded || ((n.width ?? 0) === c.w && (n.height ?? 0) === c.h))
+      const title = c.type === 'section' && c.title !== undefined && c.title !== n.data.title
+      if (same && !title) return n
+      changed = true
+      return { ...n, position: { x: c.x, y: c.y }, ...(n.data.folded ? {} : { width: c.w, height: c.h }), ...(title ? { data: { ...n.data, title: c.title } } : {}) }
+    }
+    // (looked at before it is put: React Flow runs the update later, too late to know here that the board has to be saved)
+    if (rf.getNodes().some(n => asThere(n) !== n)) changed = true
+    rf.setNodes(ns => ns.map(asThere))
     // made there: a new card here
     for (const c of cards) {
       if (c.id && rf.getNode(c.id)) continue
