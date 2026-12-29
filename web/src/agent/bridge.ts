@@ -367,7 +367,8 @@ export function startAgentBridge(asker: Ask) {
       // a card Claude made itself (its own note, section, shape): it can take it back or redo it without asking (not
       // a caption the user wrote on it)
       if (component === 'card' && action !== 'setCaption' && madeByClaude(label)) return true
-      return ask(`Claude wants to ${what}`, undefined, { action })
+      // (only the board's own changes have its Undo: a line taken off Later isn't one of its steps)
+      return ask(`Claude wants to ${what}`, undefined, component === 'card' || component === 'board' ? { action } : {})
     },
   })
 
@@ -771,13 +772,17 @@ export function startAgentBridge(asker: Ask) {
             stops.delete(c.id)
           }
         }
-        allowed = new Map()
-        current = null
       }
       else if (c.tool === 'query') output = onPage(await findEvery(agent.query, (c.input || {}) as QueryInput))
       else output = { error: `No tool ${c.tool}` }
     } catch (e: any) {
       output = { error: e?.message || String(e) }
+    } finally {
+      // however it ended (a refused act throws): what the board does from here is the person's again, not this agent's
+      if (current === c) {
+        allowed = new Map()
+        current = null
+      }
     }
     // for the Activity page: the steps that ran, card by card (by title), and the one it stopped at
     let logSteps: { action: string; card: string }[] | undefined

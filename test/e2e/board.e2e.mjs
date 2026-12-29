@@ -4715,6 +4715,8 @@ test('Go ahead in this chat: one press and that chat stops asking (each change s
   assert.equal(second.output.ok, true)
   assert.ok(await until(async () => !(await left()).includes('Go 2?')), 'taken off')
   assert.ok(await until(async () => (await page.getByText('Claude went ahead: remove "Go 2?"').count()) > 0, 10000), 'what it did is said')
+  // (a line off a list is not one of the board's Undo steps: an Undo here took back some other change of the board's)
+  assert.equal(await page.locator('.toast', { hasText: 'Claude went ahead' }).getByRole('button', { name: 'Undo', exact: true }).count(), 0, 'no Undo it does not have')
   // kept through a reload (8 hours): the same chat still goes ahead
   assert.ok(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cockpit.goAhead') || '{}')).includes('e2e-chat-a')), 'kept in storage')
   // another chat still asks
@@ -5698,6 +5700,89 @@ test('in Focus the rest is put aside out of sight, listed by group; a click brin
   assert.ok(await until(async () => (await node('Aside card A').isVisible()) && (await node('Aside card B').isVisible()) && !(await node('Focus lead card').isVisible())), "the group's cards in focus, the rest aside")
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0), 'out of Focus again')
+})
+
+test('a card in Focus taken off: Undo brings that card back and nothing before it; the rest stays out of sight through a reload and another window\'s change', async () => {
+  await spaceForTest('Focus undo e2e')
+  const made = await agent('act', { steps: ['Focus undo A', 'Focus undo B', 'Focus undo C'].map(t => ({ ref: 'Board', action: 'addSticky', args: [`${t}\n\nwords`] })) })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const node = t => page.locator('.react-flow__node-note', { hasText: t })
+  const folded = async t => {
+    const id = await node(t).first().getAttribute('data-id')
+    return !!(await api('/api/board')).cards.find(c => c.id === id)?.folded
+  }
+  await node('Focus undo C').first().waitFor()
+  await agent('act', { steps: [{ ref: 'Focus undo C', action: 'fold' }] })
+  assert.ok(await until(() => folded('Focus undo C')), 'C folded')
+  const inFocus = async () => (await page.locator('.focus-bar[role=status]').count()) === 1
+  const focusOn = async t => {
+    const on = await agent('act', { steps: [{ ref: 'Board', action: 'focusOn', args: [[t]] }] })
+    assert.notEqual(on.output?.ok, false, JSON.stringify(on).slice(0, 300))
+    assert.ok(await until(inFocus), 'in Focus')
+  }
+  const alone = async () => (await node('Focus undo B').first().isVisible()) && !(await node('Focus undo A').first().isVisible()) && !(await node('Focus undo C').first().isVisible())
+  await focusOn('Focus undo B')
+  assert.ok(await until(alone), 'only B shows')
+  // the page read again, and the board changed elsewhere: the rest is still out of sight
+  await page.waitForTimeout(900) // (saved)
+  await page.reload()
+  await node('Focus undo B').first().waitFor()
+  assert.ok(await until(inFocus), 'still in Focus')
+  await page.waitForTimeout(500)
+  assert.ok(await alone(), 'after a reload the rest is still out of sight')
+  const b = await api('/api/board')
+  await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...b, cards: b.cards.map(c => ({ ...c, y: c.y + 1 })) }) })
+  await page.waitForTimeout(1500)
+  assert.ok(await alone(), "after another window's change too")
+  await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
+  assert.ok(await until(async () => !(await inFocus())), 'out of Focus')
+
+  // a change, then Focus, then the card in focus is taken off: one Undo brings it back, and the change stays
+  await agent('act', { steps: [{ ref: 'Focus undo A', action: 'fold' }] })
+  assert.ok(await until(() => folded('Focus undo A')), 'A folded')
+  await focusOn('Focus undo B')
+  await page.waitForTimeout(600)
+  await selectOnly(node('Focus undo B').first())
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => (await node('Focus undo B').count()) === 0), 'B taken off')
+  assert.ok(await until(async () => !(await inFocus())), 'which ends Focus')
+  await page.locator('.toast').getByRole('button', { name: 'Undo', exact: true }).click()
+  assert.ok(await until(async () => (await node('Focus undo B').count()) === 1), 'B is back')
+  await page.waitForTimeout(900)
+  assert.ok(await folded('Focus undo A'), 'and A is still folded')
+  // the Undo before that takes back the fold, as ever
+  await clearSelection()
+  await page.keyboard.press('Control+z')
+  assert.ok(await until(async () => !(await folded('Focus undo A'))), 'the next Undo opens A')
+  await dropTestSpace('Focus undo e2e', [])
+})
+
+test("an agent's change that was refused doesn't leave the board taking the person's next change for the agent's", async () => {
+  const from = chat => (tool, input) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · e2e', chat }) })
+  await spaceForTest('Refused e2e')
+  // a chat at home on this board; the person then reads another one, and its Tidy is refused
+  const home = from('e2e-refused')
+  assert.notEqual((await home('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Refused home note'] }] })).output?.ok, false)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+  const refused = await home('act', { steps: [{ ref: 'Board', action: 'tidy' }] })
+  assert.ok(refused.output?.error, `refused: ${JSON.stringify(refused.output).slice(0, 200)}`)
+  // a new board the person makes is no Undo step (an agent's is): Ctrl+Z leaves it there
+  const names = async () => (await api('/api/board')).spaces.map(s => s.name)
+  const before = await names()
+  await page.keyboard.press('Escape')
+  await page.locator('.space-switch').first().click()
+  await page.getByRole('menuitem', { name: 'New board' }).click()
+  let fresh
+  assert.ok(await until(async () => (fresh = (await names()).find(n => !before.includes(n)))), 'a new board')
+  await page.waitForTimeout(600)
+  await page.keyboard.press('Escape')
+  await clearSelection()
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(1200)
+  assert.ok((await names()).includes(fresh), 'the new board is still there')
+  await dropTestSpace(fresh, [])
+  await dropTestSpace('Refused e2e', [])
 })
 
 test('full screen: Ctrl+F finds in the text (across bold and links, é for e), Enter steps, Esc closes only the find; the star makes a favourite', async () => {
