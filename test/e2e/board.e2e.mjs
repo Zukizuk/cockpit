@@ -4035,6 +4035,31 @@ test('the cloud space (an extra): connected, made from the space menu; a note ma
   assert.equal(kept.by, 'Claude', 'still by Claude')
   assert.equal(kept.rev, 1, 'never saved again')
 
+  // the VPS can't be reached: Sync now says why (it said "Synced with the VPS"), a change after that doesn't say it
+  // again, and back online it syncs by itself
+  let rounds = 0
+  const down = route => (rounds++, route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: "The VPS didn't answer" }) }))
+  await page.route('**/api/cloud/sync', down)
+  const toast = page.locator('.toast.is-on')
+  const syncNow = async () => {
+    await page.locator('.space-switch').click()
+    await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
+  }
+  await syncNow()
+  await toast.getByText("The VPS didn't answer").waitFor()
+  assert.equal(await toast.getByText('Synced with the VPS').count(), 0, 'never both')
+  assert.ok(await until(async () => (await toast.count()) === 0, 15000), 'the toast goes')
+  const before = rounds
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Made while the VPS was away'] }] })
+  assert.ok(await until(async () => rounds > before, 10000), 'the change was tried')
+  await page.waitForTimeout(500)
+  assert.equal(await toast.getByText("The VPS didn't answer").count(), 0, 'the same trouble is said once')
+  await page.unroute('**/api/cloud/sync', down)
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  assert.ok(await until(async () => Object.values(standin()?.notes || {}).some(n => n.text.startsWith('Made while the VPS was away')), 10000), 'back online, it goes up by itself')
+  await syncNow()
+  await toast.getByText('Synced with the VPS').waitFor()
+
   // the add-on turned off: the space and its cards stay, its mark says syncing is paused, Settings keeps its row to
   // turn it back on (it hid behind a link), and the space menu turns it on in one click
   await api('/api/config', { method: 'POST', body: JSON.stringify({ extras: { cloud: false } }) })
