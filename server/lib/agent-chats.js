@@ -863,14 +863,19 @@ async function codexTurn({ chat, text, first, session, model, edit, space, signa
 /**
  * A stand-in agent (COCKPIT_FAKE_AGENTS, for the browser tests): says what it was asked (and which model, and what it
  * was told of the chat when it joined), "uses" a board tool, answers "a table" with a Markdown table, for "slowly" keeps
- * working until it's stopped, and for "take a moment" answers after 5 s.
+ * working until it's stopped, for "take a moment" answers after 5 s, and for "trip up" fails the first time.
  */
+let tripped = false
 async function fakeTurn({ text, model, signal, emit, setSession, done }) {
   setSession('fake-session')
   emit({ kind: 'tool', text: toolLine('mcp__cockpit__board_snapshot', {}) })
   const asked = text.split('\n\n---\n\n').pop()
   // (the message itself, not the chat's history it may be told along with it)
   if (/slowly/i.test(asked)) return void (await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })))
+  if (/trip up/i.test(asked) && !tripped) {
+    tripped = true
+    throw new Error('The agent stopped with an error')
+  }
   if (/take a moment/i.test(asked)) await new Promise(resolve => setTimeout(resolve, 5000))
   // asked for a table: answers with one in Markdown (the orb shows it formatted)
   if (/\ba table\b/i.test(asked)) {
