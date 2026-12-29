@@ -5476,6 +5476,50 @@ test('a note changed elsewhere while you type: closing it keeps both (what you t
   assert.match(kept, /changed elsewhere/, 'and the other version')
 })
 
+test('a note changed elsewhere while you type, and the page closed or read again before you choose: both kept', async () => {
+  await spaceForTest('Leave conflict e2e')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Leave conflict\n\nfirst line'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-note', { hasText: 'Leave conflict' }).first()
+  await card.waitFor()
+  const id = await card.getAttribute('data-id')
+  const c = await until(async () => (await api('/api/board')).cards.find(x => x.id === id))
+  const file = path.join(notesDir, c.ref)
+  await card.locator('.cm-content').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('\nmine, unsaved')
+  fs.writeFileSync(file, 'Leave conflict\n\ntheirs\n')
+  assert.ok(await until(async () => (await card.innerText()).includes('Changed elsewhere'), 8000), 'it says so')
+  await page.keyboard.type(' and more')
+  await page.reload()
+  await page.locator('.react-flow__node').first().waitFor()
+  assert.ok(await until(async () => /theirs[\s\S]*mine, unsaved and more/.test(fs.readFileSync(file, 'utf8')), 8000), fs.readFileSync(file, 'utf8'))
+  assert.equal(fs.readFileSync(file, 'utf8').match(/mine, unsaved/g).length, 1, 'once')
+  await dropTestSpace('Leave conflict e2e', [])
+})
+
+test("a table whose columns are set up elsewhere while a cell is typed in: the typing and the columns' setup are both kept", async () => {
+  await spaceForTest('Table setup e2e')
+  const rows = [['Item', 'Cost'], ['Fonts', '120'], ['Desks', '800']]
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Setup both', rows] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Setup both' })
+  await card.waitFor()
+  const ref = (await until(async () => (await api('/api/board')).cards.find(x => x.type === 'table' && /Setup both/.test(x.ref)))).ref
+  const file = () => api(`/api/tables?p=${encodeURIComponent(ref)}`)
+  const cell = (r, c) => card.locator(`[data-cell="${r}:${c}"]`)
+  await cell(1, 0).click()
+  await page.keyboard.press('End')
+  const now = await file()
+  // typed here, and set up in another window, before either is saved here
+  await page.keyboard.type(' and icons')
+  await api('/api/tables', { method: 'PUT', body: JSON.stringify({ path: ref, rows, baseMtime: now.mtime, meta: { ...now.meta, columns: [null, { type: 'currency', symbol: 'GH₵' }] } }) })
+  assert.ok(await until(async () => (await file()).rows[1][0] === 'Fonts and icons'), 'the typing is saved')
+  assert.ok(await until(async () => (await cell(1, 1).inputValue()) === 'GH₵ 120.00'), `the column's money shows here: ${await cell(1, 1).inputValue()}`)
+  assert.equal((await file()).meta.columns[1].symbol, 'GH₵', 'and stays in the file')
+  await dropTestSpace('Table setup e2e', [])
+})
+
 /** A sticky note made the way Claude makes one; its card once it's on the board. */
 async function stickyMade(text) {
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: [text] }] })
