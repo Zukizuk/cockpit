@@ -30,7 +30,7 @@ const norm = s => String(s ?? '').replace(/\r\n/g, '\n')
 const hash = s => crypto.createHash('sha1').update(norm(s)).digest('hex').slice(0, 16)
 
 /** What is known of a space nothing was synced with yet. */
-const nothingYet = () => ({ items: {}, gone: {}, layoutRev: 0, layoutHash: '', lastSync: 0, arrows: null, drawings: null, comments: {}, questions: { map: {}, gone: [] }, kept: {}, untaken: null })
+const nothingYet = () => ({ items: {}, gone: {}, layoutRev: 0, layoutHash: '', placed: {}, lastSync: 0, arrows: null, drawings: null, comments: {}, questions: { map: {}, gone: [] }, kept: {}, untaken: null })
 export function readState() {
   try {
     return { host: '', error: '', ...nothingYet(), ...JSON.parse(fs.readFileSync(STATE(), 'utf8')) }
@@ -884,7 +884,8 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
   const goneKept = Object.fromEntries(Object.entries(goneFiles).sort((a, b) => b[1] - a[1]).slice(0, 1000))
   const keptKept = Object.fromEntries(Object.entries(kept).sort((a, b) => b[1] - a[1]).slice(0, 1000))
 
-  // 4. where the cards lie: this side's arrangement goes up when it changed here, else theirs comes down
+  // 4. where the cards lie, card by card: what changed here since the last round goes up, the rest comes down (`placed`:
+  // each card as this board was last told it). Position, size, folded, colour and title are each told apart.
   const nodeOf = new Map(nodes.map(n => [cloudOfN(n), n]))
   const layoutHere = nodes
     .map(n => {
@@ -899,20 +900,34 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
   // (and so is it after taking cards off there, which changes the arrangement there too: sent on the old one, this
   // side's arrangement would be refused as out of date, and theirs, with what was just taken off, would come back)
   if (removed || Object.keys(items).some(id => !s.items[id])) layout = (await call({ op: 'list' })).layout || layout
-  let layoutRev = s.layoutRev
-  if (hereHash !== s.layoutHash && nodes.length) {
+  /** The arrangement to send, put together with theirs as it now is. */
+  const arranged = from => {
+    const byId = new Map((from.cards || []).map(c => [c.id, c]))
     // the cards there that this board doesn't show keep their places: a kind it doesn't know, one it hasn't taken yet.
     // (a section has no card of its own there: one this board had and lacks now was taken off here)
-    const mine = new Set(layoutHere.map(c => c.id))
-    const theirs = (layout.cards || []).filter(c => !mine.has(c.id) && (c.type === 'section' ? !items[c.id] || items[c.id].seen === false : rNotes.has(c.id) || rTables.has(c.id) || rCards.has(c.id)))
-    const [r] = await save([{ kind: 'layout', rev: layout.rev, cards: [...layoutHere, ...theirs] }])
-    if (r?.status === 200) layout = r.item
-    else if (r?.status === 409) layout = r.current
+    const on = new Set(layoutHere.map(c => c.id))
+    const theirs = (from.cards || []).filter(c => !on.has(c.id) && (c.type === 'section' ? !items[c.id] || items[c.id].seen === false : rNotes.has(c.id) || rTables.has(c.id) || rCards.has(c.id)))
+    // (no record of a card known before: a state from an earlier Cockpit, whose whole arrangement was one thing)
+    const ours = layoutHere.map(c => placeMerge(byId.get(c.id), c, s.placed?.[c.id], !s.items[c.id] || hereHash !== s.layoutHash))
+    return [...ours, ...theirs]
   }
-  layoutRev = layout.rev
+  // whether what was changed here is up there (else it stays here, and goes up next round)
+  let up = true
+  if (hereHash !== s.layoutHash && nodes.length) {
+    up = false
+    // (changed there while this was on its way: put together again with theirs as it now is)
+    for (let i = 0; i < 3 && !up; i++) {
+      const [r] = await save([{ kind: 'layout', rev: layout.rev, cards: arranged(layout) }])
+      if (r?.status === 200) (layout = r.item), (up = true)
+      else if (r?.status === 409) layout = r.current
+      else break
+    }
+  }
+  const layoutRev = layout.rev
 
   // the cards the board should have: every note and table there, placed as the layout says (a new one, by its maker)
-  const placed = new Map((layout.cards || []).map(c => [c.id, c]))
+  const theirPlaced = new Map((layout.cards || []).map(c => [c.id, c]))
+  const placed = up ? theirPlaced : new Map(arranged(layout).map(c => [c.id, c]))
   let fresh = 0
   const at = (id, type) => {
     const p = placed.get(id)
@@ -1138,7 +1153,32 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
   }
   if (linksOut && extra.links) untaken.links = [extra.links, linksOut]
   if (drawingsOut && extra.drawings) untaken.drawings = [extra.drawings, drawingsOut]
-  return { round, cards, conflicts, refused, written: [...written], drop: [...new Set(drop)], dropNodes: [...new Set(dropNodes)], links: linksOut, drawings: drawingsOut, changed, state: { items, untaken, gone: goneKept, kept: keptKept, layoutRev, layoutHash: finalHash, arrows: arrowsState, drawings: drawingsState, comments: stComments, questions: stQ } }
+  const placedNow = {}
+  for (const c of cards) {
+    if (!c.cloud) continue
+    const waiting = !up && layoutHash([placed.get(c.cloud) ?? {}]) !== layoutHash([theirPlaced.get(c.cloud) ?? {}])
+    const was = waiting ? s.placed?.[c.cloud] : { x: c.x, y: c.y, w: c.w, h: c.h, ...(c.folded ? { folded: true } : {}), ...(c.color ? { color: c.color } : {}), ...(c.type === 'section' ? { title: c.title } : {}) }
+    if (was) placedNow[c.cloud] = was
+  }
+  return { round, cards, conflicts, refused, written: [...written], drop: [...new Set(drop)], dropNodes: [...new Set(dropNodes)], links: linksOut, drawings: drawingsOut, changed, state: { items, untaken, gone: goneKept, kept: keptKept, layoutRev, layoutHash: up ? finalHash : s.layoutHash, placed: placedNow, arrows: arrowsState, drawings: drawingsState, comments: stComments, questions: stQ } }
+}
+const PLACE_PARTS = [['x', 'y'], ['w', 'h'], ['folded'], ['color'], ['title']]
+/**
+ * One card's entry in the arrangement, from theirs, ours and what the board was last told (`was`): a part changed here
+ * since then is ours, any other is theirs, so a move just made here is never lost to one made there. With no record of
+ * it (`was` left out), ours when `fresh`, else theirs.
+ */
+function placeMerge(theirs, ours, was, fresh) {
+  if (!theirs) return ours
+  const out = { ...theirs, type: ours.type }
+  for (const part of PLACE_PARTS) {
+    if (!(was ? part.some(k => (ours[k] || 0) !== (was[k] || 0)) : fresh)) continue
+    for (const k of part) {
+      if (ours[k] === undefined) delete out[k]
+      else out[k] = ours[k]
+    }
+  }
+  return out
 }
 /** An arrangement's fingerprint, whatever order its cards come in. */
 const layoutHash = list => hash(JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)).map(c => ({ id: c.id, type: c.type, x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), folded: !!c.folded, color: c.color || '', title: c.type === 'section' ? String(c.title || '') : '' }))))
