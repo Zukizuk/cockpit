@@ -2,7 +2,7 @@
 // picture (canvas) with its words laid over it as real, transparent text (pdf.js's text layer), so the passages can be
 // found and lit up like a Word file's. A PDF with no marks keeps the browser's viewer (zoom, find, print).
 // pdf.js is loaded only when a PDF is drawn this way, or read for Claude (pdfText).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { cleanPdfText } from '../lib/pdfClean'
 
@@ -19,7 +19,7 @@ const docs = new Map<string, Promise<PDFDocumentProxy>>()
 const open = (url: string) => {
   let d = docs.get(url)
   if (!d) {
-    d = pdfjs().then(m => m.getDocument({ url }).promise)
+    d = pdfjs().then(m => m.getDocument({ url, fontExtraProperties: true }).promise)
     d.catch(() => docs.delete(url))
     docs.set(url, d)
     // (a changed file has a new ?v=: the old copies go)
@@ -61,6 +61,52 @@ export async function pdfText(url: string, max = 20_000): Promise<{ text: string
   return { text: `${text.slice(0, cut)}…`, truncated: true }
 }
 
+/** The words over a page are laid out in "serif" or "sans-serif", stretched to the line's length, so within a line a
+ * letter can sit most of a letter from the one drawn (a mark started one letter late, 20 Dec). Where the computer has the
+ * PDF's own font (by name: Georgia, Arial, Times New Roman), its words are laid out in that. Called once the page is
+ * drawn, when its fonts' names are known (opened with fontExtraProperties for that); the text stays the same nodes, so what's marked stays marked. */
+async function ownFonts(page: PDFPageProxy, spans: HTMLElement[]) {
+  const items = (await page.getTextContent()).items.filter(it => 'str' in it) as { str: string; fontName: string }[]
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx || items.length !== spans.length) return
+  const wide = (font: string) => {
+    ctx.font = `100px ${font}`
+    return ctx.measureText('mmmmmmmmllli').width
+  }
+  // (a name no font here answers to leaves its words as they were laid out)
+  const known = new Map<string, boolean>()
+  const here = (name: string) => known.get(name) ?? (known.set(name, ['monospace', 'serif'].some(f => wide(`"${name}", ${f}`) !== wide(f))), known.get(name)!)
+  spans.forEach((span, i) => {
+    const { str, fontName } = items[i]
+    const scale = Number(span.style.getPropertyValue('--scale-x'))
+    if (span.dataset.own || !scale || !page.commonObjs.has(fontName)) return
+    // ("ABCDEF+Arial-BoldItalicMT": Arial, bold, italic)
+    const [family, style = ''] = String((page.commonObjs.get(fontName) as { name?: string } | null)?.name ?? '').replace(/^[A-Z]{6}\+/, '').split(/[-,]/)
+    const base = family.replace(/(PS)?MT$|PS$/, '')
+    const name = base.replace(/([a-z])(?=[A-Z])/g, '$1 ')
+    if (!/^[A-Za-z]+$/.test(base) || !here(name)) return
+    const before = span.style.fontFamily || 'sans-serif'
+    const own = `"${name}", ${before}`
+    const weight = /bold/i.test(style) ? 'bold ' : ''
+    const slant = /italic|oblique/i.test(style) ? 'italic ' : ''
+    ctx.font = `100px ${before}`
+    const was = ctx.measureText(str).width
+    ctx.font = `${slant}${weight}100px ${own}`
+    const is = ctx.measureText(str).width
+    if (!was || !is) return
+    span.dataset.own = '1'
+    span.style.fontFamily = own
+    span.style.fontWeight = weight.trim()
+    span.style.fontStyle = slant.trim()
+    // (a justified line is wider by its spaces alone: given to them, the letters stay where they're drawn)
+    const spaces = str.split(' ').length - 1
+    const extra = spaces ? (scale * was - is) / spaces : 0
+    const justified = extra > 0 && extra < 100
+    span.style.wordSpacing = justified ? `${extra / 100}em` : ''
+    span.style.setProperty('--scale-x', String(justified ? 1 : (scale * was) / is))
+  })
+}
+
 /** At most this many pages get their words laid out (a passage is found only on a page whose words are there). */
 const MAX_PAGES = 300
 
@@ -73,6 +119,12 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
   const base = page.getViewport({ scale: 1 })
   const scale = width / base.width
   const viewport = page.getViewport({ scale })
+  // the words' spans, once laid out (a new promise for each size the page is drawn at)
+  const spans = useMemo(() => {
+    let done: (s: HTMLElement[]) => void = () => {}
+    const ready = new Promise<HTMLElement[]>(r => (done = r))
+    return { ready, done }
+  }, [page, scale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = words.current
@@ -85,6 +137,7 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
       const t = new m.TextLayer({ textContentSource: page.streamTextContent(), container: el, viewport })
       layer = t
       t.render()
+        .then(() => spans.done(t.textDivs))
         .catch(() => {})
         .finally(() => !gone && onWords())
     })
@@ -111,9 +164,16 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
     c.width = Math.floor(v.width)
     c.height = Math.floor(v.height)
     const task = page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: v })
-    task.promise.catch(() => {})
-    return () => task.cancel()
-  }, [near, page, scale])
+    let gone = false
+    task.promise
+      .then(() => spans.ready)
+      .then(divs => (gone ? undefined : ownFonts(page, divs)))
+      .catch(() => {})
+    return () => {
+      gone = true
+      task.cancel()
+    }
+  }, [near, page, scale, spans])
 
   return (
     <div ref={box} className="pdf-page" style={{ width: viewport.width, height: viewport.height, ['--total-scale-factor' as string]: scale }}>

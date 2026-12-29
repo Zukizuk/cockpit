@@ -4618,6 +4618,46 @@ test('Claude reads a Word file on the board as text, and can open a space it see
   await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
 })
 
+// (a PDF printed by Edge itself, so its fonts are real ones: Georgia, justified, as an order form is set)
+test("a mark on a PDF starts at its first letter, however far along a justified line (20 Dec: one letter late)", { skip: inWebKit || process.platform === 'linux' }, async () => {
+  await spaceForTest('PDF marks e2e')
+  const css = `@page { size: A4; margin: 22mm 20mm } body { margin: 0; font: 10.5pt/1.5 Georgia, serif } p { margin: 0 0 8px; text-align: justify }`
+  const lead = ['Fieldline ("Fieldline") will tell the Customer\'s ', "It's the Customer's own duty, not the vendor's, to tell its "]
+  const maker = await browser.newPage({ viewport: { width: Math.round((170 / 25.4) * 96), height: 900 } })
+  await maker.setContent(`<!doctype html><style>${css}</style>${lead.map((l, i) => `<p>${l}<span>account manager ${i}</span> or through the support portal is not a valid notice under this Order Form.</p>`).join('')}`)
+  const file = path.join(T, 'Order form marks.pdf')
+  await maker.pdf({ path: file, preferCSSPageSize: true })
+  await maker.emulateMedia({ media: 'print' })
+  // where each marked passage starts in the page as printed, in CSS pixels from the paper's left edge
+  const printed = await maker.evaluate(() => [...document.querySelectorAll('span')].map(e => (20 / 25.4) * 96 + e.getBoundingClientRect().left))
+  await maker.close()
+  await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [file] }] })
+  await page.locator('.react-flow__node', { hasText: 'Order form marks.pdf' }).waitFor()
+  const out = await agent('act', { steps: [{ ref: 'Order form marks.pdf', action: 'markText', args: [lead.map((_, i) => ({ text: `account manager ${i}` })), true] }] })
+  assert.match(JSON.stringify(out.output), /Marked all 2/)
+  const off = () =>
+    page.evaluate(printed => {
+      const paper = document.querySelector('.reader .pdf-page')?.getBoundingClientRect()
+      if (!paper) return []
+      const marks = [...CSS.highlights.get('cockpit-mark'), ...CSS.highlights.get('cockpit-mark-now')].filter(r => r.startContainer.parentElement?.closest('.reader'))
+      return marks.map(r => Math.abs(r.getClientRects()[0].left - paper.left - (printed[Number(r.toString().at(-1))] * paper.width) / ((210 / 25.4) * 96)))
+    }, printed)
+  let worst = []
+  assert.ok(await until(async () => (worst = await off()).length >= 2 && worst.every(d => d < 2), 15000), `each mark starts where its first letter is drawn, within 2 px: ${worst}`)
+  await page.keyboard.press('Escape')
+  // in a font this PC lacks, the words are left as they were laid out
+  const odd = path.join(T, 'Odd font.pdf')
+  fs.writeFileSync(odd, Buffer.from(makePdf(['Payment is due within 45 days of the invoice date.']).toString('latin1').replace('/Helvetica', '/Nosuchfnt'), 'latin1'))
+  await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [odd] }] })
+  await page.locator('.react-flow__node', { hasText: 'Odd font.pdf' }).waitFor()
+  await agent('act', { steps: [{ ref: 'Odd font.pdf', action: 'markText', args: [[{ text: 'within 45 days' }], true] }] })
+  await page.locator('.reader .textLayer span', { hasText: 'within 45 days' }).waitFor()
+  await page.waitForTimeout(1500) // (the page is drawn, and its fonts looked at, after its words)
+  assert.equal(await page.locator('.reader .textLayer span[data-own], .reader .textLayer span[style*="word-spacing"]').count(), 0, 'left as laid out')
+  await page.keyboard.press('Escape')
+  await dropTestSpace('PDF marks e2e', [])
+})
+
 test('a file copied in Explorer (Ctrl+C), pasted on the board: a card of the real file, from the path the server reads off the clipboard', async t => {
   // (Playwright's WebKit can't stand in for the server's answer here)
   if (inWebKit) return t.skip('page.route')
