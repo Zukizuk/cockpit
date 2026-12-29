@@ -4483,6 +4483,40 @@ test('the cloud space carries a page, a shape with an arrow and a draft; the clo
   await page.waitForTimeout(400)
 })
 
+test('the cloud space: a comment and a question written here go up by themselves, a moment later', async () => {
+  const standin = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(data, 'cloud', 'standin', 'space.json'), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ extras: { cloud: true } }) })
+  await api('/api/cloud/setup', { method: 'POST', body: JSON.stringify({ host: 'standin' }) })
+  await page.reload()
+  await page.waitForTimeout(800)
+  if (!(await api('/api/board')).spaces.some(s => s.cloud)) {
+    await page.locator('.space-switch').click()
+    await page.getByRole('menuitem', { name: 'New cloud space' }).click()
+  }
+  assert.ok(await until(async () => (await api('/api/board')).spaces.some(s => s.cloud)), 'a cloud space')
+  const space = (await api('/api/board')).spaces.find(s => s.cloud)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [space.name] }] })
+  await page.waitForTimeout(600)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Talk about this\n\non the VPS'] }] })
+  assert.ok(await until(async () => Object.values(standin()?.notes || {}).some(n => n.text.startsWith('Talk about this')), 15000), 'the note is on the VPS')
+  const card = (await api('/api/board')).cards.find(c => c.space === space.id && c.type === 'note' && fs.readFileSync(path.join(notesDir, c.ref), 'utf8').startsWith('Talk about this'))
+  // (past the rounds the new note itself set off, so only the comment can set off the next one)
+  await page.waitForTimeout(6000)
+  await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: card.id, text: 'Sent without touching a card' }) })
+  assert.ok(await until(async () => Object.values(standin()?.threads || {}).some(t => t.comments.some(c => c.text === 'Sent without touching a card')), 10000), 'the comment went up by itself')
+  await page.waitForTimeout(4000)
+  await api('/api/questions', { method: 'POST', body: JSON.stringify({ question: 'Does a question go up by itself?', space: space.id, by: 'Claude' }) })
+  assert.ok(await until(async () => (standin()?.questions || []).some(q => q.question === 'Does a question go up by itself?'), 10000), 'the question went up by itself')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
 test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its slides, it says why and shows the text', async () => {
   const JSZip = (await import('jszip')).default
   const zip = new JSZip()
