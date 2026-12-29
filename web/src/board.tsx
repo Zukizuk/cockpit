@@ -1339,6 +1339,30 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const inFocus = (id: string) => [focusSavedRef.current?.focus ?? []].flat().includes(id)
   /** A card being dragged: Undo waits till it's let go (it would pull the board from under it). */
   const midGesture = () => rf.getNodes().some(n => n.dragging)
+  /** Undo or Redo changed only another board: which one it was, with a way there (here nothing seemed to happen). */
+  const sayElsewhere = (was: Layout, is: Layout, did: string) => {
+    const here = spaceRef.current
+    if (was.spaces?.map(x => x.id).join() !== is.spaces?.map(x => x.id).join()) return
+    const changed = new Set<string>()
+    const flat = (x: object) => JSON.stringify(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+    const compare = <T extends { id: string }>(a: T[], b: T[], spaces: (x: T) => string[]) => {
+      const before = new Map(a.map(x => [x.id, x]))
+      const after = new Map(b.map(x => [x.id, x]))
+      for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const [p, q] = [before.get(id), after.get(id)]
+        if (p && q && flat(p) === flat(q)) continue
+        for (const x of [p, q]) if (x) spaces(x).forEach(s => changed.add(s))
+      }
+    }
+    compare(was.cards, is.cards, c => [c.space || 'main'])
+    compare(was.drawings, is.drawings, d => [d.space])
+    const home = new Map([...was.cards, ...is.cards].map(c => [c.id, c.space || 'main']))
+    compare(was.links, is.links, l => [home.get(l.from) ?? here, home.get(l.to) ?? here])
+    if (!changed.size || changed.has(here)) return
+    const [first] = changed
+    const name = spacesRef.current.find(x => x.id === first)?.name
+    if (name) toast(`${did} on ${name}`, { label: 'Show', run: () => void latestRef.current.switchSpace(first) })
+  }
   const undo = useCallback(() => {
     track('board.undo')
     // in Focus the last thing done is Focus itself: Undo ends it, everything back where it was
@@ -1352,6 +1376,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     future.current.push(now)
     apply(prev)
     clearToast()
+    sayElsewhere(now, prev, 'Undone')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply, layoutNow, toast, clearToast])
   const redo = useCallback(() => {
@@ -1359,8 +1384,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (midGesture()) return
     const next = future.current.pop()
     if (!next) return toast('Nothing to redo')
-    keep(layoutNow())
+    const now = layoutNow()
+    keep(now)
     apply(next)
+    sayElsewhere(now, next, 'Redone')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply, layoutNow, toast])
   const canUndo = useCallback(() => past.current.length > 0, [])
