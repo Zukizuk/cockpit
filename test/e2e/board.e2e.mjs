@@ -6266,6 +6266,29 @@ test('drafts: Claude puts an email on the board, the user edits it, Claude chang
   assert.ok(await until(async () => (await card2.getByRole('textbox', { name: 'To' }).inputValue()) === 'emma@example.com'), 'and shown')
 })
 
+test('a draft typed while the server gives no answer says so and is saved once it does, with nothing more typed', { skip: inWebKit && "Playwright's WebKit lets the save past page.route" }, async () => {
+  await clearSelection()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addDraft', args: [{ to: 'james@example.com', subject: 'Retry e2e', body: 'Hello' }] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-draft', { hasText: 'Retry e2e' })
+  const body = card.getByRole('textbox', { name: 'Body' })
+  await body.waitFor()
+  let refused = 0
+  await page.route('**/api/drafts', route => (route.request().method() === 'PUT' && refused < 1 ? (refused++, route.abort()) : route.continue()))
+  try {
+    await body.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(' James')
+    await card.getByText('Not saved yet. Trying again…').waitFor()
+    const file = (await api('/api/drafts/list')).find(d => d.title === 'Retry e2e')
+    assert.ok(await until(async () => (await api(`/api/drafts?p=${encodeURIComponent(file.path)}`)).body === 'Hello James', 8000), 'saved by itself')
+    assert.ok(await until(async () => (await card.getByText(/Not saved yet|Saving…/).count()) === 0), 'and it no longer says otherwise')
+  } finally {
+    await page.unroute('**/api/drafts')
+  }
+  await clearSelection()
+})
+
 // A box with words (the evaluation of 5 Dec 2026): the six tasks done in every whiteboard
 // tool, by hand. The Box tool makes the same shape card an agent makes; a drawn box with words written in it becomes one
 test('a box with words: the Box tool makes a shape to type in, centred as typed, an outline until filled, bold, joined by an arrow, never cut off, the card an agent sees and fills; a drawn box with words becomes one', async () => {
