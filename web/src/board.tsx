@@ -351,6 +351,15 @@ export function foldNode(n: CardNode, fold: boolean): CardNode {
   return { ...n, height: fitsContent({ type: n.type, data }) || HUGS.has(n.type as CardType) ? undefined : (openH ?? SIZES[n.type as CardType].h), data }
 }
 
+/** A section folded (what it holds put away with it) or opened again, among these cards. */
+export function foldSectionIn(ns: CardNode[], id: string, fold: boolean, space: string): CardNode[] {
+  const s = ns.find(n => n.id === id)
+  if (!s) return ns
+  const inS = fold ? new Set(contentsOf(s, ns).map(n => n.id)) : new Set<string>()
+  // (opening: what was put under its bar moves out of its way first, so it isn't taken in)
+  return settle((fold ? ns : roomToOpen(ns, id)).map(n => (n.id === id ? foldNode(n, fold) : inS.has(n.id) ? { ...n, hidden: true, selected: false, data: { ...n.data, inside: id } } : n)), space)
+}
+
 /** The same card locked in place (no moving by hand or by Tidy, no resizing, no Delete key), or free again. */
 export function lockNode(n: CardNode, locked: boolean): CardNode {
   const { locked: _was, ...data } = n.data
@@ -2155,14 +2164,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (!s || !isSection(s) || !!s.data.folded === fold) return
       track(fold ? 'section.fold' : 'section.unfold')
       remember()
-      const inS = fold ? new Set(contentsOf(s, rf.getNodes()).map(n => n.id)) : new Set<string>()
-      rf.setNodes(ns =>
-        settle(
-          // (opening: what was put under its bar moves out of its way first, so it isn't taken in)
-          (fold ? ns : roomToOpen(ns, id)).map(n => (n.id === id ? foldNode(n, fold) : inS.has(n.id) ? { ...n, hidden: true, selected: false, data: { ...n.data, inside: id } } : n)),
-          spaceRef.current,
-        ),
-      )
+      rf.setNodes(ns => foldSectionIn(ns, id, fold, spaceRef.current))
       persist()
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

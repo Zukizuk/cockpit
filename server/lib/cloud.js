@@ -409,7 +409,7 @@ const mergeById = (base, ours, theirs) => {
 // (the same fields the board puts on a card from the answer: web/src/cloud.tsx, FIELD_KEYS)
 const FIELD_KEYS = ['caption', 'locked', 'veiled', 'madeBy', 'agents', 'shape', 'tour', 'listen']
 const ownOf = n => Object.fromEntries([...FIELD_KEYS, ...(n.type === 'tour' || n.type === 'listen' ? ['title'] : [])].filter(k => n[k] !== undefined).map(k => [k, n[k]]))
-const placeOf = n => ({ x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h), ...(n.type === 'section' ? { title: String(n.title || '') } : {}) })
+const placeOf = n => ({ x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h), folded: !!n.folded, color: n.color || '', ...(n.type === 'section' ? { title: String(n.title || '') } : {}) })
 /** The board as it would be had it taken that answer: { all, links, drawings }, the fields to tell it again (cloud id ->
  * fields), and the cards changed on it since that were changed there too (cloud id -> the revision it had). */
 function asTaken(u, all, links, drawings) {
@@ -420,7 +420,9 @@ function asTaken(u, all, links, drawings) {
     const c = u.cards[n.id]
     if (!c) return n
     let out = n
-    if (c.place && stable(placeOf(n)) === stable(c.place[0])) out = { ...out, ...c.place[1] }
+    // (only what that answer recorded is compared: an earlier Cockpit kept less)
+    const still = was => Object.keys(was).every(k => stable(placeOf(n)[k]) === stable(was[k]))
+    if (c.place && still(c.place[0])) out = { ...out, ...c.place[1] }
     if (c.fields && c.fields[0]) {
       const mine = stable(ownOf(n))
       if (mine === stable(c.fields[0])) {
@@ -938,6 +940,19 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
     fresh++
     return spot
   }
+  // A note's colour is in two places there: the arrangement's entry and the note's own record. Picked here since the
+  // last round: ours. Else whichever of the two changed there.
+  const colorOf = (id, n) => {
+    const lay = placed.get(id)?.color || ''
+    const rec = rNotes.get(id)?.color || ''
+    if (!n) return lay || rec
+    const mine = n.color || ''
+    const was = s.placed?.[id]
+    if (!was || was.rec === undefined) return !s.items[id] || hereHash !== s.layoutHash ? mine : lay || rec
+    if (mine !== (was.color || '')) return mine
+    if (lay !== was.lay) return lay
+    return rec !== was.rec ? rec : mine
+  }
   for (const [id, v] of Object.entries(items)) {
     // (taken off here, refused there: it stays off this board while it's tried again)
     if (refused.some(x => x.id === id)) continue
@@ -951,7 +966,8 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
       cards.push({ id: n?.id ?? v.node, cloud: id, type: v.type, ref: v.ref, ...pos(at(id, v.type)), ...shown })
     } else {
       const n = nodeOf.get(id)
-      cards.push({ id: n?.id ?? null, cloud: id, type: v.kind, ref: v.path, ...pos(at(id, v.kind)), ...(rNotes.get(id)?.color ? { color: rNotes.get(id).color } : {}), ...(fieldsOut.has(id) ? { fields: fieldsOut.get(id) } : {}) })
+      const color = v.kind === 'note' ? colorOf(id, n) : ''
+      cards.push({ id: n?.id ?? null, cloud: id, type: v.kind, ref: v.path, ...pos(at(id, v.kind)), ...(color ? { color } : {}), ...(fieldsOut.has(id) ? { fields: fieldsOut.get(id) } : {}) })
     }
     seen.add(id)
   }
@@ -1146,8 +1162,8 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
     const n = askedById.get(bid)
     if (!n) untaken.fresh.push(bid)
     const change = fieldsOut.has(c.cloud) ? fieldsChange(c.cloud, bid) : {}
-    // (a folded card keeps its size, as on the board)
-    const [was, now] = n ? [placeOf(n), { ...placeOf({ ...c, type: n.type }), ...(n.folded ? { w: Math.round(n.w), h: Math.round(n.h) } : {}) }] : []
+    // (a colour is only ever put on a note: another kind's stays as it is)
+    const [was, now] = n ? [placeOf(n), placeOf({ ...c, type: n.type, ...(n.type === 'note' ? {} : { color: n.color }) })] : []
     if (n && stable(was) !== stable(now)) change.place = [was, now]
     if (Object.keys(change).length) untaken.cards[bid] = { cloud: c.cloud, ...change }
   }
@@ -1157,7 +1173,7 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
   for (const c of cards) {
     if (!c.cloud) continue
     const waiting = !up && layoutHash([placed.get(c.cloud) ?? {}]) !== layoutHash([theirPlaced.get(c.cloud) ?? {}])
-    const was = waiting ? s.placed?.[c.cloud] : { x: c.x, y: c.y, w: c.w, h: c.h, ...(c.folded ? { folded: true } : {}), ...(c.color ? { color: c.color } : {}), ...(c.type === 'section' ? { title: c.title } : {}) }
+    const was = waiting ? s.placed?.[c.cloud] : { x: c.x, y: c.y, w: c.w, h: c.h, ...(c.folded ? { folded: true } : {}), ...(c.color ? { color: c.color } : {}), ...(c.type === 'section' ? { title: c.title } : {}), ...(c.type === 'note' ? { lay: theirPlaced.get(c.cloud)?.color || '', rec: rNotes.get(c.cloud)?.color || '' } : {}) }
     if (was) placedNow[c.cloud] = was
   }
   return { round, cards, conflicts, refused, written: [...written], drop: [...new Set(drop)], dropNodes: [...new Set(dropNodes)], links: linksOut, drawings: drawingsOut, changed, state: { items, untaken, gone: goneKept, kept: keptKept, layoutRev, layoutHash: up ? finalHash : s.layoutHash, placed: placedNow, arrows: arrowsState, drawings: drawingsState, comments: stComments, questions: stQ } }
