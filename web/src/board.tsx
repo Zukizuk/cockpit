@@ -93,12 +93,24 @@ export const SECTION_FOLDED_H = 44
 // "Put aside" list names them, a group's cards under its name and a diagram as one line, and a click there brings one
 // beside the cards in focus. (18 Dec: a side column of every card folded, then framed by group, was still busy on a
 // big board; he asked to not show them at all, only to be able to bring one over.)
+const ASIDE = 'is-aside-gone'
+const drawnAs = new WeakMap<CardNode, CardNode>()
+/** The cards as they are drawn: the ones Focus put aside out of sight, no other. Worked out from Focus itself each time,
+ * so a reload, another window's change or an Undo, which make the cards afresh, can't bring them back into view. */
+export const withAside = (nodes: CardNode[], putAside: ReadonlySet<string> | null): CardNode[] =>
+  nodes.map(n => {
+    const gone = !!putAside?.has(n.id)
+    if (gone === !!n.className?.includes(ASIDE)) return n
+    let drawn = drawnAs.get(n)
+    if (!drawn) drawnAs.set(n, (drawn = { ...n, className: gone ? ASIDE : undefined }))
+    return drawn
+  })
 export type AsideEntry = { id: string; ids: string[]; name: string; group: string; diagram: boolean; beside: boolean }
 /** What Focus put aside, in reading order: each card (a diagram as one, by its first piece) with the group it is in. */
 export function asideEntries(nodes: CardNode[], beside: string[], nameOf: (n: CardNode) => string, was: Record<string, { x: number; y: number }> = {}): AsideEntry[] {
   // (by where each card was before Focus: one brought beside stays in its own group and place in the list)
   const shown = nodes.filter(n => !n.hidden).map(n => (was[n.id] ? { ...n, position: { x: was[n.id].x, y: was[n.id].y } } : n))
-  const aside = shown.filter(n => !isSection(n) && (n.className?.includes('is-aside-gone') || beside.includes(n.id)))
+  const aside = shown.filter(n => !isSection(n) && (n.className?.includes(ASIDE) || beside.includes(n.id)))
   const reading = (a: CardNode, b: CardNode) => a.position.y - b.position.y || a.position.x - b.position.x
   const out: AsideEntry[] = []
   const diagrams = new Map<string, AsideEntry>()
@@ -495,6 +507,8 @@ interface Ctx {
   undoAgent: (depth: number) => boolean
   /** Focus: the cards in focus side by side, every other card out of sight (Put aside lists them). Again: all back as it was. */
   focusing: boolean
+  /** The cards Focus put out of sight (null: Focus is off). */
+  putAside: ReadonlySet<string> | null
   /** Focus on a card, or several side by side (the selected ones if none are named); again: everything back. */
   toggleFocus: (id?: string | string[]) => void
   /** Focus on these (nothing if it's on already) / off (nothing if it's off). */
@@ -679,7 +693,7 @@ interface Ctx {
 
 /** What changes while the board is used: read through useBoardData with a selector, so a card hears only of its own. */
 type DataKey =
-  | 'keysOpen' | 'focusing' | 'expanded' | 'toastText' | 'toastAction' | 'palette' | 'paletteSeed' | 'outputsOpen' | 'settingsOpen' | 'prefs'
+  | 'keysOpen' | 'focusing' | 'putAside' | 'expanded' | 'toastText' | 'toastAction' | 'palette' | 'paletteSeed' | 'outputsOpen' | 'settingsOpen' | 'prefs'
   | 'pinnedOpen' | 'quickKept' | 'pinned' | 'outputs' | 'unseenOutputs' | 'items' | 'notes' | 'trackers' | 'versions' | 'spaces' | 'space'
   | 'drawings' | 'drawing' | 'pickedDrawings' | 'comments'
 export type BoardData = Pick<Ctx, DataKey>
@@ -1252,6 +1266,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     const { cards, links, drawings } = layoutNow()
     return { cards, links, drawings }
   }
+  /** Whether two layouts are the same board (whatever order a card's fields come in). */
+  const sameLayout = (a: Layout, b: Layout) => {
+    const flat = (l: Layout) => JSON.stringify([l.cards.map(c => Object.entries(c).sort(([x], [y]) => (x < y ? -1 : 1))), l.links, l.drawings, l.spaces])
+    return flat(a) === flat(b)
+  }
   const keep = (l: Layout, by?: 'agent') => {
     past.current.push({ ...l, n: ++stepNo.current, by })
     if (past.current.length > 60) past.current.shift()
@@ -1325,9 +1344,12 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // in Focus the last thing done is Focus itself: Undo ends it, everything back where it was
     if (focusSavedRef.current) return latestRef.current.exitFocus()
     if (midGesture()) return
-    const prev = past.current.pop()
+    const now = layoutNow()
+    let prev = past.current.pop()
+    // (a step that only moved cards about in Focus is the board as it is, now they are back: the one before it)
+    while (prev && sameLayout(prev, now)) prev = past.current.pop()
     if (!prev) return toast('Nothing to undo')
-    future.current.push(layoutNow())
+    future.current.push(now)
     apply(prev)
     clearToast()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1373,7 +1395,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   /** A toast's Undo: takes back the change it's about, only while that is still the last one (else it says so). */
   const undoThis = () => {
     const n = lastStep()
-    return () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since. Ctrl+Z takes back one change at a time'))
+    const run = () => (lastStep() === n && n > 0 ? undoRef.current() : toast('More has changed since. Ctrl+Z takes back one change at a time'))
+    // (in Focus, Undo only ends Focus: this button is for the change it names)
+    return () => void (leaveFocusFirst(run) || run())
   }
   undoThisRef.current = undoThis
 
@@ -1756,13 +1780,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // with the others (in the Put aside list), and shows where it was meant to go when everything comes back
       const inFocus = focusSaved.current
       if (inFocus && !moving) {
-        inFocus.cards[id] = { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false }
-        try {
-          localStorage.setItem(FOCUS_KEY, JSON.stringify(inFocus))
-        } catch {
-          // only in memory
-        }
-        rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, className: 'is-aside-gone', selected: false } : n)))
+        setFocus({ ...inFocus, cards: { ...inFocus.cards, [id]: { x: pos.x, y: pos.y, w: size.w, h: size.h, folded: false } } })
+        rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, selected: false } : n)))
         persist()
         if (!opts.quiet) toast('Put aside while Focus is on: it shows when everything comes back, or bring it beside from Put aside')
         return id
@@ -2668,12 +2687,15 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     })(),
   )
   focusSavedRef.current = focusSaved.current
-  const [focusing, setFocusing] = useState(!!focusSaved.current)
+  const [focusOn, setFocusOn] = useState(focusSaved.current)
+  const focusing = !!focusOn
+  const putAside = useMemo(() => (focusOn ? new Set(Object.keys(focusOn.cards).filter(id => ![focusOn.focus, focusOn.beside ?? []].flat().includes(id))) : null), [focusOn])
   // Focus is off, or on with what it put away (saved here, in this browser, so a reload keeps it): one writer for all of
-  // it. The Undo history from before Focus is where it was left when Focus ends (what Focus itself moved is not in it,
-  // so an Undo afterwards never puts cards back in the side column).
-  const pastAtFocus = useRef<number | null>(null)
+  // it. What was changed in Focus stays in the Undo history when it ends, with every card where it was before Focus (an
+  // Undo afterwards takes back that change, and never puts cards where Focus had them).
+  const stepAtFocus = useRef<number | null>(focusSaved.current ? 0 : null)
   const setFocus = (next: FocusState | null) => {
+    const was = focusSaved.current
     focusSaved.current = next
     focusSavedRef.current = next
     try {
@@ -2682,13 +2704,23 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     } catch {
       // only in memory
     }
-    if (next) pastAtFocus.current ??= past.current.length
+    if (next) stepAtFocus.current ??= stepNo.current
     else {
-      if (pastAtFocus.current !== null) past.current.length = Math.min(past.current.length, pastAtFocus.current)
-      pastAtFocus.current = null
+      const from = stepAtFocus.current
+      if (was && from !== null) past.current = past.current.map(s => (s.n > from ? { ...s, cards: s.cards.map(c => asBeforeFocus(c, was)) } : s))
+      stepAtFocus.current = null
       future.current = []
     }
-    setFocusing(!!next)
+    setFocusOn(next)
+  }
+  /** A card of a step kept in Focus, where and as it was before Focus (what exitFocus does to the board's own cards). */
+  const asBeforeFocus = (c: BoardCard, saved: FocusState): BoardCard => {
+    const s = saved.cards[c.id]
+    if (!s) return c
+    const at = { ...c, x: Math.round(s.x), y: Math.round(s.y) }
+    if ([saved.focus].flat().includes(c.id)) return at
+    const { folded: _f, ...open } = at
+    return { ...open, w: Math.round(s.w), h: Math.round(s.folded ? (s.openH ?? c.h) : s.h), ...(s.folded ? { folded: true } : {}) }
   }
   /** A change that would move what Focus put away, asked for in Focus: Focus ends first (everything back where it
    * was), and the change runs once the board has settled (two frames: the cards' places, then Focus's fit). True when
@@ -2712,8 +2744,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             const s = saved.cards[n.id]
             if (!s) return n
             const { folded, openH, ...data } = n.data
-            const { className: _aside, ...was } = n
-            const moved = { ...was, position: { x: s.x, y: s.y } }
+            const moved = { ...n, position: { x: s.x, y: s.y } }
             if (focused.includes(n.id)) return moved // a focused card keeps any resizing done while focused
             if (s.folded) return { ...moved, width: s.w, height: foldedH(n.type, n.data.ref), data: { ...data, folded: true, openH: s.openH } }
             // a card as tall as its content stays that way (a fixed height would cut it off)
@@ -2757,7 +2788,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       glide()
       rf.setNodes(ns =>
         ns.map(n =>
-          row.has(n.id) ? { ...foldNode(n, false), position: row.get(n.id)!, selected: true } : n.hidden ? n : { ...n, className: 'is-aside-gone', selected: false },
+          row.has(n.id) ? { ...foldNode(n, false), position: row.get(n.id)!, selected: true } : n.hidden ? n : { ...n, selected: false },
         ),
       )
       persist()
@@ -2809,7 +2840,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
             const s = saved.cards[n.id]
             if (!ids.has(n.id) || !s) return n
             const { folded, openH, ...data } = n.data
-            const was = { ...n, position: { x: s.x, y: s.y }, className: 'is-aside-gone', selected: false }
+            const was = { ...n, position: { x: s.x, y: s.y }, selected: false }
             if (s.folded) return { ...was, width: s.w, height: foldedH(n.type, n.data.ref), data: { ...data, folded: true, openH: s.openH } }
             return { ...was, width: s.w, height: fitsContent({ type: n.type, data }) ? undefined : s.h, data }
           }),
@@ -2829,8 +2860,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         rf.setNodes(ns =>
           ns.map(n => {
             if (!ids.has(n.id)) return n.selected ? { ...n, selected: false } : n
-            const { className: _gone, ...was } = n
-            const moved = { ...was, position: { x: right + n.position.x - left, y: lead.position.y + n.position.y - top }, selected: one }
+            const moved = { ...n, position: { x: right + n.position.x - left, y: lead.position.y + n.position.y - top }, selected: one }
             return one ? foldNode(moved, false) : moved
           }),
         )
@@ -3661,13 +3691,13 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
 
   const data = useMemo<BoardData>(
     () => ({
-      keysOpen, focusing, expanded, toastText: toastState.text, toastAction: toastState.action, palette, paletteSeed,
+      keysOpen, focusing, putAside, expanded, toastText: toastState.text, toastAction: toastState.action, palette, paletteSeed,
       outputsOpen, settingsOpen, prefs, pinnedOpen, quickKept, pinned: pinned.data || NO_PINNED,
       outputs: outputs.data || NO_LIST, unseenOutputs: (outputs.data || NO_LIST).filter(g => !g.seen).length,
       items: items.data || NO_LIST, notes: notes.data, trackers: trackers.data || NO_LIST, versions,
       spaces, space, drawings, drawing, pickedDrawings, comments: commentsData.data?.cards || NO_COMMENTS,
     }),
-    [keysOpen, focusing, expanded, toastState, palette, paletteSeed, outputsOpen, settingsOpen, prefs, pinnedOpen, quickKept, pinned.data, outputs.data, items.data, notes.data, trackers.data, versions, spaces, space, drawings, drawing, pickedDrawings, commentsData.data],
+    [keysOpen, focusing, putAside, expanded, toastState, palette, paletteSeed, outputsOpen, settingsOpen, prefs, pinnedOpen, quickKept, pinned.data, outputs.data, items.data, notes.data, trackers.data, versions, spaces, space, drawings, drawing, pickedDrawings, commentsData.data],
   )
   const value = useMemo<Ctx>(() => ({ ...actions, ...data }), [actions, data])
 

@@ -9,7 +9,7 @@ import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntr
 import { forClaude } from './forClaude'
 import { BOARD_EXTENT, VIEW_EXTENT, readingOrder } from './layout'
 import { boardHasKeys, keysOwner } from './layers'
-import { BoardProvider, setBoardSince, CLEAR_OF_CONTROLS, besideSpot, boxOf, opensFull, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge, type Shown } from './board'
+import { BoardProvider, setBoardSince, CLEAR_OF_CONTROLS, besideSpot, boxOf, opensFull, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, withAside, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge, type Shown } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -238,19 +238,21 @@ function Canvas({ initial }: { initial: Board }) {
   prefsRef.current = prefs
   const pickedDrawings = useBoardData(d => d.pickedDrawings)
   const focusing = useBoardData(d => d.focusing)
+  const putAside = useBoardData(d => d.putAside)
   const drawing = useBoardData(d => d.drawing)
   const pinnedOpen = useBoardData(d => d.pinnedOpen)
   const palette = useBoardData(d => d.palette)
   const expanded = useBoardData(d => d.expanded)
   const board = useMemo(
-    () => ({ ...actions, spaces, space, drawings, prefs, pickedDrawings, focusing, drawing, pinnedOpen, palette, expanded }),
-    [actions, spaces, space, drawings, prefs, pickedDrawings, focusing, drawing, pinnedOpen, palette, expanded],
+    () => ({ ...actions, spaces, space, drawings, prefs, pickedDrawings, focusing, putAside, drawing, pinnedOpen, palette, expanded }),
+    [actions, spaces, space, drawings, prefs, pickedDrawings, focusing, putAside, drawing, pinnedOpen, palette, expanded],
   )
   const rf = useReactFlow<CardNode>()
   // cards of other spaces are there, hidden
   const [nodes, , onNodesChange] = useNodesState<CardNode>(
     useMemo(() => gatherStrays(initial.cards).map(c => ({ ...toNode(c), hidden: offBoard(c, initial.space || 'main') })), [initial]),
   )
+  const drawn = useMemo(() => withAside(nodes, putAside), [nodes, putAside])
   // nothing in the space shown (tucked cards and drawings count): it offers starter boards
   const drawingsHere = useBoardData(d => d.drawings.some(x => (x.space ?? 'main') === d.space))
   const emptySpace = !drawingsHere && !nodes.some(n => (n.data.space ?? 'main') === space)
@@ -1224,7 +1226,7 @@ function Canvas({ initial }: { initial: Board }) {
       <ReactFlow<CardNode, LinkEdge>
         // while Focus is on, the sections stay behind, faded (their cards are in the column on the left)
         className={board.focusing ? 'is-focusing' : undefined}
-        nodes={nodes}
+        nodes={drawn}
         onNodesChange={onChange}
         nodeTypes={nodeTypes}
         edges={edges}
