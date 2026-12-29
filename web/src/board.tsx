@@ -3050,7 +3050,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   )
   const removeComment = useCallback(
     async (id: string) => {
-      await post(`/api/comments/${id}/remove`).catch((err: any) => toast(err.message))
+      try {
+        await post(`/api/comments/${id}/remove`)
+        const back = () =>
+          void post(`/api/comments/${id}/restore`).then(
+            () => commentsData.reload(),
+            (err: any) => toast(err.message),
+          )
+        toast('Comment deleted', { label: 'Undo', run: back, ms: 10_000 })
+      } catch (err: any) {
+        toast(err.message)
+      }
       commentsData.reload()
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

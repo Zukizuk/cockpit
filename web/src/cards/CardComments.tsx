@@ -106,7 +106,12 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
       }),
     [],
   )
-  const justOpened = (e: Event) => Date.now() - openedAt.current < 600 && e.preventDefault()
+  // (just opened; or the toast pressed: Undo of a comment deleted here leaves its thread open. The button itself is
+  // looked for too: pressed, it may be gone from its toast by now)
+  const staysOpen = (e: Event) => {
+    const on = (e as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent?.target ?? e.target
+    if (Date.now() - openedAt.current < 600 || (on instanceof Element && on.closest('.toast, .toast-btn'))) e.preventDefault()
+  }
 
   // The pointer resting on the bubble shows the thread (a peek): no click to read it. Leaving it and the thread closes
   // a peek again; a click on the bubble, or typing in the box, keeps it open as if clicked.
@@ -220,8 +225,8 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
         side={inReader ? 'bottom' : 'right'}
         className="comment-pop"
         onOpenAutoFocus={e => e.preventDefault()}
-        onFocusOutside={justOpened}
-        onInteractOutside={justOpened}
+        onFocusOutside={staysOpen}
+        onInteractOutside={staysOpen}
         onPointerEnter={() => clearTimeout(peekTimer.current)}
         onPointerLeave={peekOut}
         onFocus={() => ((peeking.current = false), clearTimeout(peekTimer.current))}
