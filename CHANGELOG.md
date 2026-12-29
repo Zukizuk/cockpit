@@ -23,6 +23,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - When an update doesn't install, Try again is right there.
 
 **Fixed**
+- Videos: a double-click on a card's video no longer leaves it playing on the card behind full screen.
 - Sync now says when it failed, the same sync error isn't repeated, and Cockpit syncs again once you're back online.
 - A draft that couldn't be saved is saved again by itself.
 - Undo after colouring a group takes back only the colour.

@@ -783,6 +783,9 @@ function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compac
     if (!card) return
     const playing = !card.paused && !card.ended
     card.pause()
+    // (Chrome plays or pauses a clicked video 0.3 s later, so the first click of the double-click would start it again)
+    const stay = () => card.pause()
+    card.addEventListener('play', stay)
     const start = () => {
       if (!card.ended && card.readyState >= 1) v.currentTime = card.currentTime
       if (playing) v.play().catch(() => {})
@@ -791,6 +794,7 @@ function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compac
     else v.addEventListener('loadedmetadata', start, { once: true })
     return () => {
       v.removeEventListener('loadedmetadata', start)
+      card.removeEventListener('play', stay)
       if (v.readyState >= 1) card.currentTime = v.currentTime
     }
   }, [src, compact])
