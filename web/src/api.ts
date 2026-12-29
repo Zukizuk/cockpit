@@ -804,10 +804,10 @@ export interface Space {
   seen?: number
 }
 
-/** A comment on a card: the user's or Claude's. */
+/** A comment on a card: the user's, Claude's, or Mira's (from the VPS, in the cloud space). */
 export interface CardComment {
   id: string
-  by: 'you' | 'Claude'
+  by: 'you' | 'Claude' | 'Mira'
   text: string
   at: string
   /** sent to Claude with the comment box's switch (no @Claude in its words) */

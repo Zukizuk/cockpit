@@ -990,7 +990,9 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
 
   // 6. comments and questions, both ways (a comment keeps its id here; one made there takes the id it has there)
   const changed = { comments: false, questions: false }
-  const nbCom = by => (by === 'you' ? 'you' : 'Claude')
+  // who wrote a comment, as kept here; what may be said of one going up (Cockpit is only "you" or "Claude" to the gate)
+  const nbCom = by => (by === 'you' || by === 'Mira' ? by : 'Claude')
+  const upBy = by => (by === 'you' ? 'you' : 'Claude')
   const stComments = structuredClone(s.comments || {})
   const localThreads = listComments().cards
   const ops = []
@@ -1010,7 +1012,7 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
       if (!m) {
         const match = thread.find(x => !taken.has(x.id) && x.text === lc.text)
         if (match) (st.map[lc.id] = { id: match.id, text: lc.text }), taken.add(match.id)
-        else ops.push({ by: nbCom(lc.by), item: { kind: 'comment', card: c.cloud, text: lc.text, ...(lc.quote ? { quote: lc.quote } : {}) }, done: r => r?.status === 200 && r.item?.id && (st.map[lc.id] = { id: r.item.id, text: lc.text }) })
+        else ops.push({ by: upBy(lc.by), item: { kind: 'comment', card: c.cloud, text: lc.text, ...(lc.quote ? { quote: lc.quote } : {}) }, done: r => r?.status === 200 && r.item?.id && (st.map[lc.id] = { id: r.item.id, text: lc.text }) })
         list.push(lc)
         continue
       }
@@ -1035,6 +1037,8 @@ async function syncWith(cfg, s, asked, call, progress, extra, remote) {
         m.text = cm.text
         dirty = true
       }
+      // (one of Mira's that came down as Claude's before her name was kept)
+      if (cm.by === 'Mira' && lc.by === 'Claude') (lc.by = 'Mira'), (dirty = true)
       list.push(lc)
     }
     // taken off here (still in what was read from there: not new, or it would come straight back for a round)

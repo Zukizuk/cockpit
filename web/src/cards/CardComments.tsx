@@ -134,7 +134,7 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
     const last = list.at(-1)
     const grew = list.length > seen.current
     seen.current = list.length
-    if (!grew || open || last?.by !== 'Claude') return
+    if (!grew || open || !last || last.by === 'you') return
     setPreview({ id: last.id, text: last.text })
     const t = setTimeout(() => setPreview(p => (p?.id === last.id ? null : p)), 7000)
     return () => clearTimeout(t)
@@ -147,6 +147,8 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
   }, [open, list.length])
 
   const lastByClaude = list.at(-1)?.by === 'Claude'
+  // who had the last word, when it wasn't you
+  const lastFrom = list.at(-1) && list.at(-1)!.by !== 'you' ? list.at(-1)!.by : ''
   const asking = toClaude ?? lastByClaude
   const send = async () => {
     const t = text.trim()
@@ -182,8 +184,8 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
       <PopoverTrigger asChild>
         <Tip label={inReader ? (list.length ? 'Comments' : 'Comment') : list.length ? undefined : 'Add a comment'}><button
           type="button"
-          className={cn(inReader ? 'reader-comments' : 'comment-bubble nodrag nopan', !list.length && 'is-empty', lastByClaude && 'is-claude', open && 'is-open')}
-          aria-label={list.length ? `${list.length} comment${list.length === 1 ? '' : 's'}${lastByClaude ? ', the last from Claude' : ''}` : 'Add a comment'}
+          className={cn(inReader ? 'reader-comments' : 'comment-bubble nodrag nopan', !list.length && 'is-empty', lastFrom && 'is-claude', open && 'is-open')}
+          aria-label={list.length ? `${list.length} comment${list.length === 1 ? '' : 's'}${lastFrom ? `, the last from ${lastFrom}` : ''}` : 'Add a comment'}
           onPointerEnter={peekIn}
           onPointerLeave={peekOut}
           // a click on a peek keeps it open (instead of closing what the pointer opened)
@@ -236,10 +238,10 @@ export function CardComments({ nodeId, inReader }: { nodeId: string; inReader?: 
         <div className="comment-list">
           {!list.length && <p className="px-3 py-3 text-[13px] text-muted-foreground">No comments yet. Leave a note for yourself, or ask Claude about this card.</p>}
           {list.map(c => (
-            <div key={c.id} className={cn('comment', c.by === 'Claude' && 'is-claude')}>
+            <div key={c.id} className={cn('comment', c.by !== 'you' && 'is-claude')}>
               <div className="comment-by">
-                {c.by === 'Claude' && <Sparkles className="size-[12px]" strokeWidth={1.75} />}
-                {c.by === 'Claude' ? 'Claude' : c.to === 'Claude' ? 'You, to Claude' : 'You'}
+                {c.by !== 'you' && <Sparkles className="size-[12px]" strokeWidth={1.75} />}
+                {c.by !== 'you' ? c.by : c.to === 'Claude' ? 'You, to Claude' : 'You'}
                 <span className="text-muted-foreground"> · {ago(c.at)}{c.edited ? ' · edited' : ''}</span>
                 {c.by === 'you' && editing?.id !== c.id && (
                   <Tip label="Edit"><button type="button" className="comment-x comment-edit" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, text: c.text })}>
