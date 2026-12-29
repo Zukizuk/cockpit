@@ -3,12 +3,12 @@
 // only in the space it was drawn in. Behind the cards (ViewportPortal, under the nodes); while draw mode is on, a clear
 // sheet over the board takes the mouse, so a drag draws instead of moving a card. Outside draw mode a drawing is picked
 // by a click on it (DrawPick), moved by a drag, and written again by a double-click (a text).
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ViewportPortal, getViewportForBounds, useReactFlow, useStore, type ReactFlowInstance } from '@xyflow/react'
 import { Check, Eraser, Pencil, Square, Type, X } from 'lucide-react'
 import { strayIds, useBoard } from './board'
 import type { DrawColor, Drawing } from './api'
-import { onEvent } from './lib'
+import { onEvent, useLocal } from './lib'
 import { copyPng } from './lib/markup'
 import { TEXT_LINE, TEXT_MAX, TEXT_SIZE, WIDTH, boundsOf, touches, unionOf, type Pt, type Rect } from './drawGeo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -392,12 +392,22 @@ const boxOf = (a: Pt, b: Pt) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[
 
 type Draft = { kind: 'pen'; points: Pt[] } | { kind: 'box'; from: Pt; to: Pt }
 
-/** The sheet over the board while drawing, and the strip of tools. Always mounted, so the tool and colour are kept. */
+/** The sheet over the board while drawing, and the strip of tools. The tool and colour used last are kept, through a
+ *  reload too (the eraser isn't: the next drawing starts with the tool before it). */
 export function DrawTools() {
   const board = useBoard()
   const rf = useReactFlow()
-  const [tool, setTool] = useState<Tool>('pen')
-  const [color, setColor] = useState<DrawColor>('ink')
+  const [lastTool, setLastTool] = useLocal<Tool>('draw.tool', 'pen')
+  const [lastColor, setColor] = useLocal<DrawColor>('draw.color', 'ink')
+  const color = DRAW_COLORS.includes(lastColor) ? lastColor : 'ink'
+  const [tool, pickTool] = useState<Tool>(['pen', 'box', 'text'].includes(lastTool) ? lastTool : 'pen')
+  const setTool = useCallback(
+    (t: Tool) => {
+      pickTool(t)
+      if (t !== 'eraser') setLastTool(t)
+    },
+    [setLastTool],
+  )
   const [draft, setDraft] = useState<Draft | null>(null)
   // a loop or box just finished round cards: the offer to make a section of them, by its end
   const [offer, setOffer] = useState<{ id: string; cards: number; at: Pt; edge: Rect } | null>(null)
@@ -405,7 +415,7 @@ export function DrawTools() {
   const rubbing = useRef(false)
   const [x, y, zoom] = useStore(s => s.transform)
   // T picks the text tool (App passes the key on while drawing)
-  useEffect(() => onEvent('draw-tool', (t: Tool) => setTool(t)), [])
+  useEffect(() => onEvent('draw-tool', (t: Tool) => setTool(t)), [setTool])
   // the offer goes after a few seconds, with Done or Esc (draw mode ending), and when another stroke starts
   useEffect(() => {
     if (!offer) return

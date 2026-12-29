@@ -3223,6 +3223,24 @@ const drawMode = async () => {
 }
 const menuTexts = async menu => (await menu.locator('[role=menuitem]').allInnerTexts()).map(t => t.split('\n')[0]).filter(Boolean)
 
+test('drawing: the colour and tool used last are there after a reload, the eraser not', async () => {
+  await clearSelection()
+  const on = name => page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')
+  await drawMode()
+  await page.getByRole('button', { name: 'Box', exact: true }).click()
+  await page.getByRole('button', { name: 'Colour: green' }).click()
+  await page.getByRole('button', { name: 'Eraser', exact: true }).click()
+  await page.reload()
+  await page.locator('.react-flow__node').first().waitFor()
+  await drawMode()
+  assert.equal(await on('Colour: green'), 'true')
+  assert.equal(await on('Box'), 'true', 'the tool before the eraser')
+  await page.getByRole('button', { name: 'Colour: ink' }).click()
+  await page.getByRole('button', { name: 'Pen', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('draw-sheet').waitFor({ state: 'detached' })
+})
+
 test('drawings: a click picks one with a dashed outline, Delete takes it off, a drag moves it, the menu recolours and duplicates it, each one Undo', async () => {
   await allowClipboard({ origin: base })
   await clearSelection()
