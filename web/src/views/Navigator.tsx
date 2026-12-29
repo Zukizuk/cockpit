@@ -258,6 +258,8 @@ export function Navigator() {
         const dy = key === 'ArrowUp' ? -d : key === 'ArrowDown' ? d : 0
         const ids = new Set(moving.map(n => n.id))
         rf.setNodes(ns => ns.map(n => (ids.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+        // (the drawings picked with them, Ctrl+A, too)
+        if (board.pickedDrawings.length) board.moveDrawings(board.pickedDrawings, dx, dy, true)
         return
       }
       if (ctrl || e.altKey) return

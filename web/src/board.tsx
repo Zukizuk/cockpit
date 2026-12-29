@@ -470,8 +470,9 @@ interface Ctx {
   makeTour: (ids?: string[]) => string | undefined
   /** Takes a card off the board (Undo in the toast brings it back). quiet: no toast, for when the card's thing is gone anyway. */
   removeCard: (id: string, opts?: { quiet?: boolean; undo?: boolean }) => void
-  /** Cards React Flow is about to take off (the Delete key): kept for Undo first. */
-  removing: (nodes: CardNode[]) => void
+  /** Cards React Flow is about to take off (the Delete key): kept for Undo first. `drawings`: how many drawings go with
+   * them, `locked`: how many locked cards were picked too and stay (both said). */
+  removing: (nodes: CardNode[], also?: { drawings?: number; locked?: number }) => void
   /** Points a card at something else (with show, brings it into view and selects it). */
   retarget: (id: string, ref: string, show?: boolean) => void
   /** Puts a file, link, folder or written content on the board; resolves to the card's id (none if it failed). */
@@ -609,16 +610,21 @@ interface Ctx {
   setSpaceDrawings: (space: string, list: Drawing[]) => void
   /** The drawings picked (a click on one outside draw mode), in the space shown. */
   pickedDrawings: string[]
-  /** Picks these drawings (none: lets go); picking some lets go of the cards picked. */
-  pickDrawings: (ids: string[]) => void
+  /** Picks these drawings (none: lets go); picking some lets go of the cards picked, unless they're picked together with
+   * these cards (Ctrl+A, Shift). */
+  pickDrawings: (ids: string[], withCards?: string[]) => void
+  /** Lets go of the drawings picked once the cards they were picked with aren't the ones picked any more (a new card
+   * made, Tab to another), or in Focus, so Delete never takes drawings picked some time ago. */
+  checkPickedDrawings: () => void
   /** Moves drawings by a distance. `again`: the same drag carries on (one Undo for it all). */
   moveDrawings: (ids: string[], dx: number, dy: number, again?: boolean) => void
   /** Draws these drawings in another colour (one Undo). */
   recolorDrawings: (ids: string[], color: DrawColor) => void
   /** Writes a text again; no words left rubs it out. */
   setDrawingText: (id: string, text: string) => void
-  /** Copies drawings 24 px down and right, picks the copies; returns their ids (one Undo). */
-  duplicateDrawings: (ids: string[]) => string[]
+  /** Copies drawings 24 px down and right, picks the copies; returns their ids (one Undo). `withCards`: the
+   * copies of cards just made along with them (the same Undo, and those stay picked). */
+  duplicateDrawings: (ids: string[], withCards?: string[]) => string[]
   /** Copies of these cards (a sticky note, table, flashcards, shape: their contents copied too) beside them, or, with
    * inPlace, where they are (Alt+drag: the copy stays behind). Files and pages show once: not copied. */
   duplicateCards: (ids: string[], opts?: { inPlace?: boolean }) => Promise<string[]>
@@ -761,6 +767,14 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setDrawingsState(next)
   }, [])
   const [drawing, setDrawingMode] = useState(false)
+  // the drawings picked (a click on one outside draw mode, or Ctrl+A)
+  const [picked, setPicked] = useState<string[]>([])
+  const pickedRef = useRef(picked)
+  pickedRef.current = picked
+  // the cards picked together with them (Ctrl+A, Shift): none when only drawings are
+  const pickedWith = useRef(new Set<string>())
+  // the cards and drawings that were picked when they were taken off: Undo brings them back picked
+  const wasPicked = useRef(new Set<string>())
   const setSpaces = (next: Space[]) => {
     spacesRef.current = next
     setSpacesState(next)
@@ -1301,7 +1315,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   const apply = useCallback(
     // (quiet: what's shown is what was just read from the server, so nothing to save back: saving it would wake the
     // other window to read it again, and the two would go on saving to each other)
-    (layout: Layout, quiet = false) => {
+    // (back: an Undo or Redo. What was picked when it was taken off comes back picked)
+    (layout: Layout, quiet = false, back = false) => {
       // a space taken off (or copied) since comes back (or goes). One that's here stays as it is now: its name, its star,
       // its view, and above all what agents may see of it
       if (layout.spaces && layout.spaces.map(x => x.id).join() !== spacesRef.current.map(x => x.id).join()) {
@@ -1322,6 +1337,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         if (!n) return c
         const { veiled: _v, agents: _a, ...rest } = c
         return { ...rest, ...(n.data.veiled ? { veiled: true } : {}), ...(n.data.agents ? { agents: n.data.agents } : {}) }
+      }
+      if (back) {
+        const cards = layout.cards.filter(c => !byId.has(c.id) && wasPicked.current.has(c.id) && !offBoard(c, spaceRef.current))
+        const there = new Set(drawingsRef.current.map(d => d.id))
+        const drawn = layout.drawings.filter(d => !there.has(d.id) && wasPicked.current.has(d.id) && d.space === spaceRef.current)
+        if (cards.length || drawn.length) {
+          picked.clear()
+          for (const c of cards) picked.add(c.id)
+          pickedWith.current = new Set(picked)
+          setPicked(drawn.map(d => d.id))
+        }
       }
       glide()
       rf.setNodes(layout.cards.map(keepPrivate).map(c => ({ ...toNode(c), hidden: offBoard(c, spaceRef.current), selected: picked.has(c.id) })))
@@ -1376,7 +1402,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     while (prev && sameLayout(prev, now)) prev = past.current.pop()
     if (!prev) return toast('Nothing to undo')
     future.current.push(now)
-    apply(prev)
+    apply(prev, false, true)
     clearToast()
     sayElsewhere(now, prev, 'Undone')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1388,7 +1414,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     if (!next) return toast('Nothing to redo')
     const now = layoutNow()
     keep(now)
-    apply(next)
+    apply(next, false, true)
     sayElsewhere(now, next, 'Redone')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply, layoutNow, toast])
@@ -1854,14 +1880,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   }
 
   const removing = useCallback(
-    (nodes: CardNode[]) => {
+    (nodes: CardNode[], { drawings = 0, locked = 0 }: { drawings?: number; locked?: number } = {}) => {
       if (!nodes.length) return
       remember()
+      for (const n of nodes) wasPicked.current[n.selected ? 'add' : 'delete'](n.id)
       if (focusSavedRef.current && nodes.some(n => inFocus(n.id))) toggleFocusRef.current()
       for (const n of nodes) if (discardable(n)) discardIfEmpty(n.data.ref, n.type as CardType)
       for (const n of nodes) noteRecent(String(n.type), n.data.ref, true, spaceOf(n))
       keepRemoved(nodes)
-      toast(nodes.length === 1 ? 'Taken off the board' : `${nodes.length} cards taken off the board`, { label: 'Undo', run: undoThis() })
+      const cards = nodes.length === 1 ? 'A card' : `${nodes.length} cards`
+      const what = drawings ? `${cards} and ${drawings === 1 ? 'a drawing' : `${drawings} drawings`} taken off the board` : nodes.length === 1 ? 'Taken off the board' : `${cards} taken off the board`
+      toast(`${what}${locked ? `. ${locked === 1 ? 'A locked card' : `${locked} locked cards`} stayed` : ''}`, { label: 'Undo', run: undoThis() })
     },
     [remember, discardIfEmpty, toast],
   )
@@ -2261,7 +2290,11 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   // ---- drawings ---------------------------------------------------------------------------------------------------
   const setDrawing = useCallback(
     (on: boolean) => {
-      if (on) rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n))) // Delete must not take a card meanwhile
+      // Delete must not take a card, or a drawing picked before, meanwhile
+      if (on) {
+        rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+        setPicked([])
+      }
       setDrawingMode(on)
     },
     [rf],
@@ -2289,22 +2322,29 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       if (!drawingsRef.current.some(d => gone.has(d.id))) return
       // the first rub of a drag is remembered; the rest of the drag is the same Undo
       if (!again) remember()
+      for (const id of ids) wasPicked.current[pickedRef.current.includes(id) ? 'add' : 'delete'](id)
       setDrawings(drawingsRef.current.filter(d => !gone.has(d.id)))
       persist()
     },
     [remember, persist, setDrawings],
   )
-  // the drawings picked (a click on one outside draw mode); only the ones still there, in the space shown
-  const [picked, setPicked] = useState<string[]>([])
+  // (those still there, in the space shown)
   const pickedDrawings = useMemo(() => picked.filter(id => drawings.some(d => d.id === id && d.space === space)), [picked, drawings, space])
   const pickDrawings = useCallback(
-    (ids: string[]) => {
+    (ids: string[], withCards?: string[]) => {
       setPicked(ids)
-      // a drawing and a card are never picked together
-      if (ids.length) rf.setNodes(ns => (ns.some(n => n.selected) ? ns.map(n => (n.selected ? { ...n, selected: false } : n)) : ns))
+      pickedWith.current = new Set(withCards)
+      // drawings picked on their own let go of the cards (Ctrl+A and Shift pick both)
+      if (ids.length && !withCards) rf.setNodes(ns => (ns.some(n => n.selected) ? ns.map(n => (n.selected ? { ...n, selected: false } : n)) : ns))
     },
     [rf],
   )
+  const checkPickedDrawings = useCallback(() => {
+    if (!pickedRef.current.length) return
+    const cards = rf.getNodes().filter(n => n.selected)
+    const together = pickedWith.current
+    if (focusSavedRef.current || cards.some(n => !together.has(n.id)) || (together.size && !cards.length)) setPicked([])
+  }, [rf])
   const moveDrawings = useCallback(
     (ids: string[], dx: number, dy: number, again = false) => {
       const set = new Set(ids)
@@ -2336,17 +2376,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [remember, persist, setDrawings],
   )
   const duplicateDrawings = useCallback(
-    (ids: string[]) => {
+    (ids: string[], withCards: string[] = []) => {
       const set = new Set(ids)
       const from = drawingsRef.current.filter(d => set.has(d.id))
       if (!from.length) return []
-      remember()
+      if (!withCards.length) remember()
       const stamp = Date.now().toString(36)
       const copies = from.map((d, i) => ({ ...movedBy(d, 24, 24), id: `w${stamp}${i}${Math.random().toString(36).slice(2, 6)}` }))
       setDrawings([...drawingsRef.current, ...copies])
       persist()
       const made = copies.map(d => d.id)
-      pickDrawings(made)
+      pickDrawings(made, withCards.length ? withCards : undefined)
       return made
     },
     [remember, persist, setDrawings, pickDrawings],
@@ -3109,6 +3149,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const seen = Date.now()
       setSpaces(spacesRef.current.map(x => (x.id === spaceRef.current ? { ...x, viewport, seen } : x.id === id ? { ...x, seen } : x)))
       setSpace(id)
+      setPicked([])
       rf.setNodes(ns => ns.map(n => ({ ...n, hidden: offBoard({ space: spaceOf(n), tucked: n.data.tucked, inside: n.data.inside }, id), selected: false })))
       // (two switches in a row: only the last one's view is put back)
       cancelAnimationFrame(viewFrame.current)
@@ -3726,7 +3767,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, openCard, goToCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, openCard, goToCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, checkPickedDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
     addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)

@@ -9383,3 +9383,182 @@ test("the orb's Undo takes back what the chat did and leaves what the person did
   await page.keyboard.press('Escape')
   await orbAside(true)
 })
+
+test('select all: the cards and drawings but not the locked ones; moved, nudged, copied and taken off together, each one Undo, and back picked', async () => {
+  await spaceForTest('Select all e2e')
+  const made = await agent('act', { steps: [
+    { ref: 'Board', action: 'addSticky', args: ['Pick one e2e'] },
+    { ref: 'Board', action: 'addSticky', args: ['Pick two e2e'] },
+    { ref: 'Board', action: 'addSticky', args: ['Pick locked e2e'] },
+    { ref: 'Board', action: 'draw', args: [{ shape: 'box', around: ['Pick one e2e'], color: 'red' }] },
+  ] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 400))
+  await note('Pick locked e2e').waitFor()
+  const space = (await until(async () => (await api('/api/board')).spaces.find(s => s.name === 'Select all e2e'))).id
+  const saved = async () => {
+    const b = await api('/api/board')
+    return { cards: b.cards.filter(c => c.space === space), drawings: (b.drawings || []).filter(d => d.space === space) }
+  }
+  assert.ok(await until(async () => (await saved()).drawings.length === 1), 'drawn')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('0')
+  await page.waitForTimeout(500)
+  const picked = () => page.locator('.react-flow__node.selected').count()
+  const bar = page.getByRole('toolbar', { name: 'The selected cards' })
+  const toast = page.locator('.toast')
+  const all = () => page.keyboard.press('ControlOrMeta+a')
+  // one locked in place (Shift+click picks it without putting the cursor in it)
+  await note('Pick locked e2e').locator('.card-head').click({ position: { x: 14, y: 8 } })
+  await page.evaluate(() => document.activeElement?.blur?.())
+  await page.keyboard.press('ControlOrMeta+Shift+l')
+  assert.ok(await until(async () => (await saved()).cards.some(c => c.locked)), 'locked')
+  // Delete on it alone: it stays, and says why
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => /locked in place, so it stays/.test(await toast.innerText())), await toast.innerText())
+  assert.equal((await saved()).cards.length, 3)
+
+  await all()
+  assert.ok(await until(async () => (await picked()) === 2 && (await outlines().count()) === 1), `two cards and the drawing: ${await picked()}, ${await outlines().count()}`)
+  assert.equal(await note('Pick locked e2e').evaluate(n => n.classList.contains('selected')), false, 'not the locked one')
+  assert.match(await bar.innerText(), /2 cards, 1 drawing/)
+
+  // nudged: all of it, one Undo
+  const spots = async () => {
+    const { cards, drawings } = await saved()
+    return { cards: cards.filter(c => !c.locked).map(c => c.x).sort((a, b) => a - b), still: cards.find(c => c.locked).x, drawing: drawings[0].rect.x }
+  }
+  const was = await spots()
+  const movedBy = async (dx, name) => {
+    let now
+    assert.ok(await until(async () => {
+      now = await spots()
+      return now.cards.every((x, i) => Math.abs(x - was.cards[i] - dx) < 0.6) && Math.abs(now.drawing - was.drawing - dx) < 0.6 && now.still === was.still
+    }), `${name}: ${JSON.stringify({ was, now })}`)
+  }
+  await page.keyboard.press('ControlOrMeta+ArrowRight')
+  await movedBy(20, 'nudged together')
+  await undo()
+  await movedBy(0, 'one Undo for the nudge')
+
+  // dragged by a card inside the ring (its press is the card's): the drawing goes along, one Undo
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('0') // (all of it on screen, to be taken hold of)
+  await page.waitForTimeout(700)
+  await all()
+  const zoom = await page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')).transform).a)
+  const head = await note('Pick one e2e').locator('.card-head').boundingBox()
+  await pen([head.x + 20, head.y + head.height / 2], [head.x + 20 + 60 * zoom, head.y + head.height / 2], [head.x + 20 + 90 * zoom, head.y + head.height / 2])
+  const far = await until(async () => { const n = await spots(); return n.cards[0] - was.cards[0] > 40 && n })
+  assert.ok(far, 'dragged')
+  await movedBy(far.cards[0] - was.cards[0], 'dragged together')
+  await undo()
+  await movedBy(0, 'one Undo for the drag')
+
+  // dragged by the drawing: the cards go along
+  await all()
+  assert.ok(await until(async () => (await outlines().count()) === 1))
+  const line = await page.locator('[data-drawing]').first().boundingBox()
+  const grab = [line.x + 1, line.y + line.height - 12]
+  await pen(grab, [grab[0] + 40 * zoom, grab[1]], [grab[0] + 80 * zoom, grab[1]])
+  const by = await until(async () => { const n = await spots(); return n.drawing - was.drawing > 40 && n })
+  assert.ok(by, 'dragged by the drawing')
+  await movedBy(by.drawing - was.drawing, 'the cards went along')
+  await undo()
+  await movedBy(0, 'one Undo for that too')
+
+  // duplicated: both notes and the drawing, the copies picked, one Undo
+  await all()
+  await page.keyboard.press('ControlOrMeta+d')
+  assert.ok(await until(async () => { const s = await saved(); return s.cards.length === 5 && s.drawings.length === 2 }), 'copied together')
+  assert.ok(await until(async () => (await picked()) === 2 && (await outlines().count()) === 1), 'the copies are picked')
+  await undo()
+  assert.ok(await until(async () => { const s = await saved(); return s.cards.length === 3 && s.drawings.length === 1 }), 'one Undo for the copies')
+
+  // Delete: one Undo brings it all back, picked as it was
+  await all()
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => { const s = await saved(); return s.cards.length === 1 && s.drawings.length === 0 }), 'all but the locked one gone')
+  assert.match(await toast.innerText(), /2 cards and a drawing taken off the board/)
+  await undo()
+  assert.ok(await until(async () => { const s = await saved(); return s.cards.length === 3 && s.drawings.length === 1 }), 'one Undo brings all of it back')
+  assert.ok(await until(async () => (await picked()) === 2 && (await outlines().count()) === 1), `picked again: ${await picked()}, ${await outlines().count()}`)
+
+  // a locked card picked too (Shift): it stays, and the note says so
+  await page.keyboard.down('Shift')
+  await note('Pick locked e2e').locator('.card-head').click({ position: { x: 14, y: 8 } })
+  await page.keyboard.up('Shift')
+  assert.ok(await until(async () => (await picked()) === 3 && (await outlines().count()) === 1), 'Shift adds a card to both')
+  await page.evaluate(() => document.activeElement?.blur?.())
+  await page.keyboard.press('Delete')
+  assert.ok(await until(async () => /A locked card stayed/.test(await toast.innerText())), await toast.innerText())
+  await undo()
+  assert.ok(await until(async () => (await saved()).cards.length === 3 && (await saved()).drawings.length === 1))
+
+  // a new sticky note is what's picked now: the drawing is let go, so Delete can't take it
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await picked()) === 0 && (await outlines().count()) === 0), 'one Esc lets go of both')
+  await all()
+  await page.keyboard.press('n')
+  assert.ok(await until(async () => (await picked()) === 1 && (await outlines().count()) === 0), 'only the new note is picked')
+  await undo()
+
+  // in Focus: only the cards shown, and none of the drawings
+  await page.keyboard.press('Escape')
+  await note('Pick two e2e').locator('.card-head').click({ position: { x: 14, y: 8 } })
+  await page.evaluate(() => document.activeElement?.blur?.())
+  await page.keyboard.press('Shift+Z')
+  await page.locator('.is-aside-gone').first().waitFor({ state: 'attached' })
+  await all()
+  await page.waitForTimeout(300)
+  assert.equal(await page.locator('.react-flow__node.selected.is-aside-gone').count(), 0, 'none of the cards put out of sight')
+  assert.equal(await outlines().count(), 0)
+  await page.keyboard.press('Shift+Z')
+  await page.locator('.is-aside-gone').first().waitFor({ state: 'detached' })
+  await dropTestSpace('Select all e2e', [])
+})
+
+test('a box dragged out to select leaves the board where it is, at the edge of the window too', async () => {
+  await spaceForTest('Box edge e2e')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Boxed e2e'] }] })
+  await note('Boxed e2e').waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('0')
+  await page.waitForTimeout(500)
+  const view = () => page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform)
+  const was = await view()
+  const { width, height } = page.viewportSize()
+  const card = await note('Boxed e2e').boundingBox()
+  const from = [card.x - 30, card.y - 30]
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  for (const to of [[width - 5, card.y + 40], [width - 60, card.y + 40], [width - 5, height - 5]]) {
+    await page.mouse.move(...to, { steps: 10 })
+    await page.waitForTimeout(250)
+    assert.equal(await view(), was, 'the board stays put')
+  }
+  assert.ok(await until(async () => (await page.locator('.react-flow__node.selected').count()) === 1), 'the card is picked')
+  await page.mouse.up()
+  assert.equal(await view(), was)
+  await dropTestSpace('Box edge e2e', [])
+})
+
+test("select all in a note takes its words; Esc lets them go, with the Comment button", async () => {
+  await spaceForTest('Words e2e')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Words to pick e2e'] }] })
+  await note('Words to pick e2e').waitFor()
+  await page.keyboard.press('Escape')
+  await note('Words to pick e2e').locator('.card-body').click()
+  await page.locator('.cm-editor.cm-focused').waitFor()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.locator('.select-comment').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.select-comment').waitFor({ state: 'detached' })
+  await page.waitForTimeout(600) // (it looks again a little after the key is let go)
+  assert.equal(await page.locator('.select-comment').count(), 0, 'the button stays gone')
+  assert.equal(await page.evaluate(() => String(getSelection())), '', 'no words picked')
+  // typing on the picked note adds to it: the words that were picked aren't typed over
+  await page.keyboard.type('!')
+  assert.ok(await until(async () => /Words to pick e2e!/.test(await note('Words to pick e2e').innerText())), await note('Words to pick e2e').innerText())
+  await page.keyboard.press('Escape')
+  await dropTestSpace('Words e2e', [])
+})

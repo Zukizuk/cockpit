@@ -56,7 +56,7 @@ export const KEY_TABS: KeyTab[] = [
       { keys: ['Delete'], what: 'Take off the board', more: 'A group goes with its cards. It waits in Recently removed (Ctrl+K) for 30 days' },
       { keys: ['Drag'], what: 'Select several', more: 'On empty board' },
       { keys: ['Shift', 'Click'], what: 'Add a card to the selection' },
-      { keys: ['Ctrl', 'A'], what: 'Select every card on this board' },
+      { keys: ['Ctrl', 'A'], what: 'Select everything on this board', more: 'Cards, groups and drawings; not the cards locked in place' },
     ],
   },
   {

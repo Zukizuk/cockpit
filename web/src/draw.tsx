@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ViewportPortal, getViewportForBounds, useReactFlow, useStore, type ReactFlowInstance } from '@xyflow/react'
 import { Check, Eraser, Pencil, Square, Type, X } from 'lucide-react'
-import { strayIds, useBoard } from './board'
+import { contentsOf, heldBy, isSection, strayIds, useBoard, type CardNode } from './board'
 import type { DrawColor, Drawing } from './api'
 import { onEvent, useLocal } from './lib'
 import { copyPng } from './lib/markup'
@@ -159,27 +159,38 @@ export function drawingAt(drawings: Drawing[], space: string, p: Pt, zoom: numbe
  */
 export function DrawPick() {
   const board = useBoard()
-  const rf = useReactFlow()
+  const rf = useReactFlow<CardNode>()
   const live = useRef(board)
   live.current = board
   useEffect(() => {
     const el = document.querySelector('.board')
     if (!el) return
     let swallow = false // this gesture is on a drawing: its mouse events and click are ours
-    let drag: { ids: string[]; at: Pt; from: { x: number; y: number }; moved: boolean; solo: string } | null = null
+    let drag: { ids: string[]; /** the cards picked with them (Ctrl+A), which move along */ cards: Set<string>; at: Pt; from: { x: number; y: number }; moved: boolean; solo: string } | null = null
     const flow = (e: MouseEvent) => {
       const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
       return [p.x, p.y] as Pt
     }
     const onPane = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('.react-flow__pane')
     const hit = (e: MouseEvent) => (onPane(e) ? drawingAt(live.current.drawings, live.current.space, flow(e), rf.getZoom()) : undefined)
+    // (React Flow has the cards inside its pane)
+    const onCard = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('.react-flow__node')
     // a picked drawing can be taken anywhere inside its dashed outline, not only on its thin line (a loop is mostly empty)
     const inPicked = (e: MouseEvent) => {
       if (!onPane(e)) return undefined
+      // (cards picked with it, Ctrl+A: a press on a card inside a ring is the card's)
+      if (onCard(e) && rf.getNodes().some(n => n.selected)) return undefined
       const b = live.current
       const [px, py] = flow(e)
       const pad = 6
       return b.drawings.find(d => b.pickedDrawings.includes(d.id) && d.space === b.space && (r => px >= r.x - pad && px <= r.x + r.w + pad && py >= r.y - pad && py <= r.y + r.h + pad)(boundsOf(d)))
+    }
+    /** The cards picked (a group with what is in it), but locked ones. */
+    const pickedCards = () => {
+      const all = rf.getNodes()
+      const out = new Set<string>()
+      for (const n of all) if (n.selected && !n.hidden) for (const m of isSection(n) ? [n, ...contentsOf(n, all), ...heldBy(n.id, all)] : [n]) if (!m.data.locked) out.add(m.id)
+      return out
     }
     const down = (e: PointerEvent) => {
       swallow = false
@@ -187,8 +198,9 @@ export function DrawPick() {
       if (e.button !== 0 || b.drawing) return
       const d = hit(e) ?? (e.shiftKey || e.ctrlKey || e.metaKey ? undefined : inPicked(e))
       if (!d) {
-        // empty board: nothing is picked any more (Shift keeps the pick, as it does for cards)
-        if (b.pickedDrawings.length && onPane(e) && !(e.shiftKey || e.ctrlKey || e.metaKey)) b.pickDrawings([])
+        // empty board: nothing is picked any more (Shift keeps the pick, as it does for cards). A press on a card picks
+        // the card, which lets the drawings go, unless it's one of those picked with them: that may be a drag of it all
+        if (b.pickedDrawings.length && onPane(e) && !onCard(e) && !(e.shiftKey || e.ctrlKey || e.metaKey)) b.pickDrawings([])
         return
       }
       swallow = true
@@ -196,15 +208,17 @@ export function DrawPick() {
       ;(document.activeElement as HTMLElement | null)?.blur() // typing in a note stops: the keys are for the drawing now
       const add = e.shiftKey || e.ctrlKey || e.metaKey
       let ids = b.pickedDrawings
+      let alone = false
       if (add) {
         ids = ids.includes(d.id) ? ids.filter(i => i !== d.id) : [...ids, d.id]
-        b.pickDrawings(ids)
+        b.pickDrawings(ids, rf.getNodes().filter(n => n.selected).map(n => n.id))
         if (!ids.includes(d.id)) return // taken off the pick: no drag
       } else if (!ids.includes(d.id)) {
         ids = [d.id]
         b.pickDrawings(ids)
+        alone = true
       }
-      drag = { ids, at: flow(e), from: { x: e.clientX, y: e.clientY }, moved: false, solo: add ? '' : d.id }
+      drag = { ids, cards: alone ? new Set() : pickedCards(), at: flow(e), from: { x: e.clientX, y: e.clientY }, moved: false, solo: add ? '' : d.id }
       addEventListener('pointermove', move)
       addEventListener('pointerup', up)
       addEventListener('pointercancel', up)
@@ -214,7 +228,13 @@ export function DrawPick() {
       if (!drag.moved && Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 3) return
       const p = flow(e)
       // one Undo for the whole drag: the first step is remembered, the rest are the same
-      live.current.moveDrawings(drag.ids, p[0] - drag.at[0], p[1] - drag.at[1], drag.moved)
+      const [dx, dy] = [p[0] - drag.at[0], p[1] - drag.at[1]]
+      const { cards } = drag
+      live.current.moveDrawings(drag.ids, dx, dy, drag.moved)
+      if (cards.size) {
+        rf.setNodes(ns => ns.map(n => (cards.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n)))
+        live.current.persist()
+      }
       drag.at = p
       drag.moved = true
     }
@@ -223,7 +243,7 @@ export function DrawPick() {
       removeEventListener('pointerup', up)
       removeEventListener('pointercancel', up)
       // a click on one of several picked narrows it to that one
-      if (drag && !drag.moved && drag.solo && drag.ids.length > 1) live.current.pickDrawings([drag.solo])
+      if (drag && !drag.moved && drag.solo && (drag.ids.length > 1 || drag.cards.size)) live.current.pickDrawings([drag.solo])
       drag = null
     }
     // (the mouse events that follow a pointer on a drawing, and the click, don't reach the board either)

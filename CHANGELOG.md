@@ -2,6 +2,17 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Improved**
+- Select all (Ctrl+A) takes the drawings along with the cards: move, nudge, duplicate or delete them all together. It leaves out cards locked in place and, in Focus, the cards out of sight.
+- Undo after a delete brings the cards back selected, as they were.
+- Delete says so when it leaves a locked card, with a button to unlock it if that's all you selected.
+
+**Fixed**
+- Dragging a box to select no longer moves the board when you get near the window's edge, which made the cards shake.
+- Esc in a note lets go of the words you selected, and the Comment button goes with them.
+
 ## 29 December 2026 (version 0.2.112)
 
 **New**

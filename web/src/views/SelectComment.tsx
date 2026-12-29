@@ -89,6 +89,26 @@ export function SelectComment() {
       u = window.setTimeout(() => setP(was => (was && !was.frame && !picked() ? null : was)), 60)
     }
     const away = () => setP(null)
+    // Esc lets the words go (once the note has let go of the cursor: Esc in the find box, say, leaves it in the note)
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      window.setTimeout(() => {
+        if (document.activeElement?.closest('input, textarea, [contenteditable="true"], .cm-editor')) return
+        setP(was => {
+          was?.frame?.contentWindow?.postMessage({ cockpitPage: 'unselect' }, '*')
+          return null
+        })
+        const sel = window.getSelection()
+        const el = (n: Node | null | undefined) => (n instanceof Element ? n : n?.parentElement)
+        const [start, end] = [el(sel?.anchorNode), el(sel?.focusNode)]
+        if (!sel || sel.isCollapsed || !start || !end || !cardOf(start, end)) return
+        // (the note's editor keeps its own selection, and would show it again when next written in)
+        const ed = start.closest<HTMLElement>('.cm-editor')
+        const view = ed && EditorView.findFromDOM(ed)
+        if (view) view.dispatch({ selection: { anchor: view.state.selection.main.head } })
+        sel.removeAllRanges()
+      }, 0)
+    }
     // words selected in a page (its frame tells Viewer, which tells this): the same button, above them
     const fromFrame = (e: Event) => {
       const d = (e as CustomEvent<{ frame: HTMLIFrameElement; quote: string; rect: { left: number; right: number; top: number } | null }>).detail
@@ -100,6 +120,7 @@ export function SelectComment() {
     // (in the capture: a card may keep its mouseup to itself)
     document.addEventListener('mouseup', look, true)
     document.addEventListener('keyup', look, true)
+    document.addEventListener('keydown', esc, true)
     document.addEventListener('selectionchange', changed)
     window.addEventListener('wheel', away, { passive: true })
     window.addEventListener('resize', away)
@@ -108,6 +129,7 @@ export function SelectComment() {
       window.clearTimeout(u)
       document.removeEventListener('mouseup', look, true)
       document.removeEventListener('keyup', look, true)
+      document.removeEventListener('keydown', esc, true)
       document.removeEventListener('selectionchange', changed)
       window.removeEventListener('wheel', away)
       window.removeEventListener('resize', away)

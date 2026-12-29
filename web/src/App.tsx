@@ -261,10 +261,16 @@ function Canvas({ initial }: { initial: Board }) {
     (changes: NodeChange<CardNode>[]) => {
       changes = snapToLinked(changes)
       changes = carryContents(changes)
-      // a card picked lets go of the drawings picked
-      if (board.pickedDrawings.length && changes.some(c => c.type === 'select' && c.selected)) board.pickDrawings([])
+      // a card picked lets go of the drawings picked (Shift or Ctrl adds it to them)
+      const { multiSelectionActive, userSelectionActive } = store.getState()
+      const adding = drawnPicked.current.length ? changes.flatMap(c => (c.type === 'select' && c.selected ? [c.id] : [])) : []
+      if (adding.length && multiSelectionActive && !userSelectionActive) board.pickDrawings(drawnPicked.current, [...rf.getNodes().filter(n => n.selected).map(n => n.id), ...adding])
+      else if (adding.length) {
+        drawnPicked.current = []
+        board.pickDrawings([])
+      }
       // a box dragged out on the board picks cards, not the sections they're in (a section is picked by its title)
-      if (store.getState().userSelectionActive) changes = changes.filter(c => !(c.type === 'select' && c.selected && rf.getNode(c.id)?.type === 'section'))
+      if (userSelectionActive) changes = changes.filter(c => !(c.type === 'select' && c.selected && rf.getNode(c.id)?.type === 'section'))
       // a card that got bigger (a table's new rows, a resize let go), or a card as tall as its content measured for the
       // first time (made at a guess, drawn taller): its section grows to hold it, if it doesn't already
       const bigger = changes.flatMap(c => {
@@ -289,6 +295,27 @@ function Canvas({ initial }: { initial: Board }) {
   // a card being dragged: the section it began in, and the one it's over now (lit up), if another
   const groupsWere = useRef(new Map<string, string | undefined>())
   const dropping = useRef<{ from?: string; over?: string } | null>(null)
+  // the drawings picked now (let go the moment a card is picked, before the board is drawn again), and those going along
+  // with the cards picked with them (Ctrl+A) in a drag: how far they've come
+  const drawnPicked = useRef(pickedDrawings)
+  drawnPicked.current = pickedDrawings
+  const drawnAlong = useRef<{ ids: string[]; card: string; from: XYPosition; x: number; y: number } | null>(null)
+  // (after React Flow has put the cards in: a pick of both comes in two steps)
+  const { checkPickedDrawings } = board
+  useEffect(() => {
+    if (!pickedDrawings.length) return
+    const t = setTimeout(checkPickedDrawings, 0)
+    return () => clearTimeout(t)
+  }, [nodes, pickedDrawings, focusing, checkPickedDrawings])
+  const takeDrawingsAlong = (to?: XYPosition) => {
+    const a = drawnAlong.current
+    if (!a || !to) return
+    const [x, y] = [to.x - a.from.x, to.y - a.from.y]
+    if (x === a.x && y === a.y) return
+    board.moveDrawings(a.ids, x - a.x, y - a.y, true)
+    a.x = x
+    a.y = y
+  }
   const carrying = useRef<{ leaders: Map<string, { x: number; y: number }>; items: Map<string, { x: number; y: number; leader: string }> } | null>(null)
   const startCarrying = (dragged: CardNode[]) => {
     const draggedIds = new Set(dragged.map(n => n.id))
@@ -694,6 +721,21 @@ function Canvas({ initial }: { initial: Board }) {
     return () => removeEventListener('keydown', onKey, true)
   }, [board])
 
+  // Only locked cards picked: Delete leaves them, and says so. (Asked on the way down, before React Flow takes the key:
+  // it takes the other cards off at once, and a locked one picked with them would look like the only one)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'Delete' && !(mac && e.key === 'Backspace')) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor') || !boardHasKeys(false)) return
+      const picked = rf.getNodes().filter(n => n.selected)
+      if (!picked.length || board.pickedDrawings.length || !picked.every(n => n.data.locked)) return
+      const ids = picked.map(n => n.id)
+      board.toast(ids.length === 1 ? 'That card is locked in place, so it stays' : `Those ${ids.length} cards are locked in place, so they stay`, { label: 'Unlock', run: () => board.setLocked(ids, false) })
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [board, rf])
+
   // Typing in a box that goes away under you (Tell Claude or a comment thread closing as Claude starts on the board):
   // the rest of what you type isn't taken as the board's keys (Space opened the selected card full screen, letters went
   // into a selected note). A box you closed yourself (Enter, Esc, Tab, a click) leaves the keys to the board at once.
@@ -747,10 +789,13 @@ function Canvas({ initial }: { initial: Board }) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && letterOf(e) === 'a') {
         e.preventDefault()
         if (document.body.classList.contains('tour-on')) return
-        rf.setNodes(ns => ns.map(n => {
-          const pick = !n.hidden && !n.data.tucked && (n.data.space || 'main') === board.space
-          return n.selected === pick ? n : { ...n, selected: pick }
-        }))
+        // (locked cards are left out, as in Figma, and in Focus the cards it put out of sight; the drawings come too)
+        const here = rf.getNodes().filter(n => !n.hidden && !n.data.tucked && (n.data.space || 'main') === board.space && !board.putAside?.has(n.id))
+        const pick = new Set(here.filter(n => !n.data.locked).map(n => n.id))
+        const drawn = board.focusing ? [] : board.drawings.filter(d => d.space === board.space).map(d => d.id)
+        rf.setNodes(ns => ns.map(n => (!!n.selected === pick.has(n.id) ? n : { ...n, selected: pick.has(n.id) })))
+        board.pickDrawings(drawn, [...pick])
+        if (here.length && !pick.size && !drawn.length) board.toast('Everything here is locked in place')
         return
       }
       // Esc leaves draw mode
@@ -779,13 +824,17 @@ function Canvas({ initial }: { initial: Board }) {
       const drawn = board.drawings.filter(d => board.pickedDrawings.includes(d.id))
       if (drawn.length) {
         if (!ctrl && !alt && (e.key === 'Delete' || e.key === 'Backspace')) {
+          // (cards picked with them: React Flow takes those off, and the drawings go with them there, in one Undo)
+          if (picked.some(n => !n.data.locked)) return
           e.preventDefault()
           board.eraseDrawings(drawn.map(d => d.id))
           return
         }
         if (ctrl && !alt && key === 'd') {
           e.preventDefault()
-          board.duplicateDrawings(drawn.map(d => d.id))
+          const ids = drawn.map(d => d.id)
+          if (!picked.length) board.duplicateDrawings(ids)
+          else void board.duplicateCards(picked.map(n => n.id)).then(made => board.duplicateDrawings(ids, made))
           return
         }
         if (ctrl && !alt && key === 'c') {
@@ -798,7 +847,7 @@ function Canvas({ initial }: { initial: Board }) {
         }
         if (e.key === 'Escape') {
           board.pickDrawings([])
-          return
+          if (!picked.length) return
         }
       }
       // Zoom the board, not the page (as Figma): Ctrl + and Ctrl −, Ctrl 0 for 100%. With the window itself zoomed,
@@ -1291,6 +1340,9 @@ function Canvas({ initial }: { initial: Board }) {
         // middle button or with Space held; Shift or Ctrl adds a card to the selection
         panOnDrag={[1]}
         selectionOnDrag
+        // (the board stays put while a box is dragged out: near an edge it slid by itself, starting and stopping as the
+        // pointer came and went, and the cards shook under the box)
+        autoPanOnSelection={false}
         selectionMode={SelectionMode.Partial}
         multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
         // a Mac's delete key is Backspace (its Delete is fn+delete)
@@ -1301,6 +1353,8 @@ function Canvas({ initial }: { initial: Board }) {
           if (e.altKey && !('getModifierState' in e && e.getModifierState('AltGraph'))) void board.duplicateCards(dragged.map(n => n.id), { inPlace: true })
           board.remember()
           startCarrying(dragged)
+          // (with Alt the drawings stay, with the copy)
+          drawnAlong.current = drawnPicked.current.length && !e.altKey ? { ids: drawnPicked.current, card: node.id, from: { ...node.position }, x: 0, y: 0 } : null
           dropping.current = { from: isSection(node) ? undefined : sectionOf(node, rf.getNodes())?.id, over: undefined }
           // the group each dragged group was in before (a group dropped into another is said, with a way out)
           const all = rf.getNodes() as CardNode[]
@@ -1308,6 +1362,7 @@ function Canvas({ initial }: { initial: Board }) {
         }}
         // a card dragged over a section it isn't in yet: the section lights up (it joins it there)
         onNodeDrag={(_e, node, dragged) => {
+          takeDrawingsAlong(node.position)
           const d = dropping.current
           if (!d || dragged.some(isSection)) return
           const moving = new Set(dragged.map(n => n.id))
@@ -1322,6 +1377,9 @@ function Canvas({ initial }: { initial: Board }) {
           if (joined) emit('section-drop', { id: null })
           dropping.current = null
           setTimeout(() => {
+            // (to where the card really came to rest)
+            takeDrawingsAlong(rf.getNode(drawnAlong.current?.card ?? '')?.position)
+            drawnAlong.current = null
             carrying.current = null
             const cards = dragged.filter(n => !isSection(n)).map(n => n.id)
             // dropped into a section on top of what's in it: it moves beside the nearest card there, lined up
@@ -1370,15 +1428,20 @@ function Canvas({ initial }: { initial: Board }) {
           }
           const ids = new Set(nodes.map(n => n.id))
           const all = [...(nodes as CardNode[])]
+          const staying = new Set(rf.getNodes().filter(n => n.selected && !n.hidden && n.data.locked).map(n => n.id))
           for (const n of nodes as CardNode[]) {
             if (!isSection(n)) continue
             for (const m of board.groupPackage(n.id)) {
+              if (m.data.locked) staying.add(m.id)
               if (ids.has(m.id) || m.deletable === false || m.data.locked) continue
               ids.add(m.id)
               all.push(m)
             }
           }
-          board.removing(all)
+          // the drawings picked with them (Ctrl+A) go too, in the same Undo
+          const drawn = drawnPicked.current
+          board.removing(all, { drawings: drawn.length, locked: staying.size })
+          if (drawn.length) board.eraseDrawings(drawn, true)
           if (all.length === nodes.length) return true
           const gone = (rf.getEdges() as LinkEdge[]).filter(e => ids.has(e.source) || ids.has(e.target))
           return { nodes: all, edges: [...new Map([...edges, ...gone].map(e => [e.id, e])).values()] }
@@ -1391,7 +1454,8 @@ function Canvas({ initial }: { initial: Board }) {
           const drawing = drawingAt(board.drawings, board.space, [at.x, at.y], rf.getZoom())
           if (drawing) {
             track('board.drawmenu')
-            if (!board.pickedDrawings.includes(drawing.id)) board.pickDrawings([drawing.id])
+            // (its menu is for the drawings: cards picked with them are let go)
+            board.pickDrawings(board.pickedDrawings.includes(drawing.id) ? board.pickedDrawings : [drawing.id])
             setDrawMenu({ x: e.clientX, y: e.clientY })
             setDrawOpen(true)
             return
@@ -1894,10 +1958,14 @@ function SelectionBar() {
     rf.setNodes(ns => ns.map(n => (ids.includes(n.id) ? foldNode(n, f) : n)))
     board.persist()
   }
-  const clear = () => rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+  const clear = () => {
+    board.pickDrawings([])
+    rf.setNodes(ns => ns.map(n => (n.selected ? { ...n, selected: false } : n)))
+  }
+  const drawn = board.pickedDrawings.length
   return (
     <div className="focus-bar select-bar glass whitespace-nowrap" role="toolbar" aria-label="The selected cards">
-      <span className="text-muted-foreground">{ids.length} cards</span>
+      <span className="text-muted-foreground">{ids.length} cards{drawn > 0 && `, ${drawn === 1 ? '1 drawing' : `${drawn} drawings`}`}</span>
       <Tip label="Side by side, the rest put aside (Esc or Bring everything back to return)"><button type="button" className="focus-bar-btn" onClick={() => board.enterFocus(ids)}>
         <Columns2 className="size-4" strokeWidth={1.75} /> Side by side
       </button></Tip>
