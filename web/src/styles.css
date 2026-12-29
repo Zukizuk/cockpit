@@ -5676,9 +5676,12 @@ body:has(.tour-panel:not(.is-aside)) .qpanel-tab { right: calc(16px + 372px + 6p
 
 /* ---- the floating chat (views/AgentChat.tsx) ------------------------------------------------------------------ */
 .chat-btn { position: relative; }
+/* the orb in a right corner: Questions keeps clear of it (it lay over the orb, so the chat couldn't be opened) */
+body:has(.orb.at-top-right) .qpanel { top: 110px; max-height: calc(100vh - 206px); }
+body:has(.orb.at-bottom-right) .qpanel { max-height: calc(100vh - 196px); }
 /* the orb's chat open at a right corner: Questions sits beside it, to its left (its tab too), rather than over it; a
-   narrow window keeps them where they are, Questions on top */
-@media (min-width: 900px) {
+   narrow window (the chat takes its width) keeps them where they are, Questions on top */
+@media (min-width: 721px) {
   body:has(.orb-panel:is(.at-top-right, .at-bottom-right)) .qpanel { right: calc(min(520px, 48vw) + 12px); width: min(380px, 52vw - 24px); }
   body:has(.orb-panel:is(.at-top-right, .at-bottom-right)) .qpanel-tab { right: calc(min(520px, 48vw) + 6px); border-radius: 10px; }
 }

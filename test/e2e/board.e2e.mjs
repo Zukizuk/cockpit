@@ -1436,6 +1436,27 @@ test('Questions and the orb\'s chat stay open beside each other: a click in one 
   })
   await page.mouse.click(spot.x, spot.y)
   assert.ok(await until(async () => (await q.count()) === 0 && (await chat.count()) === 0), 'a click on the board puts both away')
+  // the orb in a right corner: Questions keeps clear of it (it lay over the orb, so the chat couldn't be opened)
+  const moveOrb = async corner => {
+    await page.locator('button.orb').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /^Move to/ }).hover()
+    await page.getByRole('menuitemradio', { name: corner }).click()
+    await page.waitForTimeout(700)
+  }
+  for (const corner of ['Top right', 'Bottom right']) {
+    await moveOrb(corner)
+    await page.locator('.qpanel-tab').click()
+    await q.waitFor()
+    await page.waitForTimeout(400)
+    const covered = await page.locator('button.orb').evaluate(o => {
+      const r = o.getBoundingClientRect()
+      return !o.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    })
+    assert.equal(covered, false, `Questions is not over the orb (${corner})`)
+    await page.keyboard.press('Escape')
+    await q.waitFor({ state: 'detached' })
+  }
+  await moveOrb('Top left')
   await orbAside(true)
 })
 
