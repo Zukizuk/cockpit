@@ -1,11 +1,11 @@
 // The cloud space (an extra): while it is the space shown, its cards are synced with the VPS (server/lib/cloud.js)
 // when something is happening, never on a clock all day: on opening it; on coming back to Cockpit's window (if the last
 // sync was over 5 minutes ago); a moment after something in it changes here (a card moved, made or taken off, a note or
-// table edited); every 5 minutes for 30 minutes after the last change, here or on the VPS; and on Sync now (the space
-// menu). Idle, it doesn't run. What comes back is applied here: cards made there appear, cards moved there move, cards
-// taken off there go. Every kind of card a space can hold goes (not the PC's own panels: tasks, later, snippets, outputs,
-// tracker, command, questions, chat, nor a card marked private from agents), with their captions, arrows, drawings, comments and questions. Nothing runs while
-// another space is shown.
+// table edited, a comment written, a question asked or answered); every 5 minutes for 30 minutes after the last change,
+// here or on the VPS; and on Sync now (the space menu). Idle, it doesn't run. What comes back is applied here: cards made
+// there appear, cards moved there move, cards taken off there go. Every kind of card a space can hold goes (not the PC's
+// own panels: tasks, later, snippets, outputs, tracker, command, questions, chat, nor a card marked private from agents),
+// with their captions, arrows, drawings, comments and questions. Nothing runs while another space is shown.
 import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { post, type BoardCard, type CardType, type Drawing } from './api'
@@ -315,6 +315,24 @@ export function CloudSync() {
       t = window.setTimeout(run, 2500)
     }
     const offs = [onEvent('notes', edited), onEvent('tables', edited)]
+    return () => (offs.forEach(f => f()), window.clearTimeout(t))
+  }, [on, rf, run])
+
+  // a comment on one of its cards, or a question of this space asked or answered: it goes up a moment later too
+  useEffect(() => {
+    if (!on) return
+    let t = 0
+    const said = (d: { card?: string }) => {
+      // (what the last round brought from the VPS: nothing to send back)
+      if (Date.now() - appliedAt.current < 1500) return
+      // (a new comment names its card: one of another space is left alone)
+      const n = d.card ? rf.getNode(d.card) : undefined
+      if (n && spaceOf(n) !== live.current.spaceId) return
+      lastChange.current = Date.now()
+      window.clearTimeout(t)
+      t = window.setTimeout(run, 2500)
+    }
+    const offs = [onEvent('comments', said), onEvent('questions', said)]
     return () => (offs.forEach(f => f()), window.clearTimeout(t))
   }, [on, rf, run])
 
