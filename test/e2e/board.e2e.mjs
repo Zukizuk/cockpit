@@ -3773,6 +3773,72 @@ test('Show everything (0) takes in the drawings too: in a space with no cards, t
   await page.waitForTimeout(400)
 })
 
+test('a table: a column deleted, a row deleted, cells emptied, a sort and a paste over cells each have an Undo that puts back what was there', async () => {
+  await spaceForTest('Table undo e2e')
+  const start = [['Item', 'Cost'], ['Venue', '1200'], ['Food', '850'], ['Sound', '300']]
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Undo table', start] }, { ref: 'Undo table', action: 'setColumnType', args: ['Cost', 'currency', '€'] }, { ref: 'Undo table', action: 'makeChart', args: ['A1:B4', 'bar'] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-table', { hasText: 'Undo table' })
+  await card.waitFor()
+  const p = encodeURIComponent((await api('/api/tables/list')).find(x => x.title === 'Undo table').path)
+  const file = () => api(`/api/tables?p=${p}`)
+  const same = async rows => until(async () => JSON.stringify((await file()).rows) === JSON.stringify(rows))
+  const undoIt = async said => {
+    const toast = page.locator('.toast', { hasText: said })
+    await toast.waitFor()
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+  }
+  const chartRef = async () => (await api('/api/board')).cards.find(c => c.type === 'chart' && decodeURIComponent(c.ref).includes('Undo table'))?.ref
+  assert.ok(await until(chartRef), 'the chart is saved')
+  const chartWas = await chartRef()
+  const cellMenu = async (r, c, name) => {
+    await card.locator(`[data-cell="${r}:${c}"]`).click({ button: 'right' })
+    await page.locator('[role=menu]').last().getByRole('menuitem', { name }).click()
+  }
+  // a column: its cells, its currency and the chart drawn from it
+  await cellMenu(0, 1, 'Delete Cost')
+  assert.ok(await same([['Item'], ['Venue'], ['Food'], ['Sound']]), JSON.stringify((await file()).rows))
+  await undoIt('Cost deleted')
+  assert.ok(await same(start), 'the column is back')
+  assert.ok(await until(async () => (await file()).meta.columns[1]?.symbol === '€'), 'still in euros')
+  assert.ok(await until(async () => (await chartRef()) === chartWas), 'its chart as it was')
+  // a row
+  await cellMenu(2, 0, 'Delete this row')
+  assert.ok(await same([start[0], start[1], start[3]]))
+  await undoIt('Row deleted')
+  assert.ok(await same(start), 'the row is back')
+  // a sort
+  await cellMenu(1, 0, /^Sort by .*A to Z/)
+  assert.ok(await same([start[0], start[2], start[3], start[1]]))
+  await undoIt('Sorted by Item')
+  assert.ok(await same(start), 'in the order they were')
+  // cells emptied, then others pasted over
+  await card.locator('[data-cell="1:0"]').click()
+  await card.locator('[data-cell="2:1"]').click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Delete')
+  assert.ok(await same([start[0], ['', ''], ['', ''], start[3]]))
+  await undoIt('A2:B3 emptied')
+  assert.ok(await same(start), 'the cells are back')
+  await card.locator('[data-cell="1:0"]').evaluate(el => {
+    const d = new DataTransfer()
+    d.setData('text/plain', 'x\t1\ny\t2')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))
+  })
+  assert.ok(await same([start[0], ['x', '1'], ['y', '2'], start[3]]))
+  await undoIt('Pasted over what was there')
+  assert.ok(await same(start), 'as before the paste')
+  // typed since: Undo leaves the typing (the block let go first: its cells have the block's menu)
+  await page.keyboard.press('Escape')
+  assert.ok(await until(async () => (await card.locator('td.is-sel').count()) === 0), 'no block')
+  await cellMenu(2, 0, 'Delete this row')
+  await page.locator('.toast', { hasText: 'Row deleted' }).waitFor()
+  await card.locator('[data-cell="1:0"]').fill('Hall')
+  await undoIt('Row deleted')
+  await page.locator('.toast', { hasText: 'has changed since' }).waitFor()
+  assert.ok(await same([start[0], ['Hall', '1200'], start[3]]), 'what was typed stays')
+  await dropTestSpace('Table undo e2e', [])
+})
+
 test('tables: column types and highlights, a block selected that Claude sees, a walk-through, and a chart', async () => {
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Sheets'] }] })
   assert.equal(made.output.ok, true)
