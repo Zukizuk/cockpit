@@ -8,7 +8,9 @@ import { isSection, spaceOf, useBoard, useBoardActions, useBoardData, type CardN
 import { summary } from '../cards/OutputsCard'
 import { basename, iconFor, kindLabel } from '../components/Viewer'
 import { isPath, isUrl, unquote } from './paste'
+import { Lock } from 'lucide-react'
 import { openDictionary } from './Dictionary'
+import { looksSecret } from '../cards/SnippetsCard'
 import { looksTabular, newTable, rowsFromText } from '../cards/TableCard'
 import { newStudy } from '../cards/StudyCard'
 import { newDraft } from '../cards/DraftCard'
@@ -279,6 +281,22 @@ function PaletteBody() {
   // what can be done with what was typed: a link, a path or words
   const typed = (
           <CommandGroup forceMount>
+            {kind === 'text' && looksSecret(value) && (
+              <CommandItem
+                forceMount
+                value={`__secret ${value}`}
+                onSelect={() => {
+                  close()
+                  post('/api/snippets', { text: value, secret: true }).then(
+                    () => board.toast('Kept in Snippets as a secret, hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
+                    (e: Error) => board.toast(e.message),
+                  )
+                }}
+              >
+                <Lock strokeWidth={1.5} />
+                Keep as a secret snippet
+              </CommandItem>
+            )}
             {kind === 'link' && (
               <>
                 <CommandItem forceMount value={`__later ${value}`} onSelect={() => (close(), board.saveLater({ url: value }))}>

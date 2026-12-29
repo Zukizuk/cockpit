@@ -549,6 +549,68 @@ function Canvas({ initial }: { initial: Board }) {
     const p = pointer.current
     return p && document.elementFromPoint(p.x, p.y)?.closest('.react-flow__pane, .react-flow__renderer') ? rf.screenToFlowPosition(p) : undefined
   }, [rf])
+  /** Words pasted or dropped on the board, by what they are: a link, a path, a secret, cells, or plain words. Dropped,
+   *  they stay where they were let go (never the + box). */
+  const placeText = useCallback((raw: string, at: { x: number; y: number } | undefined, { later = false, dropped = false } = {}) => {
+    const text = raw.trim().replace(/^"(.*)"$/, '$1')
+    if (!text) return
+    // straight to Later, without reading it on the board first: Ctrl+Shift+V (a link or a file), or the Later card
+    // selected (words too, as with Snippets; a secret never)
+    const onLater = !dropped && rf.getNodes().some(n => n.selected && n.type === 'later')
+    const toLater = later || onLater
+    if (isUrl(text) && toLater) board.saveLater({ url: text })
+    else if (isUrl(text)) {
+      board.showItem({ url: text }, at ? { at } : {}).then(id => {
+        if (!id) return
+        // it stays on the board either way; Later keeps it (under Reading) for when the card is gone
+        board.toast('Put on the board', {
+          label: 'Keep on Later too',
+          run: () => {
+            const ref = rf.getNode(id)?.data.ref
+            if (ref) board.setLater(ref, 'reading').then(() => board.toast('On Later, under Reading'))
+          },
+        })
+      })
+    } else if (isPath(text) && toLater) board.saveLater({ path: text })
+    else if (isPath(text)) board.showItem({ path: text }, at ? { at } : {})
+    // cells copied from Excel or Google Sheets (rows of tab-separated cells): a table, where the mouse is
+    else if (!onLater && raw.includes('\t') && /\n./.test(raw.trim())) {
+      const rows = rowsFromText(raw.replace(/\r/g, '').replace(/\n+$/, ''))
+      void (async () => {
+        try {
+          if (!prefsRef.current.extras.tables) {
+            await post('/api/config', { extras: { tables: true } })
+            await Promise.resolve(board.reloadPrefs())
+          }
+          const t = await post<{ path: string }>('/api/tables/new', { title: 'Pasted table', rows })
+          board.addCard('table', t.path, at ? { at } : {})
+          board.toast(`A table of ${rows.length - 1} rows from what you copied`)
+        } catch (err: any) {
+          board.toast(err.message)
+        }
+      })()
+    }
+    else if (looksSecret(text))
+      post('/api/snippets', { text, secret: true }).then(
+        () => board.toast('Kept in Snippets as a secret, hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
+        (err: Error) => board.toast(err.message),
+      )
+    else if (onLater) board.saveLater({ text })
+    // plain text: a sticky note where the mouse is, at once (as in FigJam); the toast takes it back or sends it to
+    // Later instead. A very long paste still opens the + box, to choose (a note, a table, Later, a snippet)
+    else if (dropped || (text.length <= 2000 && !boxTablesToMarkdown(text))) {
+      void board.newSticky(text.slice(0, 20_000), at ? { at } : {}).then(id => {
+        if (!id) return
+        board.toast('Sticky note made', {
+          label: 'Undo',
+          run: () => board.undo(),
+          second: { label: 'Put on Later instead', run: () => (board.undo(), board.saveLater({ text })) },
+        })
+      })
+    }
+    // (a table copied from a terminal goes in as a Markdown table, so the note shows it as one)
+    else board.setPalette(true, boxTablesToMarkdown(text) ?? text)
+  }, [board, rf])
   // Ctrl+Shift+V on the board: the link that's pasted goes straight to Later (the paste event follows the key)
   const laterPaste = useRef(false)
   useEffect(() => {
@@ -597,62 +659,11 @@ function Canvas({ initial }: { initial: Board }) {
         )
         return
       }
-      const text = raw.trim().replace(/^"(.*)"$/, '$1')
-      if (!text) return
+      if (!raw.trim()) return
       e.preventDefault()
-      // straight to Later, without reading it on the board first: Ctrl+Shift+V, or Later selected (as with Snippets)
-      const toLater = laterPaste.current || rf.getNodes().some(n => n.selected && n.type === 'later')
+      const later = laterPaste.current
       laterPaste.current = false
-      if (isUrl(text) && toLater) board.saveLater({ url: text })
-      else if (isUrl(text)) {
-        board.showItem({ url: text }, at ? { at } : {}).then(id => {
-          if (!id) return
-          // it stays on the board either way; Later keeps it (under Reading) for when the card is gone
-          board.toast('Put on the board', {
-            label: 'Keep on Later too',
-            run: () => {
-              const ref = rf.getNode(id)?.data.ref
-              if (ref) board.setLater(ref, 'reading').then(() => board.toast('On Later, under Reading'))
-            },
-          })
-        })
-      } else if (isPath(text)) board.showItem({ path: text }, at ? { at } : {})
-      // cells copied from Excel or Google Sheets (rows of tab-separated cells): a table, where the mouse is
-      else if (raw.includes('\t') && /\n./.test(raw.trim())) {
-        const rows = rowsFromText(raw.replace(/\r/g, '').replace(/\n+$/, ''))
-        void (async () => {
-          try {
-            if (!prefsRef.current.extras.tables) {
-              await post('/api/config', { extras: { tables: true } })
-              await Promise.resolve(board.reloadPrefs())
-            }
-            const t = await post<{ path: string }>('/api/tables/new', { title: 'Pasted table', rows })
-            board.addCard('table', t.path, at ? { at } : {})
-            board.toast(`A table of ${rows.length - 1} rows from what you copied`)
-          } catch (err: any) {
-            board.toast(err.message)
-          }
-        })()
-      }
-      else if (looksSecret(text))
-        post('/api/snippets', { text, secret: true }).then(
-          () => board.toast('Kept in Snippets as a secret, hidden and encrypted', { label: 'Show', run: () => board.addCard('snippets', 'snippets') }),
-          (err: Error) => board.toast(err.message),
-        )
-      // plain text: a sticky note where the mouse is, at once (as in FigJam); the toast takes it back or sends it to
-      // Later instead. A very long paste still opens the + box, to choose (a note, a table, Later, a snippet)
-      else if (text.length <= 2000 && !boxTablesToMarkdown(text)) {
-        void board.newSticky(text, at ? { at } : {}).then(id => {
-          if (!id) return
-          board.toast('Sticky note made', {
-            label: 'Undo',
-            run: () => board.undo(),
-            second: { label: 'Put on Later instead', run: () => (board.undo(), board.saveLater({ text })) },
-          })
-        })
-      }
-      // (a table copied from a terminal goes in as a Markdown table, so the note shows it as one)
-      else board.setPalette(true, boxTablesToMarkdown(text) ?? text)
+      placeText(raw, at, { later })
     }
     addEventListener('paste', onPaste)
     // a picture pasted inside a page card (its frame can't be reached from here: the page passes it on, Viewer.tsx)
@@ -981,13 +992,16 @@ function Canvas({ initial }: { initial: Board }) {
     if (files.length) {
       e.preventDefault()
       // other files: a copy kept by Cockpit (the browser gives their contents, not where they are), each a card
-      files.slice(0, 12).forEach((f, i) => {
-        const spot = { at: { x: at.x + i * 40, y: at.y + i * 40 } }
+      // (a dozen to a stack, the next stack beside it)
+      const most = 60
+      if (files.length > most) board.toast(`The first ${most} of ${files.length} files are on the board. Drop the rest next`)
+      files.slice(0, most).forEach((f, i) => {
+        const spot = { at: { x: at.x + (i % 12) * 40 + Math.floor(i / 12) * 420, y: at.y + (i % 12) * 40 } }
         if (f.type.startsWith('image/')) return void board.showImage(f, spot)
         void dropFile(f).then(
           entry => {
             board.addCard('item', entry.id, spot)
-            if (i === 0) board.toast(`Kept a copy of ${f.name}`, { label: 'Why a copy?', run: () => board.toast(`A dropped file comes without where it lives. To keep it linked to the original, use Send to, then Cockpit in ${fileManager}, or paste its path`) })
+            if (i === 0 && files.length <= most) board.toast(`Kept a copy of ${f.name}`, { label: 'Why a copy?', run: () => board.toast(`A dropped file comes without where it lives. To keep it linked to the original, use Send to, then Cockpit in ${fileManager}, or paste its path`) })
           },
           (err: Error) => board.toast(err.message),
         )
@@ -1000,7 +1014,7 @@ function Canvas({ initial }: { initial: Board }) {
     const intoText = e.defaultPrevented || (e.target as HTMLElement).closest?.('.cm-editor, input, textarea, [contenteditable="true"]')
     if (words && !intoText && !e.dataTransfer.types.includes(QUICK_DRAG)) {
       e.preventDefault()
-      void board.newSticky(words.slice(0, 20_000), { at })
+      placeText(e.dataTransfer.getData('text/plain'), at, { dropped: true })
       return
     }
     const raw = e.dataTransfer.getData(QUICK_DRAG)
