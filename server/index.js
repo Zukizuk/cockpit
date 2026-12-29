@@ -555,7 +555,7 @@ function checkDraft(d) {
   const back = handBack(maker?.label || maker?.chat ? maker : '', ping)
   if (back.how !== 'waiting') draftTold(d.path, back.to.join(', ') || 'listening')
   logAgentCall({ agent: 'You', tool: 'ping', kind: 'checkDraft', subject: d.title, to: back.to, what: `asked ${back.to.join(', ') || `${maker?.label || 'a chat'} (not listening: waits for it)`} to check the draft "${String(d.title).slice(0, 60)}"` })
-  return { ...back, label: maker?.label || '' }
+  return { ...back, label: maker?.label || '', at: ping.at }
 }
 /** A draft's Check it has reached its chat: marked so, and no copy of it left waiting for a listener. */
 function draftTold(rel, who) {
@@ -1188,6 +1188,12 @@ async function api(req, res, url) {
     }
     // the user's Tell Claude: to every agent listening (the board shows who that is)
     if (a === 'ping') {
+      // what waited for a listener was asked in Cockpit's own chat instead: no copy of it left to be answered twice
+      if (body.drop) {
+        if (body.draft) draftTold(String(body.draft).slice(0, 500), "Cockpit's chat")
+        mail.dropForListener(p => p.ping?.at === body.drop)
+        return json(res, 200, { ok: true })
+      }
       const text = String(body.text ?? '').trim().slice(0, 2000)
       // a Tell Claude about no card in particular says what they had selected (only cards agents may see), so "this" is clear
       // (the board sends what was selected as the box opened: Claude at work may have selected its own card since)
@@ -1201,7 +1207,7 @@ async function api(req, res, url) {
           ? waitersFor(body.to).map(w => (answerWaiter(w, { ping }), w.label))
           : sendPing({ ping })
       logAgentCall({ agent: 'You', tool: 'ping', kind: 'told', subject: ping.text, to: sent, what: `told ${sent.join(', ') || 'no one (waits for the next listener)'}: ${ping.text.slice(0, 80)}` })
-      return json(res, 200, { told: sent })
+      return json(res, 200, { told: sent, at: ping.at })
     }
   }
 

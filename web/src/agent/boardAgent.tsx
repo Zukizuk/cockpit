@@ -39,6 +39,7 @@ import { ago, appVersion, cardTimesLine, emit, onEvent, useData, type CardTimes 
 import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName, type Mark, type Pt } from '../lib/markup'
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
+import { nobodyListening } from './nobody'
 import { touchCard } from './presence'
 import { agentSeen } from './seen'
 import { layoutDiagram } from '../diagramLayout'
@@ -1355,7 +1356,10 @@ export function BoardAgent() {
     const since = mine.map(line)
     const said = since.length > 1 && mine[mine.length - 1]?.text === last ? since : [...mine.filter(m => m.text !== last).map(line), line(lastOne)]
     const text = said.length > 1 ? `On the board, the user wrote on the card "${c.title}":\n${said.map(t => `- ${t}`).join('\n')}` : `On the board, the user commented on the card "${c.title}" ${lastOne.quote ? `on the words "${lastOne.quote}"` : ''}: ${last}`.replace(' :', ':')
-    void post('/api/agent/ping', { text, about: c.title, card: c.ref }).catch(() => {})
+    void post<{ told: string[]; at: string }>('/api/agent/ping', { text, about: c.title, card: c.ref }).then(
+      r => !r.told.length && nobodyListening(forComments.current.board.toast, { text: said.join('\n'), about: c.title, at: r.at }),
+      () => {},
+    )
   }
   // the spaces it may name: not private; with "what I share", a shared one or one with a card it can see
   const openSpaces = useMemo(

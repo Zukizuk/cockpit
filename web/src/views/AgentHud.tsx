@@ -468,6 +468,17 @@ export function AgentHud() {
   }
   // a chat's card on the board: Open the chat opens it here
   useEffect(() => onEvent('open-chat', ({ id }: { id: string }) => openChat(id)))
+  // words that no listening chat took, brought here: in the line, about their card, for Enter to send (after anything
+  // half typed, never over it)
+  useEffect(() =>
+    onEvent('ask-chat', ({ text: words, about: cards }: { text: string; about: string[] }) => {
+      show()
+      setAbout(cards)
+      const all = text.trim() ? `${text.trimEnd()}\n${words}` : words
+      setText(all)
+      remember({ draft: all })
+    }),
+  )
   const lastYouIdx = items.map(i => i.kind).lastIndexOf('you')
   const you = items[lastYouIdx]
   const turnItems = items.slice(lastYouIdx + 1)
