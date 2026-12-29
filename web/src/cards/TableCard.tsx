@@ -361,23 +361,43 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
     for (let i = r + step; i >= 0 && i < rows.length; i += step) if (shown[i]) return i
     return -1
   }
-  const sortBy = (c: number, desc = false) => {
-    change(sortRows(rows, c, desc, values?.map(r => r.map(x => x.value))))
-    board.toast(`Sorted by ${rows[0]?.[c]?.trim() || `column ${c + 1}`}, ${desc ? 'Z to A' : 'A to Z'}`)
+  /** A change that takes cells away or moves them all, said with an Undo: the rows, the columns' settings, the filter and
+   *  the charts as they were. (Ctrl+Z is the board's own, and knows nothing of what's in a table.) Once something has
+   *  been typed or come in since, Undo would take that back too: it says so instead. */
+  const undoable = (say: string, run: () => (() => void) | void) => {
+    const was = { rows: rowsRef.current, meta: metaRef.current, filters }
+    const chartsBack = run()
+    const now = rowsRef.current
+    board.toast(say, {
+      label: 'Undo',
+      run: () => {
+        if (rowsRef.current !== now) return board.toast('The table has changed since, so it stays as it is')
+        change(was.rows, was.meta)
+        setFilters(was.filters)
+        chartsBack?.()
+      },
+    })
   }
+  const sortBy = (c: number, desc = false) =>
+    undoable(`Sorted by ${rows[0]?.[c]?.trim() || `column ${c + 1}`}, ${desc ? 'Z to A' : 'A to Z'}`, () => change(sortRows(rows, c, desc, values?.map(r => r.map(x => x.value)))))
   const set = (r: number, c: number, v: string) => change(rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)))
   // rows and columns put in or taken out: formulas, charts of the table and the filter boxes keep to their cells
   const moved = (m: TableMove) => {
-    chartsFollow(board, rf.getNodes(), data.ref, rows, m)
+    const chartsBack = chartsFollow(board, rf.getNodes(), data.ref, rows, m)
     if (m.axis === 'col') setFilters(f => f && (m.n > 0 ? [...f.slice(0, m.at), '', ...f.slice(m.at)] : f.filter((_, i) => i !== m.at)))
+    return chartsBack
   }
   const addRow = (at = rows.length) => (change(insertRow(rows, at)), moved({ axis: 'row', at, n: 1 }))
   const addCol = () => change(rows.map((row, i) => [...row, i === 0 ? `Column ${cols + 1}` : '']))
-  const dropRow = (r: number) => rows.length > 1 && (change(removeRow(rows, r)), moved({ axis: 'row', at: r, n: -1 }))
-  const dropCol = (c: number) => cols > 1 && (change(removeColumn(rows, c), metaDrop(metaRef.current, c)), moved({ axis: 'col', at: c, n: -1 }))
+  const dropRow = (r: number) => rows.length > 1 && undoable('Row deleted', () => (change(removeRow(rows, r)), moved({ axis: 'row', at: r, n: -1 })))
+  const dropCol = (c: number) => cols > 1 && undoable(`${rows[0]?.[c]?.trim() || `Column ${c + 1}`} deleted`, () => (change(removeColumn(rows, c), metaDrop(metaRef.current, c)), moved({ axis: 'col', at: c, n: -1 })))
 
   /** A block's cells emptied: never the header, nor a row the filter hides (the person can't see it go). */
-  const emptyBlock = (g: Range) => change(rows.map((row, r) => (r >= Math.max(1, g.r0) && r <= g.r1 && shown[r] ? row.map((v, c) => (c >= g.c0 && c <= g.c1 ? '' : v)) : row)))
+  const emptyBlock = (g: Range) => {
+    const gone = (r: number, c: number) => r >= Math.max(1, g.r0) && r <= g.r1 && shown[r] && c >= g.c0 && c <= g.c1
+    if (!rows.some((row, r) => row.some((v, c) => v && gone(r, c)))) return
+    undoable(`${rangeName(g)} emptied`, () => change(rows.map((row, r) => row.map((v, c) => (gone(r, c) ? '' : v)))))
+  }
 
   // ---- selecting a block of cells: a drag across them, or Shift+click; Claude sees it too ----
   const select = (g: Range | undefined) => tableLive.set(data.ref, { selection: g })
@@ -514,8 +534,10 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
       next[r + i] ??= Array(cols).fill('')
       line.forEach((v, j) => (next[r + i][c + j] = v))
     })
-    change(next)
-    if (next.length > rows.length) moved({ axis: 'row', at: rows.length, n: next.length - rows.length })
+    const put = () => (change(next), next.length > rows.length ? moved({ axis: 'row', at: rows.length, n: next.length - rows.length }) : undefined)
+    // (over cells with something in them: said, with an Undo)
+    if (block.some((line, i) => line.some((_, j) => rows[r + i]?.[c + j]?.trim()))) undoable('Pasted over what was there', put)
+    else put()
   }
 
   const copy = () => board.copy(toTsv(rows), 'Copied. Paste it into Excel')
