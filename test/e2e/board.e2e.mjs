@@ -107,7 +107,8 @@ before(async () => {
   assert.ok(up, 'the server started')
   // Edge on Windows and macOS; on Linux, Chrome (what GitHub's Ubuntu machines have); COCKPIT_E2E_CHANNEL picks another
   browser = inWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.COCKPIT_E2E_CHANNEL || (process.platform === 'linux' ? 'chrome' : 'msedge') })
-  page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+  // (WebKit: a request a service worker passes on never reaches page.route, so it has none there)
+  page = await browser.newPage({ viewport: { width: 1400, height: 900 }, ...(inWebKit && { serviceWorkers: 'block' }) })
   // WebKit lets a page read the clipboard only after a click in it: there, what the board writes is kept to check
   if (inWebKit)
     await page.addInitScript(() => {
@@ -2259,8 +2260,7 @@ test('a page Claude makes keeps what is typed and ticked in it, after the board 
   await agent('act', { steps: [{ ref: 'Board', action: 'bringBack' }] })
 })
 
-// (Playwright's WebKit doesn't hold a request at page.route here: the save goes through, so a hung one can't be made up)
-test('a board save that never gets an answer is given up and tried again: what changed still reaches the server', { skip: inWebKit && "Playwright's WebKit doesn't hold the save" }, async () => {
+test('a board save that never gets an answer is given up and tried again: what changed still reaches the server', async () => {
   await clearSelection()
   // the next save hangs (sent, never answered), as a stuck connection would
   let stuck = null
