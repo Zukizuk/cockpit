@@ -9,6 +9,15 @@ Newest first. Each change is listed under New, Improved or Fixed.
 
 **Fixed**
 - Videos: a double-click on a card's video opens it full screen (in the Mac app nothing happened). An upright video now fits the window with its controls; before, it was several screens tall. It carries on from where the card was, and the card stops, so it no longer plays twice at once.
+- Board messages: a Do it, a Send or an answer from the board survives an update or restart, and an answer goes to the chat that asked.
+- The orb's chat: a message sent after the PC slept no longer ends in "Claude stopped", and Stop always stops.
+- The orb: an Allow waits for you whichever chat is showing, and the chat you pick is the one that stays.
+- Undo and Focus: Undo after a delete in Focus brings back that card alone. The cards Focus hides stay hidden through a reload.
+- Cloud board: arrows, captions and places set on the VPS are no longer overwritten when you switch board mid-sync, and what is deleted there stays deleted.
+- Mac and Linux: an update on a slow connection is no longer called stopped while it is still downloading.
+- Notes and tables: a note changed in two places keeps both versions through a reload, and a table keeps the column settings made elsewhere.
+- Tours: T walks through a stop's highlights and W is only the white screen. A voice update keeps the voice you picked.
+- Full screen: the next card opens at its top, and cards you have put away are passed over.
 
 ## 28 December 2026 (version 0.2.110)
 
