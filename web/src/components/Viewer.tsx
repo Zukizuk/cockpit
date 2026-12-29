@@ -721,7 +721,7 @@ function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compac
   useEffect(() => {
     const v = video.current
     if (compact || !v) return
-    const card = [...document.querySelectorAll<HTMLVideoElement>('.react-flow video')].find(x => x.getAttribute('src') === src)
+    const card = [...document.querySelectorAll<HTMLVideoElement>('.react-flow video')].find(x => x.getAttribute('src')?.split('?')[0] === src.split('?')[0])
     if (!card) return
     const playing = !card.paused && !card.ended
     card.pause()
