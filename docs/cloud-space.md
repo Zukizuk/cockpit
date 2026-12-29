@@ -246,7 +246,8 @@ characters), madeBy?: "Claude"}`, in board coordinates (the layout's). No `space
 
 **Comments and questions** as v1, both ways: a thread is `{rev, comments: [{id, by: "you" | "Claude" | "Claude (VPS)",
 text, at, quote?, edited?}]}` keyed by the card's cloud id; a `comment` save's `item` is that comment (with its id), a
-`question` save's `item` the question with its id. Cockpit shows "Claude (VPS)" as Claude. A question the person took
+`question` save's `item` the question with its id. Cockpit shows "Claude (VPS)" as Claude, and a comment or question
+`by` "Mira" as Mira's: the gate must stamp what Mira writes with `by: "Mira"`, or it shows as Claude's. A question the person took
 off on the PC is not sent down again.
 
 **How Cockpit syncs it** (21 Dec, built to the above and run against the stand-in): a new card from the VPS gets the board id

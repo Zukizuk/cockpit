@@ -869,3 +869,25 @@ test('cloud: another VPS with an empty space takes nothing off this board: its c
   r = await cloud.sync(cfg, board, { gate: async q => cloud.standinGate(q, other) })
   assert.deepEqual(r.drop, ['stickies/move-a.md'])
 })
+
+test("cloud v2: a comment Mira wrote on the VPS carries her name; one that came down as Claude's is put right", async () => {
+  fresh()
+  write('stickies/mira.md', 'Mira\n')
+  const nodes = [node('mi1', 'note', 'stickies/mira.md')]
+  const opts = { space: 'cloud' }
+  await cloud.sync(cfg, nodes, opts)
+  const noteId = there().notes[0].id
+  const hers = vps({ kind: 'comment', card: noteId, text: 'from Mira' }, 'Mira').item
+  vps({ kind: 'comment', card: noteId, text: 'from the VPS chat' })
+  await cloud.sync(cfg, nodes, opts)
+  const here = () => commentsLib.listComments().cards.mi1
+  assert.deepEqual(here().map(c => [c.by, c.text]), [['Mira', 'from Mira'], ['Claude', 'from the VPS chat']])
+  // as an earlier Cockpit kept it
+  commentsLib.setThread('mi1', here().map(c => (c.id === hers.id ? { ...c, by: 'Claude' } : c)))
+  await cloud.sync(cfg, nodes, opts)
+  assert.equal(here()[0].by, 'Mira')
+  // and one of hers that the VPS lacks (another VPS, say) still goes up
+  commentsLib.addComment({ card: 'mi1', text: 'kept here only', by: 'Mira' })
+  await cloud.sync(cfg, nodes, opts)
+  assert.ok(there().threads[noteId].comments.some(c => c.text === 'kept here only'))
+})

@@ -1,4 +1,5 @@
-// Comments on cards: a short thread per card, written by the user or by Claude (through Cockpit's board tools).
+// Comments on cards: a short thread per card, written by the user, by Claude (through Cockpit's board tools)
+// or by Mira (in the cloud space).
 // ~/.cockpit/comments.json, keyed by the card's id on the board. A card taken off keeps its thread (Undo brings it back).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,7 +10,8 @@ const file = () => path.join(DATA_DIR, 'comments.json')
 const MAX_TEXT = 4000
 const MAX_QUOTE = 600
 const MAX_PER_CARD = 200
-const BY = new Set(['you', 'Claude'])
+// (Mira writes from the VPS, through the cloud space)
+const BY = new Set(['you', 'Claude', 'Mira'])
 
 function readAll() {
   try {
