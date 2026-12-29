@@ -5542,6 +5542,33 @@ test('a working card comes with its name and a line for a note to Claude; F2 ren
   assert.ok(await until(async () => (await page.locator('.focus-bar[role=status]').count()) === 0 && (await late.isVisible())), `everything back, and it shows (focus bar: ${await page.locator('.focus-bar[role=status]').count()})`)
 })
 
+test('an agent found on this PC is offered only once the window is in front of someone: in the background it waits, and is not counted as offered', async () => {
+  const two = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+  try {
+    await two.addInitScript(() => {
+      window.__agentOffer = 300
+      window.__shown = 'hidden'
+      Object.defineProperty(document, 'visibilityState', { get: () => window.__shown })
+    })
+    await two.route('**/api/harnesses', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ id: 'e2e-agent', name: 'E2E agent', installed: true, connected: 'no' }]) }))
+    await two.goto(base + '/')
+    await two.locator('.react-flow').waitFor()
+    await two.waitForTimeout(1500)
+    const offered = () => two.evaluate(() => localStorage.getItem('cockpit.agentsOffered') || '')
+    const toast = two.locator('.toast', { hasText: 'E2E agent is on this PC' })
+    assert.equal(await toast.count(), 0, 'nobody is looking: not offered')
+    assert.ok(!(await offered()).includes('e2e-agent'), 'nor counted as offered')
+    await two.evaluate(() => {
+      window.__shown = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await toast.waitFor()
+    assert.ok((await offered()).includes('e2e-agent'), 'offered now, once')
+  } finally {
+    await two.close()
+  }
+})
+
 test('two windows: a save from a board another window has changed since is merged into it, never written over', async () => {
   await clearSelection()
   const two = await browser.newPage({ viewport: { width: 1400, height: 900 } })
