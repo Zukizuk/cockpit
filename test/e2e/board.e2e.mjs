@@ -1466,6 +1466,62 @@ test('pasting: a link becomes a card, Ctrl+Shift+V keeps one on Later, a short p
   assert.ok(secret, 'kept in Snippets as a secret')
 })
 
+test('text comes in the same way dropped or typed as pasted: a secret goes to Snippets, a path opens the file; words pasted on the Later card are kept there; twenty files dropped are twenty cards', async () => {
+  await clearSelection()
+  await spaceForTest('Text in')
+  const drop = (text, files = 0) =>
+    page.evaluate(
+      ([t, n, at]) => {
+        const dt = new DataTransfer()
+        if (t) dt.setData('text/plain', t)
+        for (let i = 0; i < n; i++) dt.items.add(new File([`file ${i}`], `Dropped ${i}.txt`, { type: 'text/plain' }))
+        const pane = document.querySelector('.react-flow__pane')
+        for (const type of ['dragover', 'drop']) pane.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: at.x, clientY: at.y }))
+      },
+      [text, files, { x: 300, y: 300 }],
+    )
+  const secrets = async () => (await api('/api/snippets')).filter(s => s.secret).length
+  const stickies = () => page.locator('.react-flow__node-note').count()
+  const n0 = await secrets()
+  await drop('Zk9qVt4mWx7pRb')
+  assert.ok(await until(async () => (await secrets()) === n0 + 1), 'dropped: kept as a secret')
+  assert.equal(await stickies(), 0, 'not a note anyone can read')
+  const file = path.join(T, 'Dropped path.md')
+  fs.writeFileSync(file, '# Opened from its path\n')
+  await drop(file)
+  await page.locator('.react-flow__node-item', { hasText: 'Dropped path' }).waitFor()
+  await drop('Call the caterer')
+  assert.ok(await until(async () => (await stickies()) === 1), 'plain words: a sticky')
+  // Ctrl+K: a secret typed there is offered as one, first
+  await clearSelection()
+  await page.keyboard.press('Control+k')
+  await page.locator('[cmdk-input]').fill('Hq3nTz8yLd5wCv')
+  await page.locator('[cmdk-item]', { hasText: 'Keep as a secret snippet' }).waitFor()
+  await page.keyboard.press('Enter')
+  assert.ok(await until(async () => (await secrets()) === n0 + 2), 'Enter keeps it as a secret')
+  // the Later card selected: words pasted are kept on it, not put on the board
+  await clearSelection()
+  await page.keyboard.press('l')
+  const later = page.locator('.react-flow__node-later')
+  await later.waitFor()
+  await page.waitForTimeout(500)
+  await selectOnly(later)
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', 'Compare the two quotes (later e2e)')
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+  })
+  assert.ok(await until(async () => (await api('/api/shown')).some(e => e.later === 'todo' && /two quotes/.test(`${e.title} ${e.text || ''}`))), 'kept on Later')
+  assert.equal(await stickies(), 1, 'no sticky for it')
+  // files past a dozen aren't left out
+  const items = () => page.locator('.react-flow__node-item').count()
+  const i0 = (await api('/api/board')).cards.filter(c => c.type === 'item').length
+  await drop('', 20)
+  assert.ok(await until(async () => (await api('/api/board')).cards.filter(c => c.type === 'item').length === i0 + 20, 12000), `all twenty: ${await items()}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await dropSpacesForTest(s => s.name === 'Text in')
+})
+
 test('pasting a terminal table: into a sticky it is written as a Markdown table, onto the board a new sticky gets one', async () => {
   const BOX = '┌──────┬─────┐\n│ Name │ Age │\n├──────┼─────┤\n│ Ada  │ 36  │\n└──────┴─────┘'
   const MD = '| Name | Age |\n| --- | --- |\n| Ada | 36 |'
