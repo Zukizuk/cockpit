@@ -190,6 +190,8 @@ export function Navigator() {
     const seen = Math.max(0, Math.min(sx1, innerWidth) - Math.max(sx0, 0)) * Math.max(0, Math.min(sy1, innerHeight) - Math.max(sy0, 0))
     if (seen < 0.6 * Math.max(1, (sx1 - sx0) * (sy1 - sy0))) void rf.setCenter(b.x + b.w / 2, b.y + Math.min(b.h / 2, innerHeight / zoom / 2 - 60), { zoom, duration: 300 })
   }
+  // full screen closed after going from card to card in it: the board is on the last one
+  useEffect(() => onEvent('card-select', (d: { id?: string }) => d.id && select(d.id)), []) // eslint-disable-line react-hooks/exhaustive-deps
   // to a part, the step bar on it (from where you were: Esc goes back there)
   const stepTo = (i: number, parts = partsNow(rf.getNodes() as CardNode[])) => {
     if (!parts.length) return board.toast('No groups on this board')

@@ -496,6 +496,8 @@ export interface ViewerProps {
   onImageLoad?: (img: HTMLImageElement) => void
   /** a video's size known (or an audio player drawn): the card fits it */
   onMediaLoad?: (el: HTMLVideoElement | HTMLAudioElement) => void
+  /** a card's video double-clicked: full screen */
+  onFullScreen?: () => void
 }
 
 /** How a page's Send went (server: sendPage): to a chat Cockpit runs, to a chat listening, waiting for one, or no telling whose. */
@@ -708,7 +710,80 @@ function ImageView({ src, alt, onLoad }: { src: string; alt: string; onLoad?: (i
   )
 }
 
-export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad, onSheet }: ViewerProps) {
+/** How much of a video's bottom edge is its controls (a double-click there is on a button or the timeline). */
+const CONTROLS = 64
+
+/** A video. On a card, a double-click opens it full screen (the Mac app's window did nothing on one, and other browsers
+ *  made the video alone fill the screen). Full screen, it carries on from where its card was, which stops, so one video
+ *  is never playing twice; closed, the card is where you got to. */
+function VideoView({ src, compact, onLoad, onFullScreen }: { src: string; compact?: boolean; onLoad?: (el: HTMLVideoElement) => void; onFullScreen?: () => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const v = video.current
+    if (compact || !v) return
+    const card = [...document.querySelectorAll<HTMLVideoElement>('.react-flow video')].find(x => x.getAttribute('src') === src)
+    if (!card) return
+    const playing = !card.paused && !card.ended
+    card.pause()
+    const start = () => {
+      if (!card.ended) v.currentTime = card.currentTime
+      if (playing) v.play().catch(() => {})
+    }
+    if (v.readyState >= 1) start()
+    else v.addEventListener('loadedmetadata', start, { once: true })
+    return () => {
+      v.removeEventListener('loadedmetadata', start)
+      if (v.readyState >= 1) card.currentTime = v.currentTime
+    }
+  }, [src, compact])
+  const wasPaused = useRef(true)
+  /** On the picture, not on its controls. */
+  const opens = (ev: React.MouseEvent<HTMLVideoElement>) => {
+    if (!compact || !onFullScreen) return false
+    const r = ev.currentTarget.getBoundingClientRect()
+    const zoom = r.width / ev.currentTarget.offsetWidth || 1 // (the board's own)
+    return r.bottom - ev.clientY >= CONTROLS * zoom
+  }
+  return (
+    <div className="media-view">
+      <video
+        ref={video}
+        className="media"
+        src={src}
+        controls
+        preload="metadata"
+        onLoadedMetadata={ev => onLoad?.(ev.currentTarget)}
+        // (on their way down: Chrome's own controls would take the second click, and fill the screen with the video alone.
+        // The first one played or paused it: put back as it was)
+        onClickCapture={ev => {
+          if (!opens(ev)) return
+          const v = ev.currentTarget
+          if (ev.detail === 1) wasPaused.current = v.paused
+          if (ev.detail !== 2) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          if (wasPaused.current) v.pause()
+          else v.play().catch(() => {})
+        }}
+        onDoubleClickCapture={ev => {
+          if (!opens(ev)) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          onFullScreen!()
+        }}
+        onKeyDown={ev => {
+          // clicked, it has the arrows: 5 seconds back or on (the Mac app's window has no keys of its own for it)
+          if (compact || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return
+          ev.preventDefault()
+          const v = ev.currentTarget
+          v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + (ev.key === 'ArrowRight' ? 5 : -5)))
+        }}
+      />
+    </div>
+  )
+}
+
+export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPath, onReadAgain, onImageLoad, onMediaLoad, onFullScreen, onSheet }: ViewerProps) {
   const e = read.entry
   const text = read.text ?? ''
   // a tour pointing into this PDF: drawn by pdf.js for the stop, as a marked one is
@@ -836,11 +911,7 @@ export function Viewer({ read, compact, marks: liveMarks, onOpenNative, onOpenPa
         </Near>
       )
     case 'video':
-      return (
-        <div className="media-view">
-          <video className="media" src={fileUrl} controls preload="metadata" onLoadedMetadata={ev => onMediaLoad?.(ev.currentTarget)} />
-        </div>
-      )
+      return <VideoView src={fileUrl} compact={compact} onLoad={onMediaLoad} onFullScreen={onFullScreen} />
     case 'audio':
       return (
         <div className="media-view is-audio">

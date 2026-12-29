@@ -422,6 +422,8 @@ export function besideSpot(pos: { x: number; y: number }, size: { w: number; h: 
 
 /** Something that opens full screen: a kept file or page, or a note. */
 export type Shown = { type: 'item' | 'note'; ref: string }
+/** Whether a card opens full screen: a file, link, page or note, and not one whose contents are hidden. */
+export const opensFull = (n: CardNode) => (n.type === 'item' || n.type === 'note') && !n.data.veiled
 /** Full screen: one thing, or two side by side (beside, on the right) to compare. */
 export type Expanded = (Shown & { beside?: Shown }) | null
 /** Where a new card goes: beside another card (near), at a point on the board (at, where something was dropped), or else the middle. */
@@ -516,7 +518,8 @@ interface Ctx {
   /** The keyboard shortcuts list. */
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
-  expand: (e: Expanded) => void
+  /** `passing`: gone past with the arrows in full screen, so it counts as read (Recent, Quick access) only if it's stayed on. */
+  expand: (e: Expanded, o?: { passing?: boolean }) => void
   expanded: Expanded
   toast: (text: string, action?: ToastAction) => void
   toastText: string
@@ -3540,13 +3543,21 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   )
 
   // Full screen, counted: what is kept being read in Cockpit shows up in Quick access by itself
-  const expand = useCallback((e: Expanded) => {
+  const stayed = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const expand = useCallback((e: Expanded, { passing = false }: { passing?: boolean } = {}) => {
     setExpanded(e)
-    // read full screen counts as Recent too (Ctrl+K then Enter goes back to it), not only putting a card on the board
-    if (e) for (const x of [e, e.beside]) if (x) noteRecent(x.type, x.ref, false, spaceRef.current)
-    if (e) track(e.beside ? 'item.compare' : 'item.fullscreen')
-    if (e) did('read')
-    if (e) post('/api/usage', e.type === 'note' ? { note: e.ref } : { id: e.ref }).catch(() => {})
+    clearTimeout(stayed.current)
+    if (!e) return
+    const count = () => {
+      // read full screen counts as Recent too (Ctrl+K then Enter goes back to it), not only putting a card on the board
+      for (const x of [e, e.beside]) if (x) noteRecent(x.type, x.ref, false, spaceRef.current)
+      track(e.beside ? 'item.compare' : 'item.fullscreen')
+      did('read')
+      post('/api/usage', e.type === 'note' ? { note: e.ref } : { id: e.ref }).catch(() => {})
+    }
+    // (going through a board's pictures would otherwise fill Recent with every one passed)
+    if (passing) stayed.current = setTimeout(count, 3000)
+    else count()
   }, [])
 
   const compareCards = useCallback(

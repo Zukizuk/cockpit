@@ -7,9 +7,9 @@ import '@xyflow/react/dist/base.css'
 import { Shapes, Presentation, AlignStartHorizontal, ArrowLeftRight, Bookmark, Columns2, Check, ChevronRight, CopyPlus, Ellipsis, ImageDown, Type, MoveRight, SquareDashed, Spline, Tag, Trash2, ChevronsDownUp, ChevronsUpDown, ClipboardList, Inbox, Keyboard, LayoutGrid, Maximize, MessageSquare, Eraser, Minus, PenLine, Pin, Plus, Redo2, Settings2, Shrink, Sparkles, StickyNote, Undo2, X } from 'lucide-react'
 import { get, onFailure, post, track, type Board, type ShapeData, type ShownEntry, type TelemetryStatus, type UpdateStatus } from './api'
 import { forClaude } from './forClaude'
-import { BOARD_EXTENT, VIEW_EXTENT } from './layout'
+import { BOARD_EXTENT, VIEW_EXTENT, readingOrder } from './layout'
 import { boardHasKeys, keysOwner } from './layers'
-import { BoardProvider, setBoardSince, CLEAR_OF_CONTROLS, besideSpot, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge } from './board'
+import { BoardProvider, setBoardSince, CLEAR_OF_CONTROLS, besideSpot, boxOf, opensFull, fromFootprint, withRoom, gatherStrays, contentsOf, heldBy, offBoard, sectionOf, fitsContent, foldNode, isSection, isSticky, resizingRef, toEdge, toNode, useBoard, useBoardActions, useBoardData, type CardData, type CardNode, type LinkData, type LinkEdge, type Shown } from './board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LinkMenu } from './views/LinkMenu'
 import { Navigator, viewJump } from './views/Navigator'
@@ -855,6 +855,14 @@ function Canvas({ initial }: { initial: Board }) {
       if (e.key === ' ' && picked.length === 2) {
         e.preventDefault()
         board.compareCards(picked.map(n => n.id))
+      }
+      // more: the first of them, and ← → go through the rest (Reader.tsx)
+      if (e.key === ' ' && picked.length > 2) {
+        const first = readingOrder(picked.filter(opensFull).map(n => ({ ...boxOf(n), id: n.id, n })))[0]?.n
+        if (first) {
+          e.preventDefault()
+          board.expand({ type: first.type as Shown['type'], ref: first.data.ref })
+        }
       }
       // Alt+1 to 9: that space
       if (alt && !ctrl && /^[1-9]$/.test(digit)) {

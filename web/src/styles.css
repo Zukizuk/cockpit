@@ -2658,6 +2658,18 @@ body:has(.select-bar) .focus-bar:not(.select-bar) {
   width: 100%;
 }
 
+/* full screen: all of it in the window, its controls too (an upright one was as wide as the page, and three screens tall) */
+.reader-body .media-view {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reader-body .media-view video {
+  width: auto;
+  max-width: 100%;
+  height: calc(100vh - 170px);
+  max-height: none;
+}
+
 .code-view {
   display: flex;
   font-size: 12.5px;
@@ -4971,6 +4983,24 @@ body:has(.focus-bar) .toast {
 .reader-divider:hover::after,
 body.col-resizing .reader-divider::after {
   background: var(--color-primary);
+}
+/* card to card in full screen: a small bar at the bottom, in the same place on every card; what fills the window ends
+   above it */
+.reader-steps-at {
+  min-width: 64px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.reader.has-steps .reader-body.tall .frame,
+.reader.has-steps .reader-body .image-view:not(.fit) {
+  height: calc(100vh - 170px);
+  max-height: calc(100vh - 170px);
+}
+.reader:has(.marked.is-walking) .reader-steps {
+  display: none;
 }
 .compare-bar {
   position: fixed;

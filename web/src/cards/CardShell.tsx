@@ -83,19 +83,20 @@ export function agentAndSpaceActions(board: Pick<BoardActions, 'setCardAgents' |
   ]
 }
 
-export function IconButton({ icon: Icon, label, onClick, active, className }: { icon: LucideIcon; label: string; onClick: () => void; active?: boolean; className?: string }) {
+export function IconButton({ icon: Icon, label, onClick, active, disabled, className }: { icon: LucideIcon; label: string; onClick: () => void; active?: boolean; disabled?: boolean; className?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
           type="button"
           aria-label={label}
+          disabled={disabled}
           onClick={e => {
             e.stopPropagation()
             onClick()
           }}
           className={cn(
-            'icon-btn grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) hover:bg-ink/[0.07] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96]',
+            'icon-btn grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) hover:bg-ink/[0.07] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-35',
             active && 'bg-ink/10 text-foreground',
             className,
           )}

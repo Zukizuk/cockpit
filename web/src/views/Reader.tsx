@@ -2,11 +2,13 @@
 // Side by side, each half is the same page as one card full screen (its own bar, its own scrolling, notes still
 // editable), with a divider to drag, scrolling together on request, and the differences between the two as text.
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { useStore } from '@xyflow/react'
-import { Archive, ArrowLeftRight, BookOpen, BookOpenText, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, Search, SquareSplitHorizontal, Star, X } from 'lucide-react'
+import { useReactFlow, useStore } from '@xyflow/react'
+import { Archive, ArrowLeftRight, BookOpen, BookOpenText, ChevronLeft, ChevronRight, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, Search, SquareSplitHorizontal, Star, X } from 'lucide-react'
 import { editorLabel, get, keepRead, lastRead, openOutside, post, track, type ShownRead } from '../api'
 import { ago, emit, useEvent } from '../lib'
-import { spaceOf, useBoard, type CardNode, type Shown } from '../board'
+import { boxOf, inSection, opensFull, sectionOf, spaceOf, useBoard, type CardNode, type Expanded, type Shown } from '../board'
+import { readingOrder } from '../layout'
+import { hasKeys } from '../layers'
 import { memoNodes } from '../flowMemo'
 import { useItemActions } from '../cards/ItemCard'
 import { CardComments } from '../cards/CardComments'
@@ -27,7 +29,7 @@ import { useReadingPlace } from '../lib/readingPlace'
 import { Tip } from '../components/Tip'
 
 /** What this page is to the full screen around it: one of two sides, or the only one. */
-type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void }
+type SideCtl = { close: () => void; replace: (t: Shown) => void; compare?: () => void; /** come to with the arrows, not opened: a note leaves them the keys until it's clicked */ stepped?: boolean }
 const SideContext = createContext<SideCtl | null>(null)
 const same = (a: Shown, b: Shown) => a.type === b.type && a.ref === b.ref
 
@@ -43,6 +45,83 @@ export function versionStem(name: string) {
   let s = name.toLowerCase().replace(/\.[a-z0-9]{1,5}$/, '').trim()
   for (let i = 0; i < 4; i++) s = s.replace(/[\s._-]*(\(\d+\)|copy|final|draft|old|new|latest|edited|v\s?\d+(\.\d+)*|rev\s?\d+|\d{4}[-_.]?\d{2}[-_.]?\d{2}|\d+)$/, '').trim()
   return s.replace(/[^a-z0-9]+/g, '')
+}
+
+/** The cards ← and → go through from this one, in reading order (as Tab does on the board): the ones selected with it;
+ *  else what's in its section; else every card here that opens full screen. None for something with no card. */
+function cardsFrom(t: Shown, nodes: CardNode[], space: string): string[] {
+  const here = nodes.filter(n => !n.hidden && !n.data.tucked && spaceOf(n) === space)
+  const is = (n: CardNode) => n.type === t.type && n.data.ref === t.ref
+  const from = here.find(n => is(n) && n.selected) ?? here.find(is)
+  if (!from) return []
+  const picked = here.filter(n => n.selected && opensFull(n))
+  const section = sectionOf(from, here)
+  const among = picked.length > 1 && picked.includes(from) ? picked : here.filter(n => opensFull(n) && (!section || inSection(section, n)))
+  // (the same file on two cards is gone past once)
+  const seen = new Set([`${from.type}:${from.data.ref}`])
+  const once = among.filter(n => n === from || (!seen.has(`${n.type}:${n.data.ref}`) && seen.add(`${n.type}:${n.data.ref}`)))
+  return readingOrder(once.map(n => ({ ...boxOf(n), id: n.id }))).map(b => b.id)
+}
+
+/** What was last clicked in full screen scrolls sideways (a picture at actual size, a wide sheet): the arrows are its. */
+function scrollsSideways(el: Element | null) {
+  if (!el?.isConnected) return false
+  for (let x: Element | null = el; x && !x.classList.contains('reader'); x = x.parentElement)
+    if (x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(x).overflowX)) return true
+  return false
+}
+
+/** Going from card to card without leaving full screen: ← and →, or the small bar at the bottom. */
+function useSteps(target: Expanded) {
+  const board = useBoard()
+  const rf = useReactFlow<CardNode>()
+  // set as it opens and kept while it's open, so the order doesn't change under you
+  const walk = useRef<{ ids: string[]; stepped?: string } | null>(null)
+  const nodeAt = (id: string) => rf.getNode(id)
+  const indexIn = (ids: string[]) => ids.findIndex(id => nodeAt(id)?.type === target?.type && nodeAt(id)?.data.ref === target?.ref)
+  // (a link followed to something else: from that one, if it has a card)
+  if (target && !(walk.current && indexIn(walk.current.ids) >= 0)) walk.current = { ids: cardsFrom(target, rf.getNodes(), board.space) }
+  const ids = target ? walk.current!.ids.filter(nodeAt) : []
+  const at = indexIn(ids)
+  // one at a time: not side by side, nor over a tour (it waits, and its arrows are its stops')
+  const on = !!target && !target.beside && at >= 0 && ids.length > 1 && !document.body.classList.contains('tour-on')
+  const go = (by: 1 | -1) => {
+    const n = on ? nodeAt(ids[at + by] ?? '') : undefined
+    if (!n) return
+    walk.current!.stepped = n.id
+    board.expand({ type: n.type as Shown['type'], ref: n.data.ref }, { passing: true })
+  }
+  const now = useRef(go)
+  now.current = go
+  useEffect(() => {
+    if (!on) return
+    let clicked: Element | null = null
+    const onDown = (e: PointerEvent) => void (clicked = e.target instanceof Element ? e.target : null)
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return
+      if (!hasKeys('full')) return
+      // what's being written in, watched or scrolled sideways keeps its arrows
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .cm-editor, video, audio, [role="tab"]')) return
+      if (scrollsSideways(clicked)) return
+      e.preventDefault()
+      now.current(e.key === 'ArrowRight' ? 1 : -1)
+    }
+    addEventListener('pointerdown', onDown, true)
+    addEventListener('keydown', onKey)
+    return () => {
+      removeEventListener('pointerdown', onDown, true)
+      removeEventListener('keydown', onKey)
+    }
+  }, [on])
+  // closed: the board is on the card you got to, not the one you started from
+  const open = !!target
+  useEffect(() => {
+    if (open) return
+    const last = walk.current?.stepped
+    walk.current = null
+    if (last && rf.getNode(last)) emit('card-select', { id: last })
+  }, [open, rf])
+  return { on, at, count: ids.length, go, stepped: at >= 0 && walk.current?.stepped === ids[at] }
 }
 
 export function Reader() {
@@ -62,15 +141,23 @@ export function Reader() {
     document.body.classList.add('reader-open')
     return () => document.body.classList.remove('reader-open')
   }, [open])
+  const steps = useSteps(target)
   if (!target) return null
   const main: Shown = { type: target.type, ref: target.ref }
   if (target.beside) return <Split left={main} right={target.beside} />
   return (
     // (a click beside the page leaves it open: Esc or the close button closes it)
-    <div className="reader" role="dialog" aria-modal="true">
-      <SideContext.Provider value={{ close: () => board.expand(null), replace: t => board.expand(t), compare: () => setPicking(true) }}>
+    <div className={cn('reader', steps.on && 'has-steps')} role="dialog" aria-modal="true">
+      <SideContext.Provider value={{ close: () => board.expand(null), replace: t => board.expand(t), compare: () => setPicking(true), stepped: steps.stepped }}>
         <Page t={main} />
       </SideContext.Provider>
+      {steps.on && (
+        <div className="compare-bar reader-steps glass" role="toolbar" aria-label="Card to card">
+          <IconButton icon={ChevronLeft} label="Previous card (←)" onClick={() => steps.go(-1)} disabled={steps.at === 0} />
+          <span className="reader-steps-at" aria-live="polite">{`${steps.at + 1} of ${steps.count}`}</span>
+          <IconButton icon={ChevronRight} label="Next card (→)" onClick={() => steps.go(1)} disabled={steps.at === steps.count - 1} />
+        </div>
+      )}
       <ComparePicker open={picking} onClose={() => setPicking(false)} exclude={main} onPick={t => board.expand({ ...main, beside: t })} />
     </div>
   )
@@ -766,7 +853,7 @@ function NotePage({ path }: { path: string }) {
       </Bar>
       <div className="reader-body">
         {/* walked through: read as it's drawn (the marks are in the words drawn, and the keys go to the walk) */}
-        <NotePane path={path} mode={walking ? 'read' : mode} note={note} autoFocus={!board.expanded?.beside && !walking} />
+        <NotePane path={path} mode={walking ? 'read' : mode} note={note} autoFocus={!board.expanded?.beside && !walking && !side?.stepped} />
       </div>
     </div>
   )

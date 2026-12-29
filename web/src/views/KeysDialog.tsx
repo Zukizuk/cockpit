@@ -24,7 +24,7 @@ export const KEY_TABS: KeyTab[] = [
     keys: [
       { keys: ['Ctrl', 'K'], what: 'Add or find anything', more: `Also /. In it, ${shortcut('Shift Enter')} reads the file or note full screen` },
       { keys: ['N'], what: 'New sticky note' },
-      { keys: ['Space'], what: 'Full screen', more: 'The selected card; two selected open side by side' },
+      { keys: ['Space'], what: 'Full screen', more: 'The selected card, then ← → for the next; two selected open side by side' },
       { keys: ['Ctrl', 'Z'], what: 'Undo', more: `${shortcut('Ctrl Y')} redoes` },
       { keys: ['0'], what: 'Show everything' },
       { keys: ['B'], what: 'Draw', more: 'Pen, box, text or eraser: the Drawing tab' },
@@ -68,7 +68,7 @@ export const KEY_TABS: KeyTab[] = [
       { keys: ['Z'], what: 'Zoom to the selected cards', more: 'Z or Esc: back' },
       { keys: ['Shift', 'Z'], what: 'Focus', more: 'Everything else folded aside; Esc: back' },
       { keys: ['Tab'], what: 'Next card', more: `${shortcut('Shift Tab')}: the one before` },
-      { keys: ['←', '→'], what: 'The nearest card that way', more: '↑ ↓ too' },
+      { keys: ['←', '→'], what: 'The nearest card that way', more: '↑ ↓ too. Full screen: the card before or after' },
       { keys: ['Alt', '←'], what: 'Back to where you were looking', more: `${shortcut('Alt →')}: forward` },
       { keys: ['G'], what: 'Go to a card or group by name' },
       { keys: ['PgDn', 'PgUp'], what: 'Part to part', more: 'With a step bar; a number jumps, Home shows everything' },
