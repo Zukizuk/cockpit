@@ -558,20 +558,25 @@ export function AgentHud() {
       c => setChat(cur => newer(cur, c, true)),
       () => {},
     )
-  const send = async () => {
-    const t = text.trim()
+  // `again`: a message whose turn failed, sent once more as it was (what is in the line stays there)
+  const send = async (again?: Item) => {
+    const t = again ? again.text : text.trim()
     if (!t) return
+    const cards = again ? (again.about ?? []) : about
+    const to = again?.agent ?? agent
     if (working) return setErr(`${NAMES[chat!.agent]} is still working. Stop it first (■ beside the orb)`)
     setErr('')
-    setText('')
-    remember({ draft: '' })
+    if (!again) {
+      setText('')
+      remember({ draft: '' })
+    }
     // sent: it all folds back into the orb, which shows what happens next
     fold()
     const n = ++pick.current.n
     pick.current.opening = false
     try {
-      const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
-      setAbout([])
+      const c = chat && (again || !newChatNext) ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent: to, space, about: cards }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
+      if (!again) setAbout([])
       // (another chat opened while this one was on its way: that one stays)
       if (pick.current.n === n) {
         setNewChatNext(false)
@@ -585,6 +590,7 @@ export function AgentHud() {
     } catch (e: any) {
       setErr(e.message)
       // back in the line, unless something new was typed meanwhile (that stays); the agent chosen stays too
+      if (again) return show()
       setText(cur => {
         const back = cur.trim() ? cur : t
         remember({ draft: back })
@@ -1016,6 +1022,11 @@ export function AgentHud() {
                       >
                         Copy for Claude
                       </button></Tip>
+                      {i === 0 && !working && t.you && m === t.said[t.said.length - 1] && (
+                        <Tip label="Sends the same message once more"><button type="button" className="orb-fix-copy ml-1.5" onClick={() => void send(t.you)}>
+                          Send again
+                        </button></Tip>
+                      )}
                     </div>
                   ) : (
                     <div key={j} className={cn('orb-said', m.kind === 'note' && 'is-note', m.agent && `is-${m.agent}`)}>
