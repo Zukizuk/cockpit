@@ -4636,6 +4636,87 @@ test("the orb's chat works in the space shown only: another space's cards aren't
   await orbAside(true)
 })
 
+test("the orb: an Allow is its own chat's: another agent's isn't taken, New chat doesn't answer it or bounce back, the turn's end takes it away; a past chat on another board opens, not that board's newest", async () => {
+  await orbAside(false)
+  await page.keyboard.press('Escape')
+  const orb = page.locator('button.orb')
+  const box = page.getByRole('textbox', { name: /^Message to / })
+  const whisper = page.locator('.orb-whisper')
+  const pressOrb = async item => {
+    await orb.click({ button: 'right' })
+    if (item) await page.getByRole('menuitem', { name: item }).click()
+  }
+  await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Orb asks e2e'] }] })
+  await clearSelection()
+  await page.keyboard.press('n')
+  await page.locator('.react-flow__node-note .cm-content').first().waitFor()
+  await page.waitForTimeout(300)
+  await page.keyboard.type('Orb asks mine')
+  await page.keyboard.press('Escape')
+  await note('Orb asks mine').waitFor()
+  await clearSelection()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Orb asks other'] }] })
+
+  await orb.click()
+  await box.fill('ask me slowly')
+  await box.press('Enter')
+  await whisper.getByRole('button', { name: 'Stop' }).waitFor()
+  let chat
+  assert.ok(await until(async () => (chat = (await api('/api/chats')).find(c => c.state === 'working'))))
+  await page.evaluate(() => {
+    window.__asks = []
+    addEventListener('cockpit:agent-ask', e => window.__asks.push(e.detail))
+  })
+  const claimed = () => page.evaluate(() => window.__asks.at(-1)?.claimed)
+  const remove = (label, id) => {
+    const call = { answered: false }
+    call.done = api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool: 'act', input: { steps: [{ ref: 'Orb asks mine', action: 'remove' }] }, agent: 'claude-code', label, chat: id }) }).then(r => ((call.answered = true), r.output))
+    return call
+  }
+  // another agent's, while the orb's chat works: a toast, not the orb
+  const other = remove('Claude · elsewhere', 'run-elsewhere')
+  assert.ok(await until(() => page.evaluate(() => window.__asks.length === 1)))
+  assert.equal(await claimed(), false, "another agent's Allow isn't the orb's")
+  await page.getByRole('button', { name: 'Not now' }).or(page.getByRole('button', { name: "Don't" })).first().click().catch(() => {})
+  if (!other.answered) await page.evaluate(() => window.__asks.at(-1).deny())
+  await other.done
+
+  // its own: beside the orb. New chat: not answered for the user, and the working chat doesn't come back by itself
+  const own = remove('Claude', chat.id)
+  assert.ok(await until(() => page.evaluate(() => window.__asks.length === 2)))
+  assert.equal(await claimed(), true)
+  await pressOrb('New chat')
+  await page.waitForTimeout(800)
+  assert.equal(own.answered, false, 'New chat says nothing to it')
+  await page.keyboard.press('Escape')
+  await page.locator('.orb-allow').waitFor()
+  // the turn stopped: it goes, and Claude isn't told the user said no
+  await page.evaluate(id => fetch(`/api/chats/${id}/stop`, { method: 'POST', headers: { 'X-Cockpit': '1' } }), chat.id)
+  const out = await own.done
+  assert.equal(out.ok, false)
+  assert.doesNotMatch(out.error?.message || '', /pressed No/, JSON.stringify(out.error))
+  assert.ok(await until(async () => (await page.locator('.orb-allow').count()) === 0), 'gone from beside the orb')
+  assert.equal(await note('Orb asks mine').count(), 1)
+
+  // two chats here; from another board, the older of them picked in Past chats is the one that opens
+  await orb.click()
+  await box.fill('the newer one')
+  await box.press('Enter')
+  await whisper.getByText('You said: the newer one').waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(500)
+  await pressOrb()
+  await page.getByRole('menuitem', { name: 'Past chats' }).hover()
+  await page.getByRole('menuitem', { name: /ask me slowly.*Orb asks e2e/ }).click()
+  await page.locator('.orb-panel').getByText('ask me slowly').waitFor()
+  await page.waitForTimeout(1000)
+  assert.equal(await page.locator('.orb-panel').getByText('You said: the newer one').count(), 0, "that board's newest chat didn't take its place")
+  assert.equal(await page.locator('.orb-panel').getByText('ask me slowly').count() > 0, true)
+  await page.keyboard.press('Escape')
+  await orbAside(true)
+  await dropTestSpace('Orb asks e2e', [{ ref: 'Orb asks other', action: 'remove' }, { ref: 'Orb asks mine', action: 'remove' }])
+})
+
 test("What's new: a window of every version, newest first, the installed one marked, older ones as you scroll", async () => {
   await page.keyboard.press('Escape')
   await clearSelection()
