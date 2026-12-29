@@ -7,6 +7,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { get, post, type ShownEntry, type ShownRead } from '../api'
+import { copy } from '../lib'
 import { CompareView } from './Compare'
 import { Markdown, highlightIn } from './Markdown'
 import { CodeView, CsvView, DiffView, JsonView } from './Views'
@@ -115,7 +116,9 @@ const FIRST_ROWS = 150
 /** A workbook: one sheet at a time. Only the open sheet's rows come with the item; another loads when picked. */
 function SheetView({ read, onSheet }: { read: ShownRead; onSheet?: (at: number) => void }) {
   const [sheets, setSheets] = useState(read.sheets || [])
-  const [at, setAt] = useState(read.sheet ?? 0)
+  // the sheet you had open in it, by name, if it is still there
+  const first = () => Math.max(0, keptSheet(read) ?? read.sheet ?? 0)
+  const [at, setAt] = useState(first)
   const [all, setAll] = useState(false)
   const [loading, setLoading] = useState(false)
   const shownId = useRef(read.entry.id)
@@ -129,7 +132,7 @@ function SheetView({ read, onSheet }: { read: ShownRead; onSheet?: (at: number) 
     if (!same) {
       stale.current.clear()
       setSheets(read.sheets || [])
-      setAt(read.sheet ?? 0)
+      setAt(first())
       return
     }
     setSheets(prev =>
@@ -196,19 +199,23 @@ function SheetView({ read, onSheet }: { read: ShownRead; onSheet?: (at: number) 
   useEffect(() => setPicked(at), [at])
   const pick = (i: number) => {
     setPicked(i)
+    keepSheet(read.entry.path, sheets[i].name)
     startTransition(() => {
       setAt(i)
       setAll(false)
     })
   }
   const sheet = sheets[open]
+  const root = useRef<HTMLDivElement>(null)
   const cells = useSheetCells(read.entry.path, sheet?.name || '')
   const loaded = sheet?.rows
   const drawn = useMemo(() => (all ? loaded || [] : (loaded || []).slice(0, FIRST_ROWS)), [loaded, all])
+  const value = cells.picked ? (drawn[cells.picked[0]]?.[cells.picked[1]] ?? '') : ''
+  const copied = useCopyCell(root, value)
   if (!sheet) return <p className="text-muted-foreground">This workbook is empty.</p>
   const rows = sheet.rows || []
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div ref={root} className="flex h-full min-h-0 flex-col gap-2">
       {sheets.length > 1 && (
         <div className="flex flex-wrap gap-1">
           {sheets.map((s, i) => (
@@ -228,7 +235,8 @@ function SheetView({ read, onSheet }: { read: ShownRead; onSheet?: (at: number) 
             {colName(cells.picked[1])}
             {cells.picked[0] + 1}
           </span>
-          <span className="sheet-cellbar-value">{drawn[cells.picked[0]]?.[cells.picked[1]] ?? ''}</span>
+          <span className="sheet-cellbar-value">{value}</span>
+          {copied && <span className="sheet-cellbar-at ml-auto" role="status">Copied</span>}
         </div>
       )}
       <div className="table-scroll min-h-0 flex-1" data-sheet={cells.scope}>
@@ -255,6 +263,54 @@ function colName(i: number) {
   let s = ''
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
   return s
+}
+
+const OPEN_KEY = 'cockpit.sheet.open'
+/** The sheet last picked in a workbook (kept per file, in this window's storage), as Excel opens on the one you left. */
+function keptSheet(read: ShownRead): number | null {
+  try {
+    const name = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}')[read.entry.path]
+    const i = (read.sheets || []).findIndex(s => s.name === name)
+    return i < 0 ? null : i
+  } catch {
+    return null
+  }
+}
+function keepSheet(file: string, name: string) {
+  try {
+    const { [file]: _, ...rest } = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}')
+    localStorage.setItem(OPEN_KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(-199), [file, name]])))
+  } catch {}
+}
+
+/** Ctrl+C copies the cell picked, if the sheet is where you last clicked and no words are selected. True just after. */
+function useCopyCell(root: React.RefObject<HTMLElement | null>, value: string) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    setCopied(false)
+    if (!value) return
+    let here = true // (picked by a click in it, just now)
+    let t = 0
+    const down = (e: PointerEvent) => void (here = !!root.current?.contains(e.target as Node))
+    const key = (e: KeyboardEvent) => {
+      if (!here || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'c') return
+      if (getSelection()?.toString() || document.activeElement?.closest('input, textarea, [contenteditable="true"]')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      void copy(value).then(ok => {
+        setCopied(ok)
+        t = window.setTimeout(() => setCopied(false), 1500)
+      })
+    }
+    addEventListener('pointerdown', down, true)
+    addEventListener('keydown', key, true)
+    return () => {
+      clearTimeout(t)
+      removeEventListener('pointerdown', down, true)
+      removeEventListener('keydown', key, true)
+    }
+  }, [root, value])
+  return copied
 }
 
 const WIDTHS_KEY = 'cockpit.sheet.widths'
