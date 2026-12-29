@@ -1,10 +1,10 @@
 // The + box: paste a link or path to open it, type to jot a thought (today's journal with the Journal extra on, else a
 // sticky note), or find anything kept and put it on the board.
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { ArchiveRestore, Presentation, AlignStartHorizontal, BookA, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
+import { ArchiveRestore, Presentation, AlignStartHorizontal, BookA, Frame, Layers, History, FolderClosed, MessageCircleQuestion, BookOpenText, Bookmark, ChevronDown, GraduationCap, Table2, ClipboardList, FileText, FolderOpen, Keyboard, LayoutGrid, Globe, MessageSquare, ListChecks, ListTodo, Mail, NotebookPen, NotebookText, Pin, Settings2, Sparkles, StickyNote, Shrink } from 'lucide-react'
 import { get, post, warmRead } from '../api'
 import { ago, useData } from '../lib'
-import { useBoard, useBoardActions, useBoardData } from '../board'
+import { isSection, spaceOf, useBoard, useBoardActions, useBoardData, type CardNode } from '../board'
 import { summary } from '../cards/OutputsCard'
 import { basename, iconFor, kindLabel } from '../components/Viewer'
 import { isPath, isUrl, unquote } from './paste'
@@ -212,6 +212,20 @@ function PaletteBody() {
   const recentList = capped(hereFirst(recent.filter(r => r.on || !gone.has(`${r.type} ${r.ref}`)), r => r.mine), r => `${r.title} ${r.ref}`, words, (words.length ? SEARCHED : FEW) + limits.recent)
   const removedList = capped(hereFirst(removed.data || [], r => r.space === board.space), r => `${r.label} ${r.titles.join(' ')} ${r.spaceName}`, words, (words.length ? SEARCHED : 3) + limits.removed)
 
+  // boards and groups by name, once something is typed: a click goes there
+  const boards = words.length ? board.spaces.filter(x => x.id !== board.space && matches(words, x.name)).slice(0, 6) : []
+  const groups = useMemo(
+    () => {
+      if (!words.length) return []
+      const nodes = rf.getNodes() as CardNode[]
+      return hereFirst(nodes.filter(n => isSection(n) && n.data.title && matches(words, String(n.data.title))), n => spaceOf(n) === board.space)
+        .slice(0, 6)
+        .map(n => ({ id: n.id, title: String(n.data.title), where: spaceOf(n) === board.space ? '' : (board.spaces.find(x => x.id === spaceOf(n))?.name ?? '') }))
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [value, board.space, board.spaces],
+  )
+
   // a task from the words typed: to Todoist when it's connected (it reads a date in them: "call Sam friday"), else to
   // the Today card's own list; the Today card comes on the board if it isn't there
   const addTask = async (text: string) => {
@@ -386,6 +400,27 @@ function PaletteBody() {
                     </CommandItem>
                   ))}
                   <ShowMore group="recent" more={recentList.more} onMore={() => more('recent')} />
+                </CommandGroup>
+                <CommandSeparator />
+              </>
+            )}
+            {boards.length + groups.length > 0 && (
+              <>
+                <CommandGroup heading="Boards and groups" className="pal-places">
+                  {boards.map(x => (
+                    <CommandItem key={x.id} value={`board ${x.id} ${x.name}`} onSelect={() => (close(), void board.switchSpace(x.id))}>
+                      <Layers strokeWidth={1.5} />
+                      <span className="truncate">{x.name}</span>
+                      <CommandShortcut>Board</CommandShortcut>
+                    </CommandItem>
+                  ))}
+                  {groups.map(g => (
+                    <CommandItem key={g.id} value={`group ${g.id} ${g.title}`} onSelect={() => (close(), board.goToCard(g.id))}>
+                      <Frame strokeWidth={1.5} />
+                      <span className="truncate">{g.title}</span>
+                      <CommandShortcut>{g.where ? `Group in ${g.where}` : 'Group'}</CommandShortcut>
+                    </CommandItem>
+                  ))}
                 </CommandGroup>
                 <CommandSeparator />
               </>

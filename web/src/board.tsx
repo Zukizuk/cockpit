@@ -584,6 +584,8 @@ interface Ctx {
   switchSpace: (id: string) => boolean
   /** Back to a card by type and ref: shown where it is, or put back on the board if it was taken off. */
   openCard: (type: CardType, ref: string) => void
+  /** To a card or group that is on some board, by its id: its board shown, out of a folded group or the tray if it's in one. */
+  goToCard: (id: string) => void
   /** Makes a space (named, or "Space 2") and goes to it; returns its id. */
   newSpace: (name?: string, opts?: { cloud?: boolean }) => string
   renameSpace: (id: string, name: string) => void
@@ -3207,6 +3209,16 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     [rf, switchSpace, addCard],
   )
 
+  const goToCard = useCallback(
+    (id: string) => {
+      const n = rf.getNode(id)
+      if (!n || (spaceOf(n) !== spaceRef.current && !switchSpace(spaceOf(n)))) return
+      if (n.data.tucked || n.data.inside) untuck(id)
+      else focus(id)
+    },
+    [rf, switchSpace, untuck, focus],
+  )
+
   const renameSpace = useCallback(
     (id: string, name: string) => {
       const label = name.trim().slice(0, 40)
@@ -3687,7 +3699,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     setPinnedOpen, setQuickKept, pin, openPin, openOften, readPin, putOnBoard,
     reloadOutputs: outputs.reload,
     showImage, persist,
-    switchSpace, openCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
+    switchSpace, openCard, goToCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
     addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)
