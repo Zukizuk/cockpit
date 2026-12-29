@@ -362,7 +362,10 @@ function ProposalRow({ q, where, onAnswer, onRemove }: { q: Question; where?: st
       {done ? (
         <div className="question-answer">
           {yes ? <Check className="size-3.5 shrink-0" strokeWidth={2} /> : <X className="size-3.5 shrink-0" strokeWidth={2} />}
-          <span>{yes ? `You said do it. ${q.by} has been told.` : `You said don't. ${q.by} has been told.`}</span>
+          <span>
+            {yes ? 'You said do it.' : "You said don't."}
+            {q.told ? ` ${q.by} has it.` : Date.now() - Date.parse(q.answeredAt!) < 8 * 3600_000 ? ` ${q.by} gets it at its next turn.` : ''}
+          </span>
         </div>
       ) : (
         <div className="proposal-buttons">

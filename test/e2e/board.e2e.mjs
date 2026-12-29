@@ -7774,8 +7774,12 @@ test('fewer steps: N and pasted text make a sticky at the pointer (the view stay
   await dropTestSpace('Named e2e', [])
 
   // an Allow nobody pressed: not lost, it waits in Questions as Claude's plan
-  await agent('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Late e2e?', 'Yes'] }] })
   const late = (tool, input) => api('/api/agent/call', { method: 'POST', body: JSON.stringify({ tool, input, agent: 'claude-code', label: 'Claude · late', chat: 'e2e-late' }) })
+  // (a question is the chat's whose call asked it, even right after another chat's call to ask that never got that far)
+  await agent('act', { steps: [{ ref: 'No such card e2e', action: 'focus' }, { ref: 'Questions list', action: 'ask', args: ['Never asked?', 'x'] }] })
+  await late('act', { steps: [{ ref: 'Questions list', action: 'ask', args: ['Late e2e?', 'Yes'] }] })
+  const mine = await until(async () => (await api('/api/questions')).find(q => q.question === 'Late e2e?'))
+  assert.deepEqual([mine?.chat, mine?.label], ['e2e-late', 'Claude · late'], 'asked by the chat that asked it')
   await page.evaluate(() => {
     const real = (window.__realSetTimeout = window.setTimeout)
     window.setTimeout = (f, ms, ...a) => real(f, ms >= 20_000 && ms <= 70_000 ? 800 : ms, ...a)
