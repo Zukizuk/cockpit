@@ -8,10 +8,27 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - Select all (Ctrl+A) takes the drawings along with the cards: move, nudge, duplicate or delete them all together. It leaves out cards locked in place and, in Focus, the cards out of sight.
 - Undo after a delete brings the cards back selected, as they were.
 - Delete says so when it leaves a locked card, with a button to unlock it if that's all you selected.
+- Typing in a long note in full screen is much faster.
+- Agents get a diagram right the first time more often: more ways of asking for one work.
+- Cockpit says "your agent" in more places where any agent works, not only Claude.
+- If Cockpit's server ever stops answering, its log says so while it is stuck, with what it was last asked.
 
 **Fixed**
 - Dragging a box to select no longer moves the board when you get near the window's edge, which made the cards shake.
 - Esc in a note lets go of the words you selected, and the Comment button goes with them.
+- Cards added from another window no longer drop off the board when two saves cross.
+- Cloud space: a card you just moved stays where you put it, even when something was also moved on the VPS, and your move no longer undoes the moves made there.
+- Cloud space: a card moved on the VPS stays where it was put after you reload Cockpit.
+- Cloud space: a note recoloured or a card folded on the VPS looks the same here.
+- Cloud space: a comment or question you write goes to the VPS by itself, without waiting for a card to move.
+- Cloud space: a comment Mira wrote can show Mira's name instead of Claude's.
+- A tour no longer clashes with drawing or Focus: each gives way to the other, and Esc leaves drawing before it ends the tour.
+- During a tour, Settings, Ctrl+K and the list of keys open over the tour's panel, not under it.
+- Questions and the orb's chat no longer close each other, and they sit side by side.
+- An agent is no longer told a board isn't shared when a card on it is.
+- A highlight on a PDF starts at the first letter of the passage, if your computer has the PDF's font.
+- On a Mac or Linux, an update whose download fails says so, with the reason.
+- When something goes wrong, the message has the Details button it talks about in every case.
 
 ## 29 December 2026 (version 0.2.112)
 
