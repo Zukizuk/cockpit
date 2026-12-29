@@ -47,6 +47,9 @@ let step = ''
  * On success the installer kills this server, so a server still here long after has failed without saying so. */
 let installingAt = 0
 const INSTALL_GRACE = 5 * 60_000
+/** On Linux under systemd the update's own unit downloads too (get.sh gives that 15 minutes) and its end isn't seen here. */
+const UNIT_GRACE = 25 * 60_000
+let grace = INSTALL_GRACE
 let lastError = ''
 /** an install that stopped after it took this server down: install.ps1 leaves failed.json and starts Cockpit again,
  * which says so here (kept apart from lastError, which a later check clears) */
@@ -57,6 +60,7 @@ const setBusy = (b, now = Date.now()) => {
   busy = b
   step = b === 'installing' ? step || 'unzip' : ''
   installingAt = b === 'installing' && step === 'install' ? now : 0
+  grace = INSTALL_GRACE
 }
 const setStep = (s, now = Date.now()) => {
   step = s
@@ -64,7 +68,7 @@ const setStep = (s, now = Date.now()) => {
 }
 /** Still "installing" past the grace after the installer started: the update didn't finish, so it can be tried again. */
 function expireInstall(now = Date.now()) {
-  if (busy === 'installing' && installingAt && now - installingAt > INSTALL_GRACE) {
+  if (busy === 'installing' && installingAt && now - installingAt > grace) {
     const why = installerProblem(updateDir)
     setBusy('')
     lastError = why ? `The update didn't finish: ${why}` : "The update didn't finish; try again"
@@ -518,22 +522,25 @@ const onPathUnix = name => (process.env.PATH || '').split(':').map(d => path.joi
  * unit), which stops this copy, puts the new one in place and opens it again. Its output goes to updates/update.log;
  * if it ends while this server is still here, it failed, and the last line of that log says why.
  */
-function applyUnix(st, { log = () => {}, onInstall = () => {} } = {}) {
+export function applyUnix(st, { log = () => {}, onInstall = () => {}, run: start = spawn, systemdRun = process.platform === 'linux' && process.env.INVOCATION_ID ? onPathUnix('systemd-run') : '' } = {}) {
   if (!st.available) throw new Error('Cockpit is up to date')
   if (busy) throw new Error('An update is already running')
   const dir = path.join(DATA_DIR, 'updates')
   fs.mkdirSync(dir, { recursive: true })
   const logFile = path.join(dir, 'update.log')
   fs.writeFileSync(logFile, `Update to ${st.latest.version} at ${new Date().toISOString()}\n`)
-  // a server started by Cockpit's systemd user service: the update runs in a unit of its own
-  const systemdRun = process.platform === 'linux' && process.env.INVOCATION_ID ? onPathUnix('systemd-run') : ''
+  // (systemdRun: a server started by Cockpit's systemd user service, whose update runs in a unit of its own)
   const { file, args } = unixUpdateCommand({ systemdRun, log: logFile })
   lastError = ''
   failure = ''
   setStep('install')
   setBusy('installing')
+  // The install line downloads first, however long that takes. While it runs here nothing has failed, so no clock: one
+  // that ran out would let Try again start a second installer over the first.
+  if (systemdRun) grace = UNIT_GRACE
+  else installingAt = 0
   log(`update: running the install line for ${st.latest.version}${systemdRun ? ' (systemd-run)' : ''}`)
-  const child = spawn(file, args, { detached: true, stdio: 'ignore' })
+  const child = start(file, args, { detached: true, stdio: 'ignore' })
   child.on('error', e => {
     setBusy('')
     lastError = `Update failed: ${e.message}`
@@ -542,7 +549,8 @@ function applyUnix(st, { log = () => {}, onInstall = () => {} } = {}) {
   child.on('exit', code => {
     // systemd-run hands the work to its unit and returns at once; the unit's end isn't seen here (the grace covers it)
     if (systemdRun && code === 0) return
-    if (code === 0) return
+    // (it says it is done, and this server is still here: it should be gone within the grace)
+    if (code === 0) return void (installingAt = Date.now())
     let why = ''
     try {
       why = fs.readFileSync(logFile, 'utf8').trim().split('\n').pop() || ''
