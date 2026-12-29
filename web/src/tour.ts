@@ -21,6 +21,32 @@ export const tourNow = () => run
 export function useTourRun(): TourRun | null {
   return useSyncExternalStore(subscribe, tourNow)
 }
+// ---- where you stopped ----
+// The place in a tour, or in an explanation, that was left before its end: kept in this window's browser, so its card
+// can go on from there, after a reload too. Kept with the words it was on: a tour Claude has changed since starts over.
+const PLACES = 'cockpit.tour.places'
+type Place = { id: string; at: number; words: string }
+const places = (): Place[] => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACES) || '[]')
+    return Array.isArray(p) ? p : []
+  } catch {
+    return []
+  }
+}
+/** Keeps the place (the last 50 of them); none at the start, or once at the end. */
+export function keepPlace(id: string, at: number, words: string[]) {
+  const rest = places().filter(p => p.id !== id)
+  if (at > 0 && at < words.length - 1) rest.push({ id, at, words: words[at].slice(0, 200) })
+  try {
+    localStorage.setItem(PLACES, JSON.stringify(rest.slice(-50)))
+  } catch {}
+}
+/** The place to go on from, 0 when there is none (or its words have changed). */
+export function placeIn(id: string, words: string[]): number {
+  const p = places().find(x => x.id === id)
+  return p && words[p.at]?.slice(0, 200) === p.words ? p.at : 0
+}
 /** Plays a tour from a stop (the first if none). */
 export function startTour(id: string, at = 0) {
   run = { id, at: Math.max(0, at), playing: true, beat: ++beat }

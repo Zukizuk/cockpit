@@ -10,7 +10,7 @@ import { useBoardActions, type CardNode } from '../board'
 import { emit, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { endTour, KOKORO, sentencesOf, setVoicePrefs, spoken, stopSeconds, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName } from '../tour'
+import { endTour, keepPlace, KOKORO, placeIn, sentencesOf, setVoicePrefs, spoken, stopSeconds, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName } from '../tour'
 import { keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { SPEEDS } from '../views/TourPlayer'
 import { VoiceLine } from './TourCard'
@@ -44,7 +44,11 @@ export function ListenCard({ id, data, selected }: NodeProps<CardNode>) {
   // ---- playing ----
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(false)
-  const [at, setAt] = useState(0)
+  // (where it was left, after a reload too)
+  const [at, setAt] = useState(() => placeIn(id, lines.map(l => l.text)))
+  useEffect(() => {
+    if (lines.length) keepPlace(id, at, lines.map(l => l.text))
+  }, [id, at]) // eslint-disable-line react-hooks/exhaustive-deps
   const stopRef = useRef<(() => void) | null>(null)
   const timer = useRef(0)
   const halt = () => {
