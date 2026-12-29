@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 December 2026 (version 0.2.112)
 
 **New**
 - Ctrl+K finds your boards and groups by name.
