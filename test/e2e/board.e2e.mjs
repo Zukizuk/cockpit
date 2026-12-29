@@ -8137,6 +8137,53 @@ test('a tour stop on a row wider than its table shows: the ring stays inside the
   await dropTestSpace('Wide row e2e', [{ ref: 'Wide row', action: 'remove' }, { ref: 'Wide row e2e', action: 'remove' }])
 })
 
+test('on a narrow window a dialog opened during a tour is over the tour panel, all of it', async () => {
+  await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1 })))
+  await spaceForTest('Narrow tour e2e')
+  const act = steps => agent('act', { steps })
+  assert.notEqual((await act([{ ref: 'Board', action: 'addSticky', args: ['Narrow A'] }])).output?.ok, false)
+  const made = await act([{ ref: 'Board', action: 'tour', args: ['Narrow tour', [{ card: 'Narrow A', say: 'First.' }, { card: 'Narrow A', say: 'Again.' }]] }])
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made.output).slice(0, 300))
+  await page.locator('.tour-offer').waitFor()
+  const size = page.viewportSize()
+  const over = {}
+  try {
+    for (const width of [700, 1000]) {
+      await page.setViewportSize({ width, height: 700 })
+      if (await page.locator('.tour-offer').count()) await page.keyboard.press('Enter')
+      await page.locator('.tour-panel .tour-count').waitFor()
+      for (const [name, key] of [['keys', '?'], ['palette', 'Control+k']]) {
+        await page.keyboard.press(key)
+        const dialog = page.getByRole('dialog').last()
+        await dialog.waitFor()
+        await page.waitForTimeout(500)
+        // points down the dialog's right side and along its foot, where the panel would lie
+        over[`${name} at ${width}`] = await dialog.evaluate(d => {
+          // (what's under a modal is inert, and elementFromPoint passes inert things by though they are drawn on top:
+          // made hittable for the look, then put back)
+          const inert = [...document.querySelectorAll('[inert]')]
+          inert.forEach(e => e.removeAttribute('inert'))
+          const hit = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.tour-panel, .tour-panel * { pointer-events: auto !important }' }))
+          const r = d.getBoundingClientRect()
+          const points = [[r.right - 12, r.top + r.height / 2], [r.right - 12, r.bottom - 12], [r.left + r.width / 2, r.bottom - 12]]
+          const n = points.filter(([x, y]) => !d.contains(document.elementFromPoint(x, y))).length
+          hit.remove()
+          inert.forEach(e => e.setAttribute('inert', ''))
+          return n
+        })
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'detached' })
+      }
+    }
+  } finally {
+    await page.setViewportSize(size)
+  }
+  assert.deepEqual(Object.entries(over).filter(([, n]) => n), [], 'points of a dialog with the tour panel over them')
+  await page.keyboard.press('Escape')
+  await page.locator('.tour-panel').waitFor({ state: 'detached' })
+  await dropTestSpace('Narrow tour e2e', [{ ref: 'Narrow tour', action: 'remove' }, { ref: 'Narrow A', action: 'remove' }])
+})
+
 test('a tour stop on a folded section opens it, and after the tour it is folded again with its cards back inside, none left loose', async () => {
   await page.evaluate(() => localStorage.setItem('cockpit.tour.voice', JSON.stringify({ on: false, rate: 1.5 })))
   await spaceForTest('Fold tour e2e')
