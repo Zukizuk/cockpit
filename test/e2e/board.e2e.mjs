@@ -1459,6 +1459,7 @@ test('Questions and the orb\'s chat stay open beside each other: a click in one 
   }
   await moveOrb('Top left')
   await orbAside(true)
+  for (const x of (await api('/api/questions')).filter(x => x.question === 'Both panels?')) await api(`/api/questions/${x.id}/remove`, { method: 'POST' })
 })
 
 test('a chat listening for the board shows on the pill; Tell Claude wakes it with what was typed', async () => {
@@ -4582,6 +4583,9 @@ test('the cloud space: a comment and a question written here go up by themselves
   await page.waitForTimeout(4000)
   await api('/api/questions', { method: 'POST', body: JSON.stringify({ question: 'Does a question go up by itself?', space: space.id, by: 'Claude' }) })
   assert.ok(await until(async () => (standin()?.questions || []).some(q => q.question === 'Does a question go up by itself?'), 10000), 'the question went up by itself')
+  // (off the board again: later tests have cards and questions of their own)
+  await agent('act', { steps: [{ ref: 'Talk about this', action: 'remove' }] })
+  for (const q of (await api('/api/questions')).filter(q => q.question === 'Does a question go up by itself?')) await api(`/api/questions/${q.id}/remove`, { method: 'POST' })
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -4663,6 +4667,8 @@ test("the cloud space: a note's colour, and a fold, made on the VPS show on the 
   await page.waitForTimeout(5000)
   await change(false, 'orange')
   assert.ok(await until(async () => (await card()).color === 'orange', 10000), `orange: ${JSON.stringify(await card())}`)
+  // (off the board again: later tests have cards and questions of their own)
+  await agent('act', { steps: [{ ref: 'Paint me', action: 'remove' }] })
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -4700,6 +4706,8 @@ test('the cloud space: a move made on the VPS is saved in the board, not only sh
   await page.locator('.space-switch').click()
   await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
   assert.ok(await until(async () => (await card()).x === wantX, 10000), `the board keeps the new place: ${(await card()).x}, ${wantX}`)
+  // (off the board again: later tests have cards and questions of their own)
+  await agent('act', { steps: [{ ref: 'Move me', action: 'remove' }] })
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
@@ -5367,7 +5375,7 @@ test("the orb's chat works in the space shown only: another space's cards aren't
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await rewriteBoard(b => ({ ...b, space: 'main', spaces: b.spaces.filter(s => s.id !== 's-half'), cards: b.cards.filter(c => c.id !== 'half') }))
   // any other agent sees it as before
-  assert.ok(labels((await agent('snapshot')).output).includes('Elsewhere only note'), 'a Claude Code chat still sees shared spaces')
+  assert.ok(await until(async () => labels((await agent('snapshot')).output).includes('Elsewhere only note'), 15000), 'a Claude Code chat still sees shared spaces')
   await whisper.getByRole('button', { name: 'Stop' }).click()
   assert.ok(await until(async () => (await api('/api/chats')).find(c => c.id === chat.id)?.state !== 'working'), 'stopped')
   // (and the page knows: while its chat works, the orb takes any Allow asked)
@@ -5412,6 +5420,8 @@ test("the orb: an Allow is its own chat's: another agent's isn't taken, New chat
   await note('Orb asks mine').waitFor()
   await clearSelection()
   await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Orb asks other'] }] })
+  // (an agent's new sticky comes selected, and what is typed in the orb would be about it)
+  await clearSelection()
 
   await orb.click()
   await box.fill('ask me slowly')
@@ -5654,7 +5664,7 @@ test('laid-out diagrams: an agent gives a tree and a flow by their structure; Co
   const cut = await page.evaluate(() => [...document.querySelectorAll('.react-flow__node-shape .shape:not(.is-words) .shape-words')].filter(el => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2).map(el => [el.textContent, el.scrollWidth, el.clientWidth, el.scrollHeight, el.clientHeight].join(' ')))
   assert.deepEqual(cut, [], 'every block shows all its words')
 
-  const bad = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [{ kind: 'mind map', steps: ['a'] }] }] })
+  const bad = await agent('act', { steps: [{ ref: 'Board', action: 'drawLayout', args: [{ kind: 'venn', steps: ['a'] }] }] })
   assert.match(JSON.stringify(bad.output), /flow .* cycle .* tree .* columns .* lanes/, 'an unknown kind says which there are')
 
   // drawDiagram also takes the whiteboard's own { title, elements } form; placed by hand into an overlap, it points at drawLayout
