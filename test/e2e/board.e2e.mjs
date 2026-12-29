@@ -5495,6 +5495,37 @@ test('moveSection: Claude moves a group whole, what is in it and all, beside a c
   await dropTestSpace('Move group e2e', [])
 })
 
+test("a group's colour is its own Undo: the step before it stays", async () => {
+  await spaceForTest('Group colour')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Paint me'] }] })
+  await note('Paint me').waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Colours', ['Paint me']] }] })
+  const group = page.locator('.react-flow__node-section', { hasText: 'Colours' })
+  await group.waitFor()
+  const colour = async () => (await api('/api/board')).cards.find(c => c.type === 'section' && c.title === 'Colours')?.color
+  // (a change of the person's own first: with no step for the colour, one Undo took back both)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Moved by hand'] }] })
+  await note('Moved by hand').waitFor()
+  const id = await note('Moved by hand').getAttribute('data-id')
+  const x = async () => (await api('/api/board')).cards.find(c => c.id === id)?.x
+  await page.waitForTimeout(900)
+  await selectOnly(note('Moved by hand'))
+  const from = await until(x)
+  await page.keyboard.press('Control+ArrowRight')
+  assert.ok(await until(async () => (await x()) > from), 'moved')
+  const to = await x()
+  await clearSelection()
+  await group.getByText('Colours').first().click({ button: 'right' })
+  await page.locator('.sticky-swatches [aria-label]:not([aria-label="No colour"])').first().click()
+  assert.ok(await until(colour), 'coloured')
+  await clearSelection()
+  await page.keyboard.press('Control+z')
+  assert.ok(await until(async () => !(await colour())), 'Undo takes the colour off')
+  assert.equal(await group.count(), 1, 'and leaves the group')
+  assert.equal(await x(), to, 'and the move before it')
+  await dropTestSpace('Group colour', [{ ref: 'Moved by hand', action: 'remove' }, { ref: 'Colours', action: 'remove' }, { ref: 'Paint me', action: 'remove' }])
+})
+
 test('a group dropped into another by hand is said, and Take it out puts it back beside that group (18 Dec)', async () => {
   await page.keyboard.press('Escape')
   await spaceForTest('Nest drop e2e')

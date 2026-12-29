@@ -59,6 +59,7 @@ export function SectionMenuItems({ id, Item, Separator, Sub, SubTrigger, SubCont
   const fold = (f: boolean) => board.foldSection(id, f)
   const fit = () => void (board.fitSection(id) || board.toast('Empty. Drag cards here'))
   const setColor = (color: StickyColor | null) => {
+    board.remember()
     rf.setNodes(ns =>
       ns.map(n => {
         if (n.id !== id) return n
