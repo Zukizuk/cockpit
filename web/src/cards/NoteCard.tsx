@@ -20,7 +20,8 @@ import { Tip } from '../components/Tip'
 
 export function NoteCard({ id, data, selected }: NodeProps<CardNode>) {
   const board = useBoardActions()
-  const note = useNote(data.ref)
+  const covered = useBoardData(d => [d.expanded, d.expanded?.beside].some(t => t?.type === 'note' && t.ref === data.ref))
+  const note = useNote(data.ref, covered)
   const sticky = isSticky('note', data.ref)
   const journal = useJournalSync(data.ref.startsWith('journal/'))
   const [reading, setReading] = useState(false)
