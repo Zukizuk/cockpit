@@ -940,3 +940,48 @@ test('cloud: a layout changed on both sides is put together card by card: a move
   await round()
   assert.equal(at(a)[0], 44, 'and up it goes')
 })
+
+test("cloud: a note's colour and a card's fold changed on the VPS come down, and what was picked here stands", async () => {
+  fresh()
+  write('stickies/col.md', 'Col\n')
+  let board = [node('co', 'note', 'stickies/col.md', 0, 0, { color: 'yellow' })]
+  const round = async (more = {}) => {
+    const r = await cloud.sync(cfg, board, more)
+    const c = r.cards[0]
+    board = [{ ...board[0], folded: !!c.folded, color: c.color }]
+    return r
+  }
+  await round()
+  await round()
+  const id = there().notes[0].id
+  const vpsLayout = change => {
+    const lay = there().layout
+    cloud.standinGate({ op: 'save', vps: true, items: [{ kind: 'layout', rev: lay.rev, cards: lay.cards.map(c => ({ ...c, ...change })) }] })
+  }
+  const vpsNote = color => cloud.standinGate({ op: 'save', vps: true, items: [{ kind: 'note', id, rev: there().notes[0].rev, text: 'Col\n', color }] })
+  // recoloured in the note's own record there, and folded
+  vpsNote('pink')
+  vpsLayout({ folded: true })
+  await round()
+  assert.deepEqual([board[0].color, board[0].folded], ['pink', true])
+  await round()
+  assert.deepEqual([board[0].color, board[0].folded], ['pink', true], 'and stays')
+  // recoloured in the arrangement there, and opened
+  vpsLayout({ color: 'green', folded: false })
+  await round()
+  assert.deepEqual([board[0].color, board[0].folded], ['green', false])
+  // picked here: it goes up, and the record's older colour doesn't take it back
+  board = [{ ...board[0], color: 'orange', folded: true }]
+  await round()
+  await round()
+  assert.deepEqual([board[0].color, board[0].folded], ['orange', true])
+  assert.deepEqual([there().layout.cards[0].color, there().layout.cards[0].folded], ['orange', true])
+  // an answer the board never took: its old colour and fold don't go up over theirs
+  vpsNote('pink')
+  vpsLayout({ color: 'pink', folded: false })
+  const lost = await cloud.sync(cfg, board)
+  const r = await cloud.sync(cfg, board, { took: 'not that one' })
+  assert.ok(lost.round)
+  assert.deepEqual([r.cards[0].color, !!r.cards[0].folded], ['pink', false])
+  assert.deepEqual([there().layout.cards[0].color, !!there().layout.cards[0].folded], ['pink', false])
+})

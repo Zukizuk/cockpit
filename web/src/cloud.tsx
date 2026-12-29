@@ -8,9 +8,9 @@
 // another space is shown.
 import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
-import { post, type BoardCard, type CardType, type Drawing } from './api'
+import { post, type BoardCard, type CardType, type Drawing, type StickyColor } from './api'
 import { memoNodes } from './flowMemo'
-import { SECTION_Z, fromEdge, spaceOf, toEdge, toNode, useBoard, type CardNode } from './board'
+import { SECTION_Z, foldNode, foldSectionIn, fromEdge, spaceOf, toEdge, toNode, useBoard, type CardNode } from './board'
 import { onEvent } from './lib'
 
 /** A card's own data as the cloud keeps it (what the sync sends and brings back): captions, locked, veiled, who made it, and
@@ -44,7 +44,7 @@ const STALE = 5 * 60_000
 const syncShape = memoNodes<string, string>((nodes, space) =>
   nodes
     .filter(n => SYNCED.has(String(n.type)) && spaceOf(n) === space)
-    .map(n => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)},${n.data.folded ? 1 : 0}:${JSON.stringify(fieldsOf(n))}`)
+    .map(n => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)},${n.data.folded ? 1 : 0},${n.data.color ?? ''}:${JSON.stringify(fieldsOf(n))}`)
     .join('|'),
 )
 
@@ -70,6 +70,8 @@ export function CloudSync() {
   const took = useRef('')
   // where each card was when the sync went out: one moved here meanwhile (a drag, Alt+drag, a nudge) keeps its new place
   const sent = useRef<Map<string, string>>(new Map())
+  // and whether it was folded, and a note's colour: changed here meanwhile, it stays as it is here
+  const sentLook = useRef<Map<string, { folded: boolean; color: string }>>(new Map())
   // and each card's own data (caption, shape words...) as it went out: one edited here meanwhile keeps its edit
   const sentFields = useRef<Map<string, string>>(new Map())
   const placeOf = (n: { position: { x: number; y: number }; width?: number | null; height?: number | null }) => `${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)}`
@@ -113,6 +115,7 @@ export function CloudSync() {
     asked.current = false
     const here = live.current.spaceId
     sent.current = new Map(rf.getNodes().map(n => [n.id, placeOf(n)]))
+    sentLook.current = new Map(rf.getNodes().map(n => [n.id, { folded: !!n.data.folded, color: n.data.color ?? '' }]))
     sentFields.current = new Map(rf.getNodes().map(n => [n.id, JSON.stringify(fieldsOf(n))]))
     try {
       // (the arrows between this space's synced cards, and the drawings of this space)
@@ -186,8 +189,27 @@ export function CloudSync() {
             changed = true
           }
         }
+        const look = sentLook.current.get(n.id)
+        // a note's colour changed there (kept if it was picked here since the sync went out)
+        if (n.type === 'note' && (n.data.color ?? '') !== (c.color ?? '') && (look?.color ?? '') === (n.data.color ?? '')) {
+          const { color: _was, ...data } = n.data
+          n = { ...n, data: c.color ? { ...data, color: c.color as StickyColor } : data }
+          changed = true
+        }
         // in the person's hand now, or moved since the sync went out: theirs wins (it goes up next time)
         if (n.dragging || (sent.current.has(n.id) && sent.current.get(n.id) !== placeOf(n))) return n
+        // folded or opened there (a section is done below, with what it holds)
+        if (c.type !== 'section') {
+          if (!!c.folded !== !!n.data.folded && (look?.folded ?? false) === !!n.data.folded) {
+            n = c.folded ? foldNode(n, true) : foldNode({ ...n, data: { ...n.data, openH: c.h } }, false)
+            changed = true
+          }
+          // a folded card opens to the size it has there
+          if (n.data.folded && c.folded && (n.data.openH !== c.h || n.width !== c.w)) {
+            n = { ...n, width: c.w, data: { ...n.data, openH: c.h } }
+            changed = true
+          }
+        }
         const same = Math.abs(n.position.x - c.x) < 1 && Math.abs(n.position.y - c.y) < 1 && (n.data.folded || ((n.width ?? 0) === c.w && (n.height ?? 0) === c.h))
         const title = c.type === 'section' && c.title !== undefined && c.title !== n.data.title
         if (same && !title) return n
@@ -211,6 +233,13 @@ export function CloudSync() {
         changed = true
       }
     }
+    // a section folded or opened there takes what it holds with it
+    const folds = cards.filter(c => c.type === 'section').map(c => ({ id: c.id || `cloud-${c.cloud}`, folded: !!c.folded }))
+    if (folds.some(f => !!rf.getNode(f.id) && !!rf.getNode(f.id)!.data.folded !== f.folded)) changed = true
+    rf.setNodes(ns => folds.reduce((all, f) => {
+      const n = all.find(x => x.id === f.id)
+      return n && !!n.data.folded !== f.folded && (sentLook.current.get(f.id)?.folded ?? false) === !!n.data.folded ? foldSectionIn(all, f.id, f.folded, live.current.spaceId) : all
+    }, ns))
     // taken off there: gone here (the file stays in the notes folder)
     const now = new Set(cards.map(c => c.ref).filter(Boolean) as string[])
     for (const n of rf.getNodes()) {

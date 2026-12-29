@@ -259,7 +259,11 @@ again (up to three times); still refused, the change stays on the PC and goes up
 **How Cockpit syncs it** (21 Dec, built to the above and run against the stand-in): a new card from the VPS gets the board id
 `cloud-<its cloud id>` (a tour's stops and an arrow's ends are mapped with it); a card changed on both sides keeps theirs
 and sends ours up as a new card (as notes do); a card Cockpit took off is `remove`d there, one the VPS took off is taken off
-here, and the `removed` list (every kind) catches a board that missed it. Files are fetched with `get` only for a card
+here, and the `removed` list (every kind) catches a board that missed it. A note's colour is kept in two places there, the layout entry and the note's record: when it wasn't picked here since
+the last round, whichever of the two changed there is taken. A card folded or opened there is folded or opened on the
+board (a section with what it holds).
+
+Files are fetched with `get` only for a card
 whose list entry has a file with a different sha1 than last time. Arrows and drawings are merged by id when both sides
 changed (the whole list is saved with its rev). Comments keep the id they have where they were made; one made here and
 uploaded is matched by its returned id (or, failing that, by its words). Only questions of the cloud space go up.
