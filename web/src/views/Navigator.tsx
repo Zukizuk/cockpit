@@ -9,7 +9,7 @@
 // - Alt+drag anywhere on a card moves it, even over a table's cells. M shows or hides a map of the space.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MiniMap, getViewportForBounds, useReactFlow, useStoreApi, type MiniMapNodeProps, type Viewport } from '@xyflow/react'
-import { useBoard, isSection, sectionOf, type CardNode } from '../board'
+import { useBoard, isSection, sectionOf, spaceOf, type CardNode } from '../board'
 import { readingOrder } from '../layout'
 import { numberOf, partsOf, type Part } from '../parts'
 import { fitEverything } from '../draw'
@@ -20,6 +20,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { boardHasKeys, escFree } from '../layers'
 import { useSurface } from '../useSurface'
 import { Tip } from '../components/Tip'
+import { tuckedTitle } from './TuckedTray'
 
 const KEY = 'cockpit.nav'
 const read = (): { map?: boolean; hinted?: boolean } => {
@@ -522,21 +523,37 @@ export function Navigator() {
           )}
         </div>
       )}
-      {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), zoomTo([id]), select(id))} />}
+      {goTo && <GoTo onClose={() => setGoTo(false)} onPick={id => (setGoTo(false), rf.getNode(id)?.hidden ? (remember(), board.untuck(id)) : (zoomTo([id]), select(id)))} />}
     </>
   )
 }
 
-/** G: a box listing the cards and sections on this space; a few letters narrow it, Enter goes there. */
+/** G: a box listing the cards and sections on this space; a few letters narrow it, Enter goes there. The ones out of
+ * sight (tucked away, on the shelf, in a folded group) come after the rest, saying where they are; Enter brings one out. */
 function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
   const rf = useReactFlow<CardNode>()
+  const board = useBoard()
   // on the overlay stack: a dialog with the keys; Esc closes it
   useSurface('goto', true, { layer: 'dialog', keys: true, esc: onClose, el: () => document.querySelector('.goto') })
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const all = useMemo(() => {
-    const nodes = (rf.getNodes() as CardNode[]).filter(n => !n.hidden)
-    return readingOrder(nodes.map(n => ({ ...boxOfNode(n), name: nodeName(n), section: isSection(n) })))
+    const nodes = rf.getNodes() as CardNode[]
+    const shown = readingOrder(nodes.filter(n => !n.hidden).map(n => ({ ...boxOfNode(n), name: nodeName(n), kind: isSection(n) ? 'group' : '' })))
+    // (nothing of these is drawn, so their names come from what they hold)
+    const away = nodes
+      .filter(n => n.hidden && spaceOf(n) === board.space && (n.data.tucked || n.data.inside))
+      .map(n => {
+        const shape = n.data.shape?.text?.split('\n').map(l => l.replace(/^\s*(#+|[-*•])\s+/, '').replace(/[*`]/g, '').trim()).find(Boolean)
+        const holder = n.data.inside ? nodes.find(x => x.id === n.data.inside) : undefined
+        return {
+          ...boxOfNode(n),
+          name: String(n.data.title || shape || (isSection(n) ? 'Group' : tuckedTitle(board, String(n.type), String(n.data.ref ?? '')))),
+          kind: holder ? `in ${holder.data.title || 'a group'}` : n.data.shelf ? 'on the shelf' : 'tucked away',
+        }
+      })
+    return [...shown, ...away]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rf])
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const list = all.filter(c => words.every(w => c.name.toLowerCase().includes(w))).slice(0, 12)
@@ -567,11 +584,11 @@ function GoTo({ onClose, onPick }: { onClose: () => void; onPick: (id: string) =
           }}
         />
         <div className="goto-list" role="listbox" aria-label="Cards and groups">
-          {list.length === 0 && <p className="goto-none">Nothing on this space by that name</p>}
+          {list.length === 0 && <p className="goto-none">Nothing on this board by that name</p>}
           {list.map((c, i) => (
             <button key={c.id} type="button" role="option" aria-selected={i === at} className={cn('goto-item', i === at && 'is-at')} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>
               <span className="truncate">{c.name}</span>
-              {c.section && <span className="goto-kind">section</span>}
+              {c.kind && <span className="goto-kind">{c.kind}</span>}
             </button>
           ))}
         </div>

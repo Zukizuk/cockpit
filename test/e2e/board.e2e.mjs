@@ -1147,6 +1147,30 @@ test("a comment can be deleted from its card's thread, Claude's too", async () =
   await page.keyboard.press('Escape')
 })
 
+test('G finds what is out of sight too: a tucked card comes back, one in a folded group opens it', async () => {
+  await spaceForTest('Go to hidden')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Plain sight'] }, { ref: 'Board', action: 'addSticky', args: ['Tucked receipt'] }, { ref: 'Board', action: 'addSticky', args: ['Folded recipe'] }] })
+  await note('Folded recipe').waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Cooking', ['Folded recipe']] }] })
+  await agent('act', { steps: [{ ref: 'Tucked receipt', action: 'tuck' }, { ref: 'Board', action: 'foldSection', args: ['Cooking'] }] })
+  assert.ok(await until(async () => (await note('Tucked receipt').count()) === 0 && (await note('Folded recipe').count()) === 0), 'both out of sight')
+  const go = async (words, said) => {
+    await clearSelection()
+    await page.keyboard.press('g')
+    await page.getByRole('textbox', { name: 'Go to' }).fill(words)
+    const row = page.locator('.goto-item')
+    assert.equal(await row.count(), 1)
+    assert.equal(await row.locator('.goto-kind').innerText(), said)
+    await page.keyboard.press('Enter')
+  }
+  await go('receipt', 'tucked away')
+  await note('Tucked receipt').waitFor()
+  await go('recipe', 'in Cooking')
+  await note('Folded recipe').waitFor()
+  assert.ok(await until(async () => /\bselected\b/.test((await note('Folded recipe').getAttribute('class')) || '')), 'it is the one picked')
+  await dropTestSpace('Go to hidden', ['Plain sight', 'Tucked receipt', 'Folded recipe', 'Cooking'].map(ref => ({ ref, action: 'remove' })))
+})
+
 test('comments: the bubble clicked as soon as the pointer reaches it: Esc right after closes the thread for good, and it stays open when the pointer leaves', async () => {
   await clearSelection()
   await api('/api/comments', { method: 'POST', body: JSON.stringify({ card: 'plain', text: 'Quick one', by: 'you' }) })
