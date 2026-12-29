@@ -869,3 +869,74 @@ test('cloud: another VPS with an empty space takes nothing off this board: its c
   r = await cloud.sync(cfg, board, { gate: async q => cloud.standinGate(q, other) })
   assert.deepEqual(r.drop, ['stickies/move-a.md'])
 })
+
+test('cloud: a layout changed on both sides is put together card by card: a move made here is never lost, one made there comes down', async () => {
+  fresh()
+  write('stickies/lay-a.md', 'LayA\n')
+  write('stickies/lay-b.md', 'LayB\n')
+  let board = [node('la', 'note', 'stickies/lay-a.md', 0, 0), node('lb', 'note', 'stickies/lay-b.md', 400, 0)]
+  const round = async (more = {}) => {
+    const r = await cloud.sync(cfg, board, more)
+    // (as the board takes it)
+    board = board.map(n => {
+      const c = r.cards.find(c => c.id === n.id)
+      return { ...n, x: c.x, y: c.y, w: c.w, h: c.h }
+    })
+    return r
+  }
+  await round()
+  await round()
+  const idOf = async id => (await round()).cards.find(c => c.id === id).cloud
+  const [a, b] = [await idOf('la'), await idOf('lb')]
+  const move = (ref, change) => (board = board.map(n => (n.id === ref ? { ...n, ...change } : n)))
+  const vpsMove = (id, change) => {
+    const lay = there().layout
+    cloud.standinGate({ op: 'save', vps: true, items: [{ kind: 'layout', rev: lay.rev, cards: lay.cards.map(c => (c.id === id ? { ...c, ...change } : c)) }] })
+  }
+  const at = id => {
+    const c = there().layout.cards.find(c => c.id === id)
+    return [c.x, c.y, c.w, c.h]
+  }
+  const here = id => {
+    const n = board.find(n => n.id === id)
+    return [n.x, n.y, n.w, n.h]
+  }
+
+  // one card moved here, another there, since the last round
+  move('la', { x: 10, y: 10 })
+  vpsMove(b, { x: 700 })
+  await round()
+  assert.deepEqual([at(a), at(b)], [[10, 10, 300, 280], [700, 0, 300, 280]], 'both moves stand there')
+  assert.deepEqual([here('la'), here('lb')], [at(a), at(b)], 'and here')
+
+  // the same card: resized here, moved there
+  move('la', { w: 500 })
+  vpsMove(a, { x: 90 })
+  await round()
+  assert.deepEqual(at(a), [90, 10, 500, 280])
+  assert.deepEqual(here('la'), at(a))
+
+  // moved in both places: the one just made here stands
+  move('la', { x: 20 })
+  vpsMove(a, { x: 800 })
+  await round()
+  assert.deepEqual([at(a)[0], here('la')[0]], [20, 20])
+
+  // changed there while this round's arrangement was on its way (refused as out of date)
+  move('la', { x: 33 })
+  let raced = false
+  const racing = times => async req => {
+    if (req.op === 'save' && req.items[0]?.kind === 'layout' && times-- > 0) (raced = true), vpsMove(b, { y: 900 + times })
+    return cloud.standinGate(req)
+  }
+  await round({ gate: racing(1) })
+  assert.ok(raced)
+  assert.deepEqual([at(a)[0], here('la')[0], at(b)[1], here('lb')[1]], [33, 33, 900, 900])
+
+  // refused every time: the move stays here, and goes up with the next round
+  move('la', { x: 44 })
+  await round({ gate: racing(99) })
+  assert.equal(here('la')[0], 44, 'not put back')
+  await round()
+  assert.equal(at(a)[0], 44, 'and up it goes')
+})

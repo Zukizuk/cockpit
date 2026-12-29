@@ -249,6 +249,13 @@ text, at, quote?, edited?}]}` keyed by the card's cloud id; a `comment` save's `
 `question` save's `item` the question with its id. Cockpit shows "Claude (VPS)" as Claude. A question the person took
 off on the PC is not sent down again.
 
+**Where cards lie** (29 Dec) is put together card by card, never one side's whole arrangement. Cockpit keeps each card's
+entry as the board was last told it. Position (x, y), size (w, h), folded, colour and title are each told apart: a part
+changed here since then goes up, any other part is taken from the VPS. So a move just made here is never lost, and a
+change made there to another card, or to another part of the same card, stands. The same part of the same card changed
+on both sides goes to this side. A layout save refused as out of date (409) is put together again on `current` and sent
+again (up to three times); still refused, the change stays on the PC and goes up with the next round.
+
 **How Cockpit syncs it** (21 Dec, built to the above and run against the stand-in): a new card from the VPS gets the board id
 `cloud-<its cloud id>` (a tour's stops and an arrow's ends are mapped with it); a card changed on both sides keeps theirs
 and sends ours up as a new card (as notes do); a card Cockpit took off is `remove`d there, one the VPS took off is taken off
