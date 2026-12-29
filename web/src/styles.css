@@ -7023,6 +7023,8 @@ body.tour-on .offview { opacity: 0; pointer-events: none; transition: opacity 30
 @keyframes tour-ring-in { from { opacity: 0; scale: 1.25; } to { opacity: 1; scale: 1; } }
 
 .tour-panel.is-aside { display: none; }
+/* a dialog opened while a tour is on (the list of keys, Ctrl+K, Settings) is over its panel (z 60), not under it */
+body.tour-on :is([data-slot='dialog-overlay'], [data-slot='dialog-content'], [data-slot='sheet-overlay'], [data-slot='sheet-content']:not([data-panel])) { z-index: 61; }
 /* messages and bars at the bottom keep to the board beside the tour's panel, not under it */
 body:has(.tour-panel:not(.is-aside)) :is(.toast, .focus-bar) { left: calc((100vw - 400px) / 2); max-width: calc(100vw - 432px); }
 body:has(.tour-panel:not(.is-aside)) .focus-bar { white-space: normal; }
