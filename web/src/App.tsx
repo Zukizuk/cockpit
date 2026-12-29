@@ -798,11 +798,6 @@ function Canvas({ initial }: { initial: Board }) {
         if (here.length && !pick.size && !drawn.length) board.toast('Everything here is locked in place')
         return
       }
-      // Esc leaves draw mode
-      if (e.key === 'Escape' && board.drawing) {
-        board.setDrawing(false)
-        return
-      }
       const picked = rf.getNodes().filter(n => n.selected)
       const one = picked.length === 1 ? picked[0] : null
       // AltGr (French, German… keyboards) arrives as Ctrl+Alt: a character typed with it is a bare key, not a combination

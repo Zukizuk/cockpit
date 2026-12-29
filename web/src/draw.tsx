@@ -13,6 +13,7 @@ import { copyPng } from './lib/markup'
 import { TEXT_LINE, TEXT_MAX, TEXT_SIZE, WIDTH, boundsOf, touches, unionOf, type Pt, type Rect } from './drawGeo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { useSurface } from './useSurface'
 
 export { touches } from './drawGeo'
 type Tool = 'pen' | 'box' | 'text' | 'eraser'
@@ -451,6 +452,8 @@ export function DrawTools() {
     setDraft(null)
     rubbing.current = false
   }, [board.drawing])
+  // on the overlay stack, so Esc leaves draw mode before anything opened earlier (a tour it was started over)
+  useSurface('draw', board.drawing, { layer: 'panel', esc: () => board.setDrawing(false), el: () => document.querySelector('.draw-sheet') })
   if (!board.drawing) return null
 
   const at = (e: React.PointerEvent): Pt => {
