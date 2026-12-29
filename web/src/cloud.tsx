@@ -65,6 +65,9 @@ export function CloudSync() {
   // the cloud's ids of the cards the last answer put on this board: told to the next round, so a card made there that this
   // board never took (closed, or on another space, before the answer came) isn't read as one taken off here
   const got = useRef<string[]>([])
+  // the last answer put on this board: one it never took (another space opened, or the window closed, before it came) is told
+  // again by the next round, and this board's old arrows and captions don't go up over what the VPS changed
+  const took = useRef('')
   // where each card was when the sync went out: one moved here meanwhile (a drag, Alt+drag, a nudge) keeps its new place
   const sent = useRef<Map<string, string>>(new Map())
   // and each card's own data (caption, shape words...) as it went out: one edited here meanwhile keeps its edit
@@ -112,12 +115,13 @@ export function CloudSync() {
       const drawings = live.current.board.drawings.filter(d => d.space === here)
       const sending = nodesHere()
       const emptied = !sending.length && lastCount.current.space === here && lastCount.current.n > 0
-      const r = await post<{ cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, got: got.current, ...(emptied ? { emptied: true } : {}) })
+      const r = await post<{ round?: string; cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, got: got.current, took: took.current, ...(emptied ? { emptied: true } : {}) })
       lastSync.current = Date.now()
       lastCount.current = { space: here, n: r.cards.length }
-      // the person moved to another space meanwhile: what came back is for later
+      // the person moved to another space meanwhile: what came back is for later (the next round tells it again)
       if (live.current.spaceId !== here) return
       got.current = r.cards.map(c => c.cloud)
+      took.current = r.round ?? ''
       // something came from the VPS: a lively spell, as after a change here
       if (apply(r.cards, r.drop ?? [], r.dropNodes ?? [], r.links, r.drawings) || r.written.length) lastChange.current = Date.now()
       // a card taken off here that the VPS wouldn't take off: said, and tried again next time (it stays off this board)
