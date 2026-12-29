@@ -5076,6 +5076,11 @@ test("the orb's chat works in the space shown only: another space's cards aren't
   await clearSelection()
   await go('Main')
   const labels = out => (Array.isArray(out) ? out : []).map(c => c.label)
+  // a board not shared itself, with one card on it that is
+  fs.writeFileSync(path.join(notesDir, 'stickies', 'half.md'), 'Half shared card\n')
+  await rewriteBoard(b => ({ ...b, space: 'main', spaces: [...b.spaces, { id: 's-half', name: 'Half room' }], cards: [...b.cards, { id: 'half', type: 'note', ref: 'stickies/half.md', x: 0, y: 0, w: 300, h: 240, space: 's-half', agents: 'shared' }] }))
+  await until(async () => (await page.locator('.react-flow__node').count()) >= 1, 15000)
+  await orbAside(false)
 
   // the orb's chat, at work in Main (the stand-in keeps working on "slowly")
   await orb.click()
@@ -5094,6 +5099,12 @@ test("the orb's chat works in the space shown only: another space's cards aren't
   assert.ok((value?.spaces || []).some(s => s.name === 'Elsewhere room' && s.cards > 0), 'the other space is still named, with its count')
   const tried = await orbCall('act', { steps: [{ ref: 'Elsewhere only note', action: 'remove' }] })
   assert.equal(tried.output?.ok, false, 'nor can it take one away')
+  // going to the board with a shared card on it isn't answered with "nothing is shared"
+  const half = await orbCall('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Half room'] }] })
+  assert.notEqual(half.output?.ok, false, JSON.stringify(half.output).slice(0, 300))
+  assert.doesNotMatch(JSON.stringify(half.output.steps ?? ''), /Nothing in it is shared/, 'it holds a shared card')
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await rewriteBoard(b => ({ ...b, space: 'main', spaces: b.spaces.filter(s => s.id !== 's-half'), cards: b.cards.filter(c => c.id !== 'half') }))
   // any other agent sees it as before
   assert.ok(labels((await agent('snapshot')).output).includes('Elsewhere only note'), 'a Claude Code chat still sees shared spaces')
   await whisper.getByRole('button', { name: 'Stop' }).click()

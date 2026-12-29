@@ -76,7 +76,10 @@ function itemOf(raw: unknown, what: string): Item {
   // a label with a note (or description) under it, as agents often send a block: the label bold, the note below (it
   // used to be dropped, leaving only the label)
   const note = words(r.note ?? r.description ?? r.detail ?? r.subtitle)
-  const text = note && !head.includes(note) ? `**${head.replace(/^\*\*|\*\*$/g, '')}**\n${note}` : head
+  // points or bullets under it, likewise (dropped without a word, the block came out bare)
+  const under = [r.points, r.bullets].find(Array.isArray)
+  const rest = [...(note && !head.includes(note) ? [note] : []), ...((under as unknown[] | undefined) ?? []).map(words).filter(Boolean).map(p => `- ${p.replace(/^[-*•]\s+/, '')}`)]
+  const text = rest.length ? `**${head.replace(/^\*\*|\*\*$/g, '')}**\n${rest.join('\n')}` : head
   return { id: words(r.id) || newId(), text, ...(words(r.color) ? { color: words(r.color) } : {}), ...(words(r.kind) ? { kind: words(r.kind) } : {}) }
 }
 const listOf = (raw: unknown, what: string): unknown[] => {
@@ -122,7 +125,7 @@ function arrowsOf(raw: unknown, items: Item[]): Arrow[] {
     return {
       from: find(r.from ?? r.source ?? r.start, 'from'),
       to: find(r.to ?? r.target ?? r.end, 'to'),
-      ...(words(r.label) ? { label: words(r.label) } : {}),
+      ...(words(r.label ?? r.text) ? { label: words(r.label ?? r.text) } : {}),
       ...(r.dash === true ? { dash: true } : {}),
     }
   })
@@ -251,7 +254,7 @@ function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
   const gs = listOf(spec.groups ?? spec.columns ?? spec.lanes, lanes ? 'lanes: [{ title, items }]' : 'columns: [{ title, items }]').map((g, i) => {
     const r = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>
     const title = words(r.title ?? r.name) || `Group ${i + 1}`
-    const items = (Array.isArray(r.items) ? r.items : []).map(x => itemOf(x, `item in "${title}"`))
+    const items = ((r.items ?? r.children ?? r.cards ?? r.steps) instanceof Array ? ((r.items ?? r.children ?? r.cards ?? r.steps) as unknown[]) : []).map(x => itemOf(x, `item in "${title}"`))
     return { id: words(r.id) || `g${i + 1}`, title, items }
   })
   const all = gs.flatMap(g => g.items)
@@ -333,7 +336,7 @@ function groups(spec: Record<string, unknown>, lanes: boolean): Element[] {
   return out
 }
 
-const KINDS: Record<string, LayoutKind> = { flow: 'flow', process: 'flow', steps: 'flow', line: 'flow', cycle: 'cycle', loop: 'cycle', tree: 'tree', org: 'tree', 'org chart': 'tree', orgchart: 'tree', hierarchy: 'tree', breakdown: 'tree', columns: 'columns', stages: 'columns', roadmap: 'columns', kanban: 'columns', lanes: 'lanes', swimlanes: 'lanes', layers: 'lanes', tiers: 'lanes', architecture: 'lanes', graph: 'lanes', network: 'lanes' }
+const KINDS: Record<string, LayoutKind> = { flow: 'flow', process: 'flow', steps: 'flow', line: 'flow', cycle: 'cycle', loop: 'cycle', tree: 'tree', org: 'tree', 'org chart': 'tree', orgchart: 'tree', hierarchy: 'tree', breakdown: 'tree', columns: 'columns', stages: 'columns', roadmap: 'columns', kanban: 'columns', lanes: 'lanes', swimlanes: 'lanes', layers: 'lanes', tiers: 'lanes', architecture: 'lanes', graph: 'lanes', network: 'lanes', flowchart: 'flow', 'flow chart': 'flow', timeline: 'flow', mindmap: 'tree', 'mind map': 'tree', 'org-chart': 'tree', swimlane: 'lanes', 'swim lanes': 'lanes' }
 
 /** The structure an agent gives, laid out as whiteboard elements for drawDiagram. */
 /**
@@ -347,6 +350,11 @@ function readAliases(raw: Record<string, unknown>): Record<string, unknown> {
   spec.arrows ??= spec.edges ?? spec.links ?? spec.connections
   // [from, to] pairs (or [from, to, label]), as agents often send them
   if (Array.isArray(spec.arrows)) spec.arrows = spec.arrows.map(e => (Array.isArray(e) ? { from: e[0], to: e[1], ...(e[2] != null ? { label: e[2] } : {}) } : e))
+  // a tree given without its root: the top block's words and children beside the kind
+  if (!spec.root && Array.isArray(spec.children) && words(spec.text ?? spec.label)) spec.root = { text: spec.text ?? spec.label, children: spec.children }
+  // columns as { Now: [...], Next: [...] }
+  if (!spec.groups && spec.columns && typeof spec.columns === 'object' && !Array.isArray(spec.columns))
+    spec.columns = Object.entries(spec.columns).map(([title, items]) => ({ title, items }))
   if (!spec.groups) {
     if (Array.isArray(spec.columns)) spec.groups = spec.columns
     else if (Array.isArray(spec.lanes)) (spec.groups = spec.lanes), (spec.kind ||= 'lanes')

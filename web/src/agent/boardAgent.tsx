@@ -1363,8 +1363,10 @@ export function BoardAgent() {
   }
   // the spaces it may name: not private; with "what I share", a shared one or one with a card it can see
   const openSpaces = useMemo(
-    () => board.spaces.filter(s => s.agents !== 'private' && (access === 'all' || s.agents === 'shared' || visible.some(c => c.spaceId === s.id))),
-    [board.spaces, access, visible],
+    // (cards it may see on any board: the orb's chat is shown this board's only, yet a board with a card shared on it is
+    // not "not shared")
+    () => board.spaces.filter(s => s.agents !== 'private' && (access === 'all' || s.agents === 'shared' || cards.some(c => c.spaceId === s.id && mayEverSee(c)))),
+    [board.spaces, access, cards], // eslint-disable-line react-hooks/exhaustive-deps
   )
   // the notes it can see, read whole: it reads and writes them through the board, not the files (Settings > Agents
   // can fence the notes folder off from Claude Code)
