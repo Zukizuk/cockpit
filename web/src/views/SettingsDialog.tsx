@@ -473,10 +473,14 @@ function VoicePack() {
     const t = window.setInterval(() => void refreshPack(), 4000)
     return () => clearInterval(t)
   }, [pack?.state])
-  // just downloaded: tours speak in the pack's voice from now on (the voice can still be changed above)
+  // just downloaded: tours speak in the pack's voice from now on (the voice can still be changed above), the one of its
+  // voices picked before if there is one. A newer copy that came by itself changes nothing that was picked.
   const was = useRef(pack?.state)
+  const renewed = useRef(false)
   useEffect(() => {
-    if (was.current === 'downloading' && pack?.state === 'ready' && pack.voices[0]) setVoicePrefs({ voice: KOKORO + pack.voices[0].id, on: true })
+    if (pack && pack.state !== 'ready') renewed.current = !!pack.older
+    if (was.current === 'downloading' && pack?.state === 'ready' && pack.voices[0] && !renewed.current)
+      setVoicePrefs({ on: true, ...(pack.voices.some(v => KOKORO + v.id === prefs.voice) ? {} : { voice: KOKORO + pack.voices[0].id }) })
     was.current = pack?.state
   }, [pack?.state]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!pack) return <div className="settings-row text-[12.5px] text-muted-foreground">Asking Cockpit about the natural voices…</div>

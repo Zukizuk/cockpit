@@ -154,6 +154,19 @@ export function ListenCard({ id, data, selected }: NodeProps<CardNode>) {
       void saveFile()
     }
   }, [saveWhenMade, made]) // eslint-disable-line react-hooks/exhaustive-deps
+  // its audio stopped being made (Stop, in Settings), or can't be: what waited for it no longer does, so audio made some
+  // other day doesn't start speaking, or saving, by itself
+  const asked = useRef(false)
+  useEffect(() => {
+    if (made || (!waiting && !saveWhenMade)) return void (asked.current = false)
+    if (!clips) return
+    if (clips.queued) asked.current = true
+    else if (asked.current) {
+      asked.current = false
+      setWaiting(false)
+      setSaveWhenMade(false)
+    }
+  }, [clips, made, waiting, saveWhenMade])
   const askSave = () => {
     if (made) return void saveFile()
     setSaveWhenMade(true)

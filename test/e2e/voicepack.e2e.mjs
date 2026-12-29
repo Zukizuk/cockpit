@@ -126,7 +126,11 @@ async function stubbedPage() {
         ctl.calls.push(`make${route.request().postDataJSON()?.first ? ' first' : ''}`)
         ctl.asked = true
       }
-      return route.fulfill({ json: { keys: texts.map((_, i) => `${i}`.padStart(32, 'a')), ready: ctl.allMade ? texts.length : 0, total: texts.length, queued: ctl.allMade || !ctl.asked ? 0 : texts.length, left: ctl.allMade ? 0 : 130, maker } })
+      // (madeIn: made in that voice only)
+      const all = ctl.allMade && (!ctl.madeIn || route.request().postDataJSON()?.voice === ctl.madeIn)
+      // (slow: how far another voice is takes a moment to come)
+      if (ctl.madeIn && !all) await new Promise(r => setTimeout(r, 700))
+      return route.fulfill({ json: { keys: texts.map((_, i) => `${i}`.padStart(32, 'a')), ready: all ? texts.length : 0, total: texts.length, queued: ctl.allMade || !ctl.asked ? 0 : texts.length, left: ctl.allMade ? 0 : 130, maker } })
     }
     if (what === 'all') {
       if (route.request().method() === 'POST') {
@@ -135,6 +139,7 @@ async function stubbedPage() {
       }
       return route.fulfill({ json: { voice: ctl.voice ?? '', ahead: !!ctl.ahead, tours: 1, ready: ctl.allMade ? 1 : 0, sentences: ctl.allMade ? 0 : 3, queued: ctl.allMade || !ctl.asked ? 0 : 3, left: ctl.allMade ? 0 : 130, maker } })
     }
+    if (what === 'say') ctl.calls.push(`say ${route.request().postDataJSON()?.voice}`)
     if (what === 'say') return ctl.allMade ? route.fulfill({ json: { key: 'b'.repeat(32) } }) : route.fulfill({ status: 400, json: { error: 'not yet' } })
     if (what === 'join') {
       ctl.calls.push('join')
@@ -207,7 +212,7 @@ test('Settings > Voice: the voice pack downloads with progress, cancels keeping 
   await page.getByRole('button', { name: 'Remove the natural voices' }).click()
   await page.getByRole('button', { name: 'Remove 119.3 MB' }).click()
   await download.waitFor()
-  assert.deepEqual(ctl.calls.filter(c => !c.startsWith('make') && !c.startsWith('config')), ['download', 'cancel', 'download', 'clear', 'remove'])
+  assert.deepEqual(ctl.calls.filter(c => !c.startsWith('make') && !c.startsWith('config') && !c.startsWith('say')), ['download', 'cancel', 'download', 'clear', 'remove'])
   await page.close()
 })
 
@@ -314,6 +319,13 @@ test("a tour in a natural voice: nothing made until asked; its card says so and 
   await page.mouse.click(300, 400)
   await page.getByRole('menu').waitFor({ state: 'hidden' })
   assert.equal(await play.getAttribute('aria-label'), 'Pause (P)', 'still playing')
+  // another voice picked in the middle, its audio not made: the system's voice goes on, and Kokoro isn't asked to make
+  // each sentence as it is said (the first voice's audio, all made, was taken for the new one's)
+  ctl.madeIn = 'af_heart'
+  await panel.getByRole('button', { name: 'Voice and speed' }).click()
+  await page.getByRole('menuitem', { name: /George/ }).or(page.getByRole('menuitemradio', { name: /George/ })).first().click()
+  await page.waitForTimeout(2500)
+  assert.ok(!ctl.calls.includes('say bm_george'), ctl.calls.filter(c => c.startsWith('say')).join(', '))
   await page.keyboard.press('Escape')
   await page.close()
 })
@@ -364,6 +376,11 @@ test('an explanation to listen to: Claude makes it in parts and its audio is ask
   // Listen before it is made: it waits, then plays by itself
   await card.locator('.tour-play').click()
   await card.locator('.tour-play', { hasText: 'Plays when its audio is made · 0 of 4' }).waitFor()
+  // the making stopped: it no longer waits (made some other day, it would start speaking by itself)
+  await page.evaluate(() => fetch('/api/tour-audio/stop', { method: 'POST' }))
+  await card.locator('.tour-play', { hasText: /^Listen$/ }).waitFor({ timeout: 8000 })
+  await card.locator('.tour-play').click()
+  await card.locator('.tour-play', { hasText: 'Plays when its audio is made · 0 of 4' }).waitFor()
   ctl.allMade = true
   await card.locator('.tour-play', { hasText: 'Pause · part 1 of 2' }).waitFor({ timeout: 10000 })
   await card.locator('.listen-line.is-now', { hasText: 'Tours speak in a natural voice.' }).waitFor()
@@ -396,7 +413,19 @@ test('Settings > Voice: an earlier pack is replaced by itself (no Update to pres
   await page.getByText('Getting the new natural voices…').waitFor()
   await page.getByText(/Cockpit is getting a newer, faster copy by itself/).waitFor()
   assert.equal(await page.getByRole('button', { name: /^Update \(/ }).count(), 0)
+  // it comes while Settings is open: the voice picked before, and sound off, stay as they were
+  const mine = { on: false, rate: 1, voice: 'kokoro:bm_george' }
+  await page.evaluate(v => localStorage.setItem('cockpit.tour.voice', JSON.stringify(v)), mine)
+  await page.reload()
+  await page.locator('.react-flow').waitFor()
+  ctl.set({ state: 'downloading', older: true, progress: { received: 45e6, total: SIZE, file: 'kokoro/onnx/model_quantized.onnx', attempt: 1 } })
+  await openSettings(page, 'Voice')
+  await page.getByRole('progressbar', { name: 'Natural voices download' }).waitFor()
   ctl.set({ state: 'ready', onDisk: SIZE })
+  await page.getByText('Natural voices are on this computer').waitFor({ timeout: 8000 })
+  await page.waitForTimeout(500)
+  assert.deepEqual(await page.evaluate(() => (({ on, voice }) => ({ on, voice }))(JSON.parse(localStorage.getItem('cockpit.tour.voice')))), { on: false, voice: 'kokoro:bm_george' }, 'nothing picked was changed')
+  await page.evaluate(() => localStorage.removeItem('cockpit.tour.voice'))
   await page.reload()
   await page.locator('.react-flow').waitFor()
   await openSettings(page, 'Voice')

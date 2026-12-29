@@ -13,6 +13,7 @@ import { KOKORO, sentencesOf, speakerFor, spoken, useSpeaker, useVoicePrefs, use
 import { keepsUp, makeAhead, useClipsReady } from '../kokoro'
 import { useBoardActions, useBoardData, type Expanded, type Shown } from '../board'
 import { cn } from '@/lib/utils'
+import { emit } from '../lib'
 import { hasKeys } from '../layers'
 import { useSurface } from '../useSurface'
 import { Tip } from './Tip'
@@ -221,6 +222,8 @@ export function Marked({ id, kind = 'item', marks, compact, children }: { id: st
     const sentences = linesOf(m)
     let next: number | undefined
     let heard = false
+    // (one thing speaks: an explanation being listened to stops)
+    emit('listen-play', { id: 'walk' })
     const stop = speaker.say(sentences, 0, prefs.rate, {
       sentence: () => void (heard = true),
       done: () => {

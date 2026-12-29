@@ -123,6 +123,7 @@ export async function retryVoice() {
 export async function clearClips() {
   mem.clear()
   usage = await post<ClipUsage>('/api/tour-audio/clear')
+  nudge()
   changed()
 }
 
@@ -187,11 +188,10 @@ export const aboutTime = (seconds: number) => (seconds < 50 ? 'under a minute' :
 /** How many of these sentences Cockpit has made, and how many wait to be (asked again every few seconds while some are
  *  being made, now and then while nobody asked): null until known. */
 export function useClipsReady(voice: string, texts: string[]): ClipsReady | null {
-  const [got, setGot] = useState<ClipsReady | null>(null)
-  const key = texts.join('\u0001')
+  const [got, setGot] = useState<(ClipsReady & { of: string }) | null>(null)
+  const key = `${voice}\u0001${texts.join('\u0001')}`
   const again = useNudged()
   useEffect(() => {
-    setGot(null)
     if (!voice || !texts.length) return
     let live = true
     let t = 0
@@ -204,7 +204,7 @@ export function useClipsReady(voice: string, texts: string[]): ClipsReady | null
       if (p) {
         heard(p.maker)
         // (left: about how many seconds making the rest takes, with what's made before it)
-        setGot({ ready: p.ready, total: p.total, queued: p.queued ?? 0, left: p.left })
+        setGot({ of: key, ready: p.ready, total: p.total, queued: p.queued ?? 0, left: p.left })
       }
       if (!p || (p.ready < p.total && p.maker.state !== 'failed')) t = window.setTimeout(check, p?.queued ? 3000 : 20000)
     }
@@ -213,9 +213,10 @@ export function useClipsReady(voice: string, texts: string[]): ClipsReady | null
       live = false
       clearTimeout(t)
     }
-  }, [voice, key, again]) // eslint-disable-line react-hooks/exhaustive-deps
-  // (a new voice or other words: not known again until asked; the same, asked again: the last answer stays meanwhile)
-  return got
+  }, [key, again]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (a new voice or other words: not known until asked, the last voice's count never taken for it; the same, asked again:
+  // the last answer stays meanwhile)
+  return got?.of === key ? got : null
 }
 
 // ---- every tour, on every board -------------------------------------------------------------------------------------
