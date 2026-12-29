@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
-import { get, type UpdateStatus } from '../api'
+import { get, post, type UpdateStatus } from '../api'
 import { useBoard, useBoardData } from '../board'
 
 export function UpdateWatcher() {
@@ -94,8 +94,19 @@ export function UpdateWatcher() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, st?.error, installing])
   useEffect(() => void (settingsOpen && setFailed('')), [settingsOpen])
+  // the same as the button in Settings > Updates; the note goes, and comes back if it stops again
+  const again = async () => {
+    setFailed('')
+    try {
+      await post('/api/update/apply')
+      dispatchEvent(new CustomEvent('cockpit:update-started'))
+      board.toast('Trying the update again. Cockpit reopens when it is in')
+    } catch (e: any) {
+      setFailed(e.message)
+    }
+  }
   if (installing) return <Updating version={installing} onFailed={why => (setInstalling(''), setFailed(why))} />
-  if (failed && !settingsOpen) return <UpdateFailed why={failed} onClose={() => setFailed('')} />
+  if (failed && !settingsOpen) return <UpdateFailed why={failed} onClose={() => setFailed('')} onAgain={again} />
   return null
 }
 
@@ -137,15 +148,20 @@ function Updating({ version, onFailed }: { version: string; onFailed: (why: stri
 }
 
 /** The update stopped: what went wrong, in the words the server has for it, until closed. */
-function UpdateFailed({ why, onClose }: { why: string; onClose: () => void }) {
+function UpdateFailed({ why, onClose, onAgain }: { why: string; onClose: () => void; onAgain: () => void }) {
   return createPortal(
     <div className="updating glass" role="alert">
       <p className="text-[15px] font-medium">The update didn't install</p>
       <p className="text-[13px] text-muted-foreground">{why}</p>
-      <p className="text-[13px] text-muted-foreground">Cockpit is still on the version you had. Settings &gt; Updates can try again.</p>
-      <Button size="sm" variant="ghost" className="justify-self-end" onClick={onClose}>
-        Close
-      </Button>
+      <p className="text-[13px] text-muted-foreground">Cockpit is still on the version you had.</p>
+      <div className="flex justify-end gap-2 justify-self-end">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+        <Button size="sm" onClick={onAgain}>
+          Try again
+        </Button>
+      </div>
     </div>,
     document.body,
   )

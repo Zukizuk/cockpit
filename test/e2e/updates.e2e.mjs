@@ -140,9 +140,18 @@ test('Settings says each step of an update, and one Windows never started says w
   ctl.set({ busy: '', step: undefined, error: "Update failed: the download couldn't be unzipped (the archive is corrupt)" })
   await alert.waitFor()
   assert.match(await alert.textContent(), /couldn't be unzipped \(the archive is corrupt\)/)
+  // Try again, there: the install starts over, and says so again if it stops again
+  const before = ctl.applied
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await alert.waitFor({ state: 'detached' })
+  assert.equal(ctl.applied, before + 1, 'the install started again')
+  await page.waitForTimeout(1300)
+  ctl.set({ busy: '', step: undefined, progress: undefined, error: 'Update failed: the download stopped' })
+  await alert.waitFor()
+  assert.match(await alert.textContent(), /the download stopped/)
   await alert.getByRole('button', { name: 'Close' }).click()
   await alert.waitFor({ state: 'detached' })
-  assert.equal(ctl.applied, 2)
+  assert.equal(ctl.applied, before + 1)
   await page.close()
 })
 
