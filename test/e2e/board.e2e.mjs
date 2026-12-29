@@ -4483,6 +4483,34 @@ test('the cloud space carries a page, a shape with an arrow and a draft; the clo
   await page.waitForTimeout(400)
 })
 
+test('a save refused while another window added a card never goes again without that card', async () => {
+  await clearSelection()
+  await page.waitForTimeout(1500)
+  // (this page doesn't take the other's change up on its own first: its own save meets it)
+  const late = route => route.abort()
+  await page.route('**/api/board?sync=1', late)
+  const sent = []
+  const note = r => r.method() === 'PUT' && new URL(r.url()).pathname === '/api/board' && sent.push(r.postDataJSON())
+  page.on('request', note)
+  try {
+    fs.writeFileSync(path.join(notesDir, 'stickies', 'from-elsewhere.md'), 'Added elsewhere\n')
+    const was = await api('/api/board')
+    const added = { id: 'from-elsewhere', type: 'note', ref: 'stickies/from-elsewhere.md', x: 2600, y: 2600, w: 300, h: 280 }
+    const put = await api('/api/board', { method: 'PUT', body: JSON.stringify({ ...was, cards: [...was.cards, added], baseRev: was.rev }) })
+    assert.ok(put.ok, JSON.stringify(put).slice(0, 200))
+    const made = await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Added here\n'] }] })
+    assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+    await page.waitForTimeout(3000)
+    const after = sent.filter(b => b.baseRev > was.rev)
+    assert.ok(after.length >= 1, `it saved again on their version (${sent.map(b => b.baseRev)} after ${was.rev})`)
+    assert.deepEqual(after.filter(b => !b.cards.some(c => c.id === added.id)).length, 0, `no save on their version leaves their card out (${after.length} sent)`)
+    assert.ok((await api('/api/board')).cards.some(c => c.id === added.id), 'and it is on the board')
+  } finally {
+    page.off('request', note)
+    await page.unroute('**/api/board?sync=1', late)
+  }
+})
+
 test('a PowerPoint deck: Slides and Text at the top; with nothing to draw its slides, it says why and shows the text', async () => {
   const JSZip = (await import('jszip')).default
   const zip = new JSZip()

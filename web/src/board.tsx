@@ -1148,7 +1148,9 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
         savedBoard.current = theirs
         adoptRef.current(merged)
         toast('Another Cockpit window changed the board too. Both kept')
-        saveAgain.current = true
+        // (the merged board is saved by the save that showing it sets going, a moment on. Not at once: the nodes aren't
+        // the merged ones yet, and a save now, on their version, would leave out the cards they added)
+        saveAgain.current = false
       } else {
         // (refused for what is in it, too many cards say: the server says why)
         if (!saveFailed.current) toast(e instanceof ApiError && e.status === 400 ? e.message : "Couldn't save the board's layout. Trying again")
