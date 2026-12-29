@@ -510,7 +510,9 @@ export function unixUpdateCommand({ platform = process.platform, dir = installDi
   const q = v => `'${String(v).replace(/'/g, `'\\''`)}'`
   // the folder the installer puts Cockpit in: on a Mac the one holding Cockpit.app (Contents/Resources is this copy's)
   const into = platform === 'darwin' ? path.posix.resolve(dir, '..', '..', '..') : dir
-  const line = `curl -fsSL --proto =https ${q(GET_SH)} | /bin/bash -s -- --claude no --dir ${q(into)}${log ? ` >> ${q(log)} 2>&1` : ''}`
+  // pipefail: a download that fails at once leaves bash nothing to run, which would end as done; the braces put
+  // curl's own reason in the log too, not only what the installer says
+  const line = `set -o pipefail; { curl -fsSL --proto =https ${q(GET_SH)} | /bin/bash -s -- --claude no --dir ${q(into)}; }${log ? ` >> ${q(log)} 2>&1` : ''}`
   const args = ['-c', line]
   return systemdRun ? { file: systemdRun, args: ['--user', '--collect', '--quiet', '/bin/bash', ...args] } : { file: '/bin/bash', args }
 }
