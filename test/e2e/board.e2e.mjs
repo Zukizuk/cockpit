@@ -4528,6 +4528,47 @@ test("the cloud space: a note's colour, and a fold, made on the VPS show on the 
   await change(false, 'green')
   assert.ok(await until(async () => { const c = await card(); return !c.folded && c.color === 'green' }, 10000), `opened and green: ${JSON.stringify(await card())}`)
   assert.ok((await height(note('Paint me'))) > 100, 'open on screen')
+  // a colour alone is kept by the board too
+  await page.waitForTimeout(5000)
+  await change(false, 'orange')
+  assert.ok(await until(async () => (await card()).color === 'orange', 10000), `orange: ${JSON.stringify(await card())}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.waitForTimeout(400)
+})
+
+test('the cloud space: a move made on the VPS is saved in the board, not only shown', async () => {
+  const standin = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(data, 'cloud', 'standin', 'space.json'), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  await api('/api/config', { method: 'POST', body: JSON.stringify({ extras: { cloud: true } }) })
+  await api('/api/cloud/setup', { method: 'POST', body: JSON.stringify({ host: 'standin' }) })
+  await page.reload()
+  await page.waitForTimeout(800)
+  if (!(await api('/api/board')).spaces.some(s => s.cloud)) {
+    await page.locator('.space-switch').click()
+    await page.getByRole('menuitem', { name: 'New cloud space' }).click()
+  }
+  assert.ok(await until(async () => (await api('/api/board')).spaces.some(s => s.cloud)), 'a cloud space')
+  const space = (await api('/api/board')).spaces.find(s => s.cloud)
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: [space.name] }] })
+  await page.waitForTimeout(600)
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Move me\n\nfrom there'] }] })
+  const id = () => Object.values(standin()?.notes || {}).find(n => n.text.startsWith('Move me'))?.id
+  assert.ok(await until(async () => standin()?.layout.cards.some(c => c.id === id()), 15000), 'the note is on the VPS')
+  const card = async () => (await api('/api/board')).cards.find(c => c.space === space.id && c.type === 'note' && fs.readFileSync(path.join(notesDir, c.ref), 'utf8').startsWith('Move me'))
+  await page.waitForTimeout(6000)
+  const wantX = standin().layout.cards.find(c => c.id === id()).x + 240
+  await editStandin(
+    db => (db.layout = { ...db.layout, rev: db.layout.rev + 1, cards: db.layout.cards.map(c => (c.id === id() ? { ...c, x: wantX } : c)) }),
+    db => db.layout.cards.find(c => c.id === id())?.x === wantX,
+  )
+  await page.locator('.space-switch').click()
+  await page.getByRole('menuitem', { name: 'Sync now with the VPS' }).click()
+  assert.ok(await until(async () => (await card()).x === wantX, 10000), `the board keeps the new place: ${(await card()).x}, ${wantX}`)
   await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
   await page.waitForTimeout(400)
 })
