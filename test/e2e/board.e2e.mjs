@@ -2509,6 +2509,67 @@ test('a picture bigger than its card: a click shows it at actual size, the spot 
   await clearSelection()
 })
 
+test('full screen, card to card: the next document opens at its top, not as far down as the last one was; one put away meanwhile is gone past', async () => {
+  await spaceForTest('Step docs e2e')
+  const doc = n => {
+    const file = path.join(T, `Step doc ${n}.md`)
+    fs.writeFileSync(file, `# Step doc ${n}\n\n${Array.from({ length: 160 }, (_, i) => `Paragraph ${i + 1} of document ${n}.`).join('\n\n')}\n`)
+    return file
+  }
+  const made = await agent('act', { steps: [1, 2, 3].map(n => ({ ref: 'Board', action: 'show', args: [doc(n)] })) })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = n => page.locator('.react-flow__node-item', { hasText: `Step doc ${n}` }).first()
+  await card(3).waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'tidy' }] })
+  await page.waitForTimeout(900)
+  await page.keyboard.press('0')
+  await page.waitForTimeout(600)
+  const reader = page.locator('.reader')
+  const at = () => page.locator('.reader-steps-at').innerText().catch(() => '')
+  const doc1 = async () => (await reader.locator('.reader-bar').innerText().catch(() => '')).match(/Step doc \d/)?.[0]
+  const top = () => reader.evaluate(el => el.scrollTop)
+  const kept = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cockpit.readAt') || '{}')).length)
+  await clearSelection()
+  await page.evaluate(() => localStorage.removeItem('cockpit.readAt'))
+  // the first in reading order, from wherever it opens
+  await selectOnly(card(1))
+  await page.keyboard.press('Space')
+  assert.ok(await until(async () => / of 3$/.test(await at())), 'three to go through')
+  while (!/^1 of/.test(await at())) {
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForTimeout(150)
+  }
+  const first = await doc1()
+  assert.ok(await until(() => reader.evaluate(el => el.scrollHeight > el.clientHeight * 3)), 'a long document')
+  await reader.evaluate(el => (el.scrollTop = el.scrollHeight / 2))
+  assert.ok(await until(async () => (await kept()) === 1), 'where you are in it is kept')
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => /^2 of 3$/.test(await at())), 'the next')
+  await reader.getByText(/^Paragraph 1 of document/).waitFor()
+  await page.waitForTimeout(900)
+  assert.equal(await top(), 0, 'the next one is at its top')
+  assert.equal(await kept(), 1, 'and not taken for read half way')
+  await page.keyboard.press('ArrowLeft')
+  assert.ok(await until(async () => (await doc1()) === first && (await top()) > 500), `back to the first: where you were (${await top()})`)
+  // the second put away meanwhile: → goes to the one after it
+  const second = await (async () => {
+    await page.keyboard.press('ArrowRight')
+    await until(async () => /^2 of 3$/.test(await at()))
+    const t = await doc1()
+    await page.keyboard.press('ArrowLeft')
+    await until(async () => /^1 of 3$/.test(await at()))
+    return t
+  })()
+  const away = await agent('act', { steps: [{ ref: second, action: 'tuck' }] })
+  assert.notEqual(away.output?.ok, false, JSON.stringify(away).slice(0, 300))
+  await page.keyboard.press('ArrowRight')
+  assert.ok(await until(async () => /^2 of 2$/.test(await at())), await at())
+  assert.notEqual(await doc1(), second)
+  await page.keyboard.press('Escape')
+  await reader.waitFor({ state: 'detached' })
+  await dropTestSpace('Step docs e2e', [])
+})
+
 test('full screen, card to card: ← → and the ‹ › bar go through a group, the cards selected, or the board; a note keeps its arrows while written in; Esc ends on the card you got to (29 Dec)', async () => {
   await page.keyboard.press('Escape')
   await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Step test'] }] })

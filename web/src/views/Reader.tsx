@@ -1,7 +1,7 @@
 // Full screen for one card, or two side by side to compare: the board stays behind, blurred, and Esc brings it back.
 // Side by side, each half is the same page as one card full screen (its own bar, its own scrolling, notes still
 // editable), with a divider to drag, scrolling together on request, and the differences between the two as text.
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import { Archive, ArrowLeftRight, BookOpen, BookOpenText, ChevronLeft, ChevronRight, Code2, Columns2, Copy, Diff, ExternalLink, Link2, MessageSquare, MoreVertical, NotebookPen, Pencil, Pin, RefreshCw, Search, SquareSplitHorizontal, Star, X } from 'lucide-react'
 import { editorLabel, get, keepRead, lastRead, openOutside, post, track, type ShownRead } from '../api'
@@ -21,6 +21,7 @@ import { CompareView } from '../components/Compare'
 import { FindInPage } from '../components/FindInPage'
 import { takeOpenAt } from '../lib/openAt'
 import { useWalk } from '../marks'
+import { useTourRun } from '../tour'
 import { isPath, isUrl, unquote } from './paste'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command'
 import { cn } from '@/lib/utils'
@@ -76,19 +77,30 @@ function useSteps(target: Expanded) {
   const board = useBoard()
   const rf = useReactFlow<CardNode>()
   // set as it opens and kept while it's open, so the order doesn't change under you
-  const walk = useRef<{ ids: string[]; stepped?: string } | null>(null)
+  // (stepped: the card the arrows came to; shown: the one showing; moved: gone on from the one it opened on)
+  const walk = useRef<{ ids: string[]; stepped?: string; shown?: string; moved?: boolean } | null>(null)
   const nodeAt = (id: string) => rf.getNode(id)
   const indexIn = (ids: string[]) => ids.findIndex(id => nodeAt(id)?.type === target?.type && nodeAt(id)?.data.ref === target?.ref)
   // (a link followed to something else: from that one, if it has a card)
-  if (target && !(walk.current && indexIn(walk.current.ids) >= 0)) walk.current = { ids: cardsFrom(target, rf.getNodes(), board.space) }
-  const ids = target ? walk.current!.ids.filter(nodeAt) : []
+  if (target && !(walk.current && indexIn(walk.current.ids) >= 0)) walk.current = { ids: cardsFrom(target, rf.getNodes(), board.space), moved: walk.current?.moved }
+  // (put away, moved to another board or its contents hidden since: gone past, but for the one showing)
+  const still = (id: string) => {
+    const n = nodeAt(id)
+    return !!n && ((n.type === target?.type && n.data.ref === target?.ref) || (!n.hidden && !n.data.tucked && !n.data.veiled && spaceOf(n) === board.space))
+  }
+  const ids = target ? walk.current!.ids.filter(still) : []
   const at = indexIn(ids)
+  if (target && at >= 0) walk.current!.shown = ids[at]
+  const tour = useTourRun()
   // one at a time: not side by side, nor over a tour (it waits, and its arrows are its stops')
-  const on = !!target && !target.beside && at >= 0 && ids.length > 1 && !document.body.classList.contains('tour-on')
+  const on = !!target && !target.beside && at >= 0 && ids.length > 1 && !(tour && !tour.offered)
   const go = (by: 1 | -1) => {
-    const n = on ? nodeAt(ids[at + by] ?? '') : undefined
+    // (asked for now, not as last drawn: a card may have been put away since)
+    const left = on ? walk.current!.ids.filter(still) : []
+    const n = nodeAt(left[indexIn(left) + by] ?? '')
     if (!n) return
     walk.current!.stepped = n.id
+    walk.current!.moved = true
     board.expand({ type: n.type as Shown['type'], ref: n.data.ref }, { passing: true })
   }
   const now = useRef(go)
@@ -117,7 +129,7 @@ function useSteps(target: Expanded) {
   const open = !!target
   useEffect(() => {
     if (open) return
-    const last = walk.current?.stepped
+    const last = walk.current?.moved ? walk.current.shown : undefined
     walk.current = null
     if (last && rf.getNode(last)) emit('card-select', { id: last })
   }, [open, rf])
@@ -142,12 +154,18 @@ export function Reader() {
     return () => document.body.classList.remove('reader-open')
   }, [open])
   const steps = useSteps(target)
+  // another card, a fresh page: from its top (or where you were in it: useReadingPlace, after this), not from however far
+  // down the last one was, which also counted as that far read
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = 0
+  }, [target?.type, target?.ref])
   if (!target) return null
   const main: Shown = { type: target.type, ref: target.ref }
   if (target.beside) return <Split left={main} right={target.beside} />
   return (
     // (a click beside the page leaves it open: Esc or the close button closes it)
-    <div className={cn('reader', steps.on && 'has-steps')} role="dialog" aria-modal="true">
+    <div ref={box} className={cn('reader', steps.on && 'has-steps')} role="dialog" aria-modal="true">
       <SideContext.Provider value={{ close: () => board.expand(null), replace: t => board.expand(t), compare: () => setPicking(true), stepped: steps.stepped }}>
         <Page t={main} />
       </SideContext.Provider>
@@ -195,6 +213,9 @@ function Split({ left, right }: { left: Shown; right: Shown }) {
   const box = useRef<HTMLDivElement>(null)
   const L = useRef<HTMLDivElement>(null)
   const R = useRef<HTMLDivElement>(null)
+  // (a side given another page: from its top)
+  useLayoutEffect(() => void (L.current && (L.current.scrollTop = 0)), [left.type, left.ref])
+  useLayoutEffect(() => void (R.current && (R.current.scrollTop = 0)), [right.type, right.ref])
   const show = (l: Shown | null, r: Shown | null) => board.expand(l && r ? { ...l, beside: r } : l || r)
   const toggleLinked = () =>
     setLinked(v => {
