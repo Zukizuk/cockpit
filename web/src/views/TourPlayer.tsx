@@ -20,7 +20,7 @@ import { Laser, Pen } from './PresentTools'
 import { useSurface } from '../useSurface'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { acceptTour, chainTour, drawPdf, endTour, hush, takeCarried, tourNow, type TourView, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourWalked, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
+import { acceptTour, chainTour, drawPdf, endTour, hush, keepPlace, takeCarried, tourNow, type TourView, KOKORO, sentencesOf, setVoicePrefs, speakerFor, spoken, stopSeconds, tourPlay, tourStopEnded, tourWalked, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceMaker, voiceName, type Speaker, type TourRun } from '../tour'
 import { aboutTime, keepsUp, makeAhead, useClipsReady, usePack } from '../kokoro'
 import { Tip } from '../components/Tip'
 
@@ -256,6 +256,10 @@ function Playing({ run }: { run: TourRun }) {
   const at = Math.min(run.at, Math.max(0, stops.length - 1))
   const stop: TourStop | undefined = stops[at]
   const last = at === stops.length - 1
+  // left before its end, its card goes on from here (your own tour always presents from the start)
+  useEffect(() => {
+    if (!manual && stops.length) keepPlace(run.id, at, stops.map(s => s.say))
+  }, [run.id, at, manual]) // eslint-disable-line react-hooks/exhaustive-deps
   const prefs = useVoicePrefs()
   const voices = useVoices()
   const pack = usePack()

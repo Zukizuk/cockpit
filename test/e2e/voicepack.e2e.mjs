@@ -389,6 +389,9 @@ test('an explanation to listen to: Claude makes it in parts and its audio is ask
   // paused, it goes on from where it was
   await card.locator('.tour-play').click()
   await card.locator('.tour-play', { hasText: 'Go on listening' }).waitFor()
+  // after a reload too, its place is there to go on from
+  await page.reload()
+  await card.locator('.tour-play', { hasText: 'Go on listening' }).waitFor()
   // a sentence clicked plays from there
   await card.getByText('Then it is kept.').click()
   await card.locator('.listen-line.is-now', { hasText: 'Then it is kept.' }).waitFor()

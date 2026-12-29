@@ -13,7 +13,7 @@ import type { TourStop } from '../api'
 import { emit, onEvent } from '../lib'
 import { CardShell, type CardAction } from './CardShell'
 import { TitleButton, TitleInput } from './NoteCard'
-import { acceptTour, endTour, KOKORO, nextChoices, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
+import { acceptTour, endTour, KOKORO, nextChoices, placeIn, sentencesOf, setVoicePrefs, spoken, startTour, stopSeconds, tourTo, useSpeaker, useTourRun, useVoicePrefs, useVoices, voiceChoices, voiceName, type Speaker } from '../tour'
 import { aboutTime, keepsUp, makeAhead, retryVoice, stopMaking, useClipsReady, usePack, type ClipsReady, type PackStatus } from '../kokoro'
 import { SPEEDS, stopLabel } from '../views/TourPlayer'
 import { noteFirstLine } from '../components/NotePane'
@@ -87,6 +87,8 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
     board.persist()
   }
   const play = (at: number) => (playing ? tourTo(at) : startTour(id, at))
+  // left part way: the stop to go on from
+  const goOn = mine || run?.id === id ? 0 : placeIn(id, stops.map(s => s.say))
   const press = () => (offered ? acceptTour() : playing ? endTour() : startTour(id, 0))
   // its voice: who speaks it (one choice for every tour), and how far its audio is in the voice pack's voice
   const prefs = useVoicePrefs()
@@ -189,6 +191,11 @@ export function TourCard({ id, data, selected }: NodeProps<CardNode>) {
           {playing ? <Square className="size-3.5" strokeWidth={2} /> : mine ? <Presentation className="size-4" strokeWidth={2} /> : <Play className="size-4" strokeWidth={2} />}
           {playing ? `Playing · stop ${(run?.at ?? 0) + 1} of ${stops.length}` : offered ? 'Start the tour' : mine ? 'Present' : 'Take the tour'}
         </button>
+        {goOn > 0 && (
+          <button type="button" className="tour-go-on" onClick={() => startTour(id, goOn)}>
+            Go on from stop {goOn + 1}
+          </button>
+        )}
         {!mine && !!said.length && <VoiceLine on={prefs.on} speaker={speaker} pack={pack} clips={clips} onMake={makeIt} onGet={getVoices} />}
         <ol className="tour-list" aria-label="Stops">
           {stops.map((s, i) => (
