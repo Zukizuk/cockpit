@@ -9169,6 +9169,25 @@ test('a note whose file could not be read takes no typing, says so, and Try agai
   await clearSelection()
 })
 
+test("an answer that isn't JSON says something went wrong with a Details button, as a server error does (29 Dec)", async () => {
+  await spaceForTest('Not JSON e2e')
+  const { c } = await stickyMade('Read as a web page')
+  await page.waitForTimeout(800)
+  const wanted = url => url.pathname === '/api/notes/file' && url.searchParams.get('p') === c.ref
+  await page.route(wanted, route => (route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'text/html', body: '<html>Sign in to the network</html>' }) : route.continue()))
+  try {
+    await page.reload()
+    const toast = page.locator('.toast')
+    await toast.getByRole('button', { name: 'Details' }).click({ timeout: 8000 })
+    assert.ok(await until(async () => /isn't JSON: <html>Sign in to the network/.test(await toast.innerText())), 'the details say what came back')
+  } finally {
+    await page.unroute(wanted).catch(() => {})
+  }
+  await page.reload()
+  await page.locator('.react-flow__node').first().waitFor()
+  await dropTestSpace('Not JSON e2e', [])
+})
+
 test('words typed just before the page closes are kept (28 Dec)', async () => {
   await spaceForTest('Audit leave')
   const { c, card } = await stickyMade('Typed at the end')
