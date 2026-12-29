@@ -6434,6 +6434,64 @@ test('study cards: Claude makes a deck, the user flips and answers, Claude reads
   assert.match(JSON.stringify(bad), /put the explanation in why/)
 })
 
+test('study cards: a run goes on after a reload, the numbers and Enter answer it, and a new run offers the ones missed last time', async () => {
+  await clearSelection()
+  await spaceForTest('Study keys')
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addStudy', args: ['Capitals', [
+    { q: 'France', a: 'Paris', choices: ['Lyon', 'Paris', 'Nice'] },
+    { q: 'Ghana', a: 'Accra' },
+    { q: 'Kenya', a: 'Nairobi', write: true },
+    { q: 'Peru', a: 'Lima' },
+  ]] }] })
+  assert.notEqual(made.output?.ok, false, JSON.stringify(made).slice(0, 300))
+  const card = page.locator('.react-flow__node-study', { hasText: 'Capitals' })
+  await card.getByText('France', { exact: true }).waitFor()
+  assert.equal(await card.getByText(/missed last time/).count(), 0, 'never tried: nothing to offer')
+  await card.locator('.study').focus()
+  // 1: the first choice, wrong. Enter: on
+  await page.keyboard.press('1')
+  await card.getByText(/Not quite\. The answer: Paris/).waitFor()
+  await page.keyboard.press('Enter')
+  await card.getByText('Ghana', { exact: true }).waitFor()
+  // not flipped yet, a number does nothing
+  await page.keyboard.press('2')
+  await page.waitForTimeout(200)
+  assert.equal(await card.getByText('Ghana', { exact: true }).count(), 1, 'the answer comes first')
+  await page.keyboard.press('Space')
+  await card.getByText('Accra').waitFor()
+  await page.keyboard.press('2')
+  await card.getByText('Kenya', { exact: true }).waitFor()
+  const kept = async () => (await agent('act', { steps: [{ ref: 'Capitals', action: 'read' }] })).output?.steps?.[0]?.result?.results?.length
+  assert.ok(await until(async () => (await kept()) === 2, 8000), 'two answers kept')
+  // the page reloaded: the same question, and what was missed
+  await page.reload()
+  await card.getByText('Kenya', { exact: true }).waitFor()
+  await card.getByText('3 of 4 · 1 missed').waitFor()
+  // typed: the box has the keyboard when the card does; Enter checks, Enter goes on
+  await card.locator('.study').focus()
+  await page.keyboard.press('ArrowLeft')
+  await card.getByText('Ghana', { exact: true }).waitFor()
+  await page.keyboard.press('ArrowRight')
+  await card.getByText('Kenya', { exact: true }).waitFor()
+  await page.keyboard.type('nairobi')
+  await page.keyboard.press('Enter')
+  await card.getByText('Right', { exact: true }).waitFor()
+  await page.keyboard.press('Enter')
+  await card.getByText('Peru', { exact: true }).waitFor()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('1')
+  await card.getByText('Done: 2 of 4 right').waitFor()
+  // again: the two missed are offered, and are the whole run
+  await card.getByRole('button', { name: 'Again' }).click()
+  await card.getByRole('button', { name: 'Just the 2 missed last time' }).click()
+  await card.getByText('1 of 2').waitFor()
+  await page.keyboard.press('2')
+  await card.getByText('Right', { exact: true }).waitFor()
+  await page.keyboard.press('Enter')
+  await card.getByText('Peru', { exact: true }).waitFor()
+  await dropTestSpace('Study keys', [{ ref: 'Capitals', action: 'remove' }])
+})
+
 test("jot: a line goes into today's journal, and Claude hears where: a page of the journal and not a card, or the journal's card when it is on the board", async () => {
   await spaceForTest('Jot e2e')
   const jot = async words => {
