@@ -6459,6 +6459,36 @@ test('the words on a shape read on every fill, in the dark theme and the light (
   }
 })
 
+test('Ctrl+K finds boards and groups by name: a board is shown, a group gone to on its own board, a folded one opened', async () => {
+  await spaceForTest('Kitchen refit')
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Tile samples'] }] })
+  await note('Tile samples').waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Worktop quotes', ['Tile samples']] }] })
+  const group = page.locator('.react-flow__node-section', { hasText: 'Worktop quotes' })
+  await group.waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  const find = async (words, row) => {
+    await clearSelection()
+    await page.keyboard.press('Control+k')
+    await page.locator('[cmdk-input]').fill(words)
+    await page.locator('.pal-places [cmdk-item]', { hasText: row }).click()
+  }
+  await find('kitchen', 'Kitchen refit')
+  await page.getByRole('button', { name: /^Board: Kitchen refit/ }).waitFor()
+  await agent('act', { steps: [{ ref: 'Board', action: 'switchSpace', args: ['Main'] }] })
+  await page.getByRole('button', { name: /^Board: Main/ }).waitFor()
+  await find('worktop', 'Group in Kitchen refit')
+  await page.getByRole('button', { name: /^Board: Kitchen refit/ }).waitFor()
+  assert.ok(await until(async () => /\bselected\b/.test((await group.getAttribute('class')) || '')), 'the group is picked')
+  // nothing typed: no such rows
+  await clearSelection()
+  await page.keyboard.press('Control+k')
+  await page.locator('[cmdk-input]').waitFor()
+  assert.equal(await page.locator('.pal-places').count(), 0)
+  await page.keyboard.press('Escape')
+  await dropTestSpace('Kitchen refit', [{ ref: 'Worktop quotes', action: 'remove' }, { ref: 'Tile samples', action: 'remove' }])
+})
+
 test('small things: cells pasted from Excel make a table, a block of cells shows its sum, a chart writes its numbers and copies as a picture, so does a section, a space duplicates, an empty space offers starters', async () => {
   const made = await agent('act', { steps: [{ ref: 'Board', action: 'newSpace', args: ['Small things'] }] })
   assert.equal(made.output.ok, true)
