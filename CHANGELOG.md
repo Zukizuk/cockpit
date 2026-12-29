@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 29 December 2026 (version 0.2.111)
 
 **New**
 - Full screen: ← and → go to the card before or after, without closing it. They go through the group the card is in, or the whole board if it is in none, in reading order; select several cards and press Space to go through just those. A small bar at the bottom says where you are ("3 of 18") and has the same two buttons. Tables, charts and drawings are passed over. A note you are writing in, a video you clicked and a picture at actual size keep the arrows for themselves. When you close it, the card you got to is the one selected.
