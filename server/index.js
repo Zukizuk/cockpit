@@ -31,6 +31,7 @@ import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
 import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesses.js'
 import * as chats from './lib/agent-chats.js'
+import * as mail from './lib/board-mail.js'
 import * as pages from './lib/pages.js'
 import * as dictionary from './lib/dictionary.js'
 import { applyFence, claudeLink, connectClaude, fenceRules, fenceState, settleHooks, settleFence } from './lib/claude-link.js'
@@ -250,14 +251,12 @@ function markLate(id, label, what) {
 /** What an agent should know before it goes on: its earlier calls that went through after it had stopped waiting. */
 function withLateNews(label, output) {
   const done = finishedLate.get(label)
-  if (!done?.length) return output
+  if (!done?.length || !output || typeof output !== 'object') return output
   finishedLate.delete(label)
   const text = done
     .map(d => `Your earlier board call (${d.what}) did go through at ${d.at}, after you had stopped waiting for its answer. Don't do it again: read the card first if you need to see the result.`)
     .join(' ')
-  if (Array.isArray(output)) return [{ component: 'note', text }, ...output]
-  if (output && typeof output === 'object') return { earlierCalls: text, ...output }
-  return output
+  return Array.isArray(output) ? [{ component: 'note', text }, ...output] : { earlierCalls: text, ...output }
 }
 /**
  * The user's answers to this agent's board questions that no listener took yet, put in its next board call's answer,
@@ -266,6 +265,8 @@ function withLateNews(label, output) {
  * chat's next listener, and told twice it could be done twice.)
  */
 function withAnswers(target, output) {
+  // (an answer with nowhere to put them: they stay for the next one)
+  if (!output || typeof output !== 'object') return output
   const { label, chat } = targetOf(target)
   // (a question that says which chat asked it is that chat's only; an older one goes by the label)
   const mine = x => (x.chat && chat ? x.chat === chat : !x.label || x.label === label)
@@ -298,8 +299,7 @@ function withAnswers(target, output) {
     if (checks.length) notes.push({ component: 'note', text: "The user pressed Check it on a draft you made: read its card first (their edits are in it), then change it in place with setDraft.", draftsToCheck: checks })
     return [...notes, ...output]
   }
-  if (output && typeof output === 'object') return { ...extra, ...output }
-  return output
+  return { ...extra, ...output }
 }
 /** Who asked a question: the very chat when it's known, else its label. */
 const askerOfQ = q => (q.chat ? `chat:${q.chat}` : `label:${q.label || ''}`)
@@ -343,7 +343,7 @@ function sendAnswers(q, to = null) {
  */
 const answeredFor = w =>
   questions.listQuestions().find(q => {
-    if (!isQuestion(q) || !q.answeredAt || q.told || Date.now() - Date.parse(q.answeredAt) > QUEUE_CHAT_FOR) return false
+    if (!isQuestion(q) || !q.answeredAt || q.told || Date.now() - Date.parse(q.answeredAt) > mail.KEEP.chat) return false
     const mine = q.chat && w.chat ? q.chat === w.chat : !!q.label && (w.label === q.label || w.from === q.label)
     return mine && !openOfAsker(q).length
   })
@@ -371,17 +371,6 @@ function answerWaiter(w, payload) {
     json(w.res, 200, payload)
   } catch {}
   sayListening()
-}
-// A ping nobody was there to take (the listener ends after each one and has to start again) waits a while for the next
-// listener: { payload, label (whose it is; '' for anyone), at }
-const pingQueue = []
-const QUEUE_MAX = 20
-const QUEUE_FOR = 10 * 60_000
-// (one addressed to a chat keeps for a working day: Cockpit's hooks in Claude Code hand it over at the chat's next
-// prompt or turn end, however long that is; GET /api/agent/pending)
-const QUEUE_CHAT_FOR = 8 * 3600_000
-const prunePings = (now = Date.now()) => {
-  for (let i = pingQueue.length - 1; i >= 0; i--) if (now - pingQueue[i].at > (pingQueue[i].chat ? QUEUE_CHAT_FOR : QUEUE_FOR)) pingQueue.splice(i, 1)
 }
 // The chats the user let go with Stop listening (chat id or label): Cockpit's turn-end hook doesn't ask them to listen again
 const stoppedChats = new Set()
@@ -450,25 +439,27 @@ function sendPing(payload, target = '', { queue = true } = {}) {
   const mine = [...pingWaiters].filter(w => isFor(w, t))
   // (an addressed one whose agent isn't listening is not handed to another agent: it waits for its own)
   if (!mine.length) {
-    if (!queue) return []
-    prunePings()
-    pingQueue.push({ payload, label: t.label, chat: t.chat, at: Date.now() })
-    if (pingQueue.length > QUEUE_MAX) pingQueue.shift()
+    if (queue) mail.keepForListener(payload, t)
     return []
   }
   for (const w of mine) answerWaiter(w, payload)
   return mine.map(w => w.label)
 }
-/** What waited for this listener, if anything: the oldest that is for it. */
+/**
+ * What waited for this listener, if anything: the oldest that is for it. A page's Send or a draft's Check it is marked
+ * told as it is handed over, so the chat's next board call doesn't bring it a second time.
+ */
 function takeQueued(w) {
-  prunePings()
-  // (one addressed to a chat waits for that chat: never handed to a listener that doesn't say which it is)
-  const i = pingQueue.findIndex(q => (q.chat && w.chat ? q.chat === w.chat : !q.label || w.label === q.label || w.from === q.label))
-  return i < 0 ? null : pingQueue.splice(i, 1)[0].payload
+  const payload = mail.takeForListener(w)
+  const { page, draft, approval } = payload?.ping ?? {}
+  if (page?.id) pageTold(page.id, w.label)
+  if (draft?.path) draftTold(draft.path, w.label || 'its listener')
+  if (approval?.id) approvalTold(approval.id, w.label || 'its listener')
+  return payload
 }
 // A chat Cockpit runs itself (the orb's): it needs no listener, Cockpit starts its next turn with what the user sent.
-// One that is working now gets it as soon as that turn ends (chatTurnEnded), in the order sent.
-const chatWakes = new Map() // chat id -> [text]
+// One that is working now gets it as soon as that turn ends (chatTurnEnded), in the order sent; a turn Cockpit's own
+// restart ended, once it is back (start).
 const isCockpitChat = id => {
   if (!id || id.startsWith('run-')) return false
   try {
@@ -478,19 +469,21 @@ const isCockpitChat = id => {
   }
 }
 function wakeChat(id, text) {
-  if (chats.isWorking(id)) {
-    chatWakes.set(id, [...(chatWakes.get(id) || []), text])
-    return 'after this turn'
-  }
-  chats.sendToChat(id, { text }).catch(e => log(`Couldn't start the chat ${id} from the board: ${e?.message || e}`))
+  mail.keepForWake(id, text)
+  if (chats.isWorking(id)) return 'after this turn'
+  startWaiting(id)
   return 'now'
 }
+/** Starts a chat on everything that waits for it, as one message; one at work gets it when its turn ends. */
+function startWaiting(id) {
+  if (chats.isWorking(id)) return
+  const texts = mail.takeWakes(id)
+  if (texts.length) chats.sendToChat(id, { text: texts.join('\n\n') }).catch(e => log(`Couldn't start the chat ${id} from the board: ${e?.message || e}`))
+}
 function chatTurnEnded(c) {
-  if (!c?.id || c.state === 'working' || !chatWakes.has(c.id)) return
-  const texts = chatWakes.get(c.id)
-  chatWakes.delete(c.id)
+  if (!c?.id || c.state === 'working' || !mail.chatsToWake().includes(c.id)) return
   // (a moment later: the turn that just ended is still closing)
-  setTimeout(() => wakeChat(c.id, texts.join('\n\n')), 300)
+  setTimeout(() => startWaiting(c.id), 300)
 }
 /**
  * Something the user did on the board for one chat (sent a page, answered its question, said Do it to its plan) goes
@@ -570,37 +563,27 @@ function draftTold(rel, who) {
     drafts.checkTold(loadConfig(), rel, who)
     broadcast('drafts', { path: rel })
   } catch {}
-  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.draft?.path === rel) pingQueue.splice(i, 1)
+  mail.dropForListener(p => p.ping?.draft?.path === rel)
 }
 /** A page's Send has reached its chat: marked so, and no copy of it left waiting for a listener (it would come twice). */
 function pageTold(id, who) {
   try {
     shown.updateShown(id, { sentTold: who })
   } catch {}
-  for (let i = pingQueue.length - 1; i >= 0; i--) if (pingQueue[i].payload?.ping?.page?.id === id) pingQueue.splice(i, 1)
+  mail.dropForListener(p => p.ping?.page?.id === id)
+}
+/** A Do it or Don't has reached its chat: its row in Questions says so. */
+function approvalTold(id, who) {
+  questions.markTold(id, who)
+  broadcast('questions', { id })
 }
 /** Whether a chat (by id, else by label) has a listener running now. */
 const isListening = t => [...pingWaiters].some(w => {
   const { label, chat } = targetOf(t)
   return chat && w.chat ? chat === w.chat : !!label && (w.label === label || w.from === label)
 })
-// Who asked a question or left a plan: the window asks it on the agent's behalf a moment later, so the call that told
-// the window to ask is remembered, and the question takes its agent's name (askerOf), so the answer goes to that agent.
 /** What the user has in front of them on the board, as the window last said: { space, selected, full, at }. */
 let boardView = null
-const askers = [] // { kind: 'question' | 'proposal', label, at }
-const ASKER_FOR = 2 * 60_000
-function rememberAsker(action, label, chat = '') {
-  const kind = action === 'ask' ? 'question' : action === 'propose' ? 'proposal' : ''
-  if (!kind) return
-  askers.push({ kind, label, chat, at: Date.now() })
-  if (askers.length > 20) askers.shift()
-}
-function askerOf(kind) {
-  const now = Date.now()
-  const i = askers.findIndex(a => a.kind === kind && now - a.at < ASKER_FOR)
-  return i < 0 ? { label: '', chat: '' } : askers.splice(i, 1)[0]
-}
 // A window's connection can drop for a moment (the computer woke from sleep, the network changed, the page reconnects
 // after a heartbeat went missing): a call that comes then waits a few seconds for it, rather than telling the agent
 // Cockpit isn't open while its window is right there.
@@ -649,8 +632,6 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
       wait,
     )
     agentCalls.set(id, { resolve: out => resolve(withAnswers({ label: name, chat }, withLateNews(name, out))), reject, timer, target, name, tool, what })
-    // a question or plan the agent leaves is asked by the window a moment later: whose it is is remembered (askerOf)
-    if (tool === 'act') for (const s of Array.isArray(input?.steps) ? input.steps : []) rememberAsker(s?.action, name, chat)
     // a chat Cockpit runs itself (the orb's, mid-turn as it calls): the window shows it the space shown only, so it works
     // where the user is looking and never takes things from a space they aren't in
     const orb = !!chat && chats.isWorking(chat)
@@ -1080,12 +1061,10 @@ async function api(req, res, url) {
       return
     }
     // something sent in the gap since this agent's last listener ended: it gets that now
+    // (listening again after Stop listening: the user asked it to, so the turn-end hook may remind it again)
+    stoppedChats.delete(w.chat || w.label)
     const waiting = takeQueued(w)
-    if (waiting) {
-      // a page's Send that waited for this listener: told now (so its next board call doesn't bring it again)
-      if (waiting.ping?.page?.id) pageTold(waiting.ping.page.id, w.label)
-      return json(res, 200, waiting)
-    }
+    if (waiting) return json(res, 200, waiting)
     w.timer = setTimeout(() => answerWaiter(w, { again: true }), 4 * 60_000)
     pingWaiters.add(w)
     const answered = answeredFor(w)
@@ -1110,7 +1089,6 @@ async function api(req, res, url) {
     const messages = []
     for (let p, n = 0; n < 10 && (p = takeQueued(w)); n++) {
       if (!p.ping?.text) continue
-      if (p.ping.page?.id) pageTold(p.ping.page.id, w.label)
       const about = p.ping.about ? ` (about the card "${p.ping.about}")` : ''
       messages.push(/^On the board, the user /.test(p.ping.text) ? p.ping.text : `The user, on the Cockpit board${about}: ${p.ping.text}`)
     }
@@ -1745,8 +1723,8 @@ async function api(req, res, url) {
     if (!a && method === 'GET') return json(res, 200, questions.listQuestions())
     if (!a && method === 'POST') {
       const body = await readBody(req)
-      const asker = body.label ? { label: body.label, chat: body.chat || '' } : askerOf(body.kind === 'proposal' ? 'proposal' : 'question')
-      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: asker.label, chat: asker.chat })
+      // (label and chat: whose call asked it, as the window says, so the answer goes back to that chat)
+      const q = questions.askQuestion({ question: body.question, guess: body.guess, about: body.about, choices: body.choices, by: body.by, kind: body.kind, space: body.space, label: body.label, chat: body.chat })
       broadcast('questions', { id: q.id })
       return json(res, 200, q)
     }
@@ -1754,6 +1732,8 @@ async function api(req, res, url) {
       const body = await readBody(req)
       const q = questions.answerQuestion(a, body.answer)
       broadcast('questions', { id: a })
+      // (answered before and changed since: the earlier Do it or Don't, if its chat hasn't had it, is not sent too)
+      mail.dropForListener(p => p.ping?.approval?.id === a)
       // Approve on the board: the person's Do it or Don't goes straight to the chats listening (no Tell Claude needed)
       if (q.kind === 'proposal' && q.answeredAt) {
         const yes = q.answer === questions.PROPOSAL_CHOICES[0]
@@ -1767,6 +1747,7 @@ async function api(req, res, url) {
         }
         // to the agent that proposed it (all listeners only when that isn't known)
         const back = handBack({ label: q.label || '', chat: q.chat || '' }, ping)
+        if (back.how !== 'waiting') approvalTold(q.id, back.to.join(', ') || 'its chat')
         logAgentCall({ agent: 'You', tool: 'ping', kind: yes ? 'approved' : 'turnedDown', subject: q.question, to: back.to, what: `${yes ? 'approved' : 'turned down'} "${q.question.slice(0, 60)}" for ${back.to.join(', ') || 'no one listening (waits for them)'}` })
       } else if (q.answeredAt && !openOfAsker(q).length) {
         // the last of that chat's questions answered: they all go to it as one message (each one alone woke it once
@@ -1785,6 +1766,7 @@ async function api(req, res, url) {
     }
     if (a && b === 'remove' && method === 'POST') {
       const r = questions.removeQuestion(a)
+      mail.dropForListener(p => p.ping?.approval?.id === a)
       broadcast('questions', { id: a })
       return json(res, 200, r)
     }
@@ -2147,6 +2129,8 @@ export function start() {
   startTelemetry()
   startUpdateChecks()
   startImageTidy()
+  // what waited for a chat's turn to end when Cockpit stopped: that turn is over, so the chat is started on it now
+  setTimeout(() => mail.chatsToWake().forEach(startWaiting), 2000).unref()
   // secrets: unlock their key in the background now, so the first copy is instant; drop expired ones hourly
   snippets.warmKey().catch(e => log(`snippets: ${e.message}`))
   // the API's key, for Claude's tools and hooks to read (access.js)

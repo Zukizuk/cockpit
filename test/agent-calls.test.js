@@ -477,3 +477,39 @@ test('board messages: the hook hands a chat what waits for it at its next prompt
     assert.deepEqual(left, [], 'stopped with Esc: no longer shown as working')
   })
 })
+
+test('board messages: what waits for a chat survives a restart, is handed over once, and a plan answered again sends only the last answer', async () => {
+  const env = { COCKPIT_DATA: path.join(T, 'data-restart'), COCKPIT_FAKE_AGENTS: '1' }
+  fs.mkdirSync(env.COCKPIT_DATA, { recursive: true })
+  const key = () => fs.readFileSync(path.join(env.COCKPIT_DATA, 'api.key'), 'utf8').trim()
+  const own = (base, p, body) =>
+    fetch(`${base}${p}`, { method: 'POST', headers: { 'X-Cockpit': '1', 'X-Cockpit-Key': key(), 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body ?? {}) }).then(r => r.json())
+  const get = (base, p) => fetch(`${base}${p}`, { headers: { 'X-Cockpit': '1', 'X-Cockpit-Key': key() } }).then(r => r.json())
+  const pending = base => get(base, '/api/agent/pending?label=Claude&chat=run-9')
+  let chat = null
+  await withServer(async ({ base }) => {
+    // nobody is listening: a plan turned down after a Do it, a plan approved, and a draft to check
+    const plan = await own(base, '/api/questions', { question: 'Move the notes', kind: 'proposal', label: 'Claude', chat: 'run-9' })
+    await own(base, `/api/questions/${plan.id}`, { answer: 'Do it' })
+    const changed = await own(base, `/api/questions/${plan.id}`, { answer: "Don't" })
+    assert.equal(changed.told, undefined, 'its row does not say Claude has it')
+    const d = await own(base, '/api/drafts/new', { to: 'Sarah', subject: 'Review', body: 'Hi', by: 'claude', madeFor: { label: 'Claude', chat: 'run-9' } })
+    assert.ok(d.path, JSON.stringify(d))
+    await own(base, '/api/drafts/check', { path: d.path })
+    // a chat Cockpit runs, mid-turn: a comment on its page waits for the turn to end
+    chat = await own(base, '/api/chats', { agent: 'claude', text: 'work slowly' })
+    const q = await own(base, '/api/questions', { question: 'Tidy it?', kind: 'proposal', label: 'Claude · Cockpit', chat: chat.id })
+    await own(base, `/api/questions/${q.id}`, { answer: 'Do it' })
+  }, env)
+  await withServer(async ({ base }) => {
+    let woke = null
+    for (let i = 0; i < 80 && !woke?.items.some(i => i.kind === 'you' && /said Do it to your plan: "Tidy it\?"/.test(i.text)); i++) woke = await new Promise(r => setTimeout(r, 100)).then(() => get(base, `/api/chats/${chat.id}`))
+    assert.equal(woke.items.filter(i => i.kind === 'you' && /said Do it to your plan/.test(i.text)).length, 1, 'the chat is started on it once Cockpit is back')
+    const heard = (await pending(base)).messages
+    assert.equal(heard.filter(m => /Move the notes/.test(m)).length, 1)
+    assert.match(heard.find(m => /Move the notes/.test(m)), /said Don't/, 'the answer that stands, not the Do it before it')
+    assert.equal(heard.filter(m => /Review/.test(m)).length, 1, `the draft comes once: ${JSON.stringify(heard)}`)
+    assert.deepEqual((await pending(base)).messages, [], 'nothing twice')
+    assert.equal((await get(base, '/api/questions')).find(q => q.question === 'Move the notes').told, 'Claude', 'and its row says Claude has it')
+  }, env)
+})
