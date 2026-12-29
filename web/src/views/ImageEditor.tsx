@@ -264,7 +264,7 @@ export function ImageEditor() {
         <span className="img-editor-sep" />
         <div className="img-editor-group" role="radiogroup" aria-label="Colour">
           {(Object.keys(COLORS) as ColorName[]).map(c => (
-            <Tip label={c} key={c}><button type="button" role="radio" aria-checked={color === c} aria-label={c} className={cn('img-swatch', color === c && 'is-on')} style={{ background: COLORS[c] }} onClick={() => setColor(c)} /></Tip>
+            <Tip label={c[0].toUpperCase() + c.slice(1)} key={c}><button type="button" role="radio" aria-checked={color === c} aria-label={c} className={cn('img-swatch', color === c && 'is-on')} style={{ background: COLORS[c] }} onClick={() => setColor(c)} /></Tip>
           ))}
         </div>
         <span className="img-editor-sep" />

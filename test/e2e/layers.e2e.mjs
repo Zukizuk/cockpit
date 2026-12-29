@@ -329,6 +329,38 @@ test('comments: one Esc closes them though a tooltip is showing, and closed righ
   assert.equal(back, 0, 'it stays closed')
 })
 
+test('one Esc under a tooltip closes one thing: comments over full screen close, full screen stays (29 Dec)', async () => {
+  await reset()
+  const card = page.locator('.react-flow__node[data-id="plan"]')
+  // (everything in view first: run on its own, the card is partly off screen here)
+  await page.keyboard.press('0')
+  await page.waitForTimeout(700)
+  const cb = await card.boundingBox()
+  await page.mouse.click(cb.x + 14, cb.y + 14)
+  await page.locator('.react-flow__node[data-id="plan"].selected').waitFor()
+  await page.keyboard.press('Space')
+  const reader = page.locator('.reader')
+  await reader.waitFor()
+  await reader.locator('.reader-comments').click()
+  const pop = page.locator('.comment-pop')
+  await pop.getByRole('button', { name: 'Delete comment' }).hover()
+  await page.locator('[data-slot="tooltip-content"]').waitFor()
+  // (the tooltip passes the Esc on to what's under it: once. It went on for as long as the tooltip took to fade, about 25
+  // times, and closed whatever came next: full screen, or a box just opened to type in)
+  await page.evaluate(() => {
+    window.escs = 0
+    addEventListener('keydown', e => e.key === 'Escape' && !e.isTrusted && window.escs++, true)
+  })
+  await page.keyboard.press('Escape')
+  const closed = await until(async () => (await pop.count()) === 0, 2000)
+  await page.waitForTimeout(500)
+  const [stays, passed] = [await reader.count(), await page.evaluate(() => window.escs)]
+  await reset()
+  assert.ok(closed, 'the comments closed')
+  assert.equal(stays, 1, 'full screen stays')
+  assert.equal(passed, 1, 'passed on once')
+})
+
 test('random sequences of opening and Esc keep one top, one owner of the keys, and close one thing per Esc (fast-check)', async () => {
   await reset()
   await fc.assert(

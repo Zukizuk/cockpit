@@ -46,7 +46,7 @@ import { InView } from './views/InView'
 import { PutAwayDialog, ShelfClock, ShelfCorner } from './views/Shelf'
 import { looksSecret } from './cards/SnippetsCard'
 import { AgentFrames, AgentPill } from './agent/presence'
-import { DRAW_COLORS, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit, toShape } from './draw'
+import { DRAW_COLORS, DRAW_NAMES, DrawPick, DrawText, DrawTools, Drawings, copyDrawings, drawingAt, fitEverything, inkOf, openTextEdit, toShape } from './draw'
 import { DictionaryExtra, openDictionary } from './views/Dictionary'
 import { SelectComment } from './views/SelectComment'
 import { fileManager, letterOf, mac, shortcut } from './platform'
@@ -1449,12 +1449,11 @@ function DrawingMenu() {
   // a loop or box with cards inside, as the loop is judged closed at this zoom
   const held = one ? board.cardsIn(one, rf.getZoom()) : []
   const colour = chosen.every(d => d.color === chosen[0].color) ? chosen[0].color : null
-  const NAMES = { ink: 'Ink', red: 'Red', orange: 'Orange', green: 'Green', blue: 'Blue' } as const
   return (
     <DropdownMenuContent align="start" className="min-w-56" aria-label="Drawing">
       <div className="sticky-swatches" role="group" aria-label="Colour">
         {DRAW_COLORS.map(c => (
-          <Tip label={NAMES[c]} key={c}><DropdownMenuItem aria-label={NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} /></Tip>
+          <Tip label={DRAW_NAMES[c]} key={c}><DropdownMenuItem aria-label={DRAW_NAMES[c]} className={cn('sticky-swatch', colour === c && 'is-on')} style={{ background: inkOf(c) }} onSelect={() => board.recolorDrawings(ids, c)} /></Tip>
         ))}
       </div>
       {(held.length > 0 || one?.kind === 'text' || (one?.kind === 'box' && !held.length)) && <DropdownMenuSeparator />}

@@ -197,6 +197,8 @@ function makePdf(lines) {
   out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`
   return Buffer.from(out, 'latin1')
 }
+/** To the end of a text box: on a Mac, Ctrl+End does nothing in a plain one. */
+const toEnd = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'
 /** Where the board is scrolled to: the view's offset in screen pixels. */
 const viewAt = () =>
   page.evaluate(() => {
@@ -2763,6 +2765,16 @@ test('a picture: Claude draws on it, the user draws on it and saves, and goes ba
   await node.getByRole('button', { name: 'Draw on it' }).click()
   const editor = page.getByRole('dialog', { name: 'Draw on Shot' })
   assert.ok(await until(() => editor.isVisible()), 'the editor opens')
+  // hover text is a light box over the editor's dark backdrop, in the light theme too (29 Dec: dark on dark, hardly seen)
+  const theme = await page.evaluate(() => { const was = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'light'; return was })
+  const hint = page.locator('[data-slot=tooltip-content]')
+  for (const [name, says] of [['Pen', 'Pen (P)'], ['red', 'Red']]) {
+    await editor.getByLabel(name, { exact: true }).hover()
+    assert.ok(await until(async () => (await hint.allInnerTexts()).some(t => t.startsWith(says))), `${name} has hover text`)
+  }
+  const paper = await hint.last().evaluate(el => getComputedStyle(el).backgroundColor)
+  assert.ok(Number(paper.match(/oklch\(([\d.]+)/)?.[1]) > 0.8, `a light box: ${paper}`)
+  await page.evaluate(was => { if (was) document.documentElement.dataset.theme = was; else delete document.documentElement.dataset.theme }, theme)
   const box = await editor.locator('canvas').boundingBox()
   // words: Text, a click where they go, typed, Enter
   await editor.getByRole('button', { name: 'Text' }).click()
@@ -3228,6 +3240,9 @@ test('drawings: a click picks one with a dashed outline, Delete takes it off, a 
   await clearSelection()
   await inSketch()
   await drawMode()
+  // the colours have hover text, as the tools do
+  await page.getByRole('toolbar', { name: 'Draw' }).getByRole('button', { name: 'Colour: green' }).hover()
+  assert.ok(await until(async () => (await page.locator('[data-slot=tooltip-content]').allInnerTexts()).some(t => t.startsWith('Green'))), 'a colour says its name')
   await pen([400, 200], [500, 260], [600, 200])
   await page.getByRole('button', { name: 'Box', exact: true }).click()
   await outlineBox([400, 350], [600, 430])
@@ -6193,7 +6208,7 @@ test('drafts: Claude puts an email on the board, the user edits it, Claude chang
   // the user types in it; Claude reads what is there now, typing included (saved or not)
   const type = async t => {
     await body.click()
-    await page.keyboard.press('Control+End')
+    await page.keyboard.press(toEnd)
     await page.keyboard.type(t)
   }
   await type('\nP.S. The auditors arrive at 10.')
@@ -6258,7 +6273,7 @@ test('drafts: Claude puts an email on the board, the user edits it, Claude chang
 
   // changed elsewhere (another window) while it's typed in here: both kept, neither written over (28 Dec)
   await card2.getByRole('textbox', { name: 'Body' }).click()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(toEnd)
   await page.keyboard.type(' Typed here.')
   await api('/api/drafts', { method: 'PUT', body: JSON.stringify({ path: file.path, to: 'emma@example.com' }) })
   const both = async () => (d => d.to === 'emma@example.com' && /Typed here\.$/.test(d.body))(await api(`/api/drafts?p=${encodeURIComponent(file.path)}`))
@@ -6514,7 +6529,8 @@ test('small things: cells pasted from Excel make a table, a block of cells shows
         return item.types.includes('image/png') ? (await item.getType('image/png')).size : 0
       })
     await chartMenu('Copy as a picture')
-    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('copied')), 'it says so')
+    // (its own words: the table pasted above says "from what you copied", and the picture isn't there yet)
+    assert.ok(await until(async () => (await page.locator('[data-sonner-toast], [role=status]').allInnerTexts()).join(' ').includes('Chart copied')), 'it says so')
     assert.ok((await png()) > 1000, 'the chart as a PNG')
     const s = await agent('act', { steps: [{ ref: 'Board', action: 'addSection', args: ['Spend', 'Pasted table', 'Bar chart, totals by Team'] }] })
     assert.notEqual(s.output?.ok, false, JSON.stringify(s).slice(0, 300))

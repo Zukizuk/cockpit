@@ -18,6 +18,7 @@ export { touches } from './drawGeo'
 type Tool = 'pen' | 'box' | 'text' | 'eraser'
 
 export const DRAW_COLORS: DrawColor[] = ['ink', 'red', 'orange', 'green', 'blue']
+export const DRAW_NAMES: Record<DrawColor, string> = { ink: 'Ink', red: 'Red', orange: 'Orange', green: 'Green', blue: 'Blue' }
 const THIN = 2 // a stroke point closer than this to the last one adds nothing
 const REACH = 6 // screen pixels a click or the eraser reaches round the line
 const SECTION_OFFER_MS = 8000 // how long "Make a section of these cards" waits by a finished loop
@@ -574,7 +575,12 @@ export function DrawTools() {
         ))}
         <span className="corner-sep" />
         {DRAW_COLORS.map(c => (
-          <button key={c} type="button" aria-label={`Colour: ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={cn('draw-swatch', color === c && 'is-on')} style={{ background: inkOf(c) }} />
+          <Tooltip key={c}>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label={`Colour: ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={cn('draw-swatch', color === c && 'is-on')} style={{ background: inkOf(c) }} />
+            </TooltipTrigger>
+            <TooltipContent side="top" sideOffset={8}>{DRAW_NAMES[c]}</TooltipContent>
+          </Tooltip>
         ))}
         <span className="corner-sep" />
         <button type="button" onClick={() => board.setDrawing(false)} className="draw-done">

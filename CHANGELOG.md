@@ -2,6 +2,12 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Esc pressed while a tooltip is showing closes one thing. Since 0.2.110 it could close more: full screen along with the comments over it, or the words of a box you had just double-clicked to edit.
+- Drawing on a picture: in the light theme, the hover text of its buttons was a dark box on a dark background, so you hardly saw it. It is a light box there now. The colours of the board's Draw strip have hover text too.
+
 ## 29 December 2026 (version 0.2.111)
 
 **New**
