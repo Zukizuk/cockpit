@@ -165,7 +165,8 @@ export function AgentHud() {
   // (a small queue: a second ask waits behind the first instead of replacing it)
   const [pending, setPending] = useState<AgentAsk[]>([])
   const asking = pending[0] ?? null
-  const workingNow = useRef(false)
+  const pendingNow = useRef(pending)
+  pendingNow.current = pending
   const rf = useReactFlow()
   // the cards a message is about: the ones selected when the line opened (× drops them)
   const [about, setAbout] = useState<string[]>([])
@@ -219,15 +220,19 @@ export function AgentHud() {
   }, [])
   // a chat changed; one started or working in another window is followed here too
   // (but only taken over when this window's chat is new and empty: never the conversation someone has open or is typing)
+  // (nor back to the one New chat was pressed on, which may still be at work)
+  const leftChat = useRef('')
   useEffect(
     () =>
-      onEvent('chat', (c: Chat) =>
+      onEvent('chat', (c: Chat) => {
+        // its turn ended (done, stopped, failed): nothing of its is waiting for an Allow any more, whichever chat shows
+        if (c.state !== 'working') for (const a of pendingNow.current) if (a.chat === c.id) a.drop()
         setChat(cur => {
           if (cur && cur.id === c.id) return newer(cur, c, true)
-          const fresh = (!cur || cur.items.length === 0) && !textNow.current.trim()
+          const fresh = (!cur || cur.items.length === 0) && !textNow.current.trim() && c.id !== leftChat.current
           return fresh && c.state === 'working' && (!cur || cur.state !== 'working') ? c : cur
-        }),
-      ),
+        })
+      }),
     [],
   )
 
@@ -235,18 +240,23 @@ export function AgentHud() {
   // starts there). A chat still working stays till it's done, and nothing typed is lost (the draft isn't the chat's).
   const chatNow = useRef(chat)
   chatNow.current = chat
+  // Which chat shows is asked of the server, and answers can come in another order than they were asked: only the last
+  // pick counts (a chat opened, New chat, a message sent). While a chat is being opened, a board shown brings none.
+  const pick = useRef({ n: 0, opening: false })
   useEffect(() => {
+    if (pick.current.opening) return
+    const n = pick.current.n
     const cur = chatNow.current
     if (cur && (spaceOfChat(cur) === board.space || cur.state === 'working')) return
     let gone = false
     get<ChatSummary[]>('/api/chats').then(
       list => {
-        if (gone) return
+        if (gone || pick.current.n !== n) return
         const mine = list.find(c => spaceOfChat(c) === board.space)
         if (!mine) return setChat(null), setNewChatNext(false), setLastTurn(null)
         get<Chat>(`/api/chats/${mine.id}`).then(
           c => {
-            if (gone || spaceNow.current !== spaceOfChat(c)) return
+            if (gone || pick.current.n !== n || spaceNow.current !== spaceOfChat(c)) return
             setChat(c)
             setNewChatNext(false)
             setLastTurn(null)
@@ -365,7 +375,6 @@ export function AgentHud() {
 
   const items = chat?.items || []
   const working = chat?.state === 'working'
-  workingNow.current = working
   // who is signed in, asked again when a turn ends and when the window comes back (the user may have signed in
   // in a terminal meanwhile): the orb's colour comes back without a restart
   useEffect(() => {
@@ -378,7 +387,9 @@ export function AgentHud() {
   useEffect(() => {
     const on = (e: Event) => {
       const ask = (e as CustomEvent<AgentAsk>).detail
-      if (!workingNow.current) return
+      // (only the chat shown, at work: another chat's or another agent's is asked in a toast, as with the orb at rest)
+      const c = chatNow.current
+      if (c?.state !== 'working' || ask.chat !== c.id) return
       ask.claimed = true
       setPending(cur => (cur.includes(ask) ? cur : [...cur, ask]))
       setHover(false)
@@ -393,10 +404,6 @@ export function AgentHud() {
       removeEventListener('cockpit:agent-ask-done', off)
     }
   }, [])
-  // the turn ended (stopped, failed): nothing is waiting any more
-  useEffect(() => {
-    if (!working) for (const a of pending) a.deny()
-  }, [working, pending])
   // a turn: what it touched on the board (not what it only read), and the undo history before and after it
   useEffect(() => onEvent('agent-touch', (d: { id: string; verb: string }) => void (d.verb !== 'reading' && turnNow.current?.touched.add(d.id))), [])
   // the chat whose turn is being tracked (so two working chats, switched between, each get their own turn)
@@ -439,17 +446,26 @@ export function AgentHud() {
       l => setPastChats(l),
       () => setPastChats([]),
     )
-  const openChat = (id: string) =>
+  const openChat = (id: string) => {
+    const n = ++pick.current.n
+    pick.current.opening = true
     void get<Chat>(`/api/chats/${id}`).then(
       c => {
+        if (pick.current.n !== n) return
+        pick.current.opening = false
+        leftChat.current = ''
         setChat(c)
         setNewChatNext(false)
         setLastTurn(null)
         remember({ open: c.id })
         show()
       },
-      (e: Error) => setErr(e.message),
+      (e: Error) => {
+        if (pick.current.n === n) pick.current.opening = false
+        setErr(e.message)
+      },
     )
+  }
   // a chat's card on the board: Open the chat opens it here
   useEffect(() => onEvent('open-chat', ({ id }: { id: string }) => openChat(id)))
   const lastYouIdx = items.map(i => i.kind).lastIndexOf('you')
@@ -540,13 +556,18 @@ export function AgentHud() {
     remember({ draft: '' })
     // sent: it all folds back into the orb, which shows what happens next
     fold()
+    const n = ++pick.current.n
+    pick.current.opening = false
     try {
       const c = chat && !newChatNext ? await post<Chat>(`/api/chats/${chat.id}/send`, { text: t, agent, space, about }) : await post<Chat>('/api/chats', { agent, text: t, space, spaceId: board.space, about })
       setAbout([])
-      setNewChatNext(false)
-      setChat(cur => newer(cur, c, false))
-      remember({ open: c.id })
-      catchUp(c.id)
+      // (another chat opened while this one was on its way: that one stays)
+      if (pick.current.n === n) {
+        setNewChatNext(false)
+        setChat(cur => newer(cur, c, false))
+        remember({ open: c.id })
+        catchUp(c.id)
+      }
       // the next message goes to the one set in Settings again (Tab was for this one)
       tabbed.current = null
       if (settings) setAgent(settings.agent)
@@ -563,6 +584,9 @@ export function AgentHud() {
   }
   const stop = () => chat && post(`/api/chats/${chat.id}/stop`).catch((e: Error) => setErr(e.message))
   const newChat = () => {
+    pick.current.n++
+    pick.current.opening = false
+    leftChat.current = chat?.id ?? ''
     setChat(null)
     setNewChatNext(false)
     remember({ open: '' })

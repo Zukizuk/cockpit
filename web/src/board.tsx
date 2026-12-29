@@ -435,7 +435,7 @@ export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; 
 /** ms: how long it stays (default 5 s with a button) */
 /** A toast's button (and, rarely, a second one beside it). */
 /** An agent's change waiting for the person's Allow, offered to the chat's orb first (it sets claimed to show it itself). */
-export type AgentAsk = { text: string; button: string; claimed: boolean; allow: () => void; /** yes, and this chat stops asking */ goAhead: () => void; deny: () => void; /** only its own button says yes (no Go ahead) */ strict?: boolean }
+export type AgentAsk = { text: string; button: string; /** the chat whose call asks ('' when it didn't say) */ chat: string; claimed: boolean; allow: () => void; /** yes, and this chat stops asking */ goAhead: () => void; deny: () => void; /** its chat's turn is over: it goes, unanswered (the user didn't say no) */ drop: () => void; /** only its own button says yes (no Go ahead) */ strict?: boolean }
 export type ToastAction ={ label: string; run: () => void; ms?: number; second?: { label: string; run: () => void } }
 /** How the board behaves (Settings). */
 /** The theme the page was last drawn in (until the settings arrive). */
@@ -970,6 +970,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           const claim: AgentAsk = {
             text,
             button,
+            chat,
             claimed: false,
             allow: () => done(true),
             goAhead: () => {
@@ -977,6 +978,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
               done(true)
             },
             deny: () => done('no'),
+            drop: taken,
             strict: !!opts?.strict,
           }
           dispatchEvent(new CustomEvent('cockpit:agent-ask', { detail: claim }))
