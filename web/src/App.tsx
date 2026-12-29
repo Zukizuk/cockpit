@@ -2057,7 +2057,7 @@ function FailureToasts() {
           const b = latest.current
           // plain words first; what the server said is behind Details (it was the whole message: "…answered 500…")
           b.toast('Something went wrong. Copy the error for your agent, and it can help you fix it.', {
-            label: 'Copy for Claude',
+            label: 'Copy for your agent',
             ms: 9000,
             run: () => void b.copy(forClaude(error, `Cockpit's board (${where})`), 'Copied. Paste it to your agent'),
             second: { label: 'Details', run: () => b.toast(`${error} (${where})`, { label: 'Copy', ms: 12000, run: () => void b.copy(`${error} (${where})`, 'Copied') }) },

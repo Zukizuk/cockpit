@@ -568,6 +568,8 @@ test('board: the first launch gets welcome sticky notes, once', async () => {
   const mac = process.platform === 'darwin'
   for (const w of mac ? ['this Mac', 'Finder', '⌘K'] : ['this PC', 'Explorer', 'Ctrl+K']) assert.ok(words.includes(w), `the notes say ${w}`)
   for (const w of mac ? ['this PC', 'Explorer', 'Ctrl+K'] : ['this Mac', 'Finder', '⌘K']) assert.ok(!words.includes(w), `and not ${w}`)
+  // (any agent: Claude is named only where Claude Code is meant)
+  assert.doesNotMatch(words, /Ask Claude/, 'the notes ask no one agent by name')
   assert.equal(board.hasBoard(), true, 'saved, so it only happens once')
   fs.rmSync(path.join(DATA_DIR, 'board.json'), { force: true })
 })

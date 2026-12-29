@@ -1015,12 +1015,12 @@ export function AgentHud() {
                     <div key={j} className="orb-said is-error">
                       <p>{plain(m.text)}</p>
                       {isSignInError(m.text) && <p className="orb-fix">{signInHelp(m.agent ?? who)}</p>}
-                      <Tip label="Copies the error with what Claude needs to fix it. Paste it to Claude (the app or Claude Code)"><button
+                      <Tip label="Copies the error with what your agent needs to fix it. Paste it to your agent"><button
                         type="button"
                         className="orb-fix-copy"
-                        onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied. Paste it to Claude, and it can fix it with you')}
+                        onClick={() => board.copy(forClaude(m.text, `the chat on Cockpit's board (${NAMES[m.agent ?? who]} answering)`), 'Copied. Paste it to your agent, and it can fix it with you')}
                       >
-                        Copy for Claude
+                        Copy for your agent
                       </button></Tip>
                       {i === 0 && !working && t.you && m === t.said[t.said.length - 1] && (
                         <Tip label="Sends the same message once more"><button type="button" className="orb-fix-copy ml-1.5" onClick={() => void send(t.you)}>

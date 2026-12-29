@@ -267,7 +267,7 @@ const WELCOME = [
   ['green', 'Paste anything', `Paste a link, an image, or files copied in ${MAC ? 'Finder' : 'Explorer'} anywhere on the board and each becomes a card where your mouse is, tied to the real file.`, 'A key or password you paste goes into Snippets instead, hidden.'],
   ['pink', 'Sticky notes', 'Press N for a new one, or select one and just type. Click the top of a note to give it a title.', 'Hover any card for a + to leave a comment on it.'],
   ['orange', 'Read and present', 'Select a card and press Space to open it full screen. Select two (Shift+click) and press Space to see them side by side.', 'To present, select a few cards and press Tour: Next or a clicker goes on, L is a laser dot, D a pen whose ink fades.'],
-  ['ink', 'Agents on your board', 'Use Claude Code, Codex or another agent? Settings → Agents → Connect. Then ask it for a plan to tick, a chart, a draft email or flashcards.', 'It sees only the cards you share: select one and say "this card". Ask Claude for a tour of what it made.'],
+  ['ink', 'Agents on your board', 'Use Claude Code, Codex or another agent? Settings → Agents → Connect. Then ask it for a plan to tick, a chart, a draft email or flashcards.', 'It sees only the cards you share: select one and say "this card". Ask it for a tour of what it made.'],
   ['green', 'Finding your way', `Scroll to move around, and drag on empty board to select several cards. ${MAC ? '⌘K' : 'Ctrl+K'} adds or finds anything; ? lists every shortcut.`, 'The name at the top left keeps more than one board: click it for another. Sharing your screen? H hides what is in the selected cards.'],
 ].map(([color, title, ...paragraphs]) => ({ color, title, text: paragraphs.join('\n\n') }))
 
