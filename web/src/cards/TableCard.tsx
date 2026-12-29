@@ -204,7 +204,9 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
             baseRows.current = theirs.rows
             rowsRef.current = merged
             dirty.current = true
-            setT(x => (x ? { ...x, rows: merged } : x))
+            // (its columns' settings, unless they were changed here too)
+            if (!metaDirty.current) metaRef.current = theirs.meta ?? emptyMeta()
+            setT(x => (x ? { ...x, rows: merged, meta: metaRef.current } : x))
             board.toast('This table was changed elsewhere too. Both kept')
           } catch (e2: any) {
             dirty.current = true

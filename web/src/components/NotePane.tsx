@@ -74,6 +74,14 @@ interface Snap {
   loaded: boolean
 }
 
+/** Changed elsewhere while it was written in here: the other version, with the lines typed here that it lacks at its end,
+ * marked. The same text when it lacks none. */
+const bothKept = (theirs: string, ours: string) => {
+  const have = new Set(theirs.split('\n').map(l => l.trim()))
+  const extra = ours.split('\n').filter(l => l.trim() && !have.has(l.trim()))
+  return extra.length ? `${theirs.replace(/\s+$/, '')}\n\n(Written here while it was changed elsewhere, kept:)\n${extra.join('\n')}\n` : theirs
+}
+
 /**
  * One copy of a note, shared by everything showing it (its card and full screen), so two editors of the same
  * note never trip over each other. Disk changes are compared by content, so the app's own saves (and a sync
@@ -186,7 +194,14 @@ class NoteStore {
 
   /** The page is going: what's typed and not yet saved goes with it, now (nothing can be waited for). */
   leave = () => {
-    if (!this.snap.loaded || !this.dirty() || this.snap.status === 'conflict') return
+    if (!this.snap.loaded || !this.dirty()) return
+    // (changed elsewhere and not yet chosen: both kept, as when its card is closed)
+    if (this.snap.status === 'conflict') {
+      const { disk } = this.snap
+      const text = disk && bothKept(disk.text, this.latest)
+      if (disk && text !== disk.text) putLeaving('/api/notes/file', { path: this.path, text, baseMtime: disk.mtime }, { baseMtime: disk.mtime })
+      return
+    }
     // (with a save of its own still out, the time it goes by is about to change)
     putLeaving('/api/notes/file', { path: this.path, text: this.latest, baseMtime: this.saving ? null : this.base }, { baseMtime: this.base })
   }
@@ -241,10 +256,8 @@ class NoteStore {
     const ours = this.latest
     for (let i = 0; i < 2; i++) {
       const n = await this.read()
-      const have = new Set(n.text.split('\n').map(l => l.trim()))
-      const extra = ours.split('\n').filter(l => l.trim() && !have.has(l.trim()))
-      if (!extra.length) return this.takeDisk(n)
-      const text = `${n.text.replace(/\s+$/, '')}\n\n(Written here while it was changed elsewhere, kept:)\n${extra.join('\n')}\n`
+      const text = bothKept(n.text, ours)
+      if (text === n.text) return this.takeDisk(n)
       const r = await put<NoteSaved>('/api/notes/file', { path: this.path, text, baseMtime: n.mtime })
       if (r.conflict) continue // changed again meanwhile: read it again
       this.base = r.mtime
