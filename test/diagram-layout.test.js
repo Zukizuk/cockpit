@@ -115,7 +115,7 @@ test('layout: lanes are ordered down and back up, so arrows between neighbouring
 })
 
 test('layout: what it turns back, with how to fix it', () => {
-  assert.throws(() => layoutDiagram({ kind: 'mindmap', steps: ['a'] }), /flow .* cycle .* tree .* columns .* lanes/)
+  assert.throws(() => layoutDiagram({ kind: 'venn', steps: ['a'] }), /flow .* cycle .* tree .* columns .* lanes/)
   assert.throws(() => layoutDiagram({ kind: 'flow' }), /steps/)
   assert.throws(() => layoutDiagram({ kind: 'flow', steps: ['a', 'b'], arrows: [{ from: 'a', to: 'zzz' }] }), /No block "zzz"/)
   assert.throws(() => layoutDiagram({ kind: 'flow', steps: [{ id: 'x', text: 'a' }, { id: 'x', text: 'b' }] }), /share the id "x"/)
@@ -192,4 +192,22 @@ test('layout: a block given as { label, note } keeps its note under the bold lab
   assert.equal(a.text, '**DNS lookup**\nTurns a name into an IP')
   assert.ok(allFit(blocks(f.elements)), 'the block grows to hold the note')
   assert.equal(blocks(f.elements).find(b => b.id === 'b').text, 'The server')
+})
+
+test('layout: other things an agent gets wrong the first time are read, not refused or dropped', () => {
+  const words = d => d.elements.filter(e => e.text && e.type !== 'text').map(e => e.text)
+  // other names for a kind
+  assert.equal(layoutDiagram({ kind: 'flowchart', steps: ['a', 'b'] }).kind, 'flow')
+  assert.equal(layoutDiagram({ kind: 'timeline', steps: ['a', 'b'] }).kind, 'flow')
+  assert.equal(layoutDiagram({ kind: 'mindmap', root: { text: 'r', children: ['x'] } }).kind, 'tree')
+  assert.equal(layoutDiagram({ kind: 'org-chart', root: { text: 'r', children: ['x'] } }).kind, 'tree')
+  assert.equal(layoutDiagram({ kind: 'swimlane', lanes: [{ title: 'L', items: ['x'] }] }).kind, 'lanes')
+  // points under a block are kept
+  assert.deepEqual(words(layoutDiagram({ kind: 'flow', steps: [{ title: 'A', points: ['one', '- two'] }, { text: 'B', bullets: ['three'] }] })), ['**A**\n- one\n- two', '**B**\n- three'])
+  // a group's blocks under another name, and columns as an object
+  assert.ok(words(layoutDiagram({ kind: 'columns', groups: [{ title: 'G', children: ['x'] }, { title: 'H', cards: ['y'] }] })).includes('y'))
+  assert.ok(words(layoutDiagram({ kind: 'columns', columns: { Now: ['a'], Next: ['b'] } })).includes('Next'))
+  // a tree without root, and an arrow's words as text
+  assert.ok(words(layoutDiagram({ kind: 'tree', text: 'r', children: ['x'] })).includes('x'))
+  assert.equal(layoutDiagram({ kind: 'flow', steps: ['a', 'b'], arrows: [{ from: 'a', to: 'b', text: 'yes' }] }).elements.find(e => e.type === 'arrow').label, 'yes')
 })
