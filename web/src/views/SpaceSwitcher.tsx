@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Bot, Check, ChevronDown, Cloud, CloudOff, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
 import { get, post } from '../api'
-import { useBoard } from '../board'
+import { useReactFlow } from '@xyflow/react'
+import { spaceOf, useBoard, type CardNode } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
 import { useCommitOnce } from '../lib/useCommitOnce'
@@ -15,6 +16,9 @@ export function SpaceSwitcher() {
   const board = useBoard()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
+  const rf = useReactFlow<CardNode>()
+  // (looked at as the menu opens: tucked and folded cards count too)
+  const empty = open && !rf.getNodes().some(n => spaceOf(n) === board.space)
   const input = useRef<HTMLInputElement>(null)
   // Enter (the form) and the blur after it are one rename; Escape cancels it
   const once = useCommitOnce()
@@ -174,7 +178,14 @@ export function SpaceSwitcher() {
           {current.agents === 'shared' ? 'Stop letting agents see this' : 'Let agents see this'}
         </DropdownMenuItem>
         {/* two ways: its cards kept (in Main) or taken off with it; either is one Undo away */}
-        {current.id !== 'main' && (
+        {/* (nothing on it: nothing to choose) */}
+        {current.id !== 'main' && empty && (
+          <DropdownMenuItem onSelect={() => board.deleteSpace(current.id)}>
+            <Trash2 strokeWidth={1.75} />
+            Remove this board
+          </DropdownMenuItem>
+        )}
+        {current.id !== 'main' && !empty && (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <Trash2 strokeWidth={1.75} />
