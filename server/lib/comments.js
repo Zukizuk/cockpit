@@ -68,17 +68,37 @@ export function editComment(commentId, text, now = new Date()) {
   throw new UserError('That comment is gone')
 }
 
+// the comments deleted last, for the toast's Undo (in memory: Undo is for the next few seconds)
+const removed = new Map()
+
 export function removeComment(commentId) {
   const all = readAll()
   for (const [card, thread] of Object.entries(all.cards)) {
     const i = thread.findIndex(c => c.id === commentId)
     if (i < 0) continue
-    thread.splice(i, 1)
+    const [gone] = thread.splice(i, 1)
+    removed.set(commentId, { card, comment: gone })
+    if (removed.size > 50) removed.delete(removed.keys().next().value)
     if (!thread.length) delete all.cards[card]
     save(all)
     return { ok: true }
   }
   throw new UserError('That comment is gone')
+}
+
+/** A comment deleted a moment ago, back in its card's thread, in its place by when it was written. */
+export function restoreComment(commentId) {
+  const was = removed.get(commentId)
+  if (!was) throw new UserError("That comment can't be brought back any more")
+  removed.delete(commentId)
+  const all = readAll()
+  const thread = (all.cards[was.card] ||= [])
+  if (!thread.some(c => c.id === commentId)) {
+    const next = thread.findIndex(c => c.at > was.comment.at)
+    thread.splice(next < 0 ? thread.length : next, 0, was.comment)
+    save(all)
+  }
+  return was.comment
 }
 
 /** A card's whole thread put as given (the cloud space's sync); an empty one takes the thread away. */

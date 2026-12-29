@@ -2078,6 +2078,15 @@ test('comments: a thread per card, yours and Claude\'s; one can be deleted', asy
   c.removeComment(mine.id)
   assert.deepEqual(c.listComments().cards['later-1'].map(x => x.id), [claude.id])
   assert.throws(() => c.removeComment(mine.id), /gone/)
+  // Undo: back as it was, once (a thread emptied too)
+  assert.deepEqual(c.restoreComment(mine.id), mine)
+  assert.deepEqual(c.listComments().cards['later-1'].map(x => x.id).sort(), [mine.id, claude.id].sort())
+  assert.throws(() => c.restoreComment(mine.id), /brought back/)
+  c.removeComment(claude.id)
+  c.removeComment(mine.id)
+  assert.equal(c.listComments().cards['later-1'], undefined)
+  assert.equal(c.restoreComment(claude.id).by, 'Claude')
+  assert.deepEqual(c.listComments().cards['later-1'].map(x => x.id), [claude.id])
 })
 
 test('comments: one on words of the card keeps them (on one line, not too long); your own can be written again, Claude\'s not', async () => {

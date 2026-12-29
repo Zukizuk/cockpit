@@ -1790,6 +1790,11 @@ async function api(req, res, url) {
       broadcast('comments', {})
       return json(res, 200, r)
     }
+    if (a && b === 'restore' && method === 'POST') {
+      const c = comments.restoreComment(a)
+      broadcast('comments', {})
+      return json(res, 200, c)
+    }
   }
 
   // the cloud space (an extra): its connection, and a round of sync both ways while it's shown
