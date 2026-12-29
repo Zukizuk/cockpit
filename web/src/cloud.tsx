@@ -73,6 +73,10 @@ export function CloudSync() {
   // and each card's own data (caption, shape words...) as it went out: one edited here meanwhile keeps its edit
   const sentFields = useRef<Map<string, string>>(new Map())
   const placeOf = (n: { position: { x: number; y: number }; width?: number | null; height?: number | null }) => `${Math.round(n.position.x)},${Math.round(n.position.y)},${Math.round(n.width ?? 0)},${Math.round(n.height ?? 0)}`
+  // Sync now was pressed: the next round says how it went, whichever way
+  const asked = useRef(false)
+  // what the last round failed on, already said: the same trouble isn't said again until a round works
+  const trouble = useRef('')
   // when what came from the VPS was last put on the board: that change isn't sent back as one made here
   const appliedAt = useRef(0)
   const live = useRef({ board, spaceId, on })
@@ -105,6 +109,8 @@ export function CloudSync() {
     // never under a drag: the board isn't settled
     if (rf.getNodes().some(n => n.dragging)) return void (again.current = true)
     running.current = true
+    const sayIt = asked.current
+    asked.current = false
     const here = live.current.spaceId
     sent.current = new Map(rf.getNodes().map(n => [n.id, placeOf(n)]))
     sentFields.current = new Map(rf.getNodes().map(n => [n.id, JSON.stringify(fieldsOf(n))]))
@@ -117,6 +123,7 @@ export function CloudSync() {
       const emptied = !sending.length && lastCount.current.space === here && lastCount.current.n > 0
       const r = await post<{ round?: string; cards: CloudCard[]; conflicts: unknown[]; refused?: { id: string; error: string }[]; written: string[]; drop?: string[]; dropNodes?: string[]; links?: CloudLink[]; drawings?: Drawing[] }>('/api/cloud/sync', { nodes: sending, links, drawings, space: here, got: got.current, took: took.current, ...(emptied ? { emptied: true } : {}) })
       lastSync.current = Date.now()
+      trouble.current = ''
       lastCount.current = { space: here, n: r.cards.length }
       // the person moved to another space meanwhile: what came back is for later (the next round tells it again)
       if (live.current.spaceId !== here) return
@@ -127,9 +134,11 @@ export function CloudSync() {
       // a card taken off here that the VPS wouldn't take off: said, and tried again next time (it stays off this board)
       if (r.refused?.length) live.current.board.toast(`The VPS didn't take ${r.refused.length === 1 ? 'a card' : `${r.refused.length} cards`} off (${r.refused[0].error}); Cockpit tries again`)
       if (r.conflicts.length) live.current.board.toast(`${r.conflicts.length === 1 ? 'A card' : `${r.conflicts.length} cards`} changed here and on the VPS: both versions kept`)
+      if (sayIt && !r.refused?.length && !r.conflicts.length) live.current.board.toast('Synced with the VPS')
     } catch (e: any) {
-      // a sync that fails says so once, then waits for the next round
-      live.current.board.toast(e.message)
+      // a sync that fails says so once, then waits for the next round (Sync now always says)
+      if (sayIt || trouble.current !== e.message) live.current.board.toast(e.message)
+      trouble.current = e.message
     } finally {
       running.current = false
       if (again.current) {
@@ -253,10 +262,19 @@ export function CloudSync() {
     }
   }, [on, run])
 
+  // back online after the last round failed: what waited here goes now, not at the next change
+  useEffect(() => {
+    if (!on) return
+    const back = () => void (trouble.current && run())
+    addEventListener('online', back)
+    return () => removeEventListener('online', back)
+  }, [on, run])
+
   // Sync now (the space menu)
   useEffect(() => onEvent('cloud-sync-now', () => {
     if (!live.current.on) return live.current.board.toast('Open the cloud space to sync it')
-    void run().then(() => live.current.board.toast('Synced with the VPS'))
+    asked.current = true
+    void run()
   }), [run])
 
   // a moment after a card in it moves, comes or goes
