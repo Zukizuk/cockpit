@@ -5400,6 +5400,35 @@ test("the orb's chat works in the space shown only: another space's cards aren't
   await orbAside(true)
 })
 
+test("a card an agent makes isn't selected, and the person's own selection stays (29 Dec: the orb took the next message to be about the agent's card)", async () => {
+  await clearSelection()
+  const picked = async () => (await page.locator('.react-flow__node.selected').allInnerTexts()).map(t => t.replace(/\s+/g, ' '))
+  await agent('act', { steps: [{ ref: 'Board', action: 'addSticky', args: ['Agent made one'] }] })
+  await note('Agent made one').waitFor()
+  await page.waitForTimeout(500)
+  assert.deepEqual(await picked(), [], 'nothing was selected, and nothing is')
+  await page.keyboard.press('n')
+  await page.locator('.react-flow__node-note .cm-content').first().waitFor()
+  await page.waitForTimeout(300)
+  await page.keyboard.type('Mine picked')
+  await page.keyboard.press('Escape')
+  await note('Mine picked').waitFor()
+  const made = await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Agent table one', [['A'], ['1']]] }, { ref: 'Board', action: 'addSticky', args: ['Agent made two'] }, { ref: 'Board', action: 'addSection', args: ['Agent group one', 'Agent made one', 'Agent made two'] }] })
+  assert.ok(made.output.ok, JSON.stringify(made.output).slice(0, 400))
+  await note('Agent made two').waitFor()
+  await page.waitForTimeout(500)
+  const now = await picked()
+  assert.ok(now.length === 1 && now[0].includes('Mine picked'), `the person's note stays the one selected: ${JSON.stringify(now)}`)
+  await agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Agent group one'] }] })
+  for (const ref of ['Agent made one', 'Agent made two', 'Mine picked', 'Agent table one']) {
+    const gone = agent('act', { steps: [{ ref, action: 'remove' }] })
+    const allow = page.getByRole('button', { name: 'Allow', exact: true })
+    await Promise.race([gone, allow.waitFor({ timeout: 8000 }).then(() => allow.click()).catch(() => {})])
+    await gone
+  }
+  await clearSelection()
+})
+
 test("the orb: an Allow is its own chat's: another agent's isn't taken, New chat doesn't answer it or bounce back, the turn's end takes it away; a past chat on another board opens, not that board's newest", async () => {
   await orbAside(false)
   await page.keyboard.press('Escape')
