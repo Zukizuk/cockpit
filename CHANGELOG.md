@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 30 December 2026 (version 0.2.113)
 
 **Improved**
 - Select all (Ctrl+A) takes the drawings along with the cards: move, nudge, duplicate or delete them all together. It leaves out cards locked in place and, in Focus, the cards out of sight.
