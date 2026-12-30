@@ -5422,10 +5422,12 @@ test("a card an agent makes isn't selected, and the person's own selection stays
   assert.ok(now.length === 1 && now[0].includes('Mine picked'), `the person's note stays the one selected: ${JSON.stringify(now)}`)
   await agent('act', { steps: [{ ref: 'Board', action: 'removeSection', args: ['Agent group one'] }] })
   for (const ref of ['Agent made one', 'Agent made two', 'Mine picked', 'Agent table one']) {
-    const gone = agent('act', { steps: [{ ref, action: 'remove' }] })
+    let done = false
+    const gone = agent('act', { steps: [{ ref, action: 'remove' }] }).finally(() => (done = true))
+    // (pressed only while this removal waits: never the next test's Allow)
     const allow = page.getByRole('button', { name: 'Allow', exact: true })
-    await Promise.race([gone, allow.waitFor({ timeout: 8000 }).then(() => allow.click()).catch(() => {})])
-    await gone
+    await until(async () => done || ((await allow.count()) > 0 && (await allow.first().click().then(() => true))), 15000)
+    assert.ok((await gone).output.ok, `${ref} taken off`)
   }
   await clearSelection()
 })
