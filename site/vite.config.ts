@@ -20,6 +20,7 @@ function pageData(): Plugin {
         if (!md) console.warn(`No ${CHANGELOG}: the changelog page links to GitHub instead.`)
         return fillChangelog(html, md)
       }
+      if (ctx.filename.endsWith('docs.html')) return html
       return fillPage(html, release)
     },
   }
@@ -29,6 +30,6 @@ export default defineConfig({
   plugins: [pageData()],
   build: {
     target: 'es2022',
-    rollupOptions: { input: { main: here('index.html'), changelog: here('changelog.html') } },
+    rollupOptions: { input: { main: here('index.html'), changelog: here('changelog.html'), docs: here('docs.html') } },
   },
 })

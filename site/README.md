@@ -1,7 +1,7 @@
 # Cockpit's website
 
-One page: what Cockpit is, and the downloads for Windows, macOS and Linux. Plain HTML, CSS and one TypeScript file,
-built with Vite. No framework, no analytics, no third-party scripts, and the fonts (Geist and Geist Mono, under the
+Three pages: home (what Cockpit is for, and the downloads for Windows, macOS and Linux), docs (what to ask for, every
+kind of card and shortcut) and the changelog. Plain HTML, CSS and a little TypeScript, built with Vite. No framework, no analytics, no third-party scripts, and the fonts (Geist and Geist Mono, under the
 SIL Open Font License) are served from the site itself.
 
 ## Run it
@@ -18,14 +18,19 @@ npm run preview  # serves dist/
 
 | File | What it is |
 | --- | --- |
-| `index.html` | the page. Comments like `<!--release:files-mac-->` mark where the build puts release data. |
+| `index.html` | the home page. Comments like `<!--release:files-mac-->` mark where the build puts release data. |
+| `docs.html` | the docs. Its card and shortcut lists are the app's `?` list, word for word (`test/card-kinds.test.js` checks). |
+| `changelog.html` | the changelog, filled in from `CHANGELOG.md` by the build |
 | `src/styles.css` | the styles: Cockpit's colours as tokens, light and dark |
-| `src/main.ts` | the hero board, the theme switch, the download for the visitor's computer, the copy buttons |
+| `src/main.ts` | the home page: the hero board (a security review answered in clicks) and the download for the visitor's computer |
+| `src/docs-page.ts` | the docs page's script |
+| `src/copy.ts` | the copy buttons, and ⌘ for Ctrl on a Mac |
 | `src/release.ts` | the files, version and recent changes, from GitHub's latest release and `CHANGELOG.md` |
 | `src/render.ts` | the markup for that data, used by the build and by the browser |
 | `src/platform.ts` | which computer the visitor is on, and which Mac chip |
 | `src/release.json` | the release the page was last built with (committed, so a build works offline) |
 | `scripts/fetch-release.mjs` | runs before each build and rewrites `release.json` |
+| `public/og.png` | the sharing card: a picture of the hero, 1200 by 630. Take a new one when the headline changes. |
 | `public/theme.js` | applies the visitor's saved theme before the page paints |
 | `vercel.json` | the security headers (Content-Security-Policy, HSTS and others) and caching |
 

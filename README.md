@@ -1,248 +1,105 @@
 # Cockpit
 
+**Review your agent's work in clicks, not paragraphs.**
+
+Claude puts its findings, plans and drafts on a board. Tick, edit or comment, then hit Send. Free, open source, runs on
+your computer.
+
+![A security review on Cockpit's board: six findings, each with a severity to change and a tick, a Send to Claude button, and the reviewed file beside it](docs/screenshot.png)
+
+[See a review in a chat and on a board, side by side](https://cockpit-three-inky.vercel.app/#chat) (33 s) · [Download](#install) · [Docs](https://cockpit-three-inky.vercel.app/docs)
+
 > **Beta.** Cockpit works day to day, and it's still changing fast. Things may move between versions; your
 > notes and files stay yours. Problems and ideas: [open an issue](https://github.com/Zukizuk/cockpit/issues).
 
-A board your AI works on. Claude (or Codex, Gemini CLI, Cursor and other agents) puts its work next to your chat as
-pages, tables, charts and diagrams, and can walk you through it as a tour. You change what's wrong in a click and hit
-Send. Your links to read later, files, sticky notes and snippets sit on the same board. Paste a link or a file path anywhere and it becomes a card you can read,
-move, resize and put beside anything else.
+## What it's for
 
-It runs on your computer only (a small local server on `127.0.0.1`) and opens in its own window. It supports Windows 10 and 11,
-macOS 13 or later (Apple silicon or Intel), and Linux.
+**Answering a long list from your agent.** In a chat you type "1: yes, 2: no, 3: change it to…". On the board you tick,
+edit or comment on each finding, and press Send on the page Claude made. Your answers go back together.
 
-![Cockpit's board](docs/screenshot.png)
+**Understanding something without reading all of it.** Ask for a tour. Claude goes stop by stop through code, a table, a
+chart, a PDF or a Word file, circles what it means, reads its note aloud and waits for Next.
+
+**Coming back a week later.** Comments stay with their card. Put a group on the shelf until a day you pick, and it comes
+back as it was, arrows and all. Notes are Markdown files and tables are .csv files, so any editor can open them.
+
+Sticky notes, snippets, a to-do list for today, links to read later and a few add-ons sit on the same board. See
+[everything it does](docs/features.md).
 
 ## Install
-
-Download Cockpit for your computer:
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/Cockpit-Setup.exe)
 [![Download for Mac (Apple silicon)](https://img.shields.io/badge/Download-Mac_(Apple_silicon)-111111?style=for-the-badge&logo=apple&logoColor=white)](../../releases/latest/download/Cockpit-mac-arm64.zip)
 [![Download for Mac (Intel)](https://img.shields.io/badge/Download-Mac_(Intel)-555555?style=for-the-badge&logo=apple&logoColor=white)](../../releases/latest/download/Cockpit-mac-x64.zip)
 [![Download for Linux](https://img.shields.io/badge/Download-Linux_(x64)-E95420?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest/download/Cockpit-linux-x64.tar.gz)
 
-- **Windows:** run `Cockpit-Setup.exe`. It isn't signed yet, so Windows may say it protected your PC. Click
-  **More info**, then **Run anyway**.
-- **Mac:** unzip it and double-click **Install.command**. The first time, macOS says it can't check it. Open
-  **System Settings → Privacy & Security** and click **Open Anyway**.
-- **Linux:** unpack it and run `Cockpit/install.sh` (on an arm64 computer, use `Cockpit-linux-arm64.tar.gz` from the
-  [latest release](../../releases/latest)).
+The quickest way is one line in a terminal. It checks the download against the checksum GitHub publishes. When it asks
+to connect Claude Code, say yes.
 
-Updates install themselves from **Settings → Updates** on all three.
-
-### On Windows
-
-The quickest way: open PowerShell (Windows key, type PowerShell, Enter), paste this line and press Enter.
+On Windows 10 or 11, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.ps1 | iex
 ```
 
-It downloads the latest release, checks it against the checksum GitHub publishes, and runs the installer, without
-Windows stopping to check each file as it does for a zip downloaded in the browser.
-
-Or with the installer: download `Cockpit-Setup-<version>.exe` from the [latest release](../../releases/latest) and
-run it. No admin rights needed. It isn't signed, so Windows may say it protected your PC. Click **More info**, then
-**Run anyway**. Its checkboxes choose whether Cockpit starts at login, gets the
-<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> hotkey, is in Explorer's Send to, and connects to Claude Code. Remove it
-in Settings > Apps.
-
-Or by hand:
-
-1. Download `Cockpit-<version>-win-x64.zip` from the [latest release](../../releases/latest).
-2. Unzip it and double-click **Install.cmd**. No admin rights needed. Cockpit brings its own Node, so there's nothing
-   else to install.
-3. Open **Cockpit** from the Start menu, or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> from anywhere.
-
-Each way puts Cockpit in `%LOCALAPPDATA%\Programs\Cockpit`, starts it at login, adds it to Explorer's Send to,
-and (if you use Claude Code) offers to connect the two. To remove Cockpit, run **Uninstall.cmd** in that folder (or
-use Settings > Apps if you installed with Setup); your notes and board are kept.
-
-**Updates:** Cockpit checks GitHub for a new release about once a day. When there is one, a dot appears on the
-Settings button; **Settings → Updates → Update now** downloads it, checks it against the checksum GitHub publishes,
-and installs it. Your notes and board stay as they are. You can turn the daily check off in the same place.
-
-Windows may warn that the installer is from an unknown publisher because the release isn't code-signed yet. Choose
-**More info → Run anyway**, or build it yourself (see [Develop](#develop)).
-
-### On a Mac
-
-Open Terminal (Spotlight: Terminal), paste this line and press Return.
+On macOS 13 or later (Apple silicon or Intel) or Linux, in a terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash
 ```
 
-It downloads the latest release for your Mac, checks it against the checksum GitHub publishes, and runs the installer.
-Cockpit isn't notarised by Apple, so the installer takes off the mark macOS puts on downloads, rather than macOS asking
-about it when Cockpit opens.
+Cockpit isn't code-signed yet, so a file you download yourself may be stopped once:
 
-Or by hand:
+- **Windows:** run `Cockpit-Setup.exe`, then **More info → Run anyway**.
+- **Mac:** unzip it, double-click **Install.command**, then **System Settings → Privacy & Security → Open Anyway**.
+- **Linux:** unpack it and run `Cockpit/install.sh`.
 
-1. Download the zip for your Mac from the [latest release](../../releases/latest): `Cockpit-<version>-mac-arm64.zip`
-   for Apple silicon (M1 and later), `Cockpit-<version>-mac-x64.zip` for Intel.
-2. Unzip it and double-click **Install.command**. It isn't signed, so the first time macOS says it can't check it:
-   open **System Settings → Privacy & Security** and click **Open Anyway**. No admin rights needed, and Cockpit
-   brings its own Node.
-3. Open **Cockpit** from Launchpad or Spotlight, or keep it in the Dock.
+Updates install from **Settings → Updates**. [More on installing, updating and removing it](docs/install.md).
 
-Either way puts Cockpit.app in `~/Applications`, starts its server at login, and (if you use Claude Code) offers to
-connect the two. Keep Cockpit.app where it is, since its login start points there (to put it somewhere else, run
-the installer again with `--dir <folder>`). Closing Cockpit's window keeps the board running for Claude;
-<kbd>⌘</kbd> <kbd>Q</kbd> quits it. To update, press **Install** in **Settings → Updates** (it runs the same line for you), or run the line again yourself. To remove Cockpit, run
-`~/Applications/Cockpit.app/Contents/Resources/uninstall.sh` in Terminal; your notes and board are kept.
+## Try it
 
-### On Linux
+In Claude Code, on a branch you're working on:
 
-Open a terminal, paste the same line and press Enter.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Zukizuk/cockpit/main/scripts/package/get.sh | bash
+```text
+Review this branch for security issues and put the findings on the board.
 ```
 
-It downloads the latest release for your computer (x64 or arm64), checks it against the checksum GitHub publishes,
-and installs Cockpit for you alone, no sudo needed, in `~/.local/share/cockpit`, with its own Node. It needs `curl`
-and `python3`, which most Linux systems have.
+Change what you disagree with, press Send, and Claude carries on from your answers. If that chat isn't listening to the
+board, tell it you've sent them.
 
-Or by hand: download `Cockpit-<version>-linux-x64.tar.gz` (or `-linux-arm64`) from the
-[latest release](../../releases/latest), unpack it and run `Cockpit/install.sh`.
+## Agents
 
-Either way adds Cockpit to your app menu and a `cockpit` command, starts its server at login (a systemd user
-service, or your desktop's autostart), adds **Send to Cockpit** to the right-click menu in Files (under Scripts),
-and (if you use Claude Code) offers to connect the two. Cockpit opens in a window of its own when Edge, Chrome,
-Chromium or Brave is installed, otherwise in your default browser. Choose files uses your desktop's file dialog
-(zenity or kdialog), and pasting files copied in your file manager needs `wl-paste` (Wayland) or `xclip` (X11). To
-update, press **Install** in **Settings → Updates**, or run the same line again. To remove Cockpit, run `~/.local/share/cockpit/uninstall.sh`; your notes and board
-are kept. There's no Ctrl+Alt+K on Linux yet. Set a keyboard shortcut to `cockpit` in your desktop's settings.
+Works with Claude Code, Codex, Gemini CLI, Cursor, VS Code, Windsurf, OpenCode, Antigravity, Grok, and the Claude and
+ChatGPT desktop apps. **Settings → Agents** connects each one and sets what it may see. You can also chat with Claude or
+Codex from the board, on your own plan. Only Claude Code can hear the board straight away for now; other agents see what
+you sent the next time they look at it. [How agents connect](docs/connecting-agents.md).
 
-## What it does
+## Privacy and safety
 
-- **Tours.** Ask Claude for a tour and it walks you round what it made, one stop at a time: it circles the cells or
-  lines it means, reads its note aloud and waits for Next. To present yourself, select a few cards and press **Tour**.
-  A presentation clicker works, <kbd>L</kbd> is a laser dot, <kbd>D</kbd> a pen whose ink fades, <kbd>H</kbd> hides
-  the words until you're ready, and <kbd>F</kbd> opens a stop full screen and brings you back to it.
-- **What Claude makes for you.** Plans as tables you tick, charts it circles while it explains, a draft email or
-  Slack message you both edit, flashcards and quizzes from your notes, walk-throughs of a PDF or Word file with the
-  passages that matter highlighted, and diagrams as cards and arrows you can move. Each one is a card you keep.
-- **Tables that add up.** Formulas as in Excel (`=SUM(B2:B7)`), the sum and average of the cells you select, filters,
-  sorting, paste to and from Excel or Google Sheets, and **Make a chart**. Saved as .csv files.
-- **Paste anything.** It lands where your mouse is: a link or an image becomes a card, a file path opens as one
-  (Markdown, code, CSV, JSON, diffs, images, PDF, audio and video, and Word, Excel and PowerPoint previews), and a
-  key or password goes into Snippets, encrypted. **Later** (to check, reading, done) keeps links to read another time:
-  Ctrl+Shift+V pastes a link straight there, and a card's menu keeps it on Later without taking it off the board.
-- **Spaces and comments.** Several boards to switch between, and a comment thread on any card.
-- **Claude on your board.** From a Claude Code chat, Claude reads the cards you share with it, comments back, draws
-  arrows between them, and adds tasks, notes, links and snippets; anything it takes away waits for your Allow. It sees only what you share:
-  cards you select or share (right-click: Share with agents) and shared spaces. A card or space kept private never
-  shows. Settings → Agents sets this per agent and lists what agents looked at. While Claude is at work, a frame round
-  each card it reads or changes says so. It also sees what you have drawn on the board (a loop round three cards is
-  "these three") and can draw a box round cards, a line between two, or a label beside one.
-- **Bring in files from Windows.** Right-click files or folders in Explorer and choose **Send to → Cockpit**, or
-  pick **Choose files…** in the + box for Windows' own Open dialog. A folder becomes a card with its files as a tree.
-  Something sent while Cockpit is closed is there when you open it.
-- **Sticky notes** (<kbd>N</kbd>): click and type. Five colours, a title if you want one. They're plain text
-  files in your notes folder.
-- **Snippets** (<kbd>C</kbd>): things you copy often, one click each. Secrets are encrypted on disk with Windows'
-  own data protection (on a Mac, with a key kept in your Keychain) and hidden until revealed.
-- **Quick access** (<kbd>Q</kbd>): your pins, plus what you open most. Its pin keeps it open beside the board.
-  Drag a row from it (or from Later, Outputs or a folder card) onto the board to make it a card.
-- **Today** (<kbd>T</kbd>): a simple to-do list on this PC, or today's Todoist tasks once you add your Todoist token
-  in Settings.
-- **Folders**: paste a folder's path and it's a card with its files as a tree; click a file to open it beside it.
-- **Add-ons** (Settings → Add-ons, each off until you turn it on): a **Dictionary** that works offline (press
-  <kbd>D</kbd>, or select a word anywhere and press <kbd>Ctrl</kbd> <kbd>D</kbd> to see its meaning beside it), and a
-  **Journal** (<kbd>J</kbd>), one page a day: the card always shows today, earlier days are a click back and stay
-  read-only until you unlock them, and `[[` refers to one of your notes.
-- **Arrows**: drag from the dot on a card's side to another card. Double-click an arrow to label it; right-click it
-  for heads, dashes and which way it points.
-- **Sections**: a titled area that the cards in it move with. Right-click the board for one, or select cards and
-  press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>G</kbd>.
-- **Drawing on the board** (<kbd>B</kbd>): a pen, boxes, words (the Text tool, <kbd>T</kbd>) and an eraser, in five
-  colours, behind the cards, one set per space. Outside draw mode, click a drawing to pick it (Shift adds more), drag
-  it, <kbd>Delete</kbd> it, or right-click for its colour, Duplicate and **Copy as a picture** (also <kbd>Ctrl</kbd>
-  <kbd>C</kbd>). Double-click a text to write it again. Draw a loop or box round some cards and Cockpit offers to
-  make a section of them.
-- **Tuck away and the shelf**: tuck a card or section away as a tab at the top for now, or put it on the shelf
-  (bottom-left corner) for a week or two, until a day you pick: on that day it comes back to the tabs at the top.
-  Anything you take off the board waits in **Recently removed** for 30 days.
-- **Pages that remember**: a page on the board (one Claude makes, a drawing from a chat, any HTML file) keeps what
-  you type, pick or tick in it. Ask Claude for a checklist, a calculator or a planner and it lands as one.
-- **The board**: drag, resize, fold, lock in place (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>), tidy
-  (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd>), undo (<kbd>Ctrl</kbd> <kbd>Z</kbd>). Right-click the board for
-  the rest, <kbd>Ctrl</kbd> <kbd>K</kbd> to add or find anything, <kbd>?</kbd> for every shortcut.
-
-## With Claude Code
-
-Cockpit has an MCP server with two tools:
-
-- `show`: puts a file, a web page, two files side by side, or written content (Markdown, HTML, code, a diagram)
-  on your board, so you read long answers in a window of their own, not in the chat.
-- `snippet`: leaves something you'll copy (a command, a connection string, a key) in Snippets instead of the chat.
-
-**Outputs** lists what each Claude Code turn made, one group per chat: the files it wrote or edited, files its reply
-names that changed during the turn, drafts, commands and links. A small Claude Code hook (`server/claude/outputs-hook.js`,
-a Stop hook in `~/.claude/settings.json`) does this. It reads only the end of the chat's transcript, writes to
-Cockpit's inbox, and never blocks Claude.
-
-The installer offers to connect both. To do it by hand:
-
-```powershell
-claude mcp add --scope user cockpit -- "$env:LOCALAPPDATA\Programs\Cockpit\runtime\node.exe" "$env:LOCALAPPDATA\Programs\Cockpit\app\server\mcp.js"
-```
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\Cockpit\runtime\node.exe" "$env:LOCALAPPDATA\Programs\Cockpit\app\scripts\claude-setup.mjs" add-hook --node "$env:LOCALAPPDATA\Programs\Cockpit\runtime\node.exe"
-```
-
-`remove-hook` takes the hook out again.
-
-Connect also adds two rules to Claude Code's settings (`permissions.deny`), so Claude Code doesn't read your notes
-folder or Cockpit's data folder (`~/.cockpit`) directly. It gets what you share through the board tools instead.
-Settings → Agents turns them off. They stop Claude Code's own file tools and the common shell commands; on Windows,
-Claude Code doesn't sandbox the commands it runs, so a command that reads files another way still could. They guard against accidental reads, not a determined command.
-
-The Outputs button appears in the dock once something has arrived. Any other program or agent can add to it too, by
-writing a JSON file to `%USERPROFILE%\.cockpit\inbox\`:
-
-```json
-{
-  "outputs": {
-    "from": "Claude",
-    "session": "chat-id",
-    "cwd": "C:\\path\\to\\project",
-    "items": [
-      { "kind": "file", "target": "C:\\path\\to\\report.md", "label": "report.md" },
-      { "kind": "link", "target": "https://example.com" },
-      { "kind": "command", "text": "npm test", "label": "Run the tests" }
-    ]
-  }
-}
-```
-
-`kind` is one of `file`, `link`, `draft`, `command` or `prompt`. The same folder takes `{ "path": "…" }`,
-`{ "url": "…" }` or `{ "left": "…", "right": "…" }` to open one thing straight away.
-
-## With your other agents
-
-The same board tools (show, snippet and the board) work in the other agents you use. **Settings → Agents** lists
-the agents on this computer, one row per settings file: Claude Code, Codex and ChatGPT (the Codex CLI, the ChatGPT
-desktop app and the Codex IDE extension share one), Gemini CLI, Antigravity, Cursor, VS Code, the Claude app's chat,
-Grok, Windsurf and OpenCode; the ones not installed are folded away. **Connect** (or **Connect all**) adds Cockpit to
-that agent's own MCP settings and leaves the rest of them as they are. Agents inside WSL aren't listed. Restart the agent, or start a new chat, to use the tools. What each may see on the board is
-the **Other agents** setting, and their changes on the board are named after them. A settings file with comments in
-it is left alone, with what to add by hand. Outputs (what each turn made) and Claude's listening stay Claude Code's
-for now.
-
-### Chat with an agent from the board
-
-The round chat button in the bottom-right corner opens a chat with **Claude** or **Codex**: pick the agent and the
-folder it works in, then ask ("line up the tables in this space", "sum up what's shared"). It answers as it works,
-takes follow-ups, and stops with Stop. It sees and moves the cards you share; it reads files in its folder and changes
-them only with **Can edit** ticked. Cockpit runs the CLI you installed and signed in to, on your own plan, through the
-official SDKs (`@anthropic-ai/claude-agent-sdk`, `@openai/codex-sdk`), as T3 Code does; it never handles a key.
-Sign Claude's CLI in once with `claude auth login` (the Claude app's sign-in is separate); Codex uses `codex login`,
-and needs **Connect** in Settings → Agents to use the board. Chats are kept in `~\.cockpit\chats`.
+- Your board, notes and files are kept on your computer. There's no account and no Cockpit cloud.
+- **What an agent reads goes to its company.** Cards you share with Claude, Codex or another agent are sent to the
+  company that runs it, as anything in your chat with it is. At first an agent sees only the cards you select or share.
+  A card you keep private is never shown to one.
+- The server listens on `127.0.0.1` only and refuses other hosts, other sites' origins and cross-site requests.
+  Every change needs a custom header that a web page can't send.
+- Only your own account can use it. Other people signed in to the same computer share `127.0.0.1`, so every request
+  needs Cockpit's key: Claude's tools read it from `.cockpit\api.key` (only your account can read that file), and a
+  window gets it as a cookie its scripts can't read, after the server checks that the window's program runs as you.
+- Secrets you keep in Snippets are encrypted with a key locked to your account (Windows' DPAPI, the macOS Keychain),
+  and written over before they're deleted, whether you delete them or their time runs out. A program running as you
+  could still unlock them: Snippets is a place to copy from, not a password manager.
+- Little else leaves your computer: a link you save is fetched to read it, your Todoist token goes
+  only to `api.todoist.com`, and the daily update check asks GitHub for the latest release (nothing about you goes
+  with it; turn it off in Settings). A page Claude draws with icons loads an icon font from jsDelivr, and the natural
+  voices for tours are downloaded once if you ask for them.
+- HTML you open runs in a sandbox with no access to Cockpit.
+- **Usage counts are sent only if you say Yes.** A few minutes after Cockpit first opens, it asks once whether to share
+  how often features are used and how often something fails (a count, never the error's text). With a Yes, those counts
+  go once a day to PostHog in the EU, with the version, the system build and the kind of computer, under a random id. It
+  never sends what's on your board. Settings → Privacy shows exactly what's sent and turns it off, which forgets
+  anything counted. A build with no key in `package.json` (`cockpitTelemetry`), such as a fork, never counts or sends.
+  The code is `server/lib/telemetry.js`.
+- See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Where your things are
 
@@ -253,28 +110,6 @@ and needs **Connect** in Settings → Agents to use the board. Chats are kept in
 | The app | `%LOCALAPPDATA%\Programs\Cockpit` |
 
 Notes are plain Markdown files, so any editor (and any agent) can read them.
-
-## Privacy and safety
-
-- The server listens on `127.0.0.1` only and refuses other hosts, other sites' origins and cross-site requests.
-  Every change needs a custom header that a web page can't send.
-- Only your own account can use it. Other people signed in to the same computer share `127.0.0.1`, so every request
-  needs Cockpit's key: Claude's tools read it from `.cockpit\api.key` (only your account can read that file), and a
-  window gets it as a cookie its scripts can't read, after the server checks that the window's program runs as you.
-- Secrets you keep in Snippets are encrypted with a key locked to your account (Windows' DPAPI, the macOS Keychain),
-  and written over before they're deleted, whether you delete them or their time runs out. A program running as you
-  could still unlock them: Snippets is a place to copy from, not a password manager.
-- Nothing else is sent anywhere unless you ask for it: a link you save is fetched to read it, your Todoist token goes
-  only to `api.todoist.com`, and the daily update check asks GitHub for the latest release (nothing about you goes
-  with it; turn it off in Settings).
-- HTML you open runs in a sandbox with no access to Cockpit.
-- **Usage counts are on unless you turn them off.** Cockpit counts how often features are used and how often
-  something fails (a count, never the error's text), and sends those counts once a day with the version, the Windows
-  build and the kind of PC, under a random id. It never sends what's on your board. A notice says so a few minutes after
-  Cockpit first opens, with Turn off beside it, and nothing is sent until it's answered; turning off forgets anything
-  counted. Settings → Privacy shows exactly what's sent and turns it off. A build with no key in `package.json`
-  (`cockpitTelemetry`), such as a fork, never counts or sends. The code is `server/lib/telemetry.js`.
-- See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Optional integrations
 
@@ -289,7 +124,7 @@ These are off until you set them up:
 
 ## Develop
 
-You need Node 20 or later, and Windows or macOS.
+You need Node 22 or later, on Windows, macOS or Linux.
 
 ```powershell
 git clone https://github.com/Zukizuk/cockpit.git
@@ -337,7 +172,7 @@ $env:COCKPIT_PORT=4799; $env:COCKPIT_HOME="$env:TEMP\cockpit-test"; $env:COCKPIT
   with Windows' own compiler), and the installer. `scripts/mac/` has the Mac app (`Cockpit.swift`, built by
   `make-app.sh`) and the login start; `scripts/package-mac.mjs` (`npm run package:mac`) builds the Mac release, with
   the installer from `scripts/package/`.
-- `site/`: the website, a single page built with Vite and nothing else. It has its own `package.json`, so the app's
+- `site/`: the website (home, docs and changelog), built with Vite and nothing else. It has its own `package.json`, so the app's
   build and size don't change. See [site/README.md](site/README.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.

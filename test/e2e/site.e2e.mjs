@@ -140,15 +140,23 @@ test('without JavaScript: the version, every download and the install lines are 
   await context.close()
 })
 
-test('Get started has the two install lines and a first request; every video loads only when played, and its poster and file are served', async () => {
+test('Get started has the two install lines and a first request; every video loads only when played, and its poster and file are served, on the home and docs pages', async () => {
   const { page, context } = await open({ javaScriptEnabled: false })
   const start = await page.$$eval('#start .cmd code', (cs) => cs.map((c) => c.textContent))
   assert.equal(start.length, 3)
   assert.match(start[0], /get\.ps1 \| iex$/)
   assert.match(start[1], /get\.sh \| bash$/)
-  const videos = await page.$$eval('video', (vs) => vs.map((v) => ({ preload: v.getAttribute('preload'), poster: v.getAttribute('poster'), src: v.querySelector('source')?.getAttribute('src'), label: v.getAttribute('aria-label') })))
-  assert.equal(videos.length, 8)
-  assert.equal(await page.locator('#videos .vcard .cmd code').count(), 6)
+  assert.equal(start[2], 'Review this branch for security issues and put the findings on the board.')
+  const list = () => page.$$eval('video', (vs) => vs.map((v) => ({ preload: v.getAttribute('preload'), poster: v.getAttribute('poster'), src: v.querySelector('source')?.getAttribute('src'), label: v.getAttribute('aria-label') })))
+  const videos = await list()
+  assert.equal(videos.length, 6)
+  // each story's videos come with what to ask
+  assert.equal(await page.locator('#review .vcard .cmd code').count(), 2)
+  assert.equal(await page.locator('#tours .vcard .cmd code').count(), 2)
+  await page.goto(new URL('/docs', base).href)
+  const docs = await list()
+  assert.equal(docs.length, 2)
+  videos.push(...docs)
   for (const v of videos) {
     assert.equal(v.preload, 'none', v.src)
     assert.ok(v.label, v.src)
@@ -244,7 +252,7 @@ test('screen readers hear the board only after "Play again"', async () => {
   assert.equal(await page.textContent('#live'), '')
   await page.click('#replay')
   await page.waitForFunction(() => document.querySelector('#live')?.textContent !== '')
-  assert.equal(await page.textContent('#live'), "Your things and Claude's work, side by side.")
+  assert.equal(await page.textContent('#live'), 'Two clicks, a comment and Send.')
   await context.close()
 })
 
@@ -271,6 +279,33 @@ test('a stored answer is checked again before use: a bad one changes nothing', a
   assert.equal(await page.locator('#heroMeta img').count(), 0)
   assert.deepEqual(problems, [])
   await context.close()
+})
+
+test("the docs page: reached from the home page, its contents links lead somewhere, a Mac's keys on a Mac, clean at phone and desktop widths", async () => {
+  const { page, context, problems } = await open({ userAgent: WINDOWS_UA })
+  await page.click('.nav a:has-text("Docs")')
+  await page.waitForURL(/\/docs$/)
+  assert.equal(await page.locator('.nav a[aria-current="page"]').textContent(), 'Docs')
+  assert.deepEqual(await page.$$eval('a[href^="#"]', (as) => as.map((a) => a.getAttribute('href')).filter((h) => !document.querySelector(h))), [])
+  assert.ok(await page.locator('.kinds dt').count() >= 20)
+  assert.ok(await page.locator('.keys tr').count() > 40)
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const sw = await page.evaluate(() => document.documentElement.scrollWidth)
+    assert.ok(sw <= width, `${width}: scrollWidth ${sw}`)
+  }
+  assert.deepEqual(problems, [])
+  await context.close()
+  const first = async (userAgent, platform) => {
+    const { page: p, context: c } = await open({ userAgent }, { load: false })
+    await p.addInitScript((v) => Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => v }), platform)
+    await p.goto(new URL('/docs', base).href)
+    const key = await p.locator('.keys .kbd').first().textContent()
+    await c.close()
+    return key
+  }
+  assert.equal(await first(WINDOWS_UA, 'Win32'), 'Ctrl')
+  assert.equal(await first('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 'MacIntel'), '⌘')
 })
 
 test('the changelog page: reached from the home page, every released version, clean at phone and desktop widths', async () => {

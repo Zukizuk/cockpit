@@ -1,5 +1,5 @@
 // Every kind of card on a board, in plain words: the "Kinds of card" tab of the ? list, and (copied, kept the same by
-// test/card-kinds.test.js) the "Every kind of card" part of the website. One line each; `more` is the hover hint.
+// test/card-kinds.test.js) the "Kinds of card" part of the website's docs page. One line each; `more` is the hover hint.
 // 18 Dec 2026: he had lost count of them.
 export type CardKind = { name: string; what: string; more?: string }
 

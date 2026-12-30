@@ -1,5 +1,6 @@
 import './styles.css'
 import './chrome.ts'
+import './copy.ts'
 import baked from './release.json'
 import { isNewer, releaseFromGitHub, type Platform, type ReleaseInfo } from './release.ts'
 import { detectPlatform, macChip } from './platform.ts'
@@ -27,18 +28,17 @@ type Layout = {
   c: Record<string, [number, number, number]>
   orb: [number, number]
   whisper: [number, number, number]
-  arrow: [string, string] | null
 }
 const LAYOUTS: Record<'wide' | 'tall', Layout> = {
   wide: {
     w: 1240, h: 540,
-    c: { 'plan-note': [70, 60, 230], table: [340, 40, 380], link: [760, 50, 290], ask: [780, 250, 270], snip: [340, 300, 300], pink: [90, 330, 200], green: [1080, 90, 150] },
-    orb: [1150, 450], whisper: [790, 462, 340], arrow: ['plan-note', 'table'],
+    c: { note: [40, 60, 200], review: [280, 44, 540], comment: [870, 64, 300], fixes: [870, 250, 320] },
+    orb: [1150, 466], whisper: [790, 478, 340],
   },
   tall: {
-    w: 420, h: 820,
-    c: { 'plan-note': [20, 20, 190], table: [20, 200, 380], ask: [150, 440, 250], snip: [20, 600, 280], pink: [226, 40, 170] },
-    orb: [340, 740], whisper: [30, 748, 290], arrow: null,
+    w: 420, h: 940,
+    c: { review: [10, 16, 400], comment: [130, 496, 270], fixes: [14, 656, 330] },
+    orb: [346, 858], whisper: [24, 870, 300],
   },
 }
 
@@ -75,19 +75,6 @@ function place() {
   board.style.setProperty('--s', String(s))
   // (with room under the board for the Play again and Pause motion buttons)
   shell.style.setProperty('--bh', px(Math.round(lay.h * s + 24 + 56)))
-  drawArrow()
-}
-
-function drawArrow() {
-  const path = $<SVGPathElement>('#arrow path')
-  const lay = mode ? LAYOUTS[mode] : null
-  if (!lay?.arrow) { path.setAttribute('d', ''); return }
-  const a = board.querySelector<HTMLElement>(`[data-k="${lay.arrow[0]}"]`)
-  const b = board.querySelector<HTMLElement>(`[data-k="${lay.arrow[1]}"]`)
-  if (!a || !b) return
-  const x1 = a.offsetLeft + a.offsetWidth, y1 = a.offsetTop + a.offsetHeight / 2
-  const x2 = b.offsetLeft - 6, y2 = b.offsetTop + 60, mx = (x1 + x2) / 2
-  path.setAttribute('d', `M${x1 + 6} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2} M${x2 - 9} ${y2 - 6} L${x2} ${y2} L${x2 - 9} ${y2 + 6}`)
 }
 
 new ResizeObserver(place).observe(shell)
@@ -127,7 +114,8 @@ shell.addEventListener('pointermove', (e) => {
   lookAt((e.clientX - r.left) / s, (e.clientY - r.top) / s)
 })
 
-// You add some things, Claude adds others. The caption types out. Screen readers hear it only
+// Claude puts its review on the board, you answer it, and it starts on the fixes: cards that arrive (.drop) and clicks
+// inside them (.act), in the order of their data-o. The caption types out. Screen readers hear it only
 // when the visitor asks for it with "Play again", not on every page load.
 let timers: number[] = []
 let speak = false
@@ -140,7 +128,7 @@ function typeOut(text: string) {
   ;[...text].forEach((ch, i) => later(() => { whisper.textContent += ch }, i * 22))
 }
 const moveCursor = (x: number, y: number) => Object.assign(cursor.style, { left: px(x), top: px(y) })
-const END = "Your things and Claude's work, side by side."
+const END = 'Two clicks, a comment and Send.'
 // The frame's gradient turns (a CSS animation) only while the frame shows.
 function showFrame(on: boolean) {
   frame.style.opacity = on ? '1' : '0'
@@ -154,7 +142,7 @@ function play() {
   for (const el of cards) el.classList.remove('flash')
   busy = true
   orb.classList.add('working')
-  const steps = $$('#board .drop').filter((el) => !el.hidden).sort((a, b) => Number(a.dataset.o) - Number(b.dataset.o))
+  const steps = $$('#board .drop, #board .act').filter((el) => !el.closest<HTMLElement>('.c')!.hidden).sort((a, b) => Number(a.dataset.o) - Number(b.dataset.o))
   const done = () => {
     showFrame(false)
     cursor.style.opacity = '0'
@@ -172,9 +160,16 @@ function play() {
   moveCursor(lay.w * 0.45, lay.h - 20)
   let t = 700
   for (const el of steps) {
-    const you = el.dataset.who === 'you'
-    const cx = el.offsetLeft + el.offsetWidth * 0.4, cy = el.offsetTop + 26
+    const click = el.classList.contains('act')
+    const you = click || el.dataset.who === 'you'
+    // (where it is as its turn comes: the visitor may have moved its card)
+    const at = () => {
+      if (!click) return [el.offsetLeft + el.offsetWidth * 0.4, el.offsetTop + 26] as const
+      const r = (el.querySelector('.to') ?? el).getBoundingClientRect(), b = board.getBoundingClientRect(), s = boardScale()
+      return [(r.left + r.width / 2 - b.left) / s, (r.top + r.height / 2 - b.top) / s] as const
+    }
     later(() => {
+      const [cx, cy] = at()
       typeOut(el.dataset.say ?? '')
       if (you) { showFrame(false); cursor.style.opacity = '1'; moveCursor(cx, cy) }
       lookAt(cx, cy)
@@ -184,6 +179,7 @@ function play() {
       if (you) {
         cursor.classList.add('press')
         later(() => cursor.classList.remove('press'), 170)
+        if (click) return
         el.classList.add('flash')
         later(() => el.classList.remove('flash'), 850)
         return
@@ -223,7 +219,6 @@ function moveCard(el: HTMLElement, x: number, y: number) {
   const lay = LAYOUTS[mode || 'wide']
   el.style.left = px(clamp(x, lay.w - el.offsetWidth))
   el.style.top = px(clamp(y, lay.h - el.offsetHeight))
-  drawArrow()
 }
 for (const el of cards) {
   el.addEventListener('pointerdown', (e) => {
@@ -280,9 +275,6 @@ if (os === 'mac') {
     .then((v) => { chip = macChip(v.architecture); pointHero() })
     .catch(() => { /* no hint: keep Apple silicon */ })
 }
-// Cockpit takes Cmd for Ctrl on a Mac, so show the Mac key there.
-if (os === 'mac') for (const k of $$('.kbd')) if (k.textContent === 'Ctrl') k.textContent = '⌘'
-
 // The page was built with the newest release then. If GitHub has a newer one, show it: one request per
 // visit, given up after 4 s, and any failure leaves the page as it is. The visit keeps GitHub's raw
 // answer (or that there wasn't one) and checks it again each time it's read.
@@ -324,25 +316,8 @@ newestRelease().then((info) => {
   pointHero()
 }).catch(() => { /* GitHub unreachable or odd: the page keeps the release it was built with */ })
 
-// ---------- copy buttons ----------
-for (const b of $$<HTMLButtonElement>('.copy')) {
-  b.addEventListener('click', async () => {
-    const text = b.previousElementSibling?.textContent ?? ''
-    const status = $('#copyStatus')
-    try {
-      await navigator.clipboard.writeText(text)
-      b.textContent = 'Copied'
-      status.textContent = `${(b.getAttribute('aria-label') ?? 'Copy the install line').replace(/^Copy/, 'Copied')}.`
-    } catch {
-      b.textContent = 'Select it'
-      status.textContent = "Couldn't copy. Select the line and copy it."
-    }
-    setTimeout(() => { b.textContent = 'Copy'; status.textContent = '' }, 1600)
-  })
-}
-
 // ---------- sections arrive as you scroll; tiles and vignettes move only while in view ----------
-const arriving = $$('.never .wrap>div,.steps>li,.start .vid,.vcard,#sh,#vh,.feat .txt,.vig,.more-hd,.tile,.agents>*,.zone,.zone-out,.log article,.os,#ph,#ch,#dh,#oh')
+const arriving = $$('.steps>li,.start .vid,.onevid>*,.vcard,#sh,#vh,.feat .txt,.vig,.more-hd,.tile,.agents-row,.zone,.zone-out,.log article,.os,#ph,#ch,#dh,#oh')
 for (const el of arriving) {
   el.classList.add('rv')
   el.style.setProperty('--i', String([...(el.parentElement?.children ?? [])].indexOf(el) % 4))
