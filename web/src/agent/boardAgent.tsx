@@ -15,9 +15,9 @@ import { endWalk, startWalk } from '../components/Marked'
 import { pdfText } from '../components/PdfView'
 import { definePrimitive } from '@ui-sdk/core'
 import { createParts } from '@ui-sdk/react/primitive'
-import { CLEAR_OF_CONTROLS, boardSince, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData } from '../board'
+import { CLEAR_OF_CONTROLS, boardSince, besideSpot, boxOf, canCaption, contentsOf, foldNode, freeSpot, fromFootprint, heldBy, inTheWay, withRoom, inSection, isSection, isSticky, sectionOf, spaceOf, useBoard, type CardNode, type LinkData, type PlaceOpts } from '../board'
 import { betweenEdges, boundsOf, cardsInside, gapBetween, gapToBox, shapeOf, textBounds, unionOf, TEXT_MAX, type Box, type Rect } from '../drawGeo'
-import type { BoardCard, BoardLink, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
+import type { BoardCard, BoardLink, CardType, DrawColor, Drawing, InkColor, ShapeColor, ShapeData, ShapeKind, Side as LinkSide, TextSize, TourData, TourPoint, TourStop, ListenData, ListenPart } from '../api'
 import { nextChoices, offerTour, packVoiceOf, sentencesOf, spoken, stopSeconds, voicePrefs } from '../tour'
 import { makeAhead, packReady } from '../kokoro'
 import { CAPTION_MAX, SHAPE_COLORS, SHAPE_KINDS, type Caption } from '../api'
@@ -2075,7 +2075,7 @@ export function BoardAgent() {
         group = { by, how: /av|mean/.test(h) ? 'avg' : /count|rows|how many/.test(h) ? 'count' : 'sum' }
       }
       const g = group && !words(r) ? { r0: 0, c0: 0, r1: OPEN_END, c1: Math.max(0, head.length - 1) } : blockOf(r)
-      place(newChart(board, cardId, ref, g, kind, group))
+      place(newChart(asAgent, cardId, ref, g, kind, group))
       said(group ? `Claude made a ${kind} chart of ${title} by ${head[group.by] || 'a column'}` : `Claude made a ${kind} chart of ${title}, ${rangeName(g)}`)
       return
     }
@@ -2374,6 +2374,8 @@ export function BoardAgent() {
   }
 
   // made for another space: it goes there (the user's view stays where it is; the toast says where it went)
+  // the board for what an agent makes: its cards aren't selected, and the person's own selection stays
+  const asAgent = { ...board, addCard: (type: CardType, ref: string, opts?: PlaceOpts) => board.addCard(type, ref, { ...opts, byAgent: true }) }
   const place = (id: string | undefined, space?: string) => {
     // what an agent makes is shared with agents: it can go on working with it
     if (id) board.setCardAgents([id], 'shared')
@@ -2898,7 +2900,7 @@ export function BoardAgent() {
       id = same.id
       board.persist()
     } else {
-      id = board.addCard('tour', `tour:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true })
+      id = board.addCard('tour', `tour:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true, byAgent: true })
       rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, title, tour: data } } : n)))
       place(id, space)
       board.persist()
@@ -2954,7 +2956,7 @@ export function BoardAgent() {
       id = same.id
       board.persist()
     } else {
-      id = board.addCard('listen', `listen:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true })
+      id = board.addCard('listen', `listen:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { quiet: true, byAgent: true })
       rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, title, listen: data } } : n)))
       place(id, space)
       board.persist()
@@ -3130,7 +3132,7 @@ export function BoardAgent() {
         }}
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
         onAddSticky={(t, s) =>
-          board.newSticky(t, { quiet: true }).then(async id => {
+          board.newSticky(t, { quiet: true, byAgent: true }).then(async id => {
             const path = (await nodeSoon(id))?.data.ref
             const first = t.split('\n').map(l => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim()).find(Boolean)
             if (path && first) {
@@ -3253,7 +3255,7 @@ export function BoardAgent() {
           const drawnIn = new Set(named.map(c => rf.getNode(c.id)?.data.diagram).filter(Boolean))
           if (drawnIn.size) for (const n of rf.getNodes() as CardNode[]) if (!n.hidden && n.data.diagram && drawnIn.has(n.data.diagram) && spaceOf(n) === board.space) ids.add(n.id)
           const make = async () => {
-            const id = board.addSection({ around: [...ids], title })
+            const id = board.addSection({ around: [...ids], title, byAgent: true })
             touchCard(id, 'made')
             if (id) setTimeout(() => rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, data: { ...n.data, madeBy: 'Claude' } } : n))), 30)
             said(`Claude put ${ids.size === 1 ? 'a card' : `${ids.size} cards`} in the group "${title}"`)
@@ -3328,9 +3330,9 @@ export function BoardAgent() {
           if (!id || !board.fitSection(id)) throw new Error(`The section "${name}" has nothing in it to fit to.`)
           said(`Claude fitted the group "${name}" to what's in it`)
         }}
-        onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true }) : board.showItem({ path: t }, { quiet: true })).then(id => (place(id, s), readyClear(id)))}
+        onShow={(t, s) => (/^https?:\/\//i.test(t) ? board.showItem({ url: t }, { quiet: true, byAgent: true }) : board.showItem({ path: t }, { quiet: true, byAgent: true })).then(id => (place(id, s), readyClear(id)))}
         onAddStudy={(title, cards, s) =>
-          newStudy(board, { title, cards }).then(id => {
+          newStudy(asAgent, { title, cards }).then(id => {
             if (id && !s) said(`Claude made the study cards "${title}"`)
             place(id, s)
             return readyClear(id)
@@ -3339,7 +3341,7 @@ export function BoardAgent() {
         onTour={(title, stops, s) => makeTour(title, stops, s)}
         onExplain={(title, parts, s) => makeExplain(title, parts, s)}
         onAddDraft={(draft, s, by) =>
-          newDraft(board, { ...draft, by: 'claude', ...(by ? { madeFor: by } : {}) }).then(({ id, draft: made }) => {
+          newDraft(asAgent, { ...draft, by: 'claude', ...(by ? { madeFor: by } : {}) }).then(({ id, draft: made }) => {
             draftReads.set(made.path, { to: made.to, subject: made.subject, body: made.body })
             if (id && !s) said(`Claude put the draft "${made.title}" on the board`)
             place(id, s)
@@ -3349,7 +3351,7 @@ export function BoardAgent() {
         onAddTable={(title, rows, s) => {
           let turned = false
           return turnOn('tables')
-            .then(r => ((turned = r.startsWith('Turned')), newTable(board, { title, rows })))
+            .then(r => ((turned = r.startsWith('Turned')), newTable(asAgent, { title, rows })))
             .then(id => {
               if (id && (!s || turned)) said(turned ? `Claude turned on Tables (Settings > Add-ons) and made the table "${title}"` : `Claude made the table "${title}"`)
               place(id, s)

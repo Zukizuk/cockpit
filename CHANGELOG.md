@@ -29,6 +29,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - A highlight on a PDF starts at the first letter of the passage, if your computer has the PDF's font.
 - On a Mac or Linux, an update whose download fails says so, with the reason.
 - When something goes wrong, the message has the Details button it talks about in every case.
+- A card your agent makes is no longer selected for you: your next message to the orb isn't taken to be about it, and what you had selected stays selected.
 
 ## 29 December 2026 (version 0.2.112)
 

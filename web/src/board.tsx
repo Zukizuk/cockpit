@@ -450,7 +450,7 @@ export const opensFull = (n: CardNode) => (n.type === 'item' || n.type === 'note
 export type Expanded = (Shown & { beside?: Shown }) | null
 /** Where a new card goes: beside another card (near), at a point on the board (at, where something was dropped), or else the middle. */
 /** quiet: made by an agent, so the view stays where the person is (it glides to the card only if that's out of sight). */
-export type PlaceOpts = { near?: string; /** a sticky note's colour (the next one in a chain keeps the last one's) */ color?: StickyColor; at?: { x: number; y: number }; size?: { w: number; h: number }; quiet?: boolean; /** came in by itself (the cloud space's sync): not selected, no cursor in it, so a key pressed meanwhile can't type into it */ background?: boolean }
+export type PlaceOpts = { near?: string; /** a sticky note's colour (the next one in a chain keeps the last one's) */ color?: StickyColor; at?: { x: number; y: number }; size?: { w: number; h: number }; quiet?: boolean; /** came in by itself (the cloud space's sync): not selected, no cursor in it, so a key pressed meanwhile can't type into it */ background?: boolean; /** made or shown by an agent: not selected, and what the person has selected stays so */ byAgent?: boolean }
 /** Something from Quick access: a pin or an often-opened thing. */
 export type QuickThing = { kind: Pin['kind'] | 'item' | 'text'; target: string; title: string }
 /** A button in the toast: Undo, mostly. */
@@ -692,7 +692,7 @@ interface Ctx {
   /** Puts a removal from Recently removed back as it was (its id there); says what happened. */
   restoreRemoved: (id: string) => Promise<string>
   /** A new section around these cards, or at a spot, or in the middle of the screen; returns its id. */
-  addSection: (opts?: { around?: string[]; at?: { x: number; y: number }; title?: string }) => string
+  addSection: (opts?: { around?: string[]; at?: { x: number; y: number }; title?: string; byAgent?: boolean }) => string
   setSectionTitle: (id: string, title: string) => void
   /** Makes a section just big enough for what's in it; false when it holds nothing. */
   fitSection: (id: string) => boolean
@@ -1834,14 +1834,17 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       // (a section isn't in the way: a card can go in one; but not into a diagram's, where it would sit among the blocks)
       pos = freeSpot(pos, size, rf.getNodes().filter(n => !n.hidden && n.id !== moving?.id && inTheWay(n)))
       const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
+      // (a card an agent makes isn't selected, and what the person has selected stays so: their next message to the orb
+      // was said to be about the agent's card)
+      const pick = !opts.background && !opts.byAgent
       const id = moving ? moving.id : `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       if (moving) {
         const { space: _from, tucked: _t, ...data } = moving.data
-        rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, position: pos, hidden: false, selected: true, data: { ...data, ...here, pulse: Date.now() } } : { ...n, selected: false })))
+        rf.setNodes(ns => ns.map(n => (n.id === id ? { ...n, position: pos, hidden: false, selected: pick, data: { ...data, ...here, pulse: Date.now() } } : pick ? { ...n, selected: false } : n)))
       } else
         rf.setNodes(ns => [
-          ...(opts.background ? ns : ns.map(n => ({ ...n, selected: false }))),
-          { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...(opts.color ? { color: opts.color } : {}), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: !opts.background, dragHandle: '.card-drag' },
+          ...(pick ? ns.map(n => ({ ...n, selected: false })) : ns),
+          { id, type, position: pos, data: { ref, pulse: Date.now(), ...(opts.background ? {} : { born: Date.now() }), ...(opts.color ? { color: opts.color } : {}), ...here }, width: HUGS.has(type) ? undefined : size.w, height: AUTO_HEIGHT.has(type) || HUGS.has(type) ? undefined : size.h, selected: pick, dragHandle: '.card-drag' },
         ])
       // In Focus, a new card (a paste, a drop, one an agent makes) doesn't land on the cards in focus: it is put aside
       // with the others (in the Put aside list), and shows where it was meant to go when everything comes back
@@ -1925,7 +1928,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
   /** A new section: around these cards (with room round them), or at a spot (where the board was right-clicked), or
    * in the middle of the screen. Returns its id. */
   const addSection = useCallback(
-    (opts: { around?: string[]; at?: { x: number; y: number }; title?: string } = {}) => {
+    (opts: { around?: string[]; at?: { x: number; y: number }; title?: string; byAgent?: boolean } = {}) => {
       track('board.section')
       const around = (opts.around || []).map(id => rf.getNode(id)).filter((n): n is CardNode => !!n && !n.hidden)
       const PAD = 40
@@ -1947,8 +1950,8 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
       const here = spaceRef.current === 'main' ? {} : { space: spaceRef.current }
       const title = opts.title?.trim()
       rf.setNodes(ns => [
-        { id, type: 'section', position: { x: box.x, y: box.y }, width: Math.round(box.w), height: Math.round(box.h), zIndex: SECTION_Z, dragHandle: '.card-drag', selected: true, data: { ref: id, born: Date.now(), ...(title ? { title } : {}), ...here } },
-        ...ns.map(n => (n.selected ? { ...n, selected: false } : n)),
+        { id, type: 'section', position: { x: box.x, y: box.y }, width: Math.round(box.w), height: Math.round(box.h), zIndex: SECTION_Z, dragHandle: '.card-drag', selected: !opts.byAgent, data: { ref: id, born: Date.now(), ...(title ? { title } : {}), ...here } },
+        ...(opts.byAgent ? ns : ns.map(n => (n.selected ? { ...n, selected: false } : n))),
       ])
       persist()
       return id
@@ -3569,10 +3572,10 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     // the list first, as showItem does: the card has its name and kind from the start (an agent marking a document
     // it has just shown isn't told the card takes no markText, nor that it is called "File")
     await Promise.resolve(items.reload()).catch(() => {})
-    const id = addCard('item', d.id)
     // an agent's show (from "Claude · <folder>", "Codex · …"): shared with agents and marked as its own, like the cards it
     // makes on the board, so it doesn't drop out of its sight once another card is selected
     const agent = d.from && d.from !== 'you' && d.from !== 'Send to' ? d.from.split(' · ')[0].trim() : ''
+    const id = addCard('item', d.id, { byAgent: !!agent })
     if (id && agent) {
       setCardAgents([id], 'shared')
       rf.setNodes(ns => ns.map(n => (n.id === id && !n.data.madeBy ? { ...n, data: { ...n.data, madeBy: agent } } : n)))
