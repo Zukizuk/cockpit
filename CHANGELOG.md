@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 1 January 2027 (version 0.2.116)
 
 **New**
 - Boards on your phone: scan the code inside the page on your Home Screen, or copy it in Cockpit and press "Paste it" there.
