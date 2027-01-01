@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" class="dark" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      // an agent's page shown in a frame here can read this page's base address: without this that's the whole link, with
+      // the code that opens the boards in it
+      document.head.append(Object.assign(document.createElement('base'), { href: location.href.split('#')[0] }))
+    </script>
+    <title>Cockpit</title>
+    <!-- Added to the Home Screen it opens on its own, as an app does. No manifest: the address it was added with is kept
+         whole, and the code that opens the boards is in it. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Cockpit" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#121212" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="../public/icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="../public/icons/maskable-512.png" />
+    <script>
+      // light or dark from the first moment, as the phone is set
+      ;(function (light) {
+        var root = document.documentElement
+        root.dataset.theme = light ? 'light' : 'dark'
+        root.classList.toggle('dark', !light)
+        document.querySelector('meta[name="theme-color"]').content = light ? '#f3f3f3' : '#121212'
+      })(matchMedia('(prefers-color-scheme: light)').matches)
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

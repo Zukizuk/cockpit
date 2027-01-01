@@ -1,15 +1,12 @@
 // Draws one item, whatever it is, in a card on the board or full screen: articles, markdown, code, tables,
 // Word, Excel, PowerPoint, images, PDF, HTML, media. What can't be drawn gets a big "open it in its own program".
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import DOMPurify from 'dompurify'
-import {
-  AppWindow, FileCode2, FileSpreadsheet, FileText, FileType2, Film, Globe, Image as ImageIcon, NotebookText, Presentation, SquareSplitHorizontal,
-  type LucideIcon,
-} from 'lucide-react'
+import { AppWindow } from 'lucide-react'
 import { get, post, type ShownEntry, type ShownRead } from '../api'
 import { copy } from '../lib'
 import { CompareView } from './Compare'
-import { Markdown, highlightIn } from './Markdown'
+import { Markdown } from './Markdown'
+import { SafeHtml } from './SafeHtml'
 import { CodeView, CsvView, DiffView, JsonView } from './Views'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -37,41 +34,11 @@ export function placeOf(p: string) {
     .join(' › ')
 }
 
-export function kindLabel(e: ShownEntry) {
-  if (e.format === 'article' || e.format === 'link') return 'Article'
-  if (e.kind === 'compare') return 'Compare'
-  if (e.kind === 'content') return 'Write-up'
-  const labels: Record<string, string> = {
-    markdown: 'Document', code: 'Code', csv: 'Table', json: 'JSON', image: 'Image', pdf: 'PDF', html: 'Web page', diff: 'Diff',
-    video: 'Video', audio: 'Audio', docx: 'Word', sheet: 'Excel', slides: 'PowerPoint', text: 'Text',
-  }
-  return labels[e.format] || 'File'
-}
-
-export function iconFor(e: Pick<ShownEntry, 'format' | 'kind'>): LucideIcon {
-  if (e.kind === 'link' || e.format === 'article' || e.format === 'html') return Globe
-  if (e.kind === 'compare') return SquareSplitHorizontal
-  const map: Record<string, LucideIcon> = {
-    markdown: NotebookText, code: FileCode2, json: FileCode2, diff: FileCode2, csv: FileSpreadsheet, sheet: FileSpreadsheet,
-    docx: FileType2, slides: Presentation, image: ImageIcon, video: Film, audio: Film, pdf: FileText, text: FileText,
-  }
-  return map[e.format] || FileText
-}
-
 /** Where a relative path inside a file points, as an absolute path next to it. */
 function joinPath(file: string, rel: string) {
   const sep = file.includes('\\') ? '\\' : '/'
   const cut = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'))
   return file.slice(0, cut) + sep + rel.replace(/[\\/]/g, sep)
-}
-
-function SafeHtml({ html, className }: { html: string; className?: string }) {
-  const ref = useRef<HTMLElement>(null)
-  const clean = useMemo(() => DOMPurify.sanitize(html, { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'form', 'input', 'button'] }), [html])
-  useEffect(() => {
-    if (ref.current) highlightIn(ref.current)
-  }, [clean])
-  return <article ref={ref} className={cn('md', className)} dangerouslySetInnerHTML={{ __html: clean }} />
 }
 
 /**

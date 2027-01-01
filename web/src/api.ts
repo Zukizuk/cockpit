@@ -811,6 +811,29 @@ export interface Space {
   starred?: boolean
   /** When it was last gone to (ms): with none starred, the most recent are offered first. */
   seen?: number
+  /** Shown on the user's phone: copied to their own server, and kept up to date there (Settings > Add-ons > Boards on my phone). */
+  phone?: boolean
+}
+
+/** Boards on the phone: the user's server they are copied to, which are there, and how the last time went. */
+export interface PhoneStatus {
+  /** user@host; '' while none is connected (and then nothing else is here) */
+  host: string
+  /** what opens the boards on the phone: typed there, or carried by the link */
+  code: string
+  /** where the phone finds them ('' while the server doesn't show them yet), and the same with the code in it */
+  address: string
+  link: string
+  /** what to run on the server: once to let this computer in, and the one line that shows the folder to the phone */
+  setup: string
+  serve: string
+  sentAt: number
+  /** leaving: taken off the phone, and still on the server */
+  boards: { id: string; name: string; there: boolean; cards: number; leaving?: boolean }[]
+  sending: { done: number; total: number } | null
+  error: string
+  /** the error is that the server doesn't know this computer's key yet */
+  refused: boolean
 }
 
 /** A comment on a card: the user's, Claude's, or Mira's (from the VPS, in the cloud space). */

@@ -8,7 +8,7 @@ import { NotebookText, Pencil, Pin, PinOff, X } from 'lucide-react'
 import { useBoardActions, type CaptionRoom, type CardData } from '../board'
 import { CAPTION_MAX, type Caption } from '../api'
 import { onEvent } from '../lib'
-import { inline, ShapeWords } from './ShapeCard'
+import { inline, ShapeWords } from '../lib/shape'
 import { cn } from '@/lib/utils'
 import { Tip } from '../components/Tip'
 

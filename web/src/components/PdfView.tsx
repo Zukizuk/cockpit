@@ -110,8 +110,13 @@ async function ownFonts(page: PDFPageProxy, spans: HTMLElement[]) {
 /** At most this many pages get their words laid out (a passage is found only on a page whose words are there). */
 const MAX_PAGES = 300
 
-/** One page: its words at once (to be found), its picture once it's near the view. */
-function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onWords: () => void }) {
+/** A canvas can't be bigger than this on an iPhone (it would stay blank). */
+const MAX_PIXELS = 16_000_000
+
+/** One page: its words at once (to be found), its picture once it's near the view. `lean` (a phone, with little memory):
+ *  a page far from the view gives its picture back, and (unless `allWords`: passages are looked for in it) has its words
+ *  laid out only when it's near. `sharp`: how much closer it's being looked at. */
+function Page({ page, width, lean, allWords, sharp, onWords }: { page: PDFPageProxy; width: number; lean: boolean; allWords: boolean; sharp: number; onWords: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const words = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -126,9 +131,10 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
     return { ready, done }
   }, [page, scale]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const laysWords = near || !lean || allWords
   useEffect(() => {
     const el = words.current
-    if (!el) return
+    if (!el || !laysWords) return
     let layer: { cancel(): void } | null = null
     let gone = false
     pdfjs().then(m => {
@@ -146,26 +152,39 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
       layer?.cancel()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, scale])
+  }, [page, scale, laysWords])
 
   useEffect(() => {
     const el = box.current
-    if (!el || near) return
-    const io = new IntersectionObserver(rs => rs.some(r => r.isIntersecting) && setNear(true), { rootMargin: '800px' })
+    if (!el || (near && !lean)) return
+    const io = new IntersectionObserver(rs => (lean ? setNear(rs[rs.length - 1].isIntersecting) : rs.some(r => r.isIntersecting) && setNear(true)), { rootMargin: '800px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [near])
+  }, [near, lean])
 
   useEffect(() => {
     const c = canvas.current
-    if (!near || !c) return
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const v = page.getViewport({ scale: scale * dpr })
-    c.width = Math.floor(v.width)
-    c.height = Math.floor(v.height)
-    const task = page.render({ canvas: c, canvasContext: c.getContext('2d')!, viewport: v })
+    if (!c) return
+    if (!near) {
+      if (lean) c.width = c.height = 0
+      return
+    }
+    const most = lean ? Math.sqrt(MAX_PIXELS / (viewport.width * viewport.height)) : Infinity
+    const v = page.getViewport({ scale: scale * Math.min(Math.min(window.devicePixelRatio || 1, 2) * sharp, most) })
+    // (drawn again sharper, the one there stays until the new one is done)
+    const to = lean && c.width ? document.createElement('canvas') : c
+    to.width = Math.floor(v.width)
+    to.height = Math.floor(v.height)
+    const task = page.render({ canvas: to, canvasContext: to.getContext('2d')!, viewport: v })
     let gone = false
     task.promise
+      .then(() => {
+        if (gone || to === c) return
+        c.width = to.width
+        c.height = to.height
+        c.getContext('2d')!.drawImage(to, 0, 0)
+        to.width = to.height = 0
+      })
       .then(() => spans.ready)
       .then(divs => (gone ? undefined : ownFonts(page, divs)))
       .catch(() => {})
@@ -173,7 +192,8 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
       gone = true
       task.cancel()
     }
-  }, [near, page, scale, spans])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [near, page, scale, spans, lean, sharp])
 
   return (
     <div ref={box} className="pdf-page" style={{ width: viewport.width, height: viewport.height, ['--total-scale-factor' as string]: scale }}>
@@ -183,8 +203,9 @@ function Page({ page, width, onWords }: { page: PDFPageProxy; width: number; onW
   )
 }
 
-/** The PDF at `url`, its pages one under the other, as wide as there's room for (up to `maxWidth`). */
-export function PdfView({ url, maxWidth = 900 }: { url: string; maxWidth?: number }) {
+/** The PDF at `url`, its pages one under the other, as wide as there's room for (up to `maxWidth`). `lean`, `allWords`
+ *  and `sharp`: see Page. */
+export function PdfView({ url, maxWidth = 900, lean = false, allWords = false, sharp = 1 }: { url: string; maxWidth?: number; lean?: boolean; allWords?: boolean; sharp?: number }) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [pages, setPages] = useState<PDFPageProxy[] | null>(null)
@@ -223,7 +244,7 @@ export function PdfView({ url, maxWidth = 900 }: { url: string; maxWidth?: numbe
   }, [maxWidth])
 
   return (
-    <div ref={box} className="pdf-view" data-loading={!error && (!pages || laid < pages.length) ? '' : undefined}>
+    <div ref={box} className="pdf-view" data-loading={!error && (!pages || ((!lean || allWords) && laid < pages.length)) ? '' : undefined}>
       {error ? (
         <p className="pdf-note" data-no-marks>
           This PDF couldn't be drawn: {error}
@@ -233,7 +254,7 @@ export function PdfView({ url, maxWidth = 900 }: { url: string; maxWidth?: numbe
           Opening the PDF…
         </p>
       ) : (
-        width > 0 && pages.map(p => <Page key={p.pageNumber} page={p} width={width} onWords={() => setLaid(n => n + 1)} />)
+        width > 0 && pages.map(p => <Page key={p.pageNumber} page={p} width={width} lean={lean} allWords={allWords} sharp={sharp} onWords={() => setLaid(n => n + 1)} />)
       )}
       {more > 0 && (
         <p className="pdf-note" data-no-marks>

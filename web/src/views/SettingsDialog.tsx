@@ -30,6 +30,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { computer, linux, mac, mod, shortcut, system } from '../platform'
 import { InViewList } from './InView'
+import { PhonePanel } from './PhonePanel'
+import { usePhone } from '../lib/phone'
 
 const THEMES = [
   { value: 'system', label: `Like ${system}` },
@@ -249,11 +251,14 @@ export function SettingsDialog() {
     ...(usage?.available ? [{ id: 'privacy' as Section, label: 'Privacy', icon: Shield }] : []),
   ]
 
+  // (boards on the phone and the cloud space are on the user's own server too: said, rather than claimed otherwise)
+  const stays = `Everything stays on this ${computer}${board.spaces.some(s => s.phone || s.cloud) ? ' and your own server' : ''}.`
+
   return (
     <Dialog open={board.settingsOpen} onOpenChange={board.setSettingsOpen}>
       <DialogContent showCloseButton={false} className="glass-panel settings flex h-[min(680px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(880px,calc(100vw-48px))]">
         <DialogTitle className="sr-only">Settings</DialogTitle>
-        <DialogDescription className="sr-only">Everything stays on this {computer}.</DialogDescription>
+        <DialogDescription className="sr-only">{stays}</DialogDescription>
         <div className="flex min-h-0 flex-1">
           <nav className="settings-nav" aria-label="Settings">
             <p className="px-3 pt-1 pb-4 text-[16px] font-medium">Settings</p>
@@ -313,7 +318,7 @@ export function SettingsDialog() {
             </div>
             <div className="flex min-h-14 items-center gap-2 border-t border-ink/[0.06] px-5 py-2">
               <p className={cn('min-w-0 flex-1 truncate text-[12.5px]', msg?.bad ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
-                {msg?.t || `Everything stays on this ${computer}.`}
+                {msg?.t || stays}
               </p>
               <Button
                 size="sm"
@@ -672,14 +677,20 @@ const EXTRAS: { id: keyof NonNullable<Config['extras']>; name: string; icon: Luc
 
 function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
   const on = cfg.extras || { dictionary: false, tables: true, journal: false, cloud: false, trackers: false, outputs: false, inView: false }
-  // the cloud space needs a server of your own: out of sight unless it's on, asked for at the bottom, or one is on the
-  // board (turned off, it stays here to turn back on: it used to hide behind the link at the bottom)
-  const [server, setServer] = useState(false)
+  // the cloud space and boards on the phone need a server of your own: out of sight unless one is used already, or asked
+  // for at the bottom (the cloud space turned off stays here to turn back on: it used to hide behind that link)
+  const [asked, setAsked] = useState(false)
   const hasCloud = useBoard().spaces.some(s => s.cloud)
+  const { phone, reload } = usePhone()
+  const server = asked || !!on.cloud || hasCloud || !!phone
+  // (let go of the server: the panel stays for another one, until Settings is closed)
+  useEffect(() => {
+    if (phone) setAsked(true)
+  }, [phone])
   return (
     <section className="grid gap-3">
       <Heading hint="Things you can add to Cockpit. Each is off until you turn it on.">Add-ons</Heading>
-      {EXTRAS.filter(x => x.id !== 'cloud' || on.cloud || server || hasCloud).map(x => (
+      {EXTRAS.filter(x => x.id !== 'cloud' || server).map(x => (
         <div key={x.id} className={cn('extra-row', on[x.id] && 'is-on')}>
           <span className="extra-icon">
             <x.icon className="size-[18px]" strokeWidth={1.75} />
@@ -702,9 +713,11 @@ function ExtrasSection({ cfg, save }: { cfg: Config; save: Save }) {
           </div>
         </div>
       ))}
-      {!on.cloud && !server && !hasCloud && (
-        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setServer(true)}>
-          Have a server of your own? Show Cloud space
+      {server ? (
+        <PhonePanel phone={phone} reload={reload} />
+      ) : (
+        <button type="button" className="justify-self-start text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setAsked(true)}>
+          Have a server of your own? Show what it can do
         </button>
       )}
       <p className="text-[11.5px] text-muted-foreground">

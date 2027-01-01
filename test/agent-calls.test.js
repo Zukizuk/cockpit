@@ -513,3 +513,19 @@ test('board messages: what waits for a chat survives a restart, is handed over o
     assert.equal((await get(base, '/api/questions')).find(q => q.question === 'Move the notes').told, 'Claude', 'and its row says Claude has it')
   }, env)
 })
+
+test("boards on the phone: only Cockpit's own window can say which server they go to", async () => {
+  await withServer(async ({ base, post, get }) => {
+    const now = () => get('/api/phone').then(r => r.json())
+    assert.deepEqual(await now(), { host: '' })
+    // (a tool an agent runs, a script: everything but the page itself)
+    for (const what of ['setup', 'check', 'code', 'forget']) assert.equal((await post(`/api/phone/${what}`, { host: 'standin', anyway: true })).status, 403, what)
+    const own = (what, body) => fetch(`${base}/api/phone/${what}`, { method: 'POST', headers: { 'X-Cockpit': '1', 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) })
+    const no = await own('setup', { host: 'my server' })
+    assert.equal(no.status, 400)
+    assert.match((await no.json()).error, /user@host/)
+    assert.deepEqual(await now(), { host: '' })
+    assert.equal((await (await own('setup', { host: 'standin' })).json()).host, 'standin')
+    assert.deepEqual(await (await own('forget', { anyway: true })).json(), { host: '' })
+  })
+})

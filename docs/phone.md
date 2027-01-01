@@ -1,0 +1,123 @@
+# Boards on your phone
+
+See a board on your phone, even while your computer is off. It's for looking: you read what your agents made, and
+nothing you do on the phone changes the board.
+
+Only the boards you choose go. They are copied to a server of your own, and your phone reads them there. Without a
+server there is nothing to turn on or to set up, and Cockpit's menus don't mention it.
+
+## What you need
+
+- A server you reach with SSH, running Linux, with `/usr/bin/python3` (most have it).
+- [Tailscale](https://tailscale.com) on that server and on your phone, signed in to the same account. It's what lets
+  your own devices, and nobody else's, open the page.
+
+## Setting it up
+
+Once for each computer:
+
+1. Open **Settings → Add-ons**. At the bottom, press **Have a server of your own? Show what it can do**. Under
+   **Boards on my phone**, type your server as `user@host` and press **Connect**.
+2. Cockpit shows what to run on the server. Press **Copy it**, run it there, then press **Test**. It does three things:
+   - makes the folder `~/services/cockpit-phone`, for one small script and the copies;
+   - lets this computer's own key run that script and nothing else. Your `authorized_keys` as it was stays beside it,
+     as `authorized_keys.before-cockpit-phone`;
+   - shows the copies to your own devices, with `tailscale serve` on port 4790.
+3. Open a board's menu (its name, top left) and press **Show on my phone**. A small phone beside the board's name says
+   it's there. Point at it to see how it's doing.
+4. Back in Settings, press **Open it on my phone** and point your phone's camera at the code. On an iPhone, press
+   **Share**, then **Add to Home Screen** (it may be under **View More**): from then on it opens like an app.
+
+If Tailscale says HTTPS is off for your network, it gives a link to turn it on. That puts your server's Tailscale name
+(such as `my-server.tail1234.ts.net`) on the public list every HTTPS certificate is on. The name is all that's there:
+only your own devices can reach it.
+
+## On the phone
+
+- **From agents** is what your agents put on the board, newest first, with a dot on what you haven't opened.
+  **Everything** is the whole board, group by group. **Board** is the board as you laid it out.
+- Tap a card to open it full screen, and swipe for the next one. Two fingers bring it closer.
+- With several boards on your phone, tap the name at the top to change board.
+- What you opened before opens again with no connection.
+- A page an agent made works as it does on the board, but what you tick or type in it on the phone isn't kept.
+
+A change on your computer reaches the phone within about a minute, usually much sooner. While the computer is off, the
+phone shows the board as it was last sent.
+
+## What goes, and what stays
+
+What goes: pages, write-ups, notes, pictures, PDFs, Word, Excel and PowerPoint files, videos, tables, charts, diagrams,
+links, drafts, flashcards, tours and your drawings. A page takes along the pictures, styles and scripts beside it in
+its own folder (never a hidden file, or a shortcut to somewhere else). A chart takes only the numbers it draws, not the
+rest of its table.
+
+What stays on your computer, always:
+
+- every board you didn't choose;
+- cards you tucked away;
+- cards kept private from agents and those in a private group, with what's drawn on them, the charts of a private table
+  and the stops of a tour that show them (a board you keep private as a whole goes only if you choose it);
+- snippets, commands, tasks, Later, outputs, trackers, questions, chats and folders;
+- files over 20 MB (the card says so).
+
+A card whose contents you hid goes too: the phone shows that something is there, and what it is once you tap
+**Show it**. To keep a card off the phone, tuck it away or move it to another board.
+
+**Stop showing on my phone** deletes the board's copies from the server.
+
+## Who can read it
+
+Everything is scrambled on your computer before it leaves (AES-256-GCM). What opens it is a code that only your
+computer and your phone have, and the code is never sent to the server. So anyone on the server, an agent working there
+included, sees files it can't read: how many there are, how big, and when they came.
+
+Two things to know:
+
+- **The link and the QR code carry the code.** Keep them to yourself.
+- **The page itself comes from the server.** Someone who took over the server could change that page, and the changed
+  one could read your boards when you next open it. If that would matter for a board, leave it off.
+
+If you lose your phone, remove it from your Tailscale network. Then press **Disconnect** in Settings and connect again:
+that makes a new code.
+
+## A second computer
+
+Your phone can show the boards of two computers together. On the second one, connect to the same server (it has a key
+of its own, so what it shows has to be run on the server too). Then press **Add another computer's boards** and type the
+code the first one shows under **Open it on my phone**.
+
+## When something is wrong
+
+- **"Your server can't be reached", on the phone:** check that Tailscale is on.
+- **The small phone beside a board's name is amber:** point at it to see why. Cockpit tries again by itself, and until
+  then the phone shows the board as it was.
+- **"This code opens nothing here":** the computer has a new code. Scan it again from Settings.
+- **A page shows without some of its data:** a page that loads files by itself while it runs can't do that on the
+  phone. Everything written in it still shows.
+
+## Taking it all off
+
+**Disconnect**, in Settings, deletes the copies. The script, its key and the empty page stay on the server. To remove
+those too, run these there:
+
+```bash
+sudo tailscale serve --https=4790 off
+```
+
+```bash
+rm -r ~/services/cockpit-phone
+```
+
+Then take the line that ends in `cockpit-phone` out of `~/.ssh/authorized_keys`.
+
+## How it's built
+
+- `server/lib/phone.js` decides when to send, scrambles and sends. `phone-pack.js` turns a board into an index and
+  pieces, each named by what's in it, so only what changed is sent again. `phone-pictures.js` makes the small pictures:
+  with the Mac's own tools, or PowerShell on Windows. On Linux there are none, and the phone shows words or an icon.
+- `server/data/phone/receive.py` is the script on the server. Its top says what it's asked and what it answers.
+- `web/phone/` is the phone's page, built by `npm run build` into `web/dist/phone`. It shares the board's styles and the
+  parts that draw cards (`web/src/lib`), and the computer sends it to the server along with the boards.
+- To try it without a server, run a second Cockpit with its own folders and connect it to `standin`. It runs the same
+  script on a folder here (`phone/standin` in its data folder), and `COCKPIT_PHONE_ADDRESS` is the address you serve that
+  folder's `www` at. `test/phone.test.js` and `test/e2e/phone.e2e.mjs` do this, and need Python.

@@ -1,14 +1,16 @@
 // The space you're in, at the top left: click for the others, a new one, rename or remove. Double-click renames.
-// The space can be shared with agents (all its cards) or private (none of them, whatever else says).
+// The space can be shared with agents (all its cards) or private (none of them, whatever else says). With a server of
+// the user's own connected (Settings > Add-ons), it can be shown on their phone too.
 // [ and ] step through them, Alt+1 to 9 jumps to one, S opens this list (App's keys).
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { Bot, Check, ChevronDown, Cloud, CloudOff, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2 } from 'lucide-react'
-import { get, post } from '../api'
+import { Bot, Check, ChevronDown, Cloud, CloudOff, CopyPlus, Layers, Pencil, Plus, RefreshCw, ShieldOff, Smartphone, Star, Trash2 } from 'lucide-react'
+import { get, post, type PhoneStatus } from '../api'
 import { useReactFlow } from '@xyflow/react'
 import { spaceOf, useBoard, type CardNode } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
+import { openPhoneSettings, phoneSays, usePhone } from '../lib/phone'
 import { useCommitOnce } from '../lib/useCommitOnce'
 import { Tip } from '../components/Tip'
 
@@ -29,6 +31,7 @@ export function SpaceSwitcher() {
   const current = board.spaces.find(s => s.id === board.space) ?? board.spaces[0]
   // the cloud space's syncing is its add-on (Settings > Add-ons): off, the space and its cards stay, and it says it's paused
   const synced = board.prefs.extras.cloud
+  const { phone } = usePhone()
 
   useEffect(() => onEvent('spaces-open', () => setOpen(true)), [])
   useEffect(() => onEvent('spaces-rename', startEdit), [])
@@ -79,6 +82,7 @@ export function SpaceSwitcher() {
           <Layers className="size-[15px] shrink-0 opacity-70" strokeWidth={1.75} />
           <span className="truncate">{current.name}</span>
           {current.cloud && <CloudMark synced={synced} className="size-[13px] shrink-0 opacity-60" />}
+          {current.phone && phone && <PhoneMark phone={phone} id={current.id} className="size-[13px] shrink-0 opacity-60" />}
           {current.agents === 'shared' && <Bot className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="shared with agents" />}
           {current.agents === 'private' && <ShieldOff className="size-[13px] shrink-0 opacity-60" strokeWidth={1.75} aria-label="private from agents" />}
           <ChevronDown className="size-[14px] shrink-0 opacity-60" strokeWidth={1.75} />
@@ -90,6 +94,7 @@ export function SpaceSwitcher() {
             <Check className={s.id === board.space ? '' : 'invisible'} strokeWidth={1.75} />
             <span className="truncate">{s.name}</span>
             {s.cloud && <CloudMark synced={synced} className="opacity-50" />}
+            {s.phone && phone && <PhoneMark phone={phone} id={s.id} className="opacity-50" />}
             {s.agents === 'shared' && <Bot className="opacity-50" strokeWidth={1.75} />}
             {s.agents === 'private' && <ShieldOff className="opacity-50" strokeWidth={1.75} />}
             {/* starred: a card's menu offers it first when moving the card (a click here stars it, without going there) */}
@@ -177,6 +182,21 @@ export function SpaceSwitcher() {
           {current.agents === 'shared' ? <ShieldOff strokeWidth={1.75} /> : <Bot strokeWidth={1.75} />}
           {current.agents === 'shared' ? 'Stop letting agents see this' : 'Let agents see this'}
         </DropdownMenuItem>
+        {/* copied to the user's own server for their phone, and only the boards they choose: no line until one is connected */}
+        {phone && (
+          <DropdownMenuItem
+            onSelect={() => {
+              board.setSpacePhone(current.id, !current.phone)
+              if (current.phone) board.toast(`${current.name} is off your phone, and its copies leave your server`)
+              // (the first one ever: how the phone opens it)
+              else if (!phone.sentAt) board.toast(`${current.name} is going to your phone`, { label: 'Open it there', run: () => openPhoneSettings(board) })
+              else board.toast(`${current.name} is going to your phone, and stays up to date there`)
+            }}
+          >
+            <Smartphone strokeWidth={1.75} />
+            {current.phone ? 'Stop showing on my phone' : 'Show on my phone'}
+          </DropdownMenuItem>
+        )}
         {/* two ways: its cards kept (in Main) or taken off with it; either is one Undo away */}
         {/* (nothing on it: nothing to choose) */}
         {current.id !== 'main' && empty && (
@@ -211,6 +231,16 @@ function CloudMark({ synced, className }: { synced: boolean; className?: string 
   return (
     <Tip label={say}><span className="inline-flex">
       <Icon className={className} strokeWidth={1.75} aria-label={say} />
+    </span></Tip>
+  )
+}
+
+/** A board that's on the phone too: whether it's there yet, or what's in its way (then the mark is amber). */
+function PhoneMark({ phone, id, className }: { phone: PhoneStatus; id: string; className?: string }) {
+  const { say, bad } = phoneSays(phone, id)
+  return (
+    <Tip label={say}><span className="inline-flex">
+      <Smartphone className={cn(className, bad && 'text-amber-500 opacity-100')} strokeWidth={1.75} aria-label={say} />
     </span></Tip>
   )
 }

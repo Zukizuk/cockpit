@@ -400,7 +400,7 @@ export function withKeeper(html, { note = false, to = '' } = {}) {
     const end = bodyEnd(html)
     html = end >= 0 ? html.slice(0, end) + add + html.slice(end) : html + add
   }
-  const head = /<head[^>]*>/i.exec(html)
+  const head = /<head[^<>]*>/i.exec(html)
   if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)
   return tag + html
 }

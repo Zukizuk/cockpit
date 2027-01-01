@@ -38,6 +38,12 @@ export { hljs }
 const isRelative = (href: string) => !!href && !/^([a-z][a-z0-9+.-]*:|#|\/\/|\/)/i.test(href)
 
 DOMPurify.addHook('afterSanitizeAttributes', node => {
+  // a picture beside the text, in a picture's own way of writing or as raw HTML: where it is, whoever shows the text says
+  if (node.tagName === 'IMG') {
+    const src = node.getAttribute('src') || ''
+    const at = isRelative(src) && assetFor?.(src)
+    if (at) node.setAttribute('src', at)
+  }
   // on the board, nothing is fetched from the web by itself (raw HTML's pictures, video posters and the like too)
   // (and of form parts only a checklist's ticks stay, which can't be changed there)
   if (!webPictures && node.tagName === 'INPUT') {
@@ -87,7 +93,7 @@ function makeMarked(breaks: boolean) {
         return `<a href="#" class="note-ref" data-note="${escapeAttr(note)}">${this.parser.parseInline(tokens)}</a>`
       },
       image({ href, title, text: alt }) {
-        const src = (href && isRelative(href) && assetFor?.(href)) || href || ''
+        const src = href || ''
         // (on the board, a picture from the web would load by itself, saying to that site the note was seen: a link)
         if (!webPictures && isWeb(src)) return `<a href="${escapeAttr(src)}">Picture: ${escapeAttr(alt || src)}</a>`
         return `<img src="${escapeAttr(src)}" alt="${escapeAttr(alt || '')}"${title ? ` title="${escapeAttr(title)}"` : ''} loading="lazy">`
@@ -127,15 +133,20 @@ let mermaidLoad: Promise<any> | null = null
 // Cockpit is dark only.
 const dark = () => !isLight()
 
-async function drawMermaid(blocks: HTMLElement[]) {
+/** A mermaid diagram as a picture (SVG text); throws when its text has an error. */
+export async function mermaidSvg(text: string): Promise<string> {
   mermaidLoad ??= import('mermaid').then(m => m.default)
   const mermaid = await mermaidLoad
   mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark() ? 'dark' : 'default', fontFamily: 'inherit' })
+  return (await mermaid.render(`m${Math.random().toString(36).slice(2)}`, text)).svg
+}
+
+async function drawMermaid(blocks: HTMLElement[]) {
   for (const code of blocks) {
     const pre = code.closest('pre')
     if (!pre || !pre.isConnected) continue
     try {
-      const { svg } = await mermaid.render(`m${Math.random().toString(36).slice(2)}`, code.textContent || '')
+      const svg = await mermaidSvg(code.textContent || '')
       const div = document.createElement('div')
       div.className = 'mermaid-diagram'
       div.innerHTML = svg

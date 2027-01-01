@@ -146,8 +146,8 @@ function spacesOf(list) {
   }
   return out
 }
-// starred, and when it was last gone to: which boards a card's menu offers first
-const marksOf = s => ({ ...(s?.starred === true ? { starred: true } : {}), ...(Number.isFinite(s?.seen) && s.seen > 0 ? { seen: Math.round(s.seen) } : {}) })
+// starred, and when it was last gone to: which boards a card's menu offers first; phone: copied for the phone (phone.js)
+const marksOf = s => ({ ...(s?.starred === true ? { starred: true } : {}), ...(Number.isFinite(s?.seen) && s.seen > 0 ? { seen: Math.round(s.seen) } : {}), ...(s?.phone === true ? { phone: true } : {}) })
 
 // Arrows from one card to another. One whose card is gone goes too.
 const MAX_LINKS = 4000
@@ -244,17 +244,31 @@ export function cardTimes(cfg, id, fileOf) {
   return { found: true, ...(time(c.added) ? { added: time(c.added) } : {}), ...(time(c.changed) ? { changed: time(c.changed) } : {}), ...(file ? { file } : {}), ...(c.madeBy ? { by: c.madeBy } : {}), ...(b.since ? { since: b.since } : {}) }
 }
 
+const emptyBoard = () => ({ rev: 0, cards: [], viewport: null, spaces: spacesOf([]), space: 'main', links: [], drawings: [] })
+
+/** The board as it's saved: an empty one while there is none. One that's there and can't be read (locked for a moment by
+ *  another program, or broken) throws: for whoever would take its cards for gone. */
+export function savedBoard() {
+  let text
+  try {
+    text = fs.readFileSync(file(), 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT') return emptyBoard()
+    throw new UserError(`The board can't be read just now (${e.code ?? e.message})`)
+  }
+  const b = JSON.parse(text)
+  const spaces = spacesOf(b.spaces)
+  const space = spaces.some(s => s.id === b.space) ? b.space : 'main'
+  const cards = Array.isArray(b.cards) ? b.cards : []
+  const drawings = drawingsOf(b.drawings, new Set(spaces.map(x => x.id)))
+  const rev = Number.isInteger(b.rev) && b.rev > 0 ? b.rev : 0
+  return { rev, ...(time(b.since) ? { since: time(b.since) } : {}), cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
+}
 export function readBoard() {
   try {
-    const b = JSON.parse(fs.readFileSync(file(), 'utf8'))
-    const spaces = spacesOf(b.spaces)
-    const space = spaces.some(s => s.id === b.space) ? b.space : 'main'
-    const cards = Array.isArray(b.cards) ? b.cards : []
-    const drawings = drawingsOf(b.drawings, new Set(spaces.map(x => x.id)))
-    const rev = Number.isInteger(b.rev) && b.rev > 0 ? b.rev : 0
-    return { rev, ...(time(b.since) ? { since: time(b.since) } : {}), cards, viewport: b.viewport || null, spaces, space, links: linksOf(b.links, new Set(cards.map(c => c?.id))), drawings }
+    return savedBoard()
   } catch {
-    return { rev: 0, cards: [], viewport: null, spaces: spacesOf([]), space: 'main', links: [], drawings: [] }
+    return emptyBoard()
   }
 }
 

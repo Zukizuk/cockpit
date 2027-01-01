@@ -16,5 +16,6 @@
     "types": ["vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src"]
+  "include": ["src", "phone"],
+  "exclude": ["phone/vite.config.ts"]
 }

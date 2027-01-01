@@ -10,12 +10,14 @@ import { contentsOf, heldBy, isSection, strayIds, useBoard, type CardNode } from
 import type { DrawColor, Drawing } from './api'
 import { onEvent, useLocal } from './lib'
 import { copyPng } from './lib/markup'
+import { BASE, DrawingShape, STROKE, inkOf, onACard, pathOf } from './lib/drawing'
 import { TEXT_LINE, TEXT_MAX, TEXT_SIZE, WIDTH, boundsOf, touches, unionOf, type Pt, type Rect } from './drawGeo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useSurface } from './useSurface'
 
 export { touches } from './drawGeo'
+export { inkOf } from './lib/drawing'
 type Tool = 'pen' | 'box' | 'text' | 'eraser'
 
 export const DRAW_COLORS: DrawColor[] = ['ink', 'red', 'orange', 'green', 'blue']
@@ -43,38 +45,6 @@ export function fitEverything(rf: ReactFlowInstance<any, any>, drawings: Drawing
   rf.setViewport(getViewportForBounds({ x: u.x, y: u.y, width: u.w, height: u.h }, el.clientWidth, el.clientHeight, 0.15, 1, 0.15), { duration: 320 })
 }
 
-/** The colour as the theme has it (styles.css), so it reads on the dark board and the light one. */
-export const inkOf = (c: DrawColor) => `var(--draw-${c})`
-
-/** The path of a stroke; one point is a dot (a zero-length line with round caps). */
-const pathOf = (pts: Pt[]) => (pts.length === 1 ? `M${pts[0][0]} ${pts[0][1]}l0 0` : pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(''))
-
-/** The baseline of a text's first line, below its top: a line is 1.3 times the size tall, the letters sit in it. */
-const BASE = 0.95 * TEXT_SIZE
-
-function Words({ d }: { d: Pick<Drawing, 'color' | 'at' | 'text'> }) {
-  if (!d.at) return null
-  const lines = (d.text ?? '').split('\n')
-  return (
-    <text xmlSpace="preserve" style={{ fill: inkOf(d.color), stroke: 'none', fontSize: TEXT_SIZE, fontFamily: 'var(--font-sans)', whiteSpace: 'pre' }}>
-      {lines.map((l, i) => (
-        <tspan key={i} x={d.at!.x} y={d.at!.y + BASE + i * TEXT_LINE * TEXT_SIZE}>
-          {l || ' '}
-        </tspan>
-      ))}
-    </text>
-  )
-}
-
-function Shape({ d }: { d: Pick<Drawing, 'kind' | 'color' | 'points' | 'rect' | 'at' | 'text'> }) {
-  const style = { stroke: inkOf(d.color) }
-  if (d.kind === 'text') return <Words d={d} />
-  if (d.kind === 'box' && d.rect) return <rect x={d.rect.x} y={d.rect.y} width={d.rect.w} height={d.rect.h} rx={8} style={style} />
-  return d.points ? <path d={pathOf(d.points)} style={style} /> : null
-}
-
-const SHAPES = { fill: 'none', strokeWidth: WIDTH, strokeLinecap: 'round', strokeLinejoin: 'round', overflow: 'visible' } as const
-
 // ---- the text being written (kept outside React so a click that starts another can finish this one first) --------
 type Edit = { id?: string; at: { x: number; y: number }; color: DrawColor; text: string; stamp: number }
 let editing: Edit | null = null
@@ -98,16 +68,6 @@ const cardBoxes = (nodes: { id: string; type?: string; hidden?: boolean; positio
     .map(n => [n.position.x, n.position.y, n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0].map(Math.round).join(','))
     .join(';')
 
-/** A drawing on a card: all of it inside one card (a little past its edge allowed), as a ring round some cells or a
- * bar is, or words that run onto one (a ring's label beside a bar). Those are drawn over the cards, so they show; the
- * rest stay behind them. */
-export function onACard(d: Drawing, boxes: Rect[]) {
-  const b = boundsOf(d)
-  const m = 28
-  if (d.kind === 'text') return boxes.some(c => c.w > 0 && b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y)
-  return boxes.some(c => c.w > 0 && b.x >= c.x - m && b.y >= c.y - m && b.x + b.w <= c.x + c.w + m && b.y + b.h <= c.y + c.h + m)
-}
-
 /** The drawings of the space shown, under the cards (those on a card over it), and a dashed line round the ones
  * picked. Inside <ReactFlow>. */
 export function Drawings() {
@@ -126,13 +86,13 @@ export function Drawings() {
     <ViewportPortal>
       {/* over the cards: rings and boxes drawn on a card (pointing at its cells or bars); the pointer goes through */}
       {over.size > 0 && (
-        <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: 2000 }} aria-hidden data-testid="drawings-over">
-          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <g key={d.id} data-drawing={d.id}><Shape d={d} /></g> : null))}
+        <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...STROKE, zIndex: 2000 }} aria-hidden data-testid="drawings-over">
+          {here.map(d => (over.has(d.id) && d.id !== writing?.id ? <g key={d.id} data-drawing={d.id}><DrawingShape d={d} /></g> : null))}
         </svg>
       )}
       {/* z-index -1: behind the arrows and the cards, inside the board's own layer */}
-      <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...SHAPES, zIndex: -1 }} aria-hidden data-testid="drawings">
-        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <g key={d.id} data-drawing={d.id}><Shape d={d} /></g>))}
+      <svg width={1} height={1} className="pointer-events-none absolute top-0 left-0" style={{ ...STROKE, zIndex: -1 }} aria-hidden data-testid="drawings">
+        {shown.map(d => (d.id === writing?.id || over.has(d.id) ? null : <g key={d.id} data-drawing={d.id}><DrawingShape d={d} /></g>))}
         <g data-testid="draw-outlines">
           {here
             .filter(d => picked.has(d.id))
@@ -567,8 +527,8 @@ export function DrawTools() {
       >
         {draft && (
           <svg className="size-full" aria-hidden>
-            <g transform={`translate(${x} ${y}) scale(${zoom})`} style={SHAPES}>
-              <Shape d={draft.kind === 'pen' ? { kind: 'pen', color, points: draft.points } : { kind: 'box', color, rect: boxOf(draft.from, draft.to) }} />
+            <g transform={`translate(${x} ${y}) scale(${zoom})`} style={STROKE}>
+              <DrawingShape d={draft.kind === 'pen' ? { kind: 'pen', color, points: draft.points } : { kind: 'box', color, rect: boxOf(draft.from, draft.to) }} />
             </g>
           </svg>
         )}

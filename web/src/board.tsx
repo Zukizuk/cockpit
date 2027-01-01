@@ -669,6 +669,8 @@ interface Ctx {
   setSpaceAgents: (id: string, mark: AgentMark | null) => void
   /** Star a board (offered first when moving a card), or take its star off. */
   starSpace: (id: string, on: boolean) => void
+  /** Show a board on the phone (copied to the user's server while it's on), or take it off. */
+  setSpacePhone: (id: string, on: boolean) => void
   /** Draws an arrow from one card to another (not a second one between the same two); returns its id. */
   addLink: (from: string, to: string, data?: LinkData) => string | undefined
   /** Changes a shape's words, outline or fill (one Undo). */
@@ -1781,6 +1783,20 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
           if (x.id !== id) return x
           const { starred: _s, ...rest } = x
           return on ? { ...rest, starred: true } : rest
+        }),
+      )
+      persist()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  const setSpacePhone = useCallback(
+    (id: string, on: boolean) => {
+      setSpaces(
+        spacesRef.current.map(x => {
+          if (x.id !== id) return x
+          const { phone: _p, ...rest } = x
+          return on ? { ...rest, phone: true } : rest
         }),
       )
       persist()
@@ -3778,7 +3794,7 @@ export function BoardProvider({ children, initial }: { children: ReactNode; init
     reloadOutputs: outputs.reload,
     showImage, persist,
     switchSpace, openCard, goToCard, newSpace, renameSpace, duplicateSpace, deleteSpace, moveToSpace, setDrawing, addDrawing, eraseDrawings, setSpaceDrawings, pickDrawings, checkPickedDrawings, moveDrawings, recolorDrawings, setDrawingText, duplicateDrawings, duplicateCards, cardsIn, drawingToSection, clearDrawings,
-    addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
+    addComment, editComment, removeComment, tuck, unshelf, untuck, clearBack, setVeiled, setCardAgents, setSpaceAgents, starSpace, setSpacePhone, addLink, setLink, removeLink, setShape, setCaption, addDiagram, addSectionAway, addShape,
   }
   const latestRef = useRef(latest)
   latestRef.current = latest

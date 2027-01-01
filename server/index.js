@@ -28,6 +28,7 @@ import * as tables from './lib/tables.js'
 import * as study from './lib/study.js'
 import * as drafts from './lib/drafts.js'
 import * as cloud from './lib/cloud.js'
+import * as phone from './lib/phone.js'
 import { keptPdf, slidesPdf } from './lib/slides-pdf.js'
 import { clipboardFiles } from './lib/clipboard-files.js'
 import { connectHarness, disconnectHarness, harnessStatus } from './lib/harnesses.js'
@@ -148,10 +149,13 @@ function howToOpen(cfg, how) {
 }
 
 const clients = new Set()
+/** The changes a board shows: a board that's on the phone is sent again after one (phone.js). */
+const ON_A_BOARD = new Set(['board', 'shown', 'notes', 'tables', 'drafts', 'study'])
 
 function broadcast(event, data = {}) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
   for (const c of clients) c.write(msg)
+  if (ON_A_BOARD.has(event)) phone.changed()
 }
 
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg' }
@@ -1830,6 +1834,19 @@ async function api(req, res, url) {
       return json(res, 200, r)
     }
   }
+  // boards on the phone: the user's server they're copied to (phone.js). Which boards go is on the board itself (phone)
+  if (area === 'phone') {
+    // (where the boards go is the user's to say: never a tool an agent runs, so a change must come from the page itself)
+    if (method !== 'GET' && req.headers['sec-fetch-site'] !== 'same-origin') throw new UserError("Only Cockpit's own window can change where your boards go", 403)
+    if (!a && method === 'GET') return json(res, 200, phone.status())
+    if (a === 'setup' && method === 'POST') {
+      phone.setup((await readBody(req)).host)
+      return json(res, 200, await phone.check())
+    }
+    if (a === 'check' && method === 'POST') return json(res, 200, await phone.check())
+    if (a === 'code' && method === 'POST') return json(res, 200, phone.useCode((await readBody(req)).code))
+    if (a === 'forget' && method === 'POST') return json(res, 200, await phone.forget({ anyway: (await readBody(req)).anyway === true }))
+  }
   // the connection to Claude Code (Settings > Claude Code): whether it's there, and making it
   // the other agents (Codex, Gemini CLI, Antigravity, Cursor…): Cockpit's board tools in each, connected from Settings
   // chats with coding agents (the floating chat): only Cockpit's own page may start or steer one, never a tool an
@@ -2141,6 +2158,7 @@ export function start() {
   startTelemetry()
   startUpdateChecks()
   startImageTidy()
+  phone.start({ onChange: () => broadcast('phone'), waiting: () => pendingOpens.filter(d => d.id && d.from) })
   // what waited for a chat's turn to end when Cockpit stopped: that turn is over, so the chat is started on it now
   setTimeout(() => mail.chatsToWake().forEach(startWaiting), 2000).unref()
   // secrets: unlock their key in the background now, so the first copy is instant; drop expired ones hourly

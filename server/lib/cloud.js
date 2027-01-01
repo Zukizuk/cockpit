@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { DATA_DIR, UserError, writeFileAtomic } from './config.js'
 import { notesRoot } from './notes.js'
 import { parseCsv, readTable, toCsv, writeTable, tidyRows } from './tables.js'
@@ -19,6 +19,7 @@ import { drawingsOf, linksOf } from './board.js'
 import { listComments, setThread } from './comments.js'
 import { answerQuestion, listQuestions, putQuestion } from './questions.js'
 import { CARD_KINDS, MAX_FILE, adapterOf, bytesOf, fieldsOf, mapIds, shaOf, shasOf } from './cloud-cards.js'
+import { isRefused, isServer, makeKey, publicHalf, sshArgs, sshProgram, sshWhy } from './ssh.js'
 
 export const CLOUD_DIR = () => path.join(DATA_DIR, 'cloud')
 const STATE = () => path.join(CLOUD_DIR(), 'state.json')
@@ -44,24 +45,14 @@ function writeState(s) {
 }
 
 /** The key Cockpit uses for the cloud (made on first use): its public half, to add on the VPS. */
-export function publicKey() {
-  const pub = KEY() + '.pub'
-  return fs.existsSync(pub) ? fs.readFileSync(pub, 'utf8').trim() : ''
-}
-function ensureKey() {
-  if (fs.existsSync(KEY())) return
-  fs.mkdirSync(CLOUD_DIR(), { recursive: true })
-  const keygen = process.platform === 'win32' && fs.existsSync('C:\\Windows\\System32\\OpenSSH\\ssh-keygen.exe') ? 'C:\\Windows\\System32\\OpenSSH\\ssh-keygen.exe' : 'ssh-keygen'
-  const r = spawnSync(keygen, ['-q', '-t', 'ed25519', '-N', '', '-C', 'cockpit-cloud', '-f', KEY()], { windowsHide: true, encoding: 'utf8' })
-  if (r.status !== 0) throw new UserError(`Couldn't make the key (${(r.stderr || r.error?.message || '').trim() || 'ssh-keygen failed'})`)
-}
+export const publicKey = () => publicHalf(KEY())
 
 /** Where the cloud space connects: user@host of the VPS (its gate on the key), or "standin" (a folder on this PC). */
 export function setup(host) {
   const h = String(host ?? '').trim()
   if (!h) throw new UserError('Give the VPS as user@host')
-  if (h !== 'standin' && !/^[\w.-]+@[\w.-]+$/.test(h)) throw new UserError('The VPS is written user@host, e.g. zuki@203.0.113.7')
-  if (h !== 'standin') ensureKey()
+  if (h !== 'standin' && !isServer(h)) throw new UserError('The VPS is written user@host, e.g. zuki@203.0.113.7')
+  if (h !== 'standin') makeKey(KEY(), 'cockpit-cloud')
   const s = readState()
   // (another address: maybe the same space, moved, maybe another one: the next round looks, see syncOnce)
   writeState({ ...s, host: h, error: '', moved: !!s.moved || (!!s.host && s.host !== h) })
@@ -81,10 +72,8 @@ export function status() {
 
 /** One request to the gate on the VPS, through SSH (as the journal's gate). A host never seen is pinned on first use. */
 function sshGate(host, request) {
-  const ssh = process.platform === 'win32' && fs.existsSync('C:\\Windows\\System32\\OpenSSH\\ssh.exe') ? 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' : 'ssh'
-  const args = ['-T', '-i', KEY(), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${KNOWN()}`, '-o', 'ConnectTimeout=20', host]
   return new Promise((resolve, reject) => {
-    const p = spawn(ssh, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const p = spawn(sshProgram(), sshArgs({ key: KEY(), known: KNOWN(), host }), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     const out = []
     let err = ''
     const timer = setTimeout(() => p.kill(), 90_000)
@@ -98,7 +87,7 @@ function sshGate(host, request) {
         if (got.error) return reject(new Error(`The cloud: ${got.error}`))
         resolve(got)
       } catch {
-        const why = err.split('\n').map(s => s.trim()).filter(s => s && !/^Pseudo-terminal/.test(s)).pop()
+        const why = sshWhy(err)
         reject(new Error(why ? `Could not reach the cloud: ${why}` : `Could not reach the cloud (ssh exited ${code})`))
       }
     })
@@ -311,7 +300,7 @@ export async function check({ gate } = {}) {
     return { ok: true, cards: got.layout?.cards?.length ?? 0 }
   } catch (e) {
     writeState({ ...readState(), error: e.message })
-    return { ok: false, error: e.message, refused: /permission denied|publickey/i.test(e.message) }
+    return { ok: false, error: e.message, refused: isRefused(e.message) }
   }
 }
 

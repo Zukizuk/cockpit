@@ -5,7 +5,7 @@
   "description": "A calm, free-form board on your PC for links to read later, files, sticky notes, a daily journal, snippets and what your AI agents make.",
   "type": "module",
   "scripts": {
-    "build": "vite build --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts && vite build --config web/phone/vite.config.ts",
     "start": "node server/index.js",
     "dev": "vite --config web/vite.config.ts",
     "dev:sandbox": "node scripts/dev-sandbox.mjs",

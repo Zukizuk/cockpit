@@ -122,7 +122,7 @@ test('tables: a decimal comma is a decimal comma, a thousands comma is not (28 D
   const cases = { '12,50': 12.5, '€12,50': 12.5, '-1,5': -1.5, '0,125': 0.125, '1.234,56': 1234.56, '1,200': 1200, '1,234.50': 1234.5, '1,234,567': 1234567, 'GH₵ 1,200': 1200, '1 234,50': 1234.5, '12.5': 12.5, '5%': 5 }
   for (const [text, n] of Object.entries(cases)) {
     assert.equal(f.numberIn(text), n, text)
-    assert.equal(calc.cellNumber(text), n, `${text} in a formula`)
+    assert.equal(f.numberIn(calc.evaluate([['a'], [text], ['=A2']])[2][0].value), n, `${text} in a formula`)
   }
   for (const text of ['1.2.2026', 'a,b', ',', '']) assert.equal(f.numberIn(text), null, text)
   assert.equal(calc.evaluate([['a'], ['12,50'], ['7,50'], ['=SUM(A2:A3)']])[3][0].value, '20')

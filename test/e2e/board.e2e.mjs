@@ -6605,6 +6605,24 @@ test("on the board, a sticky's picture from the web is a link, and a link to a f
   assert.equal(await card.locator('.editor.is-rich').count(), 1)
 })
 
+test('a picture kept beside a note or a document shows in it, written the Markdown way or as HTML', async () => {
+  await clearSelection()
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
+  const folder = path.join(home, 'beside-e2e')
+  fs.mkdirSync(path.join(folder, 'pics'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'pics', 'dot.png'), png)
+  fs.writeFileSync(path.join(folder, 'With pictures.md'), '# With pictures\n\n![one](pics/dot.png)\n\n<img src="pics/dot.png" alt="two">\n')
+  fs.writeFileSync(path.join(notesDir, 'stickies', 'dot.png'), png)
+  const { card } = await stickyMade('Beside a note\n\n## Its pictures\n\n![one](dot.png) <img src="dot.png" alt="two">')
+  await clearSelection()
+  const out = await agent('act', { steps: [{ ref: 'Board', action: 'show', args: [path.join(folder, 'With pictures.md')] }, { ref: 'With pictures', action: 'focus' }] })
+  assert.notEqual(out.output?.ok, false, JSON.stringify(out).slice(0, 300))
+  for (const [what, where] of [['the document', page.locator('.react-flow__node-item', { hasText: 'With pictures' })], ['the note', card]]) {
+    const all = () => where.locator('.md img, .editor.is-rich img').evaluateAll(imgs => imgs.map(i => [i.alt, i.complete && i.naturalWidth > 0]))
+    assert.ok(await until(async () => JSON.stringify(await all()) === '[["one",true],["two",true]]'), `${what}: ${JSON.stringify(await all())}`)
+  }
+})
+
 test("the pill shows a listening chat only on its own board, and Stop listening there stops that chat", async () => {
   await page.keyboard.press('Escape')
   await spaceForTest('Pill home e2e')

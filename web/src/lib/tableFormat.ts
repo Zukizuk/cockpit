@@ -1,6 +1,10 @@
 // A table's columns: their types (how a cell shows), their highlight rules (which cells are tinted), and cells named as
 // Excel names them (B2, B2:C4). The cells themselves stay plain text in the .csv, so Excel reads them as they are;
-// only how they show changes. Self-contained (no imports): the unit tests run this file as it is.
+// only how they show changes. What a cell says (its name, the number or date in it) is in server/lib/table-values.js,
+// which Cockpit uses too.
+import { MONTHS, dateIn, numberIn, parseRange, type Range } from '../../../server/lib/table-values.js'
+
+export { block, cellName, colIndex, colLetters, dateIn, numberIn, parseRange, rangeName, type Range } from '../../../server/lib/table-values.js'
 
 export type ColumnType = 'text' | 'number' | 'currency' | 'date' | 'choice' | 'checkbox'
 export type When = 'above' | 'below' | 'equals' | 'contains' | 'empty' | 'overdue' | 'ticked'
@@ -33,34 +37,7 @@ export const emptyMeta = (): TableMeta => ({ columns: [] })
 
 // ---- cells by name ------------------------------------------------------------------------------------------
 
-export const colLetters = (i: number) => {
-  let s = ''
-  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
-  return s
-}
-export const colIndex = (letters: string) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
-
-/** A block of cells: rows and columns from 0, row 0 being the header (Excel's row 1). Always top-left to bottom-right. */
-export type Range = { r0: number; c0: number; r1: number; c1: number }
-export const block = (a: { r: number; c: number }, b: { r: number; c: number }): Range => ({
-  r0: Math.min(a.r, b.r),
-  c0: Math.min(a.c, b.c),
-  r1: Math.max(a.r, b.r),
-  c1: Math.max(a.c, b.c),
-})
-export const cellName = (r: number, c: number) => `${colLetters(c)}${r + 1}`
-export const rangeName = (g: Range) => (g.r0 === g.r1 && g.c0 === g.c1 ? cellName(g.r0, g.c0) : `${cellName(g.r0, g.c0)}:${cellName(g.r1, g.c1)}`)
 export const inRange = (g: Range, r: number, c: number) => r >= g.r0 && r <= g.r1 && c >= g.c0 && c <= g.c1
-
-/** "B2", "b2:c4" or "C4:B2" as a block; anything else is null. */
-export function parseRange(text: string): Range | null {
-  const m = /^\s*([A-Za-z]{1,3})(\d{1,4})(?:\s*:\s*([A-Za-z]{1,3})(\d{1,4}))?\s*$/.exec(String(text ?? ''))
-  if (!m) return null
-  const a = { r: Number(m[2]) - 1, c: colIndex(m[1]) }
-  const b = m[3] ? { r: Number(m[4]) - 1, c: colIndex(m[3]) } : a
-  if (a.r < 0 || b.r < 0) return null
-  return block(a, b)
-}
 
 /** The cell names in a line of text ("B2 times C2 gives D2", "the total in D2:D7"), where each is, for colouring. */
 export function cellRefsIn(text: string): { at: number; text: string; range: Range }[] {
@@ -76,33 +53,6 @@ export function cellRefsIn(text: string): { at: number; text: string; range: Ran
 
 // ---- values -------------------------------------------------------------------------------------------------
 
-/** A number as people write it: "1,200", "€30", "GH₵ 12.50", "-4.5", "12,50"; anything else is null. */
-export function numberIn(v: string): number | null {
-  let s = String(v ?? '').trim().replace(/GH₵|[\s€$£%]/g, '')
-  // a comma with anything but three digits after it is a decimal comma (12,50 is 12.5; 1,200 is 1200), and so is one
-  // after dots (1.234,56) or after a lone 0 (0,125)
-  if (/^[-+]?(\d*,(\d{1,2}|\d{4,})|0,\d+|\d{1,3}(\.\d{3})+,\d+)$/.test(s)) s = s.replace(/\./g, '').replace(',', '.')
-  s = s.replace(/,/g, '')
-  return s && /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(s) ? Number(s) : null
-}
-
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-const iso = (y: number, m: number, d: number) => {
-  const t = new Date(Date.UTC(y, m - 1, d))
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null
-}
-/** A date as written: 2026-11-29, 29/11/2026 (day first, as in Ghana and the UK), 29 Nov 2026, or without the year
- *  (29/11, 29 Nov: this year); as 2026-11-29, or null. */
-export function dateIn(v: string, year = new Date().getFullYear()): string | null {
-  const s = String(v ?? '').trim()
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s)
-  if (m) return iso(+m[1], +m[2], +m[3])
-  m = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}))?$/.exec(s)
-  if (m) return iso(m[3] ? +m[3] : year, +m[2], +m[1])
-  m = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?(?:\s+(\d{4}))?$/.exec(s)
-  if (m && MONTHS.includes(m[2].toLowerCase())) return iso(m[3] ? +m[3] : year, MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1])
-  return null
-}
 export const isTicked = (v: string) => /^(true|yes|y|x|1|✓|✔)$/i.test(String(v ?? '').trim())
 
 const grouped = (n: number, decimals?: number) =>
