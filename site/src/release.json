@@ -1,60 +1,60 @@
 {
-  "version": "0.2.113",
-  "date": "2026-12-30",
-  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.113",
+  "version": "0.2.115",
+  "date": "2027-01-01",
+  "notesUrl": "https://github.com/Zukizuk/cockpit/releases/tag/v0.2.115",
   "downloads": {
     "mac": [
       {
         "label": "Apple silicon",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-0.2.113-mac-arm64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-0.2.115-mac-arm64.zip"
       },
       {
         "label": "Intel",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-0.2.113-mac-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-0.2.115-mac-x64.zip"
       }
     ],
     "win": [
       {
         "label": "Installer",
         "ext": ".exe",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-Setup-0.2.113.exe"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-Setup-0.2.115.exe"
       },
       {
         "label": "Portable",
         "ext": ".zip",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-0.2.113-win-x64.zip"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-0.2.115-win-x64.zip"
       }
     ],
     "linux": [
       {
         "label": "x64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-0.2.113-linux-x64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-0.2.115-linux-x64.tar.gz"
       },
       {
         "label": "arm64",
         "ext": ".tar.gz",
-        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.113/Cockpit-0.2.113-linux-arm64.tar.gz"
+        "url": "https://github.com/Zukizuk/cockpit/releases/download/v0.2.115/Cockpit-0.2.115-linux-arm64.tar.gz"
       }
     ]
   },
   "changes": [
     {
+      "version": "0.2.115",
+      "date": "2027-01-01",
+      "text": "Boards on your phone: when your computer has too many files open to send a board, Cockpit tries again later; it could close by itself."
+    },
+    {
+      "version": "0.2.114",
+      "date": "2027-01-01",
+      "text": "Boards on your phone: with a server of your own, press \"Show on my phone\" in a board's menu and read it on your phone, even while your computer is off."
+    },
+    {
       "version": "0.2.113",
       "date": "2026-12-30",
       "text": "Select all (Ctrl+A) takes the drawings along with the cards: move, nudge, duplicate or delete them all together."
-    },
-    {
-      "version": "0.2.112",
-      "date": "2026-12-29",
-      "text": "Ctrl+K finds your boards and groups by name."
-    },
-    {
-      "version": "0.2.111",
-      "date": "2026-12-29",
-      "text": "Full screen: ← and → go to the card before or after, without closing it."
     }
   ]
 }
