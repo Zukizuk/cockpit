@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 1 January 2027 (version 0.2.114)
 
 **New**
 - Boards on your phone: with a server of your own, press "Show on my phone" in a board's menu and read it on your phone, even while your computer is off. Only the boards you choose go, scrambled before they leave. Stop updating one and its copy stays, clearly marked as old, until you delete it. Connect the server in Settings, Add-ons, under "Have a server of your own?"; without one, nothing changes.
