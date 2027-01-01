@@ -2,7 +2,7 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
-## Coming next
+## 1 January 2027 (version 0.2.115)
 
 **Fixed**
 - Boards on your phone: when your computer has too many files open to send a board, Cockpit tries again later; it could close by itself.
