@@ -4,12 +4,13 @@ import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState
 import { Check, ChevronsUpDown, KeyRound, LayoutDashboard, WifiOff } from 'lucide-react'
 import { cn } from '../src/lib/utils'
 import { Thumb, kindOf } from './Faces'
+import { OldNotice } from './Old'
 import { dayOf, fromAgents, inGroups, rowsOf, staysLine, type Group, type Row } from './rows'
 import { newerPage } from './page'
 import { Sheet } from './Sheet'
 import { current, enterCode, fetchAhead, isNew, keptValue, look, markSeen, useStore, type PhoneBoard } from './store'
 import { Toast, say } from './toast'
-import { agoOf, whenOf } from './words'
+import { agoOf, sinceOf, whenOf } from './words'
 
 // (the viewer and the board's own drawing are most of the code: here a moment after the list)
 const loadOpen = () => import('./Open')
@@ -99,12 +100,15 @@ const Nothing = ({ away }: { away: boolean }) => (
   </div>
 )
 
-/** The board shown last, or the one with the newest thing from an agent. */
+/** Made or changed by an agent since it was last opened here. (On an old copy, and among what's tucked away, nothing is news.) */
+const isNews = (b: PhoneBoard, r: Row) => !b.stopped && !r.away && isNew(b.key, r)
+
+/** The board shown last, or the one with the newest thing from an agent: an old copy only when there's no other. */
 function firstBoard(boards: PhoneBoard[]) {
   const kept = boards.find(b => b.key === keptValue.get('board'))
   if (kept) return kept
   const newest = (b: PhoneBoard) => Math.max(0, ...(b.index?.cards ?? []).map(c => (c.by ? (c.at ?? 0) : 0)))
-  return [...boards].sort((a, b) => newest(b) - newest(a))[0]
+  return [...boards].sort((a, b) => Number(!!a.stopped) - Number(!!b.stopped) || newest(b) - newest(a))[0]
 }
 
 function Boards() {
@@ -121,8 +125,8 @@ function Boards() {
   const agents = useMemo(() => fromAgents(rows), [rows])
   const groups = useMemo(() => (index ? inGroups(index, rows) : []), [index, rows])
   const inOrder = useMemo(() => groups.flatMap(g => g.rows), [groups])
-  const fresh = agents.filter(r => isNew(board.key, r))
-  const freshOn = useCallback((b: PhoneBoard) => (b.index ? fromAgents(rowsOf(b.index)).filter(r => isNew(b.key, r)).length : 0), [])
+  const fresh = agents.filter(r => isNews(board, r))
+  const freshOn = useCallback((b: PhoneBoard) => (b.index ? fromAgents(rowsOf(b.index)).filter(r => isNews(b, r)).length : 0), [])
 
   const pickTab = (t: Tab) => {
     setTab(t)
@@ -189,18 +193,18 @@ function Boards() {
     const t = setTimeout(() => {
       void loadOpen()
       void loadBoard()
-      const soon = agents.filter(r => isNew(board.key, r)).slice(0, 12)
+      const soon = agents.filter(r => isNews(board, r)).slice(0, 12)
       void fetchAhead(soon.flatMap(r => (r.all ? [] : [r.card])).filter(c => (c.size ?? 0) < 4_000_000))
     }, 1200)
     return () => clearTimeout(t)
-  }, [agents, board.key])
+  }, [agents, board.key, board.stopped]) // eslint-disable-line react-hooks/exhaustive-deps
   usePull()
   useNewPage(opened.length === 0)
 
   const others = boards.some(b => b !== board && freshOn(b) > 0)
   return (
     <>
-      <div className={cn('home', tab === 'board' && 'is-board')} inert={opened.length > 0}>
+      <div className={cn('home', tab === 'board' && 'is-board', board.stopped && 'is-old')} inert={opened.length > 0}>
         <header className="top">
           <button type="button" className="board-name" aria-haspopup="dialog" onClick={() => setPicking(true)}>
             <h1>{board.name}</h1>
@@ -217,7 +221,9 @@ function Boards() {
             ))}
           </div>
         </div>
-        {trouble === 'away' && (
+        {board.stopped ? (
+          <OldNotice since={board.stopped} now={now} />
+        ) : trouble === 'away' && (
           <p className="away">
             <WifiOff strokeWidth={1.75} aria-hidden />
             Your server can't be reached: this is from {whenOf(board.at, now)}. Is Tailscale on?
@@ -245,7 +251,7 @@ function Boards() {
       )}
       <Suspense fallback={opened.length ? <div className="open"><div className="wait" aria-label="Opening" /></div> : null}>
         {shown.map((o, i) => (
-          <Open key={i} rows={o.rows} first={o.at} top={i === opened.length - 1} onClose={close} onSeen={seen} onOpen={openIds} find={find} />
+          <Open key={i} rows={o.rows} first={o.at} top={i === opened.length - 1} stopped={board.stopped} onClose={close} onSeen={seen} onOpen={openIds} find={find} />
         ))}
       </Suspense>
     </>
@@ -291,7 +297,7 @@ function FromAgents({ rows, fresh, board, now, onOpen, onAll, onSeenAll }: { row
         return (
           <div key={r.id} className="line">
             {!today && (i === 0 || dayOf(rows[i - 1].at, now) !== day) && <h2 className="day">{day}</h2>}
-            <Line row={r} meta={metaOf(r, today ? agoOf(r.at, now) : '')} isNew={isNew(board.key, r)} onOpen={() => onOpen(rows, i)} />
+            <Line row={r} meta={metaOf(r, today ? agoOf(r.at, now) : '')} isNew={isNews(board, r)} onOpen={() => onOpen(rows, i)} />
           </div>
         )
       })}
@@ -312,7 +318,7 @@ function Everything({ groups, order, board, now, onOpen }: { groups: Group[]; or
       {g.title && <h2 className={cn('day', g.color && `is-group paper-${g.color}`)}>{g.title}</h2>}
       {g.rows.map(r => (
         <div key={r.id} className="line">
-          <Line row={r} meta={metaOf(r, r.by && dayOf(r.at, now) === 'Today' ? agoOf(r.at, now) : '')} isNew={isNew(board.key, r)} onOpen={() => onOpen(order, order.indexOf(r))} />
+          <Line row={r} meta={metaOf(r, r.by && dayOf(r.at, now) === 'Today' ? agoOf(r.at, now) : '')} isNew={isNews(board, r)} onOpen={() => onOpen(order, order.indexOf(r))} />
         </div>
       ))}
     </section>
@@ -324,25 +330,35 @@ function BoardList({ boards, board, now, freshOn, onPick }: { boards: PhoneBoard
   const [typing, setTyping] = useState(false)
   const several = new Set(boards.map(b => b.from)).size > 1
   if (typing) return <AskCode wrong={false} onDone={() => location.reload()} />
+  const old = boards.filter(b => b.stopped)
+  const list = (of: PhoneBoard[]) => (
+    <ul className="board-list">
+      {of.map(b => {
+        const n = freshOn(b)
+        return (
+          <li key={b.key}>
+            <button type="button" className={b.stopped ? 'is-old' : undefined} aria-current={b === board || undefined} onClick={() => onPick(b)}>
+              <span>
+                <b>{b.name}</b>
+                <small>{[several && b.from, b.stopped ? `stopped updating ${sinceOf(b.stopped, now)}` : `sent ${whenOf(b.at, now)}`].filter(Boolean).join(' · ')}</small>
+              </span>
+              {n > 0 && <em>{n} new</em>}
+              {b === board && <Check strokeWidth={2} aria-hidden />}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
   return (
     <>
-      <ul className="board-list">
-        {boards.map(b => {
-          const n = freshOn(b)
-          return (
-            <li key={b.key}>
-              <button type="button" aria-current={b === board || undefined} onClick={() => onPick(b)}>
-                <span>
-                  <b>{b.name}</b>
-                  <small>{[several && b.from, `sent ${whenOf(b.at, now)}`].filter(Boolean).join(' · ')}</small>
-                </span>
-                {n > 0 && <em>{n} new</em>}
-                {b === board && <Check strokeWidth={2} aria-hidden />}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      {old.length < boards.length && list(boards.filter(b => !b.stopped))}
+      {old.length > 0 && (
+        <>
+          <h2 className="board-list-old">Old copies</h2>
+          {list(old)}
+        </>
+      )}
       <p className="quiet">
         Boards get here from your computer: “Show on my phone”, in a board's menu. This is only to look at: nothing changes there.
       </p>

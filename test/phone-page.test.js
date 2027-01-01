@@ -10,7 +10,7 @@ import path from 'node:path'
 process.env.COCKPIT_HOME = process.env.COCKPIT_DATA = path.join(os.tmpdir(), 'cockpit-phone-page-none')
 const sender = await import('../server/lib/phone.js')
 const { bareRow, hides, rowsOf, fromAgents, inGroups, dayOf, staysLine } = await import('../web/phone/rows.ts')
-const { agoOf, whenOf } = await import('../web/phone/words.ts')
+const { agoOf, sinceOf, whenOf } = await import('../web/phone/words.ts')
 
 // ---- a board as a list ------------------------------------------------------------------------------------------------
 
@@ -22,6 +22,23 @@ test('phone list: what agents made, newest first; the rest only under Everything
   const rows = rowsOf({ cards: [at('mine', 0, 0, { at: 9 }), at('old', 0, 200, { by: 'Claude', at: 3 }), at('new', 0, 400, { by: 'Codex', at: 7 })], links: [] })
   assert.deepEqual(ids(fromAgents(rows)), ['new', 'old'])
   assert.equal(rows.length, 3)
+})
+
+test('phone list: what is tucked away is under Everything only, last, and by its group', () => {
+  const away = { away: true, by: 'Claude', at: 5 }
+  const cards = [
+    at('group', 0, 0, { t: 'section', title: 'Now', w: 900, h: 900 }),
+    at('here', 50, 50, { by: 'Claude', at: 1 }),
+    // (it lay in that group before it was tucked away, and beside the shape that's there now)
+    at('alone', 100, 100, away),
+    shape('was', 300, 300, 'Was', away),
+    shape('is', 320, 320, 'Is', { by: 'Claude', at: 2 }),
+    at('plans', 0, 0, { t: 'section', title: 'Old plans', w: 900, h: 900, ...away }),
+    at('held', 60, 60, { ...away, inside: 'plans' }),
+  ]
+  const rows = rowsOf({ cards, links: [] })
+  assert.deepEqual(fromAgents(rows).map(r => r.title), ['Is', 'here'])
+  assert.deepEqual(inGroups({ cards }, rows).map(g => [g.title, g.rows.map(r => r.title)]), [['Now', ['here', 'Is']], ['Tucked away', ['alone', 'Was']], ['Old plans, tucked away', ['held']]])
 })
 
 test('phone list: a diagram is one line, with its arrows; so are shapes drawn side by side or joined', () => {
@@ -84,6 +101,7 @@ test('phone list: days and times as people say them', () => {
   const on = (...d) => new Date(...d).getTime()
   assert.deepEqual([on(2027, 0, 1, 0, 1), on(2026, 11, 31, 23, 59), on(2026, 11, 29, 12), on(2026, 11, 12, 12), on(2027, 0, 1, 23)].map(t => dayOf(t, now)), ['Today', 'Yesterday', 'Tuesday', '12 December 2026', 'Today'])
   assert.deepEqual([now - 20_000, now - 4 * 60_000, now - 65 * 60_000, now - 3 * 3600_000].map(t => agoOf(t, now)), ['just now', '4 min ago', '1 hour ago', '3 hours ago'])
+  assert.deepEqual([2, 26, 24 * 20].map(h => sinceOf(new Date(2027, 0, 1, 15).getTime() - h * 3600_000, new Date(2027, 0, 1, 15).getTime())), ['2 hours ago', 'yesterday at 13:00', 'on 12 December 2026'])
   assert.deepEqual([on(2026, 11, 31, 14, 5), on(2026, 11, 12, 8)].map(t => whenOf(t, now)), ['yesterday at 14:05', '12 December 2026'])
 })
 

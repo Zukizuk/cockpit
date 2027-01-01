@@ -10,7 +10,7 @@ import { Zoom, type ZoomHandle } from './Zoom'
 const TAPPABLE = 40
 
 export function BoardView({ index, onOpen }: { index: PhoneIndex; onOpen: (id: string) => void }) {
-  const layout = useMemo(() => laidOut(index.cards, index.drawings, 60), [index])
+  const layout = useMemo(() => laidOut(index.cards.filter(c => !c.away), index.drawings, 60), [index])
   const zoom = useRef<ZoomHandle>(null)
   const k = useRef(1)
   if (!layout.shown.length)

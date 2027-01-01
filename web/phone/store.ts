@@ -63,6 +63,8 @@ export type PhoneCard = {
   shape?: ShapeData
   stops?: { cards: string[]; say: string; label?: string }[]
   folded?: boolean
+  /** Tucked away at the top edge of the board, or in a group that is. */
+  away?: boolean
 }
 export type PhoneIndex = {
   id: string
@@ -72,7 +74,7 @@ export type PhoneIndex = {
   drawings: Omit<Drawing, 'space'>[]
   stay: { private: number; kinds: Record<string, number> }
 }
-type Sent = { v?: number; from: string; boards: { id: string; name: string; index: string; cards: number }[] }
+type Sent = { v?: number; from: string; boards: { id: string; name: string; index: string; cards: number; stopped?: number }[] }
 type Devices = { devices?: { id: string; kid: string; at: number; list: string }[] }
 
 // ---- opening what's scrambled ---------------------------------------------------------------------------------------
@@ -133,7 +135,7 @@ const box = async () => {
 
 // ---- the boards -----------------------------------------------------------------------------------------------------
 
-export type PhoneBoard = { key: string; id: string; name: string; /** the computer it's from */ from: string; at: number; /** its index's piece */ piece: string; index: PhoneIndex | null }
+export type PhoneBoard = { key: string; id: string; name: string; /** the computer it's from */ from: string; at: number; /** its index's piece */ piece: string; /** since when it's no longer kept up to date: an old copy */ stopped?: number; index: PhoneIndex | null }
 export type State = {
   code: string
   boards: PhoneBoard[]
@@ -238,10 +240,10 @@ async function take(text: string, fromHere = false) {
       const key = `${d.id}/${b.id}`
       const was = state.boards.find(x => x.key === key)
       // (until its new index is here it shows as it was)
-      boards.push({ key, id: b.id, name: b.name, from: sent.from, at: d.at, piece: b.index, index: was?.index ?? null })
+      boards.push({ key, id: b.id, name: b.name, from: sent.from, at: d.at, piece: b.index, index: was?.index ?? null, ...(b.stopped ? { stopped: b.stopped } : {}) })
     }
   }
-  const same = boards.length === state.boards.length && boards.every((b, i) => b.key === state.boards[i].key && b.piece === state.boards[i].piece && b.name === state.boards[i].name)
+  const same = boards.length === state.boards.length && boards.every((b, i) => b.key === state.boards[i].key && b.piece === state.boards[i].piece && b.name === state.boards[i].name && b.stopped === state.boards[i].stopped)
   const trouble = !mine.length && all.length ? 'code' : ''
   const heard = fromHere ? {} : { heardAt: Date.now(), trouble: trouble as State['trouble'] }
   // (nothing new: who shows the boards isn't told again, unless the connection came back)

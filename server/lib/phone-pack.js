@@ -431,7 +431,7 @@ function roundOf(d) {
 const touch = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 /** What a card whose contents are hidden on the board says for itself: where it lies, what kind it is and whose. */
-const PLAIN = new Set(['id', 't', 'kind', 'fmt', 'src', 'size', 'by', 'at', 'x', 'y', 'w', 'h', 'color', 'dia', 'inside', 'small'])
+const PLAIN = new Set(['id', 't', 'kind', 'fmt', 'src', 'size', 'by', 'at', 'x', 'y', 'w', 'h', 'color', 'dia', 'inside', 'small', 'away'])
 /** Such a card: all the rest of it, its title too, is under `real`, which the phone shows only when it's asked to. */
 function hidden(card) {
   const out = { title: 'Hidden', veiled: true, real: {}, ...(card.shape ? { shape: { ...card.shape, text: '' } } : {}) }
@@ -469,7 +469,9 @@ export async function packBoard(cfg, b, space, pieces, { waiting = [] } = {}) {
   // (a whole board kept private from agents: this one was put on the phone by hand, another was not)
   const closed = new Set(b.spaces.filter(s => s.agents === 'private' && s.id !== space.id).map(s => s.id))
   const isPrivate = c => c.agents === 'private' || closed.has(boardOf(c)) || groupsOf(c).some(s => s.agents === 'private')
+  // (tucked away, at the top edge of the board: on the phone it has a place of its own. What's on the shelf stays there)
   const isAway = c => !!c.tucked || groupsOf(c).some(s => s.tucked)
+  const isShelved = c => [c, ...groupsOf(c)].some(s => s.tucked && s.shelf)
   const secret = all.filter(isPrivate)
   const kept = { titles: readTitles(), marks: readNoteMarks(), privateCards: new Set(secret.map(c => c.id)), privateTables: new Set(secret.filter(c => c.type === 'table').map(c => c.ref)) }
   const stay = { private: 0, kinds: {} }
@@ -480,7 +482,7 @@ export async function packBoard(cfg, b, space, pieces, { waiting = [] } = {}) {
     return made && tidy({ id: `new-${w.id}`, t: 'item', ...made, at: made.shownAt, shownAt: undefined, file: undefined })
   })
   const placed = await few(
-    mine.filter(c => !isAway(c)),
+    mine.filter(c => !isShelved(c)),
     async c => {
       if (kept.privateCards.has(c.id)) return void stay.private++
       if (STAYS.has(c.type) || !READ[c.type]) return void (stay.kinds[c.type] = (stay.kinds[c.type] || 0) + 1)
@@ -510,6 +512,7 @@ export async function packBoard(cfg, b, space, pieces, { waiting = [] } = {}) {
         dia: c.diagram,
         inside: c.inside,
         small: c.folded && c.type !== 'section' ? true : undefined,
+        away: isAway(c) || undefined,
       })
       // (a group has no contents of its own to hide)
       return c.veiled && c.type !== 'section' ? hidden(card) : card

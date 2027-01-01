@@ -5,7 +5,7 @@ import { readingOrder } from '../src/layout.ts'
 import type { PhoneCard, PhoneIndex } from './store'
 
 /** One line of the list. A diagram's has all its pieces, and the arrows between them. */
-export type Row = { id: string; card: PhoneCard; all?: PhoneCard[]; links?: BoardLink[]; title: string; by?: string; at: number; /** taken off the board while it's open */ left?: boolean }
+export type Row = { id: string; card: PhoneCard; all?: PhoneCard[]; links?: BoardLink[]; title: string; by?: string; at: number; /** tucked away at the top edge of the board */ away?: boolean; /** taken off the board while it's open */ left?: boolean }
 export type Group = { id: string; title: string; color?: string; rows: Row[] }
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -48,18 +48,21 @@ function diagramName(all: PhoneCard[]) {
 export function rowsOf(index: Pick<PhoneIndex, 'cards' | 'links'>): Row[] {
   const rows: Row[] = []
   const diagrams = new Map<string, PhoneCard[]>()
-  const together = drawnTogether(index.cards.filter(c => c.t === 'shape' && !c.dia), index.links)
+  const byHand = index.cards.filter(c => c.t === 'shape' && !c.dia)
+  // (where a tucked card lay is where it goes back to: it's not beside what's there now)
+  const together = new Map([true, false].flatMap(away => [...drawnTogether(byHand.filter(c => !!c.away === away), index.links)]))
   for (const c of index.cards) {
-    const d = c.dia ?? together.get(c.id)
+    const of = c.dia ?? together.get(c.id)
+    const d = of && c.away ? `${of}:away` : of
     if (d) diagrams.set(d, [...(diagrams.get(d) ?? []), c])
-    else if (c.t !== 'section') rows.push({ id: c.id, card: c, title: c.title, by: c.by, at: c.at ?? 0 })
+    else if (c.t !== 'section') rows.push({ id: c.id, card: c, title: c.title, by: c.by, at: c.at ?? 0, ...(c.away ? { away: true } : {}) })
   }
   for (const [d, all] of diagrams) {
     // (a heading or a label on its own is part of the board's look: it's in the board view, not the list)
     if (!all.some(c => c.shape && c.shape.kind !== 'text')) continue
     const mine = new Set(all.map(c => c.id))
     const links = index.links.filter(l => mine.has(l.from) && mine.has(l.to))
-    rows.push({ id: `d:${d}`, card: all[0], all, links, title: diagramName(all), by: all.find(c => c.by)?.by, at: Math.max(...all.map(c => c.at ?? 0)) })
+    rows.push({ id: `d:${d}`, card: all[0], all, links, title: diagramName(all), by: all.find(c => c.by)?.by, at: Math.max(...all.map(c => c.at ?? 0)), ...(all[0].away ? { away: true } : {}) })
   }
   return rows
 }
@@ -76,24 +79,28 @@ export function bareRow(r: Row): Row {
   return { ...r, card, all, title: all ? diagramName(all) : card.title }
 }
 
-/** What agents made, newest first. */
-export const fromAgents = (rows: Row[]) => rows.filter(r => r.by).sort((a, b) => b.at - a.at)
+/** What agents made, newest first. (What was tucked away since is out of the way here too.) */
+export const fromAgents = (rows: Row[]) => rows.filter(r => r.by && !r.away).sort((a, b) => b.at - a.at)
 
 const middleIn = (s: Box, b: Box) => {
   const x = b.x + b.w / 2
   const y = b.y + b.h / 2
   return x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h
 }
-/** Everything, group by group as the board is read; what's in no group comes last. */
+/** Everything, group by group as the board is read; then what's in no group, and what's tucked away. */
 export function inGroups(index: Pick<PhoneIndex, 'cards'>, rows: Row[]): Group[] {
-  const sections = index.cards.filter(c => c.t === 'section' && !c.dia)
+  const all = index.cards.filter(c => c.t === 'section' && !c.dia)
+  const sections = all.filter(c => !c.away)
   const smallestFirst = [...sections].sort((a, b) => (a.w ?? 0) * (a.h ?? 0) - (b.w ?? 0) * (b.h ?? 0))
   const groups = readingOrder(sections.map(c => ({ ...boxOf(c), id: c.id, title: c.title, color: c.color as string | undefined, rows: [] as Row[] })))
   const byId = new Map(groups.map(g => [g.id, g]))
   const fresh: Row[] = []
   const loose: Row[] = []
+  const tucked: Row[] = []
+  const away = new Map(all.filter(c => c.away).map(c => [c.id, { id: c.id, title: `${c.title || 'A group'}, tucked away`, color: c.color as string | undefined, rows: [] as Row[] }]))
   for (const r of rows) {
     if (!isPlaced(r.card)) fresh.push(r)
+    else if (r.away) (away.get(r.card.inside ?? '')?.rows ?? tucked).push(r)
     else {
       const box = r.all ? roundAll(r.all.map(boxOf)) : boxOf(r.card)
       const home = byId.get(r.card.inside ?? '') ?? byId.get(smallestFirst.find(s => middleIn(boxOf(s), box))?.id ?? '')
@@ -106,6 +113,8 @@ export function inGroups(index: Pick<PhoneIndex, 'cards'>, rows: Row[]): Group[]
     { id: 'new', title: 'Just shown', rows: fresh.sort((a, b) => b.at - a.at) },
     ...groups.map(g => ({ id: g.id, title: g.title || 'A group', color: g.color, rows: sorted(g.rows) })),
     { id: 'loose', title: groups.some(g => g.rows.length) ? 'Not in a group' : '', rows: sorted(loose) },
+    { id: 'tucked', title: 'Tucked away', rows: sorted(tucked) },
+    ...[...away.values()].map(g => ({ ...g, rows: sorted(g.rows) })),
   ].filter(g => g.rows.length)
 }
 

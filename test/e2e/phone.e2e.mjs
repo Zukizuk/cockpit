@@ -59,6 +59,7 @@ function seed() {
   sticky('hours.md', 'Opening hours\n\nTue to Fri 8:00 to 17:00\n')
   sticky('wages.md', 'SECRET wages\n\n99999\n')
   sticky('letter.md', 'The first letter\n\nGoes out on **Friday**.\n')
+  sticky('later.md', 'For next year\n\nA second oven\n')
   sticky('pin.md', 'The safe\n\nIts number is 4711\n')
   write(path.join(notesDir, 'tables', 'costs.csv'), 'Item,Cost\nOven,320\nSign,480\n')
   const now = Date.now()
@@ -89,6 +90,7 @@ function seed() {
         shape('site', 'Site', 300),
         shape('secret', 'Cash desk', 600, { veiled: true }),
         { id: 'pin', type: 'note', ref: 'stickies/pin.md', x: 820, y: 360, w: 300, h: 240, veiled: true },
+        { id: 'later', type: 'note', ref: 'stickies/later.md', x: 1160, y: 0, w: 300, h: 240, tucked: true },
         { id: 'letter', type: 'note', ref: 'stickies/letter.md', x: 0, y: 0, w: 300, h: 240, space: 'news' },
       ],
       links: [{ id: 'l1', from: 'guest', to: 'site', label: 'picks a day' }],
@@ -177,7 +179,7 @@ test('boards on the phone: a board shown there says so beside its name, and its 
   await page.getByRole('button', { name: 'Open it there' }).click()
   assert.ok(await until(async () => (await status()).boards[0]?.there, 60_000), JSON.stringify(await status()))
   await panel().getByRole('img', { name: "The code for your phone's camera" }).waitFor()
-  await panel().getByText('8 cards').waitFor() // (the private one stays)
+  await panel().getByText('9 cards').waitFor() // (the private one stays)
   await shut()
   await page.locator('.space-switch').getByLabel('On your phone too').waitFor()
   for (const f of fs.readdirSync(path.join(www, 'b'))) assert.ok(!fs.readFileSync(path.join(www, 'b', f)).includes('Opening'), 'nothing to read on the server')
@@ -246,7 +248,8 @@ test('boards on the phone: everything on it but what is private, and the board a
   await phone.getByRole('tab', { name: 'Everything' }).click()
   const rows = phone.locator('.row b')
   await phone.getByRole('button', { name: /Opening hours/ }).waitFor()
-  assert.deepEqual((await rows.allInnerTexts()).sort(), ['Guest, Site', 'Hidden', 'Launch review', 'Opening hours', 'What changed', 'costs'])
+  assert.deepEqual((await rows.allInnerTexts()).sort(), ['For next year', 'Guest, Site', 'Hidden', 'Launch review', 'Opening hours', 'What changed', 'costs'])
+  assert.equal(await phone.locator('section', { has: phone.getByRole('heading', { name: 'Tucked away' }) }).locator('.row b').innerText(), 'For next year')
   await phone.getByText('Only on your computer: 1 private card.').waitFor()
   assert.ok(!(await phone.locator('body').innerText()).includes('SECRET'))
   await phone.getByRole('button', { name: /costs/ }).click()
@@ -254,6 +257,7 @@ test('boards on the phone: everything on it but what is private, and the board a
   await phone.goBack()
   await phone.getByRole('tab', { name: 'Board' }).click()
   await phone.locator('.board-view').getByText('Opening hours').first().waitFor()
+  assert.equal(await phone.locator('.board-view').getByText('For next year').count(), 0, 'it is not on the board now')
   await phone.getByRole('tab', { name: 'From agents' }).click()
 })
 
@@ -342,7 +346,7 @@ test('boards on the phone: a change on the computer comes up there, while the ca
   await phone.goBack()
 })
 
-test('boards on the phone: a second board is picked at the top; one taken off is gone from the server', needsPython, async () => {
+test('boards on the phone: a second board is picked at the top; one that stops updating is plainly an old copy, until it is deleted', needsPython, async () => {
   await menu()
   await page.getByRole('menuitem', { name: /^News/ }).click()
   await page.getByRole('menu').waitFor({ state: 'detached' })
@@ -360,10 +364,34 @@ test('boards on the phone: a second board is picked at the top; one taken off is
 
   const before = fs.readdirSync(path.join(www, 'b')).length
   await addOns()
-  await panel().getByRole('button', { name: 'Take News off my phone' }).click()
+  await panel().getByRole('button', { name: 'Stop updating News on my phone' }).click()
+  await panel().getByText('Old copy, stopped just now').waitFor()
+  assert.ok(await until(async () => (await lookAgain(), phone.getByText('Old copy. It stopped updating').isVisible()), 30_000), JSON.stringify(await status()))
+  await api('/api/notes/file', { method: 'PUT', body: JSON.stringify({ path: 'stickies/letter.md', text: 'The second letter\n' }) })
+  await api('/api/notes/file', { method: 'PUT', body: JSON.stringify({ path: 'stickies/hours.md', text: 'Opening hours\n\nEvery day\n' }) })
+  const sentAt = (await status()).sentAt
+  assert.ok(await until(async () => (await status()).sentAt > sentAt, 20_000))
+  await lookAgain()
+  await phone.getByRole('button', { name: /The first letter/ }).click()
+  await phone.locator('.leaf.is-here').getByText('Friday').waitFor()
+  await phone.getByText('Old copy, stopped updating').waitFor()
+  await phone.goBack()
+  await phone.getByRole('button', { name: 'News', exact: true }).click()
+  assert.deepEqual(await phone.getByRole('dialog', { name: 'Your boards' }).locator('b').allInnerTexts(), ['Café', 'News'])
+  await phone.getByRole('heading', { name: 'Old copies' }).waitFor()
+  await phone.keyboard.press('Escape')
+  // in the board's menu: what there is to do about it now
+  await shut()
+  await menu()
+  await page.getByRole('menuitem', { name: 'Update on my phone again' }).click()
+  assert.ok(await until(async () => (await lookAgain(), phone.getByRole('button', { name: /The second letter/ }).isVisible()), 30_000), JSON.stringify(await status()))
+  assert.equal(await phone.getByText('Old copy').count(), 0)
+  await menu()
+  await page.getByRole('menuitem', { name: 'Stop updating on my phone' }).click()
+  assert.ok(await until(async () => (await status()).boards.find(b => b.id === 'news')?.stopped, 30_000))
+  await page.getByRole('button', { name: 'Delete the copy' }).click()
   assert.ok(await until(async () => (await status()).boards.every(b => b.id !== 'news'), 30_000), JSON.stringify(await status()))
   assert.equal(fs.readdirSync(path.join(www, 'b')).length, before - 2, 'its note and its list of cards')
-  await shut()
   await lookAgain()
   await phone.getByRole('heading', { name: 'Café' }).waitFor()
 })

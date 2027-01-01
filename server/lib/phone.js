@@ -1,6 +1,6 @@
 // Boards on the phone (docs/phone.md). A board marked "Show on my phone" is copied to a server of the user's own, and
-// the phone reads it there, so the computer needn't be on. Only boards with the mark go; taking it off takes the copies
-// off the server.
+// the phone reads it there, so the computer needn't be on. Only boards with the mark go. With the mark off nothing more of
+// a board is sent: its copy stays as it was, and the phone shows it as an old one, until it's deleted (takeOff).
 //
 //   - phone-pack.js turns a board into an index and pieces (texts, pictures, files), each named by what's in it.
 //   - Everything is scrambled here with a code only this computer and the phone have: the server holds what it can't
@@ -142,7 +142,9 @@ function tidySpool(all) {
 
 // ---- what's known of the server -------------------------------------------------------------------------------------
 
-// (begun: pieces were sent there that no list names yet. sent.list: null when what's there must be looked at again)
+// (begun: pieces were sent there that no list names yet. sent.list: null when what's there must be looked at again.
+// sent.boards: { id, name, index, cards, names } each, names being all its pieces. stopped: since when it's no longer kept
+// up to date; gone: its copy is to be deleted)
 const NOTHING = { host: '', device: '', code: '', address: '', folder: '', sent: null, begun: false, error: '', refused: false }
 export function readState() {
   try {
@@ -204,12 +206,16 @@ function filesNow() {
 
 let sending = null // { done, total } in bytes, while it's sending
 const boardsOn = () => readBoard().spaces.filter(s => s.phone)
+/** Whether a board's copy, no longer kept up to date, stays there: until it's deleted, here or with the board itself. (One
+ *  scrambled with the code before this one can't be opened any more, and there's nothing here to make it from again.) */
+const staysThere = (s, x, spaces) => !x.gone && !!x.names && s.sent.kid === keysOf(s.code).kid && spaces.some(b => b.id === x.id)
 
 /** For the page: where it goes, what's there, and how the last time went. The code is in it: for the user's own window. */
 export function status() {
   const s = readState()
   if (!s.host) return { host: '' }
-  const on = new Map(boardsOn().map(x => [x.id, x.name]))
+  const { spaces } = readBoard()
+  const on = new Map(spaces.filter(x => x.phone).map(x => [x.id, x.name]))
   const there = new Map((s.sent?.boards || []).map(x => [x.id, x]))
   return {
     host: s.host,
@@ -219,8 +225,8 @@ export function status() {
     setup: s.host === 'standin' ? '' : setupText(s),
     serve: s.folder ? serveCommand(s.folder) : '',
     sentAt: s.sent?.at || 0,
-    // each board put on the phone, and whether it's there yet; then those taken off whose copies are still there
-    boards: [...[...on].map(([id, name]) => ({ id, name, there: there.has(id), cards: there.get(id)?.cards ?? 0 })), ...[...there.values()].filter(x => !on.has(x.id)).map(x => ({ id: x.id, name: x.name, there: true, leaving: true, cards: x.cards }))],
+    // each board put on the phone, and whether it's there yet; then those no longer kept up to date, and those on their way off
+    boards: [...[...on].map(([id, name]) => ({ id, name, there: there.has(id), cards: there.get(id)?.cards ?? 0 })), ...[...there.values()].filter(x => !on.has(x.id)).map(x => ({ id: x.id, name: x.name, there: true, cards: x.cards, ...(staysThere(s, x, spaces) ? { stopped: x.stopped || s.sent.at } : { leaving: true }) }))],
     sending,
     error: s.error,
     refused: s.refused,
@@ -427,9 +433,35 @@ const older = (a, b) => {
 
 const computer = () => os.hostname().replace(/\.(local|lan|home)$/i, '')
 
+/** The same place for pieces, keeping the names of those put there through it: one board's. */
+function trailOf(pieces) {
+  const names = new Set()
+  const noting = put => x => {
+    const name = put(x)
+    names.add(name)
+    return name
+  }
+  return { names, text: noting(pieces.text), json: noting(pieces.json), file: noting(pieces.file) }
+}
+
+/** The boards no longer kept up to date, whose copies stay as they were: each says since when, kept the first time it's
+ *  noticed. (With the server out of reach by then, the copy is as old as the last time it was reached.) */
+function stoppedOnes(s, spaces) {
+  const on = new Set(spaces.filter(x => x.phone).map(x => x.id))
+  const since = failures ? s.sent?.at : Date.now()
+  let anew = false
+  const boards = (s.sent?.boards || []).map(x => {
+    if (on.has(x.id) || x.stopped || !staysThere(s, x, spaces)) return x
+    anew = true
+    return { ...x, stopped: since }
+  })
+  if (anew) keep({ sent: { ...s.sent, boards } })
+  return boards.filter(x => !on.has(x.id) && staysThere(s, x, spaces))
+}
+
 /**
- * Sends the boards that are on the phone as they are now (and takes the others' copies off). Nothing is said to the
- * server when it has all of it already. Answers whether something was sent.
+ * Sends the boards that are on the phone as they are now. Of the others, those that were there stay as they were, and
+ * what's to be deleted goes. Nothing is said to the server when it has all of it already. Answers whether something was sent.
  */
 async function sendNow() {
   const s = readState()
@@ -441,25 +473,39 @@ async function sendNow() {
   if (!on.length && !isThere(s)) return false
   const cfg = loadConfig()
   const keys = keysOf(s.code)
+  let old = stoppedOnes(s, b.spaces)
   const pieces = collect(keys)
   const boards = []
   for (const space of on) {
     const waiting = waitingFor().filter(w => (w.space ? w.space.trim().toLowerCase() === space.name.trim().toLowerCase() : b.space === space.id))
-    const index = await packBoard(cfg, b, space, pieces, { waiting })
-    boards.push({ id: space.id, name: space.name, index: pieces.json(index), cards: index.cards.length })
+    const mine = trailOf(pieces)
+    const index = await packBoard(cfg, b, space, mine, { waiting })
+    boards.push({ id: space.id, name: space.name, index: mine.json(index), cards: index.cards.length, names: [...mine.names] })
   }
-  const list = boards.length ? pieces.json({ v: 1, from: computer(), boards }) : ''
+  const listed = () => {
+    const all = [...boards, ...old].map(({ id, name, index, cards, stopped }) => ({ id, name, index, cards, ...(stopped ? { stopped } : {}) }))
+    return all.length ? pieces.json({ v: 1, from: computer(), boards: all }) : ''
+  }
+  let list = listed()
   const page = pageFiles()
-  if (s.sent && s.sent.list === list && s.sent.kid === keys.kid && (!page || s.sent.page === page.mark)) return false
+  if (s.sent && !s.begun && s.sent.list === list && s.sent.kid === keys.kid && (!page || s.sent.page === page.mark)) return false
 
-  const names = [...pieces.all.keys()]
+  const namesNow = () => [...new Set([...pieces.all.keys(), ...old.flatMap(x => x.names)])]
   const talk = connect(s)
   try {
-    await talk.say({ op: 'have', device: s.device, names })
+    await talk.say({ op: 'have', device: s.device, names: namesNow() })
     const got = await talk.hear()
     if (got.v !== SCRIPT_VERSION) throw new Error(ANOTHER_SCRIPT)
+    // (a copy that isn't whole there any more, on a server set up anew, can't be made again: it's let go of)
+    const lacks = new Set(got.missing.filter(n => !pieces.all.has(n)))
+    if (lacks.size) {
+      old = old.filter(x => !x.names.some(n => lacks.has(n)))
+      pieces.all.delete(list)
+      list = listed()
+      if (list) got.missing = [...new Set([...got.missing, list])]
+    }
     // the page goes when it's another than the one there (an older Cockpit on another computer doesn't put its own back)
-    const sendPage = page && boards.length && !older(page.version, got.app?.version)
+    const sendPage = page && list && !older(page.version, got.app?.version)
     // (index.html last: until then the page there is the one before, whole)
     const files = sendPage ? Object.keys(page.files).filter(f => got.app?.files?.[f] !== page.files[f]).sort((x, y) => (x === 'index.html') - (y === 'index.html')) : []
     const missing = got.missing.filter(n => pieces.all.has(n)).map(n => [n, pieces.all.get(n)])
@@ -474,9 +520,11 @@ async function sendNow() {
       await talk.say({ op: 'put', name }, sealed, n => went((n * piece.size) / sealed.length))
     }
     for (const f of files) await talk.say({ op: 'app', path: f }, fs.readFileSync(path.join(PAGE(), f)), went)
-    await talk.say({ op: 'commit', device: s.device, kid: keys.kid, list, names, ...(files.length ? { app: { version: page.version, files: page.files } } : {}) })
+    await talk.say({ op: 'commit', device: s.device, kid: keys.kid, list, names: namesNow(), ...(files.length ? { app: { version: page.version, files: page.files } } : {}) })
     await talk.hear()
-    keep({ address: got.address || '', error: '', refused: false, begun: false, sent: { list, kid: keys.kid, page: page?.mark || '', at: Date.now(), boards: boards.map(({ id, name, cards }) => ({ id, name, cards })) } })
+    // (one to be deleted, asked for while this was on its way: the next time takes it off)
+    const gone = new Set((readState().sent?.boards || []).filter(x => x.gone).map(x => x.id))
+    keep({ address: got.address || '', error: '', refused: false, begun: false, sent: { list, kid: keys.kid, page: page?.mark || '', at: Date.now(), boards: [...boards, ...old.map(x => (gone.has(x.id) ? { ...x, gone: true } : x))] } })
     tidySpool(pieces.all)
     prunePictures()
     return true
@@ -563,6 +611,19 @@ export function send() {
     }
   })()
   return running
+}
+
+/** Deletes the copy of a board that's no longer kept up to date: now, or as soon as the server can be reached. */
+export function takeOff(id) {
+  const s = readState()
+  const it = s.sent?.boards?.find(x => x.id === id)
+  if (boardsOn().some(x => x.id === id)) throw new UserError('That board is still kept up to date on your phone: stop that first')
+  if (!it) return status()
+  keep({ sent: { ...s.sent, boards: s.sent.boards.map(x => (x === it ? { ...x, gone: true } : x)) } })
+  if (running) again = true
+  plan(0, true)
+  tell()
+  return status()
 }
 
 /** Nothing more is sent from here on. */

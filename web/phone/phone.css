@@ -41,10 +41,14 @@ a:focus-visible {
   --fill: oklch(var(--contrast) / 0.075);
   --hair: oklch(var(--contrast) / 0.085);
   --up: oklch(0.31 0 0);
+  --old: oklch(0.78 0.15 78);
+  --old-ink: oklch(0.83 0.13 80);
 }
 :root[data-theme='light'] {
   --new: #2a78d6;
   --up: oklch(1 0 0);
+  --old: oklch(0.74 0.16 72);
+  --old-ink: oklch(0.5 0.11 65);
 }
 
 /* ---- the list ----------------------------------------------------------------------------------------------------- */
@@ -229,6 +233,67 @@ a:focus-visible {
   padding: 26px var(--edge) 0;
   font-size: 13px;
   line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* ---- an old copy: a board that's no longer kept up to date -------------------------------------------------------- */
+
+.is-old .board-name h1 {
+  color: var(--muted-foreground);
+}
+.old-notice {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 0 var(--edge) 12px;
+  padding: 17px 14px 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--old) 13%, transparent);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.old-notice::before,
+.old-strip::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  background: repeating-linear-gradient(-45deg, var(--old) 0 7px, transparent 7px 14px);
+}
+.old-notice b {
+  font-weight: 600;
+}
+.old-notice svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  color: var(--old-ink);
+}
+.old-strip {
+  position: relative;
+  flex: none;
+  padding: 11px 14px 6px;
+  background: color-mix(in oklab, var(--old) 13%, transparent);
+  font-size: 12.5px;
+  font-weight: 560;
+  text-align: center;
+  color: var(--old-ink);
+}
+/* (on the board too: its own colours are what a board that's up to date has) */
+.is-old .thumb,
+.is-old .board-view .zoom,
+.is-old .day.is-group::before {
+  filter: grayscale(1);
+}
+.board-list-old {
+  padding: 6px 0 2px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--old-ink);
+}
+.board-list .is-old b {
   color: var(--muted-foreground);
 }
 
@@ -1466,7 +1531,7 @@ a:focus-visible {
   padding-bottom: 0;
   overflow: hidden;
 }
-.home.is-board > :is(.top, .seg-room, .away) {
+.home.is-board > :is(.top, .seg-room, .away, .old-notice) {
   flex: none;
 }
 .home.is-board > .seg-room {

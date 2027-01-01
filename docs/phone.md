@@ -24,7 +24,7 @@ Once for each computer:
      as `authorized_keys.before-cockpit-phone`;
    - shows the copies to your own devices, with `tailscale serve` on port 4790.
 3. Open a board's menu (its name, top left) and press **Show on my phone**. A small phone beside the board's name says
-   it's there. Point at it to see how it's doing.
+   it's there and kept up to date. Point at it to see how it's doing.
 4. Back in Settings, press **Open it on my phone** and point your phone's camera at the code. On an iPhone, press
    **Share**, then **Add to Home Screen** (it may be under **View More**): from then on it opens like an app.
 
@@ -35,7 +35,8 @@ only your own devices can reach it.
 ## On the phone
 
 - **From agents** is what your agents put on the board, newest first, with a dot on what you haven't opened.
-  **Everything** is the whole board, group by group. **Board** is the board as you laid it out.
+  **Everything** is the whole board, group by group, with what you tucked away at the end. **Board** is the board as you
+  laid it out.
 - Tap a card to open it full screen, and swipe for the next one. Two fingers bring it closer.
 - With several boards on your phone, tap the name at the top to change board.
 - What you opened before opens again with no connection.
@@ -43,6 +44,20 @@ only your own devices can reach it.
 
 A change on your computer reaches the phone within about a minute, usually much sooner. While the computer is off, the
 phone shows the board as it was last sent.
+
+## Stopping, and old copies
+
+**Stop updating on my phone**, in the board's menu, sends nothing more of that board. Its copy stays on your phone as it
+was, and looks like what it is: an amber striped band says **Old copy** and since when, its name and small pictures lose
+their colour, and it moves under **Old copies** in the list of boards. What you change, make private or delete on the
+board after that changes nothing in the copy.
+
+- **Update on my phone again**, in the same menu, brings it up to date.
+- To delete the copy, press **Delete** beside it in Settings, under **Boards on my phone**. Deleting the board deletes
+  its copy too.
+
+An old copy can't be made again from your computer, so it's also gone if you use another computer's code, or if your
+server loses part of it.
 
 ## What goes, and what stays
 
@@ -54,16 +69,15 @@ rest of its table.
 What stays on your computer, always:
 
 - every board you didn't choose;
-- cards you tucked away;
+- cards you put on the shelf;
 - cards kept private from agents and those in a private group, with what's drawn on them, the charts of a private table
   and the stops of a tour that show them (a board you keep private as a whole goes only if you choose it);
 - snippets, commands, tasks, Later, outputs, trackers, questions, chats and folders;
 - files over 20 MB (the card says so).
 
 A card whose contents you hid goes too: the phone shows that something is there, and what it is once you tap
-**Show it**. To keep a card off the phone, tuck it away or move it to another board.
-
-**Stop showing on my phone** deletes the board's copies from the server.
+**Show it**. Cards you tucked away go as well, in a place of their own. To keep a card off the phone, make it private
+from agents, put it on the shelf or move it to another board.
 
 ## Who can read it
 
@@ -74,8 +88,9 @@ included, sees files it can't read: how many there are, how big, and when they c
 Two things to know:
 
 - **The link and the QR code carry the code.** Keep them to yourself.
-- **The page itself comes from the server.** Someone who took over the server could change that page, and the changed
-  one could read your boards when you next open it. If that would matter for a board, leave it off.
+- **The page itself comes from the server.** Whoever can change files in that folder could change the page, and the
+  changed one could read your boards when you next open it. That's anything that runs as the same user there, and anyone
+  who took over the server. If that would matter for a board, leave it off.
 
 If you lose your phone, remove it from your Tailscale network. Then press **Disconnect** in Settings and connect again:
 that makes a new code.

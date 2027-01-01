@@ -252,7 +252,8 @@ export function SettingsDialog() {
   ]
 
   // (boards on the phone and the cloud space are on the user's own server too: said, rather than claimed otherwise)
-  const stays = `Everything stays on this ${computer}${board.spaces.some(s => s.phone || s.cloud) ? ' and your own server' : ''}.`
+  const { phone } = usePhone()
+  const stays = `Everything stays on this ${computer}${board.spaces.some(s => s.phone || s.cloud) || phone?.boards.some(b => b.there) ? ' and your own server' : ''}.`
 
   return (
     <Dialog open={board.settingsOpen} onOpenChange={board.setSettingsOpen}>

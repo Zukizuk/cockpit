@@ -5,7 +5,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 ## Coming next
 
 **New**
-- Boards on your phone: with a server of your own, press "Show on my phone" in a board's menu and read it on your phone, even while your computer is off. Only the boards you choose go, scrambled before they leave, and taking one off deletes its copies. Connect the server in Settings, Add-ons, under "Have a server of your own?"; without one, nothing changes.
+- Boards on your phone: with a server of your own, press "Show on my phone" in a board's menu and read it on your phone, even while your computer is off. Only the boards you choose go, scrambled before they leave. Stop updating one and its copy stays, clearly marked as old, until you delete it. Connect the server in Settings, Add-ons, under "Have a server of your own?"; without one, nothing changes.
 
 **Fixed**
 - A picture kept beside a document or a note shows when it is written as HTML too.

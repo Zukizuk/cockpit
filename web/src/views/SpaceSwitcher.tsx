@@ -10,7 +10,7 @@ import { useReactFlow } from '@xyflow/react'
 import { spaceOf, useBoard, type CardNode } from '../board'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { emit, onEvent } from '../lib'
-import { openPhoneSettings, phoneSays, usePhone } from '../lib/phone'
+import { dropPhoneCopy, openPhoneSettings, phoneSays, stoppedOn, usePhone } from '../lib/phone'
 import { useCommitOnce } from '../lib/useCommitOnce'
 import { Tip } from '../components/Tip'
 
@@ -187,14 +187,16 @@ export function SpaceSwitcher() {
           <DropdownMenuItem
             onSelect={() => {
               board.setSpacePhone(current.id, !current.phone)
-              if (current.phone) board.toast(`${current.name} is off your phone, and its copies leave your server`)
+              const { id, name } = current
+              if (current.phone && phone.boards.some(b => b.id === id && b.there)) board.toast(`${name} stops updating on your phone. The copy there is marked as old`, { label: 'Delete the copy', run: () => void dropPhoneCopy(board, id, name) })
+              else if (current.phone) board.toast(`${name} isn't going to your phone any more`)
               // (the first one ever: how the phone opens it)
               else if (!phone.sentAt) board.toast(`${current.name} is going to your phone`, { label: 'Open it there', run: () => openPhoneSettings(board) })
               else board.toast(`${current.name} is going to your phone, and stays up to date there`)
             }}
           >
             <Smartphone strokeWidth={1.75} />
-            {current.phone ? 'Stop showing on my phone' : 'Show on my phone'}
+            {current.phone ? 'Stop updating on my phone' : stoppedOn(phone, current.id) ? 'Update on my phone again' : 'Show on my phone'}
           </DropdownMenuItem>
         )}
         {/* two ways: its cards kept (in Main) or taken off with it; either is one Undo away */}

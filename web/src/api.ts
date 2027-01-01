@@ -811,7 +811,7 @@ export interface Space {
   starred?: boolean
   /** When it was last gone to (ms): with none starred, the most recent are offered first. */
   seen?: number
-  /** Shown on the user's phone: copied to their own server, and kept up to date there (Settings > Add-ons > Boards on my phone). */
+  /** Shown on the user's phone: copied to their own server, and kept up to date there while this is on (Settings > Add-ons > Boards on my phone). */
   phone?: boolean
 }
 
@@ -828,8 +828,8 @@ export interface PhoneStatus {
   setup: string
   serve: string
   sentAt: number
-  /** leaving: taken off the phone, and still on the server */
-  boards: { id: string; name: string; there: boolean; cards: number; leaving?: boolean }[]
+  /** stopped: since when it's no longer kept up to date, its copy still there; leaving: that copy is being deleted */
+  boards: { id: string; name: string; there: boolean; cards: number; stopped?: number; leaving?: boolean }[]
   sending: { done: number; total: number } | null
   error: string
   /** the error is that the server doesn't know this computer's key yet */

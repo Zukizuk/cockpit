@@ -1,6 +1,6 @@
 // Boards on the phone, as the board's page knows them: the user's own server they are copied to (server/lib/phone.js),
 // what's there, and how the last time went. With no server connected there's nothing: no line, no mark, no panel.
-import { get, type PhoneStatus } from '../api'
+import { get, post, type PhoneStatus } from '../api'
 import type { BoardActions } from '../board'
 import { ago, emit, useData } from '../lib'
 
@@ -15,6 +15,19 @@ export function phoneSays(phone: PhoneStatus, id: string): { say: string; bad: b
   const there = phone.boards.some(b => b.id === id && b.there)
   if (phone.error) return { say: there ? `On your phone as it was ${ago(phone.sentAt)}. ${phone.error}` : `Not on your phone yet. ${phone.error}`, bad: true }
   return { say: there ? 'On your phone too' : 'On its way to your phone', bad: false }
+}
+
+/** A board no longer kept up to date on the phone: since when, or 0 when it has no copy there. */
+export const stoppedOn = (phone: PhoneStatus, id: string) => phone.boards.find(b => b.id === id)?.stopped ?? 0
+
+/** Deletes such a board's copy from the server, and so from the phone. */
+export async function dropPhoneCopy(board: Pick<BoardActions, 'toast'>, id: string, name: string) {
+  try {
+    await post('/api/phone/remove', { id })
+    board.toast(`The copy of ${name} is being deleted`)
+  } catch (e: any) {
+    board.toast(e.message)
+  }
 }
 
 let asked = false

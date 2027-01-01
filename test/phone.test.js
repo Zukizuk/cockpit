@@ -104,10 +104,10 @@ async function pack(cards, more = {}) {
   return { index, all, of: c => index.cards.find(x => x.id === c.id), text: name => all.get(name).toString() }
 }
 
-test('phone: a private card, one put away, and the kinds that stay never go, nor anything in them', async () => {
+test('phone: a private card, one on the shelf, and the kinds that stay never go, nor anything in them', async () => {
   const wages = tables.newTable(cfg, 'Wages', [['Who', 'Wage'], ['SECRET-NAME', '99999']])
   const group = card('section', 'g', { x: -2000, y: -2000, w: 900, h: 900, title: 'SECRET-GROUP', agents: 'private' })
-  const away = card('section', 'a', { x: -2000, y: 2000, w: 900, h: 900, title: 'SECRET-AWAY', tucked: true })
+  const away = card('section', 'a', { x: -2000, y: 2000, w: 900, h: 900, title: 'SECRET-AWAY', tucked: true, shelf: { at: 1 } })
   const open = card('note', sticky('Plain to see', 1), { agents: 'shared' })
   const cards = [
     open,
@@ -117,7 +117,7 @@ test('phone: a private card, one put away, and the kinds that stay never go, nor
     group,
     card('note', sticky('SECRET-IN-GROUP', 3), { x: -1900, y: -1900 }),
     card('item', show('secret.md', '# SECRET-PAGE'), { x: -1500, y: -1900 }),
-    card('note', sticky('SECRET-PUT-AWAY', 4), { tucked: true }),
+    card('note', sticky('SECRET-PUT-AWAY', 4), { tucked: true, shelf: { at: 1, until: 2 } }),
     away,
     card('note', sticky('SECRET-IN-AWAY', 5), { x: -1900, y: 2100, inside: away.id }),
     card('snippets', 'snippets'),
@@ -132,6 +132,18 @@ test('phone: a private card, one put away, and the kinds that stay never go, nor
   assert.deepEqual(index.links, [], 'an arrow to a card that stays, stays')
   // the phone can say what it doesn't show: how many and which kinds, no names
   assert.deepEqual(index.stay, { private: 6, kinds: { snippets: 1, command: 1, tasks: 1, later: 1 } })
+})
+
+test('phone: what is tucked away goes along, and says that it is', async () => {
+  const group = card('section', 'g', { x: -9000, y: 9000, w: 900, h: 900, title: 'Old plans', tucked: true })
+  const held = card('note', sticky('In the group', 40), { x: -8900, y: 9100, inside: group.id })
+  const tucked = card('note', sticky('On its own', 41), { tucked: true, veiled: true })
+  const secret = card('note', sticky('SECRET-TUCKED', 42), { tucked: true, agents: 'private' })
+  const open = card('note', sticky('On the board', 43))
+  const { index, all, of } = await pack([group, held, tucked, secret, open])
+  assert.deepEqual([group, held, tucked, open].map(c => of(c).away), [true, true, true, undefined])
+  assert.deepEqual([index.cards.length, index.stay.private, of(tucked).title], [4, 1, 'Hidden'], 'private is private, and hidden is hidden, there too')
+  for (const bytes of [Buffer.from(JSON.stringify(index)), ...all.values()]) assert.ok(!bytes.includes('SECRET'))
 })
 
 test('phone: a private group keeps all that is in it: groups in it, and what is drawn there or said of it', async () => {
@@ -373,12 +385,12 @@ const WWW = path.join(SERVER, 'www')
 const STATE = path.join(process.env.COCKPIT_DATA, 'phone', 'state.json')
 const pieces = () => (fs.existsSync(path.join(WWW, 'b')) ? fs.readdirSync(path.join(WWW, 'b')) : [])
 /** What the phone finds there with a code: its boards, each with its cards' titles. */
-async function onPhone(code = phone.readState().code) {
+async function onPhone(code = phone.readState().code, of = (_b, index) => index.cards.map(c => c.title)) {
   const keys = await store.keysOf(code)
   const open = async name => JSON.parse(Buffer.from(await store.unseal(keys, name, new Uint8Array(fs.readFileSync(path.join(WWW, 'b', name))))).toString())
   const out = {}
   for (const d of JSON.parse(fs.readFileSync(path.join(WWW, 'boards.json'), 'utf8')).devices.filter(d => d.kid === keys.kid))
-    for (const b of (await open(d.list)).boards) out[b.name] = (await open(b.index)).cards.map(c => c.title)
+    for (const b of (await open(d.list)).boards) out[b.name] = of(b, await open(b.index))
   return out
 }
 const until = async (check, ms = 8000) => {
@@ -424,7 +436,7 @@ test('phone: connecting a server sends nothing; a board put on the phone goes, a
   if (process.platform !== 'win32') assert.equal(fs.statSync(STATE).mode & 0o777, 0o600, 'the code is for the user only')
 })
 
-test('phone: only what changed goes again; a board taken off is deleted there', needsPython, async () => {
+test('phone: only what changed goes again', needsPython, async () => {
   const before = pieces()
   assert.equal(before.length, 4, 'two notes, the board, and the list of boards')
   const at = phone.readState().sent.at
@@ -438,22 +450,103 @@ test('phone: only what changed goes again; a board taken off is deleted there', 
   put('main', 'news')
   await phone.send()
   assert.deepEqual(await onPhone(), { Café: ['Opening hours', 'Milk'], News: ['First letter'] })
-  put('news')
-  await phone.send()
-  assert.deepEqual(await onPhone(), { News: ['First letter'] })
-  assert.equal(pieces().length, 3)
-  put()
-  await phone.send()
-  assert.deepEqual([await onPhone(), pieces()], [{}, []])
 })
 
-test('phone: a board put on the phone goes at once, and so does one taken off', needsPython, async () => {
+const since = code => onPhone(code, b => b.stopped ?? 0)
+test('phone: a board no longer kept up to date stays there as it was, says since when, and goes once it is deleted', needsPython, async () => {
+  const before = Date.now()
+  put('news')
+  await phone.send()
+  const { Café: stopped, News: live } = await since()
+  assert.ok(stopped >= before && stopped <= Date.now(), String(stopped))
+  assert.equal(live, 0)
+  const ofCafe = () => phone.status().boards.find(b => b.id === 'main')
+  assert.deepEqual(ofCafe(), { id: 'main', name: 'Café', there: true, cards: 2, stopped })
+  assert.throws(() => phone.takeOff('news'), /still kept up to date/)
+  // what changes on it after that doesn't go; the other one's changes do, and the copy is still whole
+  notes.writeNote(cfg, milk.ref, 'SECRET-LATER')
+  notes.writeNote(cfg, letter.ref, 'Second letter')
+  await phone.send()
+  assert.deepEqual(await onPhone(), { News: ['Second letter'], Café: ['Opening hours', 'Milk'] })
+  assert.equal((await since()).Café, stopped, 'since then, not since now')
+  assert.equal(pieces().length, 6)
+  const at = phone.readState().sent.at
+  await phone.send()
+  assert.equal(phone.readState().sent.at, at, 'nothing changed: nothing is said')
+  // kept up to date again, it's as it is now
+  notes.writeNote(cfg, milk.ref, 'Milk')
+  put('main', 'news')
+  await phone.send()
+  assert.deepEqual([(await since()).Café, ofCafe().stopped], [0, undefined])
+  // and with no board kept up to date at all, the copies stay until they're deleted, one by one
+  put()
+  await phone.send()
+  assert.deepEqual(Object.keys(await onPhone()).sort(), ['Café', 'News'])
+  phone.takeOff('news')
+  assert.equal(phone.status().boards.find(b => b.id === 'news').leaving, true)
+  await phone.send()
+  assert.deepEqual(await onPhone(), { Café: ['Opening hours', 'Milk'] })
+  assert.equal(pieces().length, 4)
+  phone.takeOff('main')
+  await phone.send()
+  assert.deepEqual([await onPhone(), pieces(), phone.status().boards], [{}, [], []])
+})
+
+test('phone: an old copy goes when its board is deleted, when the code is another, and when the server has lost some of it', needsPython, async () => {
+  const stop = async () => {
+    put('main', 'news')
+    await phone.send()
+    put('news')
+    await phone.send()
+    assert.deepEqual(Object.keys(await onPhone()).sort(), ['Café', 'News'])
+  }
+  await stop()
+  const b = readBoard()
+  saveBoard({ ...b, cards: [letter], space: 'news', spaces: b.spaces.map(s => (s.id === 'main' ? { id: 'main', name: 'Café' } : s)).filter(s => s.id !== 'own') })
+  await phone.send()
+  assert.ok('Café' in (await onPhone()), 'emptied is not deleted')
+  // (the first board is always there; so the other one is deleted)
+  put('main', 'news')
+  await phone.send()
+  put('main')
+  await phone.send()
+  assert.ok((await since()).News)
+  const all = readBoard()
+  saveBoard({ ...all, cards: [hours, milk], spaces: all.spaces.filter(s => s.id !== 'news') })
+  assert.equal(phone.status().boards.find(x => x.id === 'news').leaving, true)
+  await phone.send()
+  assert.deepEqual(Object.keys(await onPhone()), ['Café'])
+
+  await stop()
+  const { code } = phone.readState()
+  phone.useCode('B'.repeat(16))
+  await phone.send()
+  assert.deepEqual([Object.keys(await onPhone()), await onPhone(code)], [['News'], {}])
+
+  await stop()
+  const lost = phone.readState().sent.boards.find(x => x.id === 'main').names[0]
+  fs.rmSync(path.join(WWW, 'b', lost))
+  notes.writeNote(cfg, letter.ref, 'Third letter')
+  await phone.send()
+  assert.deepEqual(await onPhone(), { News: ['Third letter'] })
+  assert.equal(pieces().length, 3, 'and nothing of it is left behind')
+  notes.writeNote(cfg, letter.ref, 'First letter')
+  put()
+  await phone.send()
+  phone.takeOff('news')
+  await phone.send()
+  assert.deepEqual(pieces(), [])
+})
+
+test('phone: a board put on the phone goes at once, and so does the word that it stopped, or its copy', needsPython, async () => {
   // (the last send was just now: a change to a card would wait its turn)
   put('main')
   phone.changed()
   assert.ok(await until(async () => 'Café' in (await onPhone())), phone.status().error)
   put()
   phone.changed()
+  assert.ok(await until(async () => (await since()).Café), phone.status().error)
+  phone.takeOff('main')
   assert.ok(await until(() => !pieces().length), phone.status().error)
 })
 
@@ -636,7 +729,11 @@ test("phone: while the server can't be reached it says so, and lets go of nothin
     await assert.rejects(phone.send(), /Could not start/)
     assert.match(phone.status().error, /Could not start/)
     put()
-    assert.deepEqual(phone.status().boards, [{ id: 'main', name: 'Café', there: true, leaving: true, cards: 2 }], 'taken off here, still there')
+    const { at } = phone.readState().sent
+    await assert.rejects(phone.send(), /Could not start/)
+    assert.deepEqual(phone.status().boards, [{ id: 'main', name: 'Café', there: true, cards: 2, stopped: at }], 'as old as the last time the server was reached')
+    phone.takeOff('main')
+    assert.deepEqual(phone.status().boards, [{ id: 'main', name: 'Café', there: true, cards: 2, leaving: true }], 'deleted here, still there')
     await assert.rejects(phone.forget(), /couldn't be taken off your server/)
     assert.throws(() => phone.setup('me@203.0.113.7'), /Disconnect standin first/, 'its copies would be left behind')
     assert.equal(phone.status().host, 'standin')

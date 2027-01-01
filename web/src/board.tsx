@@ -669,7 +669,7 @@ interface Ctx {
   setSpaceAgents: (id: string, mark: AgentMark | null) => void
   /** Star a board (offered first when moving a card), or take its star off. */
   starSpace: (id: string, on: boolean) => void
-  /** Show a board on the phone (copied to the user's server while it's on), or take it off. */
+  /** Show a board on the phone, kept up to date there, or stop that (the copy there stays as it was: dropPhoneCopy deletes it). */
   setSpacePhone: (id: string, on: boolean) => void
   /** Draws an arrow from one card to another (not a second one between the same two); returns its id. */
   addLink: (from: string, to: string, data?: LinkData) => string | undefined

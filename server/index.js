@@ -1845,6 +1845,7 @@ async function api(req, res, url) {
     }
     if (a === 'check' && method === 'POST') return json(res, 200, await phone.check())
     if (a === 'code' && method === 'POST') return json(res, 200, phone.useCode((await readBody(req)).code))
+    if (a === 'remove' && method === 'POST') return json(res, 200, phone.takeOff((await readBody(req)).id))
     if (a === 'forget' && method === 'POST') return json(res, 200, await phone.forget({ anyway: (await readBody(req)).anyway === true }))
   }
   // the connection to Claude Code (Settings > Claude Code): whether it's there, and making it

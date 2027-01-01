@@ -19,3 +19,6 @@ export function whenOf(at: number, now: number) {
   if (days === 1) return `yesterday at ${time}`
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })
 }
+
+/** The same after a verb: "stopped yesterday at 14:05", "stopped on 12 December". */
+export const sinceOf = (at: number, now: number) => whenOf(at, now).replace(/^(?=\d+ [A-Z])/, 'on ')

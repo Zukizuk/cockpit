@@ -5,11 +5,12 @@ import { ChevronLeft, ExternalLink, Eye, EyeOff, Monitor, Smartphone } from 'luc
 import { cn } from '../src/lib/utils'
 import { kindOf } from './Faces'
 import type { PageLook } from './PageView'
+import { OldStrip } from './Old'
 import { bareRow, hides, type Row } from './rows'
 import { View } from './Views'
 import { whenOf } from './words'
 
-export function Open({ rows, first, top, onClose, onSeen, onOpen, find }: { rows: Row[]; first: number; /** nothing is open over it */ top: boolean; onClose: () => void; onSeen: (row: Row) => void; onOpen: (ids: string[], at: number) => void; find: (id: string) => Row | undefined }) {
+export function Open({ rows, first, top, stopped, onClose, onSeen, onOpen, find }: { rows: Row[]; first: number; /** nothing is open over it */ top: boolean; /** the board is an old copy, since then */ stopped?: number; onClose: () => void; onSeen: (row: Row) => void; onOpen: (ids: string[], at: number) => void; find: (id: string) => Row | undefined }) {
   const pager = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(first)
   /** How each page that's ready is laid out (the one being looked at has a button for it in the bar). */
@@ -174,6 +175,7 @@ export function Open({ rows, first, top, onClose, onSeen, onOpen, find }: { rows
           </span>
         )}
       </header>
+      {stopped && <OldStrip since={stopped} />}
       <div ref={pager} className={cn('pager', held && 'is-held')} onScroll={onScroll} onTouchStart={() => void (touched.current = true)} onTouchEnd={lifted} onTouchCancel={lifted}>
         {rows.map((r, i) => (
           <section key={r.id} className={cn('leaf', i === at && 'is-here')} inert={i !== at} aria-label={asked(r).title}>

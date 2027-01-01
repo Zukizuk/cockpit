@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { get, post, type PhoneStatus } from '../api'
 import { useBoard } from '../board'
 import { ago, useData } from '../lib'
-import { wasAsked } from '../lib/phone'
+import { dropPhoneCopy, wasAsked } from '../lib/phone'
 import { qrPath } from '../lib/qr'
 import { computer } from '../platform'
 
@@ -158,7 +158,7 @@ function ToRun({ say, text, copied, onTest, testing }: { say: React.ReactNode; t
   )
 }
 
-/** The boards on the phone, each with its way off it. */
+/** The boards on the phone, each with what can be done about it: one no longer kept up to date is still there, as it was. */
 function Boards({ phone }: { phone: PhoneStatus }) {
   const board = useBoard()
   if (!phone.boards.length)
@@ -169,11 +169,20 @@ function Boards({ phone }: { phone: PhoneStatus }) {
         <li key={b.id} className="flex min-h-9 items-center gap-3 border-b border-ink/[0.06] last:border-0">
           <span className="min-w-0 flex-1 truncate text-[13px]">{b.name}</span>
           <span className="shrink-0 text-[12px] text-muted-foreground">
-            {b.leaving ? (phone.error ? 'Not taken off yet' : 'Being taken off') : !b.there ? (phone.error ? 'Not there yet' : 'On its way') : b.cards === 1 ? '1 card' : `${b.cards} cards`}
+            {b.leaving ? (phone.error ? 'Not deleted yet' : 'Being deleted') : b.stopped ? <span className="text-amber-600 dark:text-amber-400">Old copy, stopped {ago(b.stopped)}</span> : !b.there ? (phone.error ? 'Not there yet' : 'On its way') : b.cards === 1 ? '1 card' : `${b.cards} cards`}
           </span>
-          {!b.leaving && (
-            <Button size="sm" variant="ghost" aria-label={`Take ${b.name} off my phone`} onClick={() => board.setSpacePhone(b.id, false)}>
-              Take off
+          {b.stopped ? (
+            <span className="flex shrink-0">
+              <Button size="sm" variant="ghost" aria-label={`Update ${b.name} on my phone again`} onClick={() => board.setSpacePhone(b.id, true)}>
+                Update again
+              </Button>
+              <Button size="sm" variant="ghost" aria-label={`Delete the copy of ${b.name} on my phone`} onClick={() => void dropPhoneCopy(board, b.id, b.name)}>
+                Delete
+              </Button>
+            </span>
+          ) : !b.leaving && (
+            <Button size="sm" variant="ghost" aria-label={`Stop updating ${b.name} on my phone`} onClick={() => board.setSpacePhone(b.id, false)}>
+              Stop updating
             </Button>
           )}
         </li>
@@ -228,7 +237,7 @@ function Below({ phone, busy, run, onMove, onLetGo }: { phone: PhoneStatus; busy
           if (code.trim() && (await run('code', '/api/phone/code', { code }))) setOpen('')
         }}
       >
-        <p className="text-[12.5px]">Type the code your other computer shows here (under Open it on my phone). Your phone then shows the boards of both.</p>
+        <p className="text-[12.5px]">Type the code your other computer shows here (under Open it on my phone). Your phone then shows the boards of both.{phone.boards.some(b => b.stopped) ? ' Old copies from this one are deleted.' : ''}</p>
         <div className="flex gap-2">
           <input className={cn(FIELD, 'font-mono')} placeholder={phone.code.replace(/[^-]/g, 'X')} value={code} onChange={e => setCode(e.target.value)} aria-label="The code of your other computer" spellCheck={false} autoFocus />
           <Button size="sm" disabled={!code.trim() || !!busy}>
