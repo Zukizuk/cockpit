@@ -3,7 +3,7 @@
 // picture, so cards look as they do (fonts, colours, tables, shapes). A page card runs sealed off, where the picture
 // can't see: the page sends a copy of itself as it looks now, drawn in its place (pageStandIns). For the clipboard:
 // start it from the click itself (copyPng takes the promise).
-import { toBlob } from 'html-to-image'
+import { toSvg } from 'html-to-image'
 
 export type Box = { x: number; y: number; w: number; h: number }
 
@@ -198,6 +198,63 @@ async function pageStandIns(viewport: HTMLElement, keep: (el: Element) => boolea
   return () => undo.forEach(u => u())
 }
 
+const after = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+// (Safari's engine, the Mac app's window too; Chrome and Edge name it as well, with their own name beside it)
+const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent)
+
+/**
+ * The picture's svg, painted. WebKit paints one without the images in it the first time, and with them once it has had
+ * a moment: pictures on the board came out as empty cards on the Mac (1 Jan 2027). There it's painted again until two in
+ * a row are the same (three times at least, 2 s at most).
+ */
+async function paint(svg: string, width: number, height: number, ratio: number, bg: string): Promise<Blob | null> {
+  const img = new Image()
+  await new Promise<void>((ok, no) => {
+    img.onload = () => ok()
+    img.onerror = () => no(new Error("Couldn't make the picture"))
+    img.src = svg
+  })
+  await img.decode().catch(() => {})
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * ratio)
+  canvas.height = Math.round(height * ratio)
+  const ctx = canvas.getContext('2d')!
+  const draw = () => {
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  }
+  draw()
+  if (WEBKIT) {
+    const small = document.createElement('canvas')
+    small.width = small.height = 96
+    const look = small.getContext('2d', { willReadFrequently: true })!
+    const mark = () => (look.drawImage(canvas, 0, 0, 96, 96), look.getImageData(0, 0, 96, 96).data.join())
+    const from = performance.now()
+    for (let n = 1, was = mark(); performance.now() - from < 2000; n++) {
+      await after(60)
+      draw()
+      const now = mark()
+      if (now === was && n >= 2) break
+      was = now
+    }
+  }
+  return new Promise(r => canvas.toBlob(r, 'image/png'))
+}
+
+/** What is still easing in is put where it ends up. A window behind others, or minimised, draws no frames, so a card made
+ *  meanwhile stays at the start of its ease, which is unseen: an agent's look at its own work came back black (the Mac,
+ *  30 Dec 2026). What goes round for ever is left going. */
+function settle(viewport: HTMLElement) {
+  for (const a of viewport.getAnimations?.({ subtree: true }) ?? []) {
+    try {
+      if (Number.isFinite(Number(a.effect?.getComputedTiming().endTime))) a.finish()
+    } catch {
+      // (one that can't be ended: the picture has it as it is)
+    }
+  }
+}
+
 /** The cards (by id) and the arrows between them, in the board's box given, as a PNG. drawings: only these drawings
  *  (by id; none given: every drawing in the box); maxSide: the picture's longest side at most this many pixels. */
 export async function boardPicture(cards: Set<string>, arrows: Set<string>, box: Box, opts: { drawings?: Set<string>; maxSide?: number; pad?: number } = {}): Promise<Blob> {
@@ -226,6 +283,7 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
     }
     return !LEAVE_OUT.some(c => cl.contains(c))
   }
+  settle(viewport)
   const pagesBack = await pageStandIns(viewport, keep)
   const styles = await prepareStyles(viewport, keep).catch(e => {
     pagesBack()
@@ -234,16 +292,26 @@ export async function boardPicture(cards: Set<string>, arrows: Set<string>, box:
   const svgBack = holdSvgLooks(viewport, cards, arrows)
   const putBack = () => (svgBack(), pagesBack())
   lend(styles)
-  const blob = await toBlob(viewport, {
+  const back = bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#161616'
+  // html-to-image copies what's in a frame twice over (the frame's body with all in it, then all in it again), and a
+  // page came out drawn twice, one under the other: what comes a second time is left out
+  const once = new WeakSet<Node>()
+  const again = (n: Node) => {
+    if (n.ownerDocument === document || n.parentNode !== n.ownerDocument?.body) return false
+    if (once.has(n)) return true
+    once.add(n)
+    return false
+  }
+  const svg = await toSvg(viewport, {
     width,
     height,
-    pixelRatio,
-    backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#161616',
+    backgroundColor: back,
     style: { transform: `translate(${pad - box.x}px, ${pad - box.y}px) scale(1)`, transformOrigin: '0 0' },
     // (only the standard properties, for what is copied its own way: an element made meanwhile, a ::before)
     includeStyleProperties: propsOf(),
-    filter: el => keep(el as Element),
+    filter: el => !again(el) && keep(el as Element),
   }).finally(() => (giveBack(styles), putBack()))
+  const blob = await paint(svg, width, height, pixelRatio, back)
   if (!blob) throw new Error("Couldn't make the picture")
   return blob
 }

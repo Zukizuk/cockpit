@@ -15,6 +15,7 @@ import { PdfView } from './PdfView'
 import { useDrawsPdf } from '../tour'
 import { Tip } from './Tip'
 import { useMediaPlace } from '../lib/mediaPlace'
+import { setPageShows } from '../lib/pageShows'
 
 export const basename = (p: string) => p.split(/[\\/]/).pop() || p
 
@@ -602,6 +603,8 @@ function PageFrame({ id, src, title, state }: { id: string; src: string; title: 
         setLoading(false)
         win.postMessage({ cockpitPage: 'state', state: kept.current, id }, '*')
       }
+      // the words it shows now (drawn by its script, perhaps), for an agent's read() of its card
+      else if (m.data.cockpitPage === 'shows') setPageShows(id, m.data.text)
       else if (m.data.cockpitPage === 'save' && m.data.state && typeof m.data.state === 'object') {
         kept.current = m.data.state
         saved.current = true

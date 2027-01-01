@@ -12,10 +12,11 @@ import { inline, ShapeWords } from '../lib/shape'
 import { cn } from '@/lib/utils'
 import { Tip } from '../components/Tip'
 
-/** A caption's first line as its tab shows it: plain words, without marks (**bold**, a "- " or "# " in front). */
+/** A caption's first line as its tab shows it: plain words, without marks (**bold**, a "- " or "# " in front). A number
+ *  in front stays: it's what the card is called by ("3. Playground"). */
 export const captionFirst = (text: string) =>
   (text.split('\n').find(l => l.trim()) ?? '')
-    .replace(/^\s*(#+|[-*•]|\d+[.)])\s+/, '')
+    .replace(/^\s*(#+|[-*•])\s+/, '')
     .replace(/\*\*|__|[*`]/g, '')
     .trim()
 

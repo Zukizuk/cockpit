@@ -38,6 +38,9 @@ export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '
 /** Whether a section is all Claude's (it made the section and every card in it): it takes that back without an Allow. */
 let ownSection: (name: string) => boolean = () => false
 export const onOwnSection = (f: (name: string) => boolean) => void (ownSection = f)
+/** Whether a question or plan still open in Questions is the caller's own: it takes that back without an Allow. */
+let ownQuestion: (question: string) => boolean = () => false
+export const onOwnQuestion = (f: (question: string) => boolean) => void (ownQuestion = f)
 /** What the Allow checks need of a card, by its name, from the board itself: the snapshot lists only the first 100
  *  components, so on a full board the newest cards aren't in it (undefined: no one card by that name). */
 export type CardFacts = { madeBy?: string; caption?: string; captionBy?: string; space?: string; kind?: string; section?: string }
@@ -107,7 +110,7 @@ type Part = { component?: string; actions?: string[]; value?: { kind?: string } 
 /**
  * board_snapshot with each kind of card's actions said once: the lists were over half its text (13k of 24k characters
  * on a board of 57 cards, 13 Dec 2026), the same list on every card of a kind. A card whose list differs (a document
- * that takes marks, a table) keeps its own. board_query keeps the full lists: it returns a few cards.
+ * that takes marks, a table) keeps its own. A board_query that finds more than a few cards is told the same way.
  */
 export function compactActions<T>(out: T): T {
   if (!Array.isArray(out)) return out
@@ -355,6 +358,7 @@ export function startAgentBridge(asker: Ask) {
       const what = needsAllow(component, action, args, label, spaceElsewhere(component, label), action === 'setCaption' && captionTheirs(label))
       if (!what) return true
       if (component === 'board' && action === 'removeSection' && ownSection(String(args?.[0] ?? ''))) return true
+      if (component === 'question-list' && action === 'remove' && ownQuestion(String(args?.[0] ?? ''))) return true
       // a change that waits for the person: the card it's on is framed while they decide (agent/presence.tsx)
       emit('agent-asking', { component, action, label: String(label ?? ''), arg: String(args?.[0] ?? '') })
       // allowed with the rest of its call
@@ -425,6 +429,15 @@ export function startAgentBridge(asker: Ask) {
     const o = out as { ok?: boolean; error?: { message?: string } } | null
     if (!o || o.ok !== false || !unanswered || !o.error?.message || !/refused/i.test(o.error.message)) return out
     return { ...o, error: { ...o.error, message: `${o.error.message} ${noAllow()}` } }
+  }
+  /** A group named where a card goes ("focus" on "3. Drafts"): said as what it is, with what does work on it. */
+  const withGroupWord = (out: unknown) => {
+    const o = out as { ok?: boolean; error?: { message?: string } } | null
+    const named = /^No component "(.+?)" on the page\. Its labels:/.exec(o?.error?.message ?? '')?.[1]
+    const group = named && (boardOf()?.sections ?? []).find(s => s.toLowerCase() === named.toLowerCase())
+    if (!group) return out
+    const q = JSON.stringify(group)
+    return { ...o, error: { ...o!.error, message: `${q} is a group, not a card, so it's an argument of the Board's own actions: focusOn([${q}]), look([${q}]), tidy(${q}), moveSection(${q}, nextTo), foldSection(${q}), tuckSection(${q}), removeSection(${q}).` } }
   }
   /**
    * After a change: what the user now sees that may need fixing, cards on top of each other or sticking out of their
@@ -642,7 +655,7 @@ export function startAgentBridge(asker: Ask) {
     }
     const asks = steps.flatMap(s => {
       const c = find(s.ref)
-      const own = c && ((c.component === 'card' && s.action !== 'setCaption' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))))
+      const own = c && ((c.component === 'card' && s.action !== 'setCaption' && madeByClaude(c.label)) || (c.component === 'board' && s.action === 'removeSection' && ownSection(String(s.args?.[0] ?? ''))) || (c.component === 'question-list' && s.action === 'remove' && ownQuestion(String(s.args?.[0] ?? ''))))
       const what = c && !own && needsAllow(String(c.component), String(s.action ?? ''), s.args, c.label, spaceElsewhere(String(c.component), c.label), s.action === 'setCaption' && captionTheirs(c.label))
       return what ? [{ what, action: String(s.action), component: String(c!.component), label: String(c!.label ?? ''), arg: String(s.args?.[0] ?? '') }] : []
     })
@@ -764,7 +777,7 @@ export function startAgentBridge(asker: Ask) {
             if (homed.refuse) throw new Error(homed.refuse)
             const acted = await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal })
             learnRefs((acted as { appeared?: unknown } | null)?.appeared)
-            output = await withReceipt(await withLayout(explainRefusal(trimAct(acted, steps)), steps, filled))
+            output = await withReceipt(await withLayout(withGroupWord(explainRefusal(trimAct(acted, steps))), steps, filled))
             if (homed.home && output && typeof output === 'object')
               output = { ...(output as object), placed: `New cards went to "${homed.home}", the board this chat works on; the user is looking at "${homed.shown}" and stays there. Name a board in the step to put one elsewhere.` }
             noteHome(c, steps, output)
@@ -773,7 +786,11 @@ export function startAgentBridge(asker: Ask) {
           }
         }
       }
-      else if (c.tool === 'query') output = onPage(await findEvery(agent.query, (c.input || {}) as QueryInput))
+      else if (c.tool === 'query') {
+        output = onPage(await findEvery(agent.query, (c.input || {}) as QueryInput))
+        // (26 cards found came with 26 lists of what each can do: 9.8k characters, 31 Dec 2026)
+        if (Array.isArray(output) && output.filter(x => (x as Part)?.component === 'card').length > 3) output = compactActions(output)
+      }
       else output = { error: `No tool ${c.tool}` }
     } catch (e: any) {
       output = { error: e?.message || String(e) }

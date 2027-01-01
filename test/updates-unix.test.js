@@ -5,6 +5,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+
+process.env.COCKPIT_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-updates-'))
 
 test('updates: the Mac and Linux update runs get.sh with no questions, into this copy\'s folder; under systemd in its own unit', async () => {
   const u = await import('../server/lib/updates.js')
@@ -28,4 +31,21 @@ test('updates: a download that fails at once ends the Mac and Linux update as fa
   const ran = spawnSync(bash, ['-c', `curl() { echo 'curl: (6) Could not resolve host' >&2; return 6; }; ${line}`])
   assert.equal(ran.status, 6, 'it says it failed')
   assert.match(fs.readFileSync(log, 'utf8'), /Could not resolve host/, 'and why')
+})
+
+test('updates: chats listening are told once the new copy is being unpacked, not while it downloads', async () => {
+  const u = await import('../server/lib/updates.js')
+  const child = Object.assign(new EventEmitter(), { unref() {} })
+  const told = []
+  u.applyUnix({ available: true, latest: { version: '9.9.9' } }, { run: () => child, systemdRun: '', onInstall: v => told.push(v) })
+  const log = path.join(process.env.COCKPIT_DATA, 'updates', 'update.log')
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  fs.appendFileSync(log, 'Downloading Cockpit 9.9.9...\n')
+  await wait(600)
+  assert.deepEqual(told, [], 'still downloading')
+  fs.appendFileSync(log, 'Unzipping...\n')
+  for (let i = 0; i < 40 && !told.length; i++) await wait(50)
+  await wait(600)
+  assert.deepEqual(told, ['9.9.9'], 'told, and only once')
+  child.emit('exit', 1)
 })

@@ -2,6 +2,25 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**New**
+- Boards on your phone: scan the code inside the page on your Home Screen, or copy it in Cockpit and press "Paste it" there.
+
+**Improved**
+- Boards on your phone: setting up your server is one button. Cockpit opens a terminal window, you type your password, and it goes on by itself.
+- On your phone, what you tucked away is under "Tucked away" at the top of Everything, and an opened card says so.
+- Agents can read what a page's script drew, not only its file, and a picture no longer says it is still being read.
+- An agent takes back a question of its own that you answered in the chat, without waiting for your Allow.
+- An agent that put a card in Focus can go on working: it leaves that Focus by itself. Yours is left alone.
+- On a Mac and Linux, agents listening to the board are told to stop when an update installs, not while it downloads.
+
+**Fixed**
+- On a Mac, a part of the board copied as a picture had no pictures in it, and an agent looking at the board saw it black while Cockpit was behind other windows.
+- A page in a picture of the board was drawn twice.
+- A caption that starts with a number ("1. The room") keeps it.
+- A new code typed on your phone stays; the page on the Home Screen asked for it again each time it opened.
+
 ## 1 January 2027 (version 0.2.115)
 
 **Fixed**

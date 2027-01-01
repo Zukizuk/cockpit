@@ -150,7 +150,7 @@ const BOARD_FULL =
   'one (no answer yet: your guess stands); look again before you rely on a guess for something that matters. ' +
   'An answer the user gives also comes once in your next board call (answeredOnTheBoard, or a note first in a snapshot): ' +
   'take it in, and for a quiz question tell them whether they were right. ' +
-  'remove(question) waits for Allow. When the user is on the board (a Tell Claude message, or working on cards you made), ' +
+  'remove(question) takes back one you asked that has no answer yet (do it when the user has told you in the chat); any other waits for Allow. When the user is on the board (a Tell Claude message, or working on cards you made), ' +
   'ask there, never only in the chat: they are looking at the board, not the chat; what they do on the board is answered on the board ' +
   "(a follow-up question with ask, a reply about a card with its comment()), and the listener started again in that same message. " +
   'Ask this way, not in the chat, when you are working on the board and only the ' +
@@ -210,7 +210,7 @@ const BOARD_FULL =
   "fill({ '#id': text, '#tick': true }) on the page's card (keys as its read() gives under typed.fields), never a second " +
   'copy of the page to change a few boxes. For anything else the page keeps itself, call ' +
   "window.cockpit.set(key, value) and read it back with window.cockpit.get(key) inside a 'cockpit-ready' listener. " +
-  "The page's card read() gives what's typed in it as typed, each answer with the question it sits under as answers, and the page as it shows. Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. " +
+  "The page's card read() gives what's typed in it as typed, each answer with the question it sits under as answers, and the page as it shows (showsNow: what its scripts drew, as the user sees it now). Cockpit adds a box at the end of every page you make, 'Anything else for Claude' (its field is #cockpit-anything-else in what read() gives): don't add a notes box of your own, and read that field with the rest. " +
   'Under it Cockpit adds a Send button: when the user is done they press it, and what they put in comes back to you, ' +
   'this chat only (straight away if you are listening, else with your next board call as pagesSentToYou); so make no ' +
   'submit or send button of your own, and write the questions in the page itself (not drawn by its script), so they ' +

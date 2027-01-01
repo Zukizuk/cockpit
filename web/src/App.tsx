@@ -1722,7 +1722,7 @@ function Dock() {
           className="dock-update"
           onClick={() =>
             post('/api/update/apply').then(
-              () => (dispatchEvent(new CustomEvent('cockpit:update-started')), board.toast(`Updating to Cockpit ${update.data?.latest?.version}: back in about a minute`)),
+              () => (dispatchEvent(new CustomEvent('cockpit:update-started')), board.toast(`Updating to Cockpit ${update.data?.latest?.version}: it downloads first, then it's away for about a minute`)),
               (e: Error) => board.toast(e.message),
             )
           }

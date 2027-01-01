@@ -32,7 +32,7 @@ import { evaluate, hasFormulas, OPEN_END, removeRow, type TableMove } from '../l
 import { SHADES, colIndex, colLetters, parseRange, rangeName, ruleText, settingOf, stored, typeFrom, withSetting, type ColumnSetting, type Shade, type TableMeta, type When } from '../lib/tableFormat'
 import { noteAsRead } from '../components/NotePane'
 import { tableLive, tablesRead, useAllTableLive, type GuideStep } from '../lib/tableLive'
-import { currentCaller, hasLabel, lookDone, onCardFacts, onCardShows, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
+import { currentCaller, hasLabel, lookDone, onCardFacts, onCardShows, onOwnQuestion, onOwnSection, onShareAsk, resultLater, safeName } from './bridge'
 
 /** What a page on the board keeps (server/lib/pages.js): its fields, what it keeps itself, its answers and its text as shown. */
 type PageKept = { fields?: Record<string, unknown>; data?: Record<string, unknown>; answers?: { question: string; answer: string }[]; shown?: string }
@@ -41,6 +41,7 @@ import { COLORS as INK, baseSize, exportPng, imageUrl, loadImage, type ColorName
 import { summary } from '../cards/OutputsCard'
 import { setVisible, useAgentView } from './view'
 import { nobodyListening } from './nobody'
+import { pageShows, saysMore } from '../lib/pageShows'
 import { touchCard } from './presence'
 import { agentSeen } from './seen'
 import { layoutDiagram } from '../diagramLayout'
@@ -141,7 +142,7 @@ type BoardValue = {
 type BoardOptions = {
   value?: BoardValue
   /** a space by its name as listed, or (not listed: nothing in it is shared yet) by its exact name; what to know, if anything */
-  onSwitchSpace?: (space: string, listed: boolean) => void | string
+  onSwitchSpace?: (space: string, listed: boolean) => void | string | Promise<string | void>
   onNewSpace?: (name: string) => void
   onRenameSpace?: (space: string, name: string) => void
   onRemoveSpace?: (space: string) => void
@@ -946,6 +947,15 @@ const stopsText = (stops: TourStop[], unseen?: Set<string>) =>
 
 export function BoardAgent() {
   const board = useBoard()
+  const boardNow = useRef(board)
+  boardNow.current = board
+  /** whether the Focus that's on is one an agent turned on (focusOn, a moment before it came on), not the person */
+  const focusByAgent = useRef(false)
+  const agentFocusAt = useRef(0)
+  useEffect(() => {
+    focusByAgent.current = board.focusing && Date.now() - agentFocusAt.current < 2000
+    if (board.focusing) agentFocusAt.current = 0
+  }, [board.focusing])
   const rf = useReactFlow<CardNode>()
   // the cards, as a string, so this only redraws when one is added, taken off, folded or selected (looked at a few
   // times a second, and never on a pan: whether a card is in view is kept apart, just below)
@@ -1460,6 +1470,8 @@ export function BoardAgent() {
   )
   /** an item's text, or its note when it has none; undefined while it's still being read (asked for now if it wasn't) */
   const itemTextOf = (ref: string): string | undefined => {
+    // (a picture has no words to wait for: it said "still being read" for ever)
+    if (board.items.find(x => x.id === ref)?.format === 'image') return '(A picture: this read brings the picture itself.)'
     const r = itemTexts.current.get(ref)
     if (!r) {
       fetchItemText(ref)
@@ -1517,9 +1529,14 @@ export function BoardAgent() {
       else if (whole) text = whole
     }
     if (typeof onScreen === 'string' && onScreen.length > (text?.length ?? 0)) text = onScreen
+    // what its scripts drew, as it stands on the user's screen: its file's words alone say "Loading" or nothing at all,
+    // and an agent took that for scripts that don't run (the Mac, 31 Dec 2026)
+    const live = c.type === 'item' ? pageShows(c.ref) : undefined
+    const showsNow = live && saysMore(live, text ?? '') ? live : ''
     return {
       ...rest,
       ...(text ? { text } : {}),
+      ...(showsNow ? { showsNow } : {}),
       ...(Array.isArray(answers) && answers.length ? { answers } : {}),
       ...(Object.keys(typed).length ? { typed } : {}),
     }
@@ -1720,6 +1737,9 @@ export function BoardAgent() {
       const { w, h } = sizeOf(n)
       return n.position.x < b.x + b.w && n.position.x + w > b.x && n.position.y < b.y + b.h && n.position.y + h > b.y
     }
+    // (in Focus with the window out of sight the view never glides to the cards in focus: no frames are drawn. They're
+    // what the user finds when they come back, so they're what is looked at)
+    if (!what.length && board.focusing && document.hidden) what = visible.filter(c => c.value.selected && c.spaceId === board.space).map(c => c.title)
     let box: Rect
     let ids: Set<string>
     if (what.length) {
@@ -1981,6 +2001,20 @@ export function BoardAgent() {
         state: q.answeredAt ? 'answered' : 'open',
       })),
     [questions.data],
+  )
+  // one it asked itself and nobody answered yet is its own to take back (a question answered in the chat meanwhile
+  // stayed on the board for hours, waiting for an Allow)
+  useEffect(() =>
+    onOwnQuestion(which => {
+      const by = currentCaller()
+      if (!by) return false
+      try {
+        const q = pick(questions.data || [], which, x => x.id, x => x.question, 'question')
+        return q.by !== 'you' && !q.answeredAt && (q.chat && by.chat ? q.chat === by.chat : !!q.label && q.label === by.label)
+      } catch {
+        return false
+      }
+    }),
   )
   const questionsOpen = !cards.some(c => c.type === 'questions') || listOpen('questions')
   const snippetList: SnippetItem[] = useMemo(
@@ -3051,6 +3085,21 @@ export function BoardAgent() {
     said(`Claude drew on ${title}`)
   }
 
+  /**
+   * Something that needs the whole board, with Focus on: the person's own Focus is theirs, and it's refused; one the
+   * agent turned on itself (focusOn) ends first, by itself (tidy was refused in it twice over, 31 Dec 2026).
+   */
+  const offFocus = <T,>(run: (b: typeof board) => T | Promise<T>): T | Promise<T> => {
+    if (!board.focusing) return run(board)
+    if (!focusByAgent.current) throw new Error('Cockpit is in Focus, which the user turned on (the other cards put aside): bringBack() first, then try again.')
+    board.exitFocus()
+    return (async () => {
+      for (let f = 0; f < 3; f++) await frame()
+      await new Promise(r => setTimeout(r, 400))
+      return run(boardNow.current)
+    })()
+  }
+
   // into view: tucked away, on the shelf or in a folded or tucked section, it comes back first (with its section)
   const focus = (id: string) => {
     const n = rf.getNode(id)
@@ -3097,40 +3146,44 @@ export function BoardAgent() {
         onSwitchSpace={(s, listed) => {
           const to = listed ? board.spaces.find(x => x.name === s) : board.spaces.find(x => x.agents !== 'private' && x.name.trim().toLowerCase() === s.trim().toLowerCase())
           if (!to) throw new Error(`No space "${s}" you can open. The spaces: ${openSpaces.map(x => `"${x.name}"`).join(', ') || 'none shared yet'}.`)
-          if (board.focusing || !board.switchSpace(to.id)) throw new Error(board.focusing ? 'Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.' : `No space "${s}".`)
-          if (!listed) return `Showing "${to.name}". Nothing in it is shared with you yet: if the user wants you to work on it, askToShare(why).`
+          return offFocus(board => {
+            if (!board.switchSpace(to.id)) throw new Error(`No space "${s}".`)
+            if (!listed) return `Showing "${to.name}". Nothing in it is shared with you yet: if the user wants you to work on it, askToShare(why).`
+          })
         }}
-        onNewSpace={name => {
-          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          // "use the Work space" made a second space "Work space": a name like one already there means that space
-          const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/(work)?space$/, m => (m === 'workspace' ? 'work' : '')) || s
-          const same = board.spaces.find(x => key(x.name) === key(name))
-          if (same)
-            throw new Error(
-              same.agents === 'private'
-                ? `A space by that name is already there (not shared with you): put it in the space shown, or askToShare.`
-                : `The space "${same.name}" is already there: switchSpace("${same.name}") (or give it as space), no new one.`,
-            )
-          // (at the most there can be, none is made and the space shown stays: said, and nothing shared by mistake)
-          if (board.spaces.length >= 20) throw new Error(`There are 20 boards, the most there can be: put it in the space shown, or ask the user which board to remove or use.`)
-          const id = board.newSpace(name)
-          if (id === board.space || !id) throw new Error('No new space was made: put it in the space shown, or ask the user.')
-          // a space an agent makes is one it can see (a new space is private to agents otherwise)
-          board.setSpaceAgents(id, 'shared')
-          said(`Claude made the board "${name}"`)
-        }}
+        onNewSpace={name =>
+          offFocus(board => {
+            // "use the Work space" made a second space "Work space": a name like one already there means that space
+            const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/(work)?space$/, m => (m === 'workspace' ? 'work' : '')) || s
+            const same = board.spaces.find(x => key(x.name) === key(name))
+            if (same)
+              throw new Error(
+                same.agents === 'private'
+                  ? `A space by that name is already there (not shared with you): put it in the space shown, or askToShare.`
+                  : `The space "${same.name}" is already there: switchSpace("${same.name}") (or give it as space), no new one.`,
+              )
+            // (at the most there can be, none is made and the space shown stays: said, and nothing shared by mistake)
+            if (board.spaces.length >= 20) throw new Error(`There are 20 boards, the most there can be: put it in the space shown, or ask the user which board to remove or use.`)
+            const id = board.newSpace(name)
+            if (id === board.space || !id) throw new Error('No new space was made: put it in the space shown, or ask the user.')
+            // a space an agent makes is one it can see (a new space is private to agents otherwise)
+            board.setSpaceAgents(id, 'shared')
+            said(`Claude made the board "${name}"`)
+          })
+        }
         onRenameSpace={(s, name) => board.renameSpace(spaceId(s), name)}
-        onRemoveSpace={s => {
-          const id = board.spaces.find(x => x.name === s)?.id
-          if (!id || id === 'main') throw new Error(`"${s}" can't be removed: Main always stays.`)
-          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          // only an empty space: its cards would otherwise land in Main, some of them perhaps ones Claude can't see
-          const left = rf.getNodes().filter(n => spaceOf(n) === id).length
-          if (left) throw new Error(`"${s}" still holds ${left} card${left > 1 ? 's or sections' : ' or section'} (some may not be shared with you): remove them, or move them with moveToSpace, then remove the space.`)
-          const drawn = board.drawings.filter(d => d.space === id && d.madeBy !== 'Claude').length
-          if (drawn) throw new Error(`"${s}" still holds ${drawn === 1 ? 'a drawing' : `${drawn} drawings`} the user made, which would go with it: ask them to remove the space, or to clear the drawings first.`)
-          board.deleteSpace(id)
-        }}
+        onRemoveSpace={s =>
+          offFocus(board => {
+            const id = board.spaces.find(x => x.name === s)?.id
+            if (!id || id === 'main') throw new Error(`"${s}" can't be removed: Main always stays.`)
+            // only an empty space: its cards would otherwise land in Main, some of them perhaps ones Claude can't see
+            const left = rf.getNodes().filter(n => spaceOf(n) === id).length
+            if (left) throw new Error(`"${s}" still holds ${left} card${left > 1 ? 's or sections' : ' or section'} (some may not be shared with you): remove them, or move them with moveToSpace, then remove the space.`)
+            const drawn = board.drawings.filter(d => d.space === id && d.madeBy !== 'Claude').length
+            if (drawn) throw new Error(`"${s}" still holds ${drawn === 1 ? 'a drawing' : `${drawn} drawings`} the user made, which would go with it: ask them to remove the space, or to clear the drawings first.`)
+            board.deleteSpace(id)
+          })
+        }
         // what Claude makes doesn't take the person's view to it (agent/presence.tsx glides there if it's out of sight)
         onAddSticky={(t, s) =>
           board.newSticky(t, { quiet: true, byAgent: true }).then(async id => {
@@ -3155,12 +3208,13 @@ export function BoardAgent() {
         }}
         // (a beat first: cards just shown by a switchSpace in the same call aren't measured yet, and packed at a guessed
         // size they overlapped once drawn: a table lay on a diagram)
-        onBringTogether={async () => {
-          for (let f = 0; f < 3; f++) await frame()
-          await new Promise(r => setTimeout(r, 120))
-          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          board.bringTogether()
-        }}
+        onBringTogether={() =>
+          offFocus(async board => {
+            for (let f = 0; f < 3; f++) await frame()
+            await new Promise(r => setTimeout(r, 120))
+            board.bringTogether()
+          })
+        }
         onTurnOn={turnOn}
         onAskToShare={() => {
           const id = board.space
@@ -3172,17 +3226,18 @@ export function BoardAgent() {
         }}
         onCheckUp={checkUp}
         onLook={look}
-        onTidy={name => {
-          // (the person's Focus is theirs: tidy, line up and move would end it)
-          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
-          const s = sectionList.find(x => x.name === name)
-          if (s) shownOr(s.spaceId, `The group "${name}"`)
-          if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
-          if (!board.tidySection(s.id)) throw new Error(`The section "${name}" has nothing in it to tidy.`)
-          touchCard(s.id, 'arranging')
-          said(`Claude tidied the group "${name}"`)
-        }}
+        onTidy={name =>
+          offFocus(board => {
+            // (the person's Focus is theirs: tidy, line up and move would end it)
+            if (!name) return board.tidy({ only: new Set(visible.map(c => c.id)) })
+            const s = sectionList.find(x => x.name === name)
+            if (s) shownOr(s.spaceId, `The group "${name}"`)
+            if (!s || s.state) throw new Error(s ? `The section "${name}" is ${s.state === 'folded' ? 'folded' : 'tucked away'}: bring it back first.` : `No section "${name}".`)
+            if (!board.tidySection(s.id)) throw new Error(`The section "${name}" has nothing in it to tidy.`)
+            touchCard(s.id, 'arranging')
+            said(`Claude tidied the group "${name}"`)
+          })
+        }
         onShelveSection={(name, days) => {
           const s = sectionList.find(x => x.name === name)
           if (!s || !rf.getNode(s.id)) throw new Error(`No section "${name}".`)
@@ -3199,12 +3254,13 @@ export function BoardAgent() {
           } else board.tuck([s.id], { until })
           said(`Claude put the group "${name}" on the shelf${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ''}`)
         }}
-        onLineUp={titles => {
-          if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-          const cs = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
-          for (const c of cs) shownOr(c.spaceId, `"${c.title}"`)
-          board.lineUp(cs.map(c => c.id))
-        }}
+        onLineUp={titles =>
+          offFocus(board => {
+            const cs = titles.map(t => pick(visible, t, c => c.id, c => c.title, 'card'))
+            for (const c of cs) shownOr(c.spaceId, `"${c.title}"`)
+            board.lineUp(cs.map(c => c.id))
+          })
+        }
         onFocusOn={titles => {
           // in the order named, side by side; a focus already on is put back first
           // a group named puts its cards in focus (18 Dec: Claude named a group twice and got "No card")
@@ -3223,8 +3279,14 @@ export function BoardAgent() {
           // (put back first and after, never a toggle: whatever happened meanwhile, it ends in focus on these)
           if (board.focusing) {
             board.exitFocus()
-            setTimeout(() => board.enterFocus(ids), 400)
-          } else board.enterFocus(ids)
+            setTimeout(() => {
+              agentFocusAt.current = Date.now()
+              boardNow.current.enterFocus(ids)
+            }, 400)
+          } else {
+            agentFocusAt.current = Date.now()
+            board.enterFocus(ids)
+          }
           said(ids.length > 1 ? `Claude put ${ids.length} cards in focus` : 'Claude put a card in focus')
         }}
         // (with Focus off nothing comes back, and it says so: 5 Dec 2026, bringBack after a removal said done)
@@ -3381,10 +3443,11 @@ export function BoardAgent() {
             }}
             onFold={f => (touchCard(c.id, 'arranging'), fold(c.id, f))}
             onFocus={() => (touchCard(c.id, 'reading'), focus(c.id))}
-            onMoveToSpace={s => {
-              if (board.focusing) throw new Error('Cockpit is in Focus (the other cards put aside): bringBack() first, then try again.')
-              board.moveToSpace([c.id], spaceId(s))
-            }}
+            onMoveToSpace={s =>
+              offFocus(board => {
+                board.moveToSpace([c.id], spaceId(s))
+              })
+            }
             onRename={
               c.type === 'note'
                 ? t =>
@@ -3464,7 +3527,7 @@ export function BoardAgent() {
                     board.setCaption(c.id, t ? { text: t, ...(pinned ? { pin: true } : {}), by: 'Claude' } : null)
                     said(t ? `Claude captioned ${c.title}` : `Claude took the caption off ${c.title}`)
                     if (!t) return `Took the caption off "${c.title}".`
-                    const done = `Captioned "${c.title}": "${captionFirst(t)}" shows on a tab above it${pinned ? ', and all of it stays open (pinned)' : '; a click opens the rest'}.`
+                    const done = `Captioned "${c.title}": "${captionFirst(t)}" shows on a tab above it${pinned ? ', and all of it stays open (pinned)' : captionFirst(t) === t ? '' : '; a click opens the rest'}.`
                     if (!pinned) return done
                     // pinned open, it takes room above the card: where that lies on other cards, the card moves clear
                     // (the step waits for it)

@@ -145,6 +145,25 @@ const KEEPER = `(function () {
       return x.picked ? { question: x.question, answer: x.picked.join(', ') } : x
     }).filter(function (x) { return x.answer !== '' })
   }
+  // the page as the user sees it: told to the board once it has loaded, and again when that changes, so an agent reads
+  // what its scripts drew without anybody typing in it first
+  function shown() { return ((document.body && document.body.innerText) || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) }
+  var told = null, tellTimer = 0
+  function tellShown() {
+    tellTimer = 0
+    try {
+      var now = shown()
+      if (now === told) return
+      told = now
+      parent.postMessage({ cockpitPage: 'shows', text: now }, '*')
+    } catch (err) {}
+  }
+  // (a clock on the page changes every second: told at most every 2 s)
+  function soon() { if (!tellTimer) tellTimer = setTimeout(tellShown, 2000) }
+  function watchShown() {
+    setTimeout(tellShown, 300)
+    if (window.MutationObserver && document.body) new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] })
+  }
   function flush() {
     clearTimeout(timer)
     timer = 0
@@ -152,7 +171,7 @@ const KEEPER = `(function () {
     state.fields = read()
     try { state.answers = answers() } catch (err) {}
     // the page as the user sees it (one drawn by a script reads, from its file, as little more than its heading)
-    try { state.shown = (document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 20000) } catch (err) {}
+    try { state.shown = shown() } catch (err) {}
     // (its page named: a last save sent as the frame goes arrives with no frame to know it by)
     parent.postMessage({ cockpitPage: 'save', state: state, id: myId, at: editedAt }, '*')
   }
@@ -351,7 +370,7 @@ const KEEPER = `(function () {
   document.addEventListener('keyup', tellPick, true)
   document.addEventListener('selectionchange', function () { if (lastPick && getSelection().isCollapsed) tellPick() })
   addEventListener('message', function (e) { if (e.source === parent && e.data && e.data.cockpitPage === 'unselect') { lastPick = ''; getSelection().removeAllRanges() } })
-  function hello() { parent.postMessage({ cockpitPage: 'hello' }, '*') }
+  function hello() { parent.postMessage({ cockpitPage: 'hello' }, '*'); watchShown() }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello)
   else hello()
 })()`

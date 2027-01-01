@@ -565,6 +565,18 @@ export function applyUnix(st, { log = () => {}, onInstall = () => {}, run: start
     } catch {}
   })
   child.unref()
-  onInstall(st.latest.version)
+  // (chats listening to the board are asked to stop once the new copy is here and being unpacked: the download before
+  // it can take many minutes, and an answer given on the board meanwhile would reach nobody)
+  const since = Date.now()
+  const watch = setInterval(() => {
+    let said = ''
+    try {
+      said = fs.readFileSync(logFile, 'utf8')
+    } catch {}
+    const unpacking = /^(Unzipping|Unpacking)\.\.\.$/m.test(said)
+    if (unpacking) onInstall(st.latest.version)
+    if (unpacking || lastError || Date.now() - since > 30 * 60_000) clearInterval(watch)
+  }, 250)
+  watch.unref()
   return { ok: true, version: st.latest.version }
 }
