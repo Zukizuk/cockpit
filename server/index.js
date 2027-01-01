@@ -24,6 +24,7 @@ import * as todoist from './lib/todoist.js'
 import * as tasks from './lib/tasks.js'
 import * as comments from './lib/comments.js'
 import * as questions from './lib/questions.js'
+import * as waitingActs from './lib/waiting-acts.js'
 import * as tables from './lib/tables.js'
 import * as study from './lib/study.js'
 import * as drafts from './lib/drafts.js'
@@ -254,12 +255,15 @@ function markLate(id, label, what) {
   setTimeout(() => lateCalls.delete(id), LATE_FOR).unref()
 }
 /** What an agent should know before it goes on: its earlier calls that went through after it had stopped waiting. */
-function withLateNews(label, output) {
-  const done = finishedLate.get(label)
-  if (!done?.length || !output || typeof output !== 'object') return output
+function withLateNews(label, output, chat = '') {
+  if (!output || typeof output !== 'object') return output
+  const done = finishedLate.get(label) || []
   finishedLate.delete(label)
-  const text = done
-    .map(d => `Your earlier board call (${d.what}) did go through at ${d.at}, after you had stopped waiting for its answer. Don't do it again: read the card first if you need to see the result.`)
+  const waited = waitingActs.newsFor({ label, chat })
+  if (!done.length && !waited) return output
+  const text = [...done
+    .map(d => `Your earlier board call (${d.what}) did go through at ${d.at}, after you had stopped waiting for its answer. Don't do it again: read the card first if you need to see the result.`), waited]
+    .filter(Boolean)
     .join(' ')
   return Array.isArray(output) ? [{ component: 'note', text }, ...output] : { earlierCalls: text, ...output }
 }
@@ -610,8 +614,71 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
     logAgentCall({ agent: name, tool, refused: 'access is off' })
     throw new UserError("The user has turned off agents' access to the board (Cockpit: Settings > Agents). Don't try to read the board another way.")
   }
+  const at = Date.now()
   const target = await windowSoon()
-  if (!target) throw new UserError(`No Cockpit window is open. Ask the user to open Cockpit${process.platform === 'win32' ? ' (Ctrl+Alt+K)' : ''}, then try again.`)
+  if (!target) return waitForWindow(tool, input, { agent: who, label: name, chat, at })
+  // (changes kept while Cockpit was closed go in first, so this call sees them; never held long by one that's stuck)
+  if (waitingActs.anyWaiting() || flushing) await Promise.race([flushWaitingActs(), new Promise(r => setTimeout(r, 15_000))])
+  return sendToWindow(windowForAgent() || target, tool, input, { access, name, chat, res })
+}
+/** With no window open: a change that can wait is kept and goes in when one opens; anything else says so. */
+function waitForWindow(tool, input, { agent, label, chat, at }) {
+  const closed = `No Cockpit window is open. Ask the user to open Cockpit${process.platform === 'win32' ? ' (Ctrl+Alt+K)' : ''}, then try again.`
+  if (tool !== 'act') {
+    const n = waitingActs.waitingFor({ label, chat })
+    throw new UserError(`${closed}${n ? ` ${n === 1 ? 'A change' : `${n} changes`} of yours ${n === 1 ? 'waits' : 'wait'} for it and ${n === 1 ? 'goes' : 'go'} in when it opens.` : ''}`)
+  }
+  const why = waitingActs.whyNotWait(input)
+  if (why) throw new UserError(`${closed} ${why}`)
+  const what = callWords(tool, input)
+  try {
+    waitingActs.keepAct({ input, agent, label, chat, what, at })
+  } catch (e) {
+    throw new UserError(`${closed} ${e.message}`)
+  }
+  logAgentCall({ agent: label, tool, what: `${what} (waits for Cockpit to open)` })
+  return { waiting: `No Cockpit window is open, so this is NOT on the board yet. It is kept and goes in by itself when the user next opens Cockpit (within ${waitingActs.WAITS_DAYS} days). Don't send it again. Tell the user it will be there when they open Cockpit. Your next board call after that says how it went.` }
+}
+// The changes kept while Cockpit was closed, done one after another once a window is ready. A window says it is when its
+// board tools have started (agent/here); one that opened out of sight doesn't, so after a few seconds it's taken as ready.
+let flushing = null
+const READY_AFTER = 5000
+function flushWaitingActs() {
+  flushing ||= (async () => {
+    for (;;) {
+      const target = windowForAgent()
+      if (!target) return
+      if (!target.cockpitReady) {
+        await new Promise(r => setTimeout(r, 100))
+        if (Date.now() - target.cockpitSince > READY_AFTER) target.cockpitReady = true
+        continue
+      }
+      const act = waitingActs.takeAct()
+      if (!act) return
+      const access = loadConfig().agentAccess[act.agent]
+      if (access === 'off') {
+        waitingActs.actDone(act, "the user has turned off agents' access to the board since.")
+        continue
+      }
+      if (!clients.has(target)) {
+        waitingActs.putBack(act)
+        continue
+      }
+      try {
+        const out = await sendToWindow(target, 'act', act.input, { access, name: act.label, chat: act.chat, quiet: true })
+        const err = out?.error
+        waitingActs.actDone(act, err || out?.ok === false ? (typeof err === 'string' ? err : err?.message) || 'the board refused it.' : '')
+      } catch (e) {
+        waitingActs.actDone(act, e?.message || String(e))
+      }
+    }
+  })()
+    .catch(e => log(`waiting changes: ${e?.message || e}`))
+    .finally(() => (flushing = null))
+  return flushing
+}
+/** One call to one window; answers with what the window says. quiet: nobody is waiting on it, so no news is put in its answer. */
+function sendToWindow(target, tool, input, { access, name, chat = '', res = null, quiet = false }) {
   const id = Math.random().toString(36).slice(2, 12)
   // an act can wait for the person to allow a step (up to a minute while the window is out of sight)
   const wait = tool === 'act' ? 90_000 : 10_000
@@ -636,7 +703,7 @@ async function callBoard(tool, input, { agent = 'other', label = '', chat = '', 
         }),
       wait,
     )
-    agentCalls.set(id, { resolve: out => resolve(withAnswers({ label: name, chat }, withLateNews(name, out))), reject, timer, target, name, tool, what })
+    agentCalls.set(id, { resolve: out => resolve(quiet ? out : withAnswers({ label: name, chat }, withLateNews(name, out, chat))), reject, timer, target, name, tool, what })
     // a chat Cockpit runs itself (the orb's, mid-turn as it calls): the window shows it the space shown only, so it works
     // where the user is looking and never takes things from a space they aren't in
     const orb = !!chat && chats.isWorking(chat)
@@ -1020,6 +1087,7 @@ async function api(req, res, url) {
     res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
     res.write('retry: 3000\n\n')
     res.cockpitClient = ++nextClient
+    res.cockpitSince = Date.now()
     clients.add(res)
     // a heartbeat: a connection that died without closing (sleep, a network change) shows up as an error here and is
     // dropped, and the page, missing it, connects again (lib.ts), so agents' calls never go to a window that can't hear
@@ -1032,6 +1100,7 @@ async function api(req, res, url) {
     req.on('close', () => clearInterval(beat))
     res.write(`event: hello\ndata: ${JSON.stringify({ client: res.cockpitClient })}\n\n`)
     flushPending(res)
+    if (waitingActs.anyWaiting()) void flushWaitingActs()
     req.on('close', () => {
       clients.delete(res)
       if (agentWindow === res) agentWindow = null
@@ -1178,7 +1247,10 @@ async function api(req, res, url) {
     if (a === 'attention') return json(res, 200, { flashed: flashWindow() })
     if (a === 'here') {
       const w = [...clients].find(c => c.cockpitClient === Number(body.client))
-      if (w) agentWindow = w
+      if (w) {
+        agentWindow = w
+        w.cockpitReady = true
+      }
       return json(res, 200, { ok: true })
     }
     // the user's Stop listening: every listening chat is let go, and told not to start again unasked

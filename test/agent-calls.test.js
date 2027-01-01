@@ -50,7 +50,7 @@ async function withServer(fn, env = {}) {
     }
     // the key Claude's tools send (server/lib/access.js), so calls don't wait on the account check
     try {
-      H['X-Cockpit-Key'] = fs.readFileSync(path.join(T, `data-${port}`, 'api.key'), 'utf8').trim()
+      H['X-Cockpit-Key'] = fs.readFileSync(path.join(env.COCKPIT_DATA || path.join(T, `data-${port}`), 'api.key'), 'utf8').trim()
     } catch {}
     await fn({ post, get, window, base })
   } finally {
@@ -530,4 +530,61 @@ test("boards on the phone: only Cockpit's own window can say which server they g
     assert.equal((await (await own('setup', { host: 'standin' })).json()).host, 'standin')
     assert.deepEqual(await (await own('forget', { anyway: true })).json(), { host: '' })
   })
+})
+
+test('board tools with Cockpit closed: what can wait goes in when a window opens, in order and once, and the chat hears it', async () => {
+  const env = { COCKPIT_DATA: path.join(T, 'data-waiting') }
+  const me = { agent: 'claude-code', label: 'Claude · plan', chat: 'run-1' }
+  const act = (post, steps, who = me) => post('/api/agent/call', { tool: 'act', input: { steps }, ...who }).then(async r => ({ status: r.status, ...(await r.json()) }))
+  const add = text => [{ ref: 'Board', action: 'addSticky', args: [text] }]
+  await withServer(async ({ post }) => {
+    const [one, two, again, other, reads, byRef, removes] = await Promise.all([
+      act(post, add('First')),
+      new Promise(r => setTimeout(r, 300)).then(() => act(post, [{ ref: 'Plan', action: 'setCell', args: ['Ship', 'Status', 'Done'] }])),
+      new Promise(r => setTimeout(r, 600)).then(() => act(post, add('First'))),
+      new Promise(r => setTimeout(r, 900)).then(() => act(post, add('From another chat'), { ...me, chat: 'run-2' })),
+      act(post, [{ ref: 'Plan', action: 'read' }]),
+      act(post, [{ ref: 'c12', action: 'append', args: ['more'] }]),
+      act(post, [{ ref: 'Plan', action: 'remove' }]),
+    ])
+    for (const r of [one, two, again, other]) {
+      assert.equal(r.status, 200, JSON.stringify(r))
+      assert.match(r.output.waiting, /NOT on the board yet.*Don't send it again/)
+    }
+    for (const r of [reads, byRef, removes]) assert.match(r.error, /No Cockpit window is open/)
+    assert.match(reads.error, /read can't/)
+    assert.match(byRef.error, /"c12" may be another card by then/)
+    assert.match(removes.error, /remove can't/)
+    const look = await post('/api/agent/call', { tool: 'snapshot', ...me }).then(r => r.json())
+    assert.match(look.error, /2 changes of yours wait for it/)
+  }, env)
+  // Cockpit itself was restarted meanwhile: they are still there
+  await withServer(async ({ post, window }) => {
+    const w = await window()
+    const client = JSON.parse((await w.until(/event: hello\ndata: (\{.*\})/))[1]).client
+    await new Promise(r => setTimeout(r, 400))
+    assert.equal(await w.until(/event: agent-call\n/, 300), null, 'nothing is sent before the window is ready')
+    await post('/api/agent/here', { client })
+    const got = []
+    for (const output of [{ ok: true }, { ok: false, error: { message: 'No card "Plan".' } }, { ok: true }]) {
+      const c = JSON.parse((await w.until(/event: agent-call\ndata: (\{.*\})/))[1])
+      w.clear()
+      got.push([c.chat, c.input.steps[0].args[0]])
+      await post('/api/agent/result', { id: c.id, output })
+    }
+    assert.deepEqual(got, [['run-1', 'First'], ['run-1', 'Ship'], ['run-2', 'From another chat']])
+    assert.equal(await w.until(/event: agent-call\n/, 500), null, 'the one sent twice goes in once')
+    const next = async () => {
+      const answer = act(post, [{ ref: 'Board', action: 'read' }])
+      const c = JSON.parse((await w.until(/event: agent-call\ndata: (\{.*\})/))[1])
+      w.clear()
+      await post('/api/agent/result', { id: c.id, output: { ok: true } })
+      return (await answer).output
+    }
+    const told = await next()
+    assert.match(told.earlierCalls, /your waiting changes went in: addSticky on Board/)
+    assert.match(told.earlierCalls, /did not go in whole \(setCell on Plan\): No card "Plan"/)
+    assert.deepEqual(await next(), { ok: true }, 'said once')
+    w.close()
+  }, env)
 })

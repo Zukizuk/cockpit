@@ -67,3 +67,31 @@ test('phone setup: the terminal window runs the script for this copy of Cockpit'
   const ran = spawnSync('/bin/sh', [launched], { encoding: 'utf8', input: '', env: { ...process.env, HOME: T, ZDOTDIR: T } })
   assert.match(ran.stdout + ran.stderr, /port 4799, \/made up\/it's/)
 })
+
+test('a terminal on Windows: Windows Terminal is found by the link Windows makes for it, and the command arrives as written', { skip: process.platform !== 'win32' && 'only on Windows' }, async () => {
+  const runs = await import('../server/lib/runs.js')
+  const was = process.env.LOCALAPPDATA
+  const apps = path.join(T, 'local', 'Microsoft', 'WindowsApps')
+  fs.mkdirSync(apps, { recursive: true })
+  const own = path.join(T, "it's own.mjs")
+  fs.writeFileSync(own, 'console.log(process.env.COCKPIT_DATA)')
+  const open = () => {
+    let got
+    runs.openOwnScript(own, { env: { COCKPIT_DATA: 'a;b "c d" & %PATH%' }, launch: (exe, args) => (got = [exe, args]) })
+    return got
+  }
+  try {
+    process.env.LOCALAPPDATA = path.join(T, 'local')
+    assert.equal(open()[0], 'cmd.exe', 'not there: a console window by way of start')
+    // (as Windows' own: a link that leads nowhere Node can look)
+    fs.symlinkSync(path.join(T, 'nowhere'), path.join(apps, 'wt.exe'), 'junction')
+    assert.equal(fs.existsSync(path.join(apps, 'wt.exe')), false)
+    const [exe, args] = open()
+    assert.equal(exe, path.join(apps, 'wt.exe'))
+    const at = args.indexOf('-NoExit')
+    const ran = spawnSync(args[at - 2], ['-NoProfile', ...args.slice(at + 1)], { encoding: 'utf8', input: '', windowsHide: true })
+    assert.equal(ran.stdout.trim(), 'a;b "c d" & %PATH%')
+  } finally {
+    process.env.LOCALAPPDATA = was
+  }
+})

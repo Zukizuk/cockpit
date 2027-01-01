@@ -137,7 +137,7 @@ const BOARD_FULL =
   'disconnect(otherCard) to take that arrow away (it waits for Allow), moveToSection(section) to put it in one of ' +
   "the sections 'Board' lists, or a group on the card's own board (beside what is in it; the section grows to hold it; " +
   "a tucked or folded group on a board the user isn't looking at stays so, the card goes in out of sight), rename(title) " +
-  "(notes), setColor(yellow | green | pink | orange | charcoal) (sticky notes), tuck() tucks it away as a tab at " +
+  "(notes, tables, and pages and files shown: the title on the board, a file keeps its name), setColor(yellow | green | pink | orange | charcoal) (sticky notes), tuck() tucks it away as a tab at " +
   'the top (several: tuckSection), bringBack(), hideContents() and showContents() (blurred on the board, for sharing the screen; ' +
   "a card's tucked and hidden say which), remove(). 'Today's tasks' (task-list: " +
   "add(text), complete(task), reopen(task), rename(task, newText), remove(task)); 'Later list' (later-list: " +
@@ -177,7 +177,7 @@ const BOARD_FULL =
   "Every removal waits for the user to allow it in Cockpit. If 'Today's tasks' is missing, the Today card is not on " +
   'the board. ' +
   "Tables (an extra the user turns on in Settings > Add-ons): Board's addTable(title, rows, space?) puts a new table on the " +
-  'board, rows being an array of arrays of text with the header first; use it when the user wants something compared ' +
+  'board, rows being an array of arrays of text with the header first (or every row an object by heading); use it when the user wants something compared ' +
   "or listed in a table they can edit. A table card's read() gives its rows (header first); its actions are " +
   'setCell(row, column, text) (row: its number from 1 under the header, or its first cell; column: its heading or ' +
   'number from 1), addRows(rows), sortBy(column, "asc" | "desc") to put the rows in order of one column (numbers as ' +
@@ -237,8 +237,8 @@ const BOARD_FULL =
   "don't go around it. A card you (or an earlier chat) made says madeBy: \"Claude\"; one without it is the user's. " +
   "A card's ref (c12) stays the same when its title changes (setText or rename can change a note's title): keep using " +
   'the ref, and a ref works wherever a card is named (placeNextTo, connectTo, focusOn, addSection). A ref lasts while the ' +
-  'Cockpit window stays open: when it reloads (an update, a restart) the cards are numbered again, so take a fresh ' +
-  'snapshot, or name the card by its title, before using a ref you noted earlier. moveToSection ' +
+  'Cockpit window stays open: when it reloads (an update, a restart) the cards are numbered again. A ref you were given ' +
+  'before still finds its card by the title it had; if that changed, the answer says so and a fresh snapshot has the new ones. moveToSection ' +
   'brings a tucked, shelved or folded section back first. ' +
   'focus() brings a put-away card back. The listener ended saying ' +
   "the user stopped it: start it again only if they ask. Pictures: an image card says image (and drawnOn once drawn on; the original is kept and " +
@@ -772,6 +772,14 @@ export const listenCommand = (label = fromLabel()) => `"${process.execPath}" "${
 
 // the steps that leave the user something to answer on the board: a page to fill in and Send, a question, a plan
 const ANSWERED_ON_THE_BOARD = new Set(['addPage', 'ask', 'propose'])
+// a table made with a column for the user to answer in ("Your call", "Approve?", "Decision")
+const ANSWER_COLUMN = /^(your (call|pick|choice|answer|decision|say|yes)|my (call|pick|choice|answer|decision)|approved?|approve it|decision|keep|ok|go|yes or no)\s*\??$/i
+const answerColumn = step => {
+  const rows = ['addTable', 'setRows'].includes(String(step?.action)) ? step.args?.[step.action === 'addTable' ? 1 : 0] : null
+  const first = Array.isArray(rows) ? rows[0] : typeof rows === 'string' ? rows.split('\n')[0].split(/[\t|,]/) : null
+  const head = Array.isArray(first) ? first : first && typeof first === 'object' ? Object.keys(first) : []
+  return head.map(h => String(h ?? '').trim()).find(h => ANSWER_COLUMN.test(h)) || ''
+}
 /**
  * When a call left the user something to answer on the board and this chat isn't listening, the answer says how to
  * hear them: an agent forgets the listener (nothing then wakes it when the user presses Send), so it's handed the very
@@ -782,12 +790,20 @@ export async function listenHint(args, output, { listening = () => getJson(`/api
   const steps = Array.isArray(args?.steps) ? args.steps : []
   const done = Array.isArray(output?.steps) ? output.steps : []
   // (only a step that went through: one that failed left nothing to answer)
-  if (!steps.some((s, i) => ANSWERED_ON_THE_BOARD.has(String(s?.action)) && done[i] && !done[i].error)) return ''
+  const went = steps.filter((s, i) => done[i] && !done[i].error)
+  const column = went.map(answerColumn).find(Boolean)
+  const answered = went.some(s => ANSWERED_ON_THE_BOARD.has(String(s?.action)))
+  if (!answered && !column) return ''
   try {
     if ((await listening())?.you) return ''
   } catch {
     // (no telling: say how anyway)
   }
+  // (what is typed or ticked in a table wakes nobody: the user says they're done with Tell Claude, which needs a listener)
+  if (!answered)
+    return process.env.CLAUDECODE
+      ? `The user answers in the table's "${column}" column, and you aren't listening: start this now as a background command, so the board has a Tell Claude button for when they are done, then carry on: ${listenCommand()} When it ends, read() the table.`
+      : `The user answers in the table's "${column}" column, which doesn't wake you: ask them to tell you in the chat when they are done, then read() the table.`
   if (process.env.CLAUDECODE)
     return (
       "The user answers this on the board, and you aren't listening, so nothing tells you when they do (a page's Send, " +

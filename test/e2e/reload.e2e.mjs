@@ -133,3 +133,18 @@ test('what the user types in a sticky note and a table cell is kept through a re
   await act([{ ref: 'Spend', action: 'focus' }])
   assert.ok(await until(async () => (await page.locator(`.react-flow__node[data-id="${table.id}"] input[data-cell="2:1"]`).inputValue()) === '320'), 'the cell kept 320 through the reload')
 })
+
+test('what an agent adds while Cockpit is closed is on the board when it opens', async () => {
+  await page.goto('about:blank')
+  const kept = (await agent('act', { steps: [{ ref: 'Board', action: 'addTable', args: ['Made while closed', [['Step', 'Done'], ['Pack', ''], ['Label', '']]] }, { ref: 'Board', action: 'addSticky', args: ['Left for you'] }] })).output
+  assert.match(kept?.waiting || '', /NOT on the board yet/, JSON.stringify(kept))
+  const edit = (await agent('act', { steps: [{ ref: 'Made while closed', action: 'setCell', args: ['Pack', 'Done', 'yes'] }] })).output
+  assert.match(edit?.waiting || '', /NOT on the board yet/, JSON.stringify(edit))
+  await page.goto(base + '/')
+  await page.locator('.react-flow').waitFor()
+  assert.ok(await until(async () => (await page.locator('.react-flow__node', { hasText: 'Left for you' }).count()) === 1, 15000), 'the sticky note is there')
+  const r = await agent('act', { steps: [{ ref: 'Made while closed', action: 'read' }] })
+  assert.match(r.output.earlierCalls || '', /your waiting changes went in/, JSON.stringify(r).slice(0, 400))
+  assert.ok(r.output.steps?.[0], JSON.stringify(r).slice(0, 700))
+  assert.deepEqual(r.output.steps[0].result.rows, [['Step', 'Done'], ['Pack', 'yes'], ['Label', '']])
+})

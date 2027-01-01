@@ -9,6 +9,7 @@ import { get, post, type AgentAccess } from '../api'
 import { agentView, setAgentAccess } from './view'
 import { emit, lastEvent, onEvent } from '../lib'
 import { awake } from './awake'
+import { clearNames, isRef, tellRefs } from './refs'
 
 type Call = { id: string; client: number; tool: 'snapshot' | 'act' | 'query'; input?: unknown; access?: AgentAccess; agent?: string; /** which chat (each asks on its own: one can be let go ahead) */ chat?: string; /** a chat Cockpit runs itself (the orb's): it sees the space shown only */ orb?: boolean }
 /** Puts a question to the person (a toast with a button); true when they press it. */
@@ -394,25 +395,26 @@ export function startAgentBridge(asker: Ask) {
    * A card named by its ref (c18) where an action wants another card (placeNextTo, connectTo, focusOn, compare,
    * addSection's cards): put as its title, which is what those take. A ref works for the step's own component already.
    */
+  // (a drawing's spec is an object: the cards it names are in around, from, to and at; a tour's stops in card and cards)
+  const NAMING = ['around', 'from', 'to', 'at', 'card', 'cards']
+  // (what these take is the user's words, never a card: a cell that says "C12" or "c12" stays as written)
+  const WORDS = new Set(['setCell', 'addRows', 'setRows', 'addTable', 'addSticky', 'jot', 'append', 'setText', 'comment', 'setCaption', 'rename', 'add'])
+  /** The refs in a step's arguments, where a card is named, put as something else. */
+  const swapRefs = (v: unknown, put: (ref: string) => string): unknown =>
+    Array.isArray(v)
+      ? v.map(x => swapRefs(x, put))
+      : isRef(v)
+        ? put(v)
+        : v && typeof v === 'object'
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.includes(k) ? swapRefs(x, put) : x]))
+          : v
   const withTitles = (input: unknown) => {
-    const steps = (input as { steps?: { args?: unknown[] }[] } | null)?.steps
+    const steps = (input as { steps?: { action?: unknown; args?: unknown[] }[] } | null)?.steps
     if (!Array.isArray(steps)) return input
-    const isRef = (v: unknown) => typeof v === 'string' && /^c\d+$/.test(v)
-    // (a drawing's spec is an object: the cards it names are in around, from, to and at; a tour's stops in card and cards)
-    const NAMING = ['around', 'from', 'to', 'at', 'card', 'cards']
     const naming = (v: unknown): boolean => (Array.isArray(v) ? v.some(naming) : isRef(v) || (!!v && typeof v === 'object' && NAMING.some(k => naming((v as Record<string, unknown>)[k]))))
-    if (!steps.some(s => Array.isArray(s?.args) && s.args.some(naming))) return input
+    if (!steps.some(s => Array.isArray(s?.args) && !WORDS.has(String(s.action)) && s.args.some(naming))) return input
     learnRefs(agent.snapshot())
-    const label = refLabels
-    const swap = (v: unknown): unknown =>
-      Array.isArray(v)
-        ? v.map(swap)
-        : isRef(v) && label.has(v as string)
-          ? label.get(v as string)
-          : v && typeof v === 'object'
-            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.includes(k) ? swap(x) : x]))
-            : v
-    return { ...(input as object), steps: steps.map(s => (Array.isArray(s?.args) ? { ...s, args: s.args.map(swap) } : s)) }
+    return { ...(input as object), steps: steps.map(s => (Array.isArray(s?.args) && !WORDS.has(String(s.action)) ? { ...s, args: swapRefs(s.args, r => refLabels.get(r) ?? r) as unknown[] } : s)) }
   }
   /**
    * A card named with a character a file name can't hold (a table "Office names: examples" is saved, and shown, as
@@ -429,6 +431,14 @@ export function startAgentBridge(asker: Ask) {
     const o = out as { ok?: boolean; error?: { message?: string } } | null
     if (!o || o.ok !== false || !unanswered || !o.error?.message || !/refused/i.test(o.error.message)) return out
     return { ...o, error: { ...o.error, message: `${o.error.message} ${noAllow()}` } }
+  }
+  /** append or setText on a file it showed (a .md): the file is its own to change, and the card follows it. */
+  const withFileWord = (out: unknown) => {
+    const o = out as { ok?: boolean; error?: { message?: string } } | null
+    const ref = /^card (c\d+) takes no (?:append|setText) now\./.exec(o?.error?.message ?? '')?.[1]
+    const label = ref && (refLabels.get(ref) ?? (agent.snapshot() as { ref?: string; label?: string }[]).find(c => c.ref === ref)?.label)
+    if (!label || !/file|document|markdown|code|text|sheet/i.test(cardFacts(label)?.kind ?? '')) return out
+    return { ...o, error: { ...o!.error, message: `"${label}" shows a file or a link, which the board doesn't write in: change the file itself with your own file tools (read() says where it is), and the card follows. append and setText are for notes, and pages made on the board.` } }
   }
   /** A group named where a card goes ("focus" on "3. Drafts"): said as what it is, with what does work on it. */
   const withGroupWord = (out: unknown) => {
@@ -752,6 +762,9 @@ export function startAgentBridge(asker: Ask) {
       saw = agentView().titles
       if (c.tool === 'query') what = `looked for "${String((c.input as { text?: unknown })?.text ?? '').slice(0, 80)}"`
       if (c.tool === 'act') {
+        const given = (c.input as { steps?: { ref?: unknown; action?: unknown; args?: unknown[] }[] } | null)?.steps
+        if (Array.isArray(given) && given.every(s => s && typeof s === 'object'))
+          c.input = { ...(c.input as object), steps: await clearNames(c.chat || '', given, () => agent.snapshot() as { ref?: string }[], async text => agent.query({ text }), (s, put) => (WORDS.has(String(s.action)) ? s.args! : (swapRefs(s.args, put) as unknown[]))) }
         const steps = ((c.input as { steps?: { ref?: unknown; action?: unknown }[] })?.steps || []).slice(0, 5)
         what = steps.map(s => `${String(s.action ?? '')} on ${String(s.ref ?? '')}`).join(', ')
         saw = []
@@ -777,7 +790,7 @@ export function startAgentBridge(asker: Ask) {
             if (homed.refuse) throw new Error(homed.refuse)
             const acted = await agent.act(withSafeRefs(homed.input) as Parameters<typeof agent.act>[0], { signal: stop.signal })
             learnRefs((acted as { appeared?: unknown } | null)?.appeared)
-            output = await withReceipt(await withLayout(withGroupWord(explainRefusal(trimAct(acted, steps))), steps, filled))
+            output = await withReceipt(await withLayout(withFileWord(withGroupWord(explainRefusal(trimAct(acted, steps)))), steps, filled))
             if (homed.home && output && typeof output === 'object')
               output = { ...(output as object), placed: `New cards went to "${homed.home}", the board this chat works on; the user is looking at "${homed.shown}" and stays there. Name a board in the step to put one elsewhere.` }
             noteHome(c, steps, output)
@@ -801,6 +814,7 @@ export function startAgentBridge(asker: Ask) {
         current = null
       }
     }
+    tellRefs(c.chat || '', output)
     // for the Activity page: the steps that ran, card by card (by title), and the one it stopped at
     let logSteps: { action: string; card: string }[] | undefined
     let failed: { action: string; card: string; why: string } | undefined
