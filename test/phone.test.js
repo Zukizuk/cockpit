@@ -909,7 +909,7 @@ test('phone: what to run on the server makes an account of its own, lets this co
   for (let i = 0; i < 2; i++) {
     const r = sh(text)
     assert.deepEqual([r.status, r.stderr], [0, ''])
-    assert.match(r.stdout, /add cockpit-phone there\.\nDone\./, 'and it says what its SSH settings keep out')
+    assert.match(r.stdout, /add cockpit-phone there\.\nYour server is ready/, 'and it says what its SSH settings keep out')
     fs.writeFileSync(serves, site(4790, { Path: path.join(at, 'data', 'www') }))
     if (!i) fs.writeFileSync(keys, `restrict,command="x" ssh-ed25519 AAAAother cockpit-phone\n${fs.readFileSync(keys, 'utf8')}`)
   }

@@ -204,9 +204,21 @@ const detachedLaunch = (exe, args, onError) => {
 }
 
 /** Opens the command in a Windows Terminal tab (Terminal on a Mac, the desktop's terminal on Linux) in its folder, ready to run and to answer prompts. */
-export function openInTerminal({ groupId, index, shell, cwd }, { launch = detachedLaunch, has = onPath } = {}) {
+export function openInTerminal({ groupId, index, shell, cwd }, how) {
   const { command, cwd: dir } = commandFor(groupId, index, cwd)
-  const sh = shell === 'bash' || shell === 'pwsh' ? shell : guessShell(command)
+  return openTerminal(shell === 'bash' || shell === 'pwsh' ? shell : guessShell(command), command, dir, how)
+}
+
+/** One of Cockpit's own scripts (scripts/…), in a terminal window: what has to ask the user something (a password). */
+export function openOwnScript(file, { env = {}, ...how } = {}) {
+  const sh = win ? 'pwsh' : 'bash'
+  const say = win ? s => `'${String(s).replace(/'/g, "''")}'` : quote
+  // (the window's own shell doesn't have what Cockpit was started with: which copy of it to talk to is said in the line)
+  const vars = Object.entries(env).map(([k, v]) => (win ? `$env:${k} = ${say(v)}; ` : `${k}=${say(v)} `)).join('')
+  return openTerminal(sh, `${vars}${win ? '& ' : ''}${say(process.execPath)} ${say(file)}`, HOME, how)
+}
+
+function openTerminal(sh, command, dir, { launch = detachedLaunch, has = onPath } = {}) {
   if (mac) {
     openInMacTerminal(sh, command, dir, launch)
     return { ok: true, shell: sh }
@@ -219,6 +231,7 @@ export function openInTerminal({ groupId, index, shell, cwd }, { launch = detach
   const inner = sh === 'bash' ? [BASH, '-lc', thenStay(command, 'bash')] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
   // Windows Terminal splits its own command line at ';': escape them so the command arrives whole
   const [exe, args] = fs.existsSync(wt) ? [wt, ['-w', '0', 'new-tab', '-d', dir, '--title', 'Cockpit', ...inner.map(a => a.replace(/;/g, '\\;'))]] : [inner[0], inner.slice(1)]
+  if (launch !== detachedLaunch) return launch(exe, args, () => {}), { ok: true, shell: sh }
   const child = spawn(exe, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })
   child.on('error', () => {})
   child.unref()

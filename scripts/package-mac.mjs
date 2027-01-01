@@ -41,7 +41,7 @@ const app = path.join(stage, 'app')
 const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(app, to), { recursive: true })
 await bundleServer(app)
 for (const p of ['server/data', 'web/dist', 'CHANGELOG.md', 'LICENSE', 'README.md', 'package.json']) copy(p)
-for (const p of ['mac/start.sh', 'mac/install-startup.sh', 'claude-setup.mjs', 'wait-ping.mjs']) copy(`scripts/${p}`)
+for (const p of ['mac/start.sh', 'mac/install-startup.sh', 'claude-setup.mjs', 'wait-ping.mjs', 'phone-setup.mjs']) copy(`scripts/${p}`)
 
 // the bundle carries code from these packages: their licences go along in one file, as on Windows
 // (npm prints the project first; each package is read from where it is under the project, as npm may print a path

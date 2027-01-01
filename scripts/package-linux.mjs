@@ -39,7 +39,7 @@ const app = path.join(stage, 'app')
 const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(app, to), { recursive: true })
 await bundleServer(app)
 for (const p of ['server/data', 'web/dist', 'CHANGELOG.md', 'LICENSE', 'README.md', 'package.json']) copy(p)
-for (const p of ['linux/start.sh', 'linux/open.sh', 'linux/send-to.sh', 'claude-setup.mjs', 'wait-ping.mjs']) copy(`scripts/${p}`)
+for (const p of ['linux/start.sh', 'linux/open.sh', 'linux/send-to.sh', 'claude-setup.mjs', 'wait-ping.mjs', 'phone-setup.mjs']) copy(`scripts/${p}`)
 for (const f of fs.readdirSync(path.join(app, 'scripts', 'linux'))) fs.chmodSync(path.join(app, 'scripts', 'linux', f), 0o755)
 
 // the bundle carries code from these packages: their licences go along in one file, as on Windows and the Mac

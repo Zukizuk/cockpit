@@ -18,8 +18,9 @@ Once for each computer:
 
 1. Open **Settings → Add-ons**. At the bottom, press **Have a server of your own? Show what it can do**. Under
    **Boards on my phone**, type your server as `user@host` and press **Connect**.
-2. Cockpit shows what to run on the server. Press **Copy it**, run it there as yourself (it asks for your password), then
-   press **Test**. It does three things:
+2. Press **Set it up**. A terminal window opens, and your server asks for your password there; the panel in Cockpit goes on
+   by itself once it's done. (**See what it runs** shows all of it, to read first or to run on the server yourself.) It
+   does three things:
    - makes an account of its own, `cockpit-phone`, with no password, and its folder `/srv/cockpit-phone`, which your own
      account can't look in;
    - lets this computer's own key run one small script there, as that account, and nothing else;
@@ -32,6 +33,10 @@ Once for each computer:
 4. Back in Settings, press **Open it on my phone** and point your phone's camera at the code. On an iPhone, press
    **Share**, then **Add to Home Screen** (it may be under **View More**): from then on it opens like an app.
 
+   The phone's camera always opens the browser, never the app on your Home Screen. If that one asks for the code, press
+   **Scan the code** in it and point it at the same code on your computer. Or press **Copy the code** in Cockpit, send it
+   to your phone and press **Paste it** there (between a Mac and an iPhone, what you copy on one pastes on the other).
+
 If Tailscale says HTTPS is off for your network, it gives a link to turn it on. That puts your server's Tailscale name
 (such as `my-server.tail1234.ts.net`) on the public list every HTTPS certificate is on. The name is all that's there:
 only your own devices can reach it.
@@ -39,10 +44,10 @@ only your own devices can reach it.
 ## On the phone
 
 - **From agents** is what your agents put on the board, newest first, with a dot on what you haven't opened.
-  **Everything** is the whole board, group by group, with what you tucked away at the end. **Board** is the board as you
+  **Everything** is the whole board, group by group; what you tucked away is under **Tucked away**, at its top. **Board** is the board as you
   laid it out.
 - Tap a card to open it full screen, and swipe for the next one. Two fingers bring it closer.
-- With several boards on your phone, tap the name at the top to change board.
+- Put as many boards on it as you like, each from its own menu. Tap the name at the top to change board.
 - What you opened before opens again with no connection.
 - A page an agent made works as it does on the board, but what you tick or type in it on the phone isn't kept.
 
@@ -102,16 +107,17 @@ that makes a new code.
 
 ## A second computer
 
-Your phone can show the boards of two computers together. On the second one, connect to the same server (it has a key
-of its own, so what it shows has to be run on the server too). Then press **Add another computer's boards** and type the
-code the first one shows under **Open it on my phone**.
+Your phone can show the boards of two computers together. The computers themselves don't get each other's boards. On the
+second one, connect to the same server and press **Set it up** there too (each computer has a key of its own). Then press
+**I use Cockpit on another computer too** and type the code the first one shows under **Open it on my phone**.
 
 ## When something is wrong
 
 - **"Your server can't be reached", on the phone:** check that Tailscale is on.
 - **The small phone beside a board's name is amber:** point at it to see why. Cockpit tries again by itself, and until
   then the phone shows the board as it was.
-- **"This code opens nothing here":** the computer has a new code. Scan it again from Settings.
+- **"This code opens nothing here":** the computer has a new code. Press **Scan the code** and point your phone at
+  the one in Settings.
 - **"Permission denied", after you ran the setup:** some servers let in only the accounts their SSH settings name
   (`AllowUsers` or `AllowGroups`). Add `cockpit-phone` there.
 - **A page shows without some of its data:** a page that loads files by itself while it runs can't do that on the
@@ -140,7 +146,7 @@ sudo rm -r /srv/cockpit-phone
   pieces, each named by what's in it, so only what changed is sent again. `phone-pictures.js` makes the small pictures:
   with the Mac's own tools, or PowerShell on Windows. On Linux there are none, and the phone shows words or an icon.
 - `server/data/phone/receive.py` is the script on the server. Its top says what it's asked and what it answers.
-  `setup.sh`, beside it, is what you run there once.
+  `setup.sh`, beside it, is what you run there once; `scripts/phone-setup.mjs` sends it there, from the terminal window.
 - `web/phone/` is the phone's page, built by `npm run build` into `web/dist/phone`. It shares the board's styles and the
   parts that draw cards (`web/src/lib`), and the computer sends it to the server along with the boards.
 - To try it without a server, run a second Cockpit with its own folders and connect it to `standin`. It runs the same

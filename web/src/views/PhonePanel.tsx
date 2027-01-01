@@ -64,16 +64,13 @@ export function PhonePanel({ phone, reload }: { phone: PhoneStatus | null; reloa
           {!phone ? (
             <Connect busy={busy === 'connect'} onConnect={host => run('connect', '/api/phone/setup', { host })} />
           ) : phone.refused ? (
-            <ToRun
-              say={
-                <>
-                  {phone.host} doesn't let Cockpit in yet. Run this there once, then press Test. It asks for your password there, and makes an account that can only take in your boards, apart from your own. Your devices see them over Tailscale.
-                </>
-              }
+            <SetUp
+              key="setup"
+              say={<>{phone.host} doesn't let Cockpit in yet. Press Set it up: a terminal window opens, and your server asks for your password there. That's all you do.</>}
+              about="It makes an account on your server that can only take in your boards, apart from your own, and shows them to your own devices over Tailscale. To run it on the server yourself, copy this there, then press Test."
               text={phone.setup}
-              copied="Copied what to run on your server"
-              onTest={test}
-              testing={busy === 'test'}
+              run={run}
+              busy={busy}
             />
           ) : phone.error ? (
             <div className="grid min-w-0 gap-2 text-[12.5px]">
@@ -84,12 +81,13 @@ export function PhonePanel({ phone, reload }: { phone: PhoneStatus | null; reloa
               </Button>
             </div>
           ) : !phone.address ? (
-            <ToRun
-              say={<>{phone.host} lets Cockpit in. One thing is left: it doesn't show the folder to your phone yet. Run this there, then press Test.</>}
+            <SetUp
+              key="serve"
+              say={<>{phone.host} lets Cockpit in. One thing is left: it doesn't show the folder to your phone yet. Press Set it up, and type your password in the window that opens.</>}
+              about="To run it on the server yourself, copy this there, then press Test."
               text={phone.serve}
-              copied="Copied what to run on your server"
-              onTest={test}
-              testing={busy === 'test'}
+              run={run}
+              busy={busy}
             />
           ) : (
             <p className="text-[12.5px] text-muted-foreground">
@@ -137,23 +135,40 @@ function Connect({ busy, onConnect }: { busy: boolean; onConnect: (host: string)
   )
 }
 
-/** Something to run on the server, with why, and the button that looks whether it's done. */
-function ToRun({ say, text, copied, onTest, testing }: { say: React.ReactNode; text: string; copied: string; onTest: () => void; testing: boolean }) {
+/** Something to be done on the server. Cockpit does it in a terminal window, where the server asks for the password
+ *  (scripts/phone-setup.mjs, which has Cockpit look when it's done: this panel then goes on by itself). What it runs can
+ *  be read, and run by hand instead. */
+function SetUp({ say, about, text, run, busy }: { say: React.ReactNode; about: string; text: string; run: (what: string, path: string) => Promise<boolean>; busy: string }) {
   const board = useBoard()
+  const [opened, setOpened] = useState(false)
+  const [reading, setReading] = useState(false)
   return (
-    <div className="grid min-w-0 gap-2">
-      <p className="text-[12.5px]">{say}</p>
-      <code tabIndex={0} className="block max-h-28 overflow-y-auto rounded bg-ink/[0.05] px-2 py-1.5 text-[11px] break-all whitespace-pre-wrap">
-        {text}
-      </code>
-      <div className="flex gap-2">
-        <Button size="sm" variant="secondary" onClick={() => board.copy(text, copied)}>
-          Copy it
+    <div ref={intoView} className="grid min-w-0 gap-2">
+      <p className="text-[12.5px]">{opened ? 'A terminal window is open: type your password there when your server asks. This goes on by itself once it is done.' : say}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button size="sm" variant={opened ? 'secondary' : 'default'} disabled={!!busy} onClick={async () => setOpened(await run('open', '/api/phone/run'))}>
+          {opened ? 'Open it again' : 'Set it up'}
         </Button>
-        <Button size="sm" disabled={testing} onClick={onTest}>
-          {testing ? 'Testing…' : 'Test'}
-        </Button>
+        <button type="button" className={QUIET} aria-expanded={reading} onClick={() => setReading(!reading)}>
+          {reading ? 'Hide what it runs' : 'See what it runs'}
+        </button>
       </div>
+      {reading && (
+        <>
+          <p className="text-[12.5px] text-muted-foreground">{about}</p>
+          <code tabIndex={0} className="block max-h-28 overflow-y-auto rounded bg-ink/[0.05] px-2 py-1.5 text-[11px] break-all whitespace-pre-wrap">
+            {text}
+          </code>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => board.copy(text, 'Copied what to run on your server')}>
+              Copy it
+            </Button>
+            <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => run('test', '/api/phone/check')}>
+              {busy === 'test' ? 'Testing…' : 'Test'}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -196,7 +211,7 @@ function Scan({ phone }: { phone: PhoneStatus }) {
   const board = useBoard()
   const qr = useMemo(() => qrPath(phone.link), [phone.link])
   return (
-    <div className="flex flex-wrap items-start gap-4 pt-1">
+    <div ref={intoView} className="flex flex-wrap items-start gap-4 pt-1">
       <svg viewBox={`0 0 ${qr.side} ${qr.side}`} className="size-40 shrink-0 rounded-lg bg-white" shapeRendering="crispEdges" role="img" aria-label="The code for your phone's camera">
         <path d={qr.path} fill="#000" />
       </svg>
@@ -204,11 +219,16 @@ function Scan({ phone }: { phone: PhoneStatus }) {
         <p>Point your phone's camera at it, and open the link. Tailscale has to be on there.</p>
         <p>On an iPhone, press Share, then Add to Home Screen (it may be under View More): from then on it opens like an app.</p>
         <p className="text-muted-foreground [overflow-wrap:anywhere]">
-          Without the camera: open {phone.address.replace(/^https:\/\//, '').replace(/\/$/, '')} and type <span className="font-mono whitespace-nowrap text-foreground">{phone.code}</span>
+          Cockpit on your Home Screen asks for the code? Press Scan the code there, and point it here. Or copy it: <span className="font-mono whitespace-nowrap text-foreground">{phone.code}</span>
         </p>
-        <button type="button" className={cn(QUIET, 'justify-self-start')} onClick={() => board.copy(phone.link, 'Copied the link. It opens your boards: keep it to yourself')}>
-          Copy the link instead
-        </button>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <button type="button" className={QUIET} onClick={() => board.copy(phone.code, 'Copied the code. It opens your boards: keep it to yourself')}>
+            Copy the code
+          </button>
+          <button type="button" className={QUIET} onClick={() => board.copy(phone.link, 'Copied the link. It opens your boards: keep it to yourself')}>
+            Copy the link
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -237,7 +257,7 @@ function Below({ phone, busy, run, onMove, onLetGo }: { phone: PhoneStatus; busy
           if (code.trim() && (await run('code', '/api/phone/code', { code }))) setOpen('')
         }}
       >
-        <p className="text-[12.5px]">Type the code your other computer shows here (under Open it on my phone). Your phone then shows the boards of both.{phone.boards.some(b => b.stopped) ? ' Old copies from this one are deleted.' : ''}</p>
+        <p className="text-[12.5px]">Your phone can show the boards of both your computers, side by side. The computers don't get each other's boards. On the other one, press Open it on my phone here in Settings, and type the code it shows:{phone.boards.some(b => b.stopped) ? ' Old copies from this one are deleted.' : ''}</p>
         <div className="flex gap-2">
           <input className={cn(FIELD, 'font-mono')} placeholder={phone.code.replace(/[^-]/g, 'X')} value={code} onChange={e => setCode(e.target.value)} aria-label="The code of your other computer" spellCheck={false} autoFocus />
           <Button size="sm" disabled={!code.trim() || !!busy}>
@@ -273,7 +293,7 @@ function Below({ phone, busy, run, onMove, onLetGo }: { phone: PhoneStatus; busy
     <div className="flex flex-wrap gap-x-4 gap-y-1">
       {phone.address && (
         <button type="button" className={QUIET} onClick={() => setOpen('code')}>
-          Add another computer's boards
+          I use Cockpit on another computer too
         </button>
       )}
       <button type="button" className={QUIET} onClick={() => setOpen('sure')}>

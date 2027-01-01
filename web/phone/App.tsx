@@ -1,20 +1,21 @@
 // Cockpit on the phone: one board at a time, to look at. What agents made, newest first; everything, group by group; or
 // the board as it's laid out. A tap opens a card full screen.
 import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronsUpDown, KeyRound, LayoutDashboard, WifiOff } from 'lucide-react'
+import { Check, ChevronDown, ChevronsUpDown, ClipboardPaste, KeyRound, LayoutDashboard, PanelTopClose, ScanQrCode, WifiOff } from 'lucide-react'
 import { cn } from '../src/lib/utils'
 import { Thumb, kindOf } from './Faces'
 import { OldNotice } from './Old'
 import { dayOf, fromAgents, inGroups, rowsOf, staysLine, type Group, type Row } from './rows'
 import { newerPage } from './page'
 import { Sheet } from './Sheet'
-import { current, enterCode, fetchAhead, isNew, keptValue, look, markSeen, useStore, type PhoneBoard } from './store'
+import { codeIn, current, enterCode, fetchAhead, isNew, keptValue, look, markSeen, useStore, type PhoneBoard } from './store'
 import { Toast, say } from './toast'
 import { agoOf, sinceOf, whenOf } from './words'
 
 // (the viewer and the board's own drawing are most of the code: here a moment after the list)
 const loadOpen = () => import('./Open')
 const loadBoard = () => import('./BoardView')
+const Scan = lazy(() => import('./Scan').then(m => ({ default: m.Scan })))
 const Open = lazy(() => loadOpen().then(m => ({ default: m.Open })))
 const BoardView = lazy(() => loadBoard().then(m => ({ default: m.BoardView })))
 
@@ -46,7 +47,7 @@ export function App() {
   return (
     <>
       {!code || trouble === 'code' ? (
-        <AskCode wrong={!!code} />
+        <AskCode why={code ? 'wrong' : 'first'} />
       ) : !ready ? (
         <div className="first-wait" aria-label="Opening your boards" />
       ) : boards.length ? (
@@ -60,29 +61,72 @@ export function App() {
 }
 
 /** No code yet, or one that opens nothing on the server (the computer has a new one). */
-function AskCode({ wrong, onDone }: { wrong: boolean; onDone?: () => void }) {
+const ASKS = {
+  first: ['Your boards, on your phone', 'They are locked with a code only your computer knows.'],
+  wrong: ['This code opens nothing here', 'Your computer may have a new one by now.'],
+  another: ['Enter a new code', "You only need this when your computer shows a new one. This phone keeps the one it has until then."],
+}
+const WRONG = {
+  short: "That isn't a whole code: it has 16 letters and numbers.",
+  nothing: 'This code opens nothing here.',
+  paste: "Your phone didn't let Cockpit paste. Press and hold in the box, then Paste.",
+  empty: "There's no code in what you copied. Press “Copy the code” in Cockpit first.",
+}
+function AskCode({ why, onDone }: { why: keyof typeof ASKS; onDone?: () => void }) {
   const [typed, setTyped] = useState('')
-  const [bad, setBad] = useState<'' | 'short' | 'nothing'>('')
-  const go = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const why = await enterCode(typed)
-    if (why) setBad(why)
-    else onDone?.()
+  const [bad, setBad] = useState<'' | keyof typeof WRONG>('')
+  const [scanning, setScanning] = useState(false)
+  const box = useRef<HTMLInputElement>(null)
+  const go = async (text: string) => {
+    const no = await enterCode(text)
+    setBad(no)
+    if (!no) onDone?.()
+  }
+  // (a whole code, or the link with it in, opens by itself: nothing more to press)
+  const put = (text: string) => {
+    setTyped(text)
+    setBad('')
+    if (codeIn(text)) void go(text)
+  }
+  const paste = async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (codeIn(text)) put(text)
+      else setBad('empty')
+    } catch {
+      setBad('paste')
+      box.current?.focus()
+    }
   }
   return (
-    <form className="ask" onSubmit={go}>
+    <form className="ask" onSubmit={e => (e.preventDefault(), void go(typed))}>
       <KeyRound strokeWidth={1.5} aria-hidden />
-      <h1>{wrong ? 'This code opens nothing here' : 'Your boards, on your phone'}</h1>
-      <p>{wrong ? 'Your computer has another one now.' : 'They are locked with a code only your computer knows.'} In Cockpit, open Settings, then Add-ons. Under “Boards on my phone”, press “Open it on my phone” and scan what it shows, or type the code beside it.</p>
-      <input value={typed} onChange={e => (setTyped(e.target.value), setBad(''))} placeholder="XXXX XXXX XXXX XXXX" aria-label="Your code" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" />
+      <h1>{ASKS[why][0]}</h1>
+      <p>{ASKS[why][1]} On your computer, in Cockpit: Settings, Add-ons, “Boards on my phone”, then “Open it on my phone”.</p>
+      <button type="button" className="wide-btn is-main" onClick={() => setScanning(true)}>
+        <ScanQrCode strokeWidth={1.75} aria-hidden />
+        Scan the code
+      </button>
+      <button type="button" className="wide-btn" onClick={() => void paste()}>
+        <ClipboardPaste strokeWidth={1.75} aria-hidden />
+        Paste it
+      </button>
+      <input ref={box} value={typed} onChange={e => put(e.target.value)} placeholder="or type it here" aria-label="Your code" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" />
       {bad && (
         <p className="bad" role="alert">
-          {bad === 'short' ? "That isn't a whole code: it has 16 letters and numbers." : 'This code opens nothing here.'}
+          {WRONG[bad]}
         </p>
       )}
-      <button type="submit" className="wide-btn is-main" disabled={!typed.trim()}>
-        Open
-      </button>
+      {typed.trim() && (
+        <button type="submit" className="wide-btn">
+          Open
+        </button>
+      )}
+      {scanning && (
+        <Suspense fallback={null}>
+          <Scan onClose={() => setScanning(false)} onCode={text => (setScanning(false), put(text))} />
+        </Suspense>
+      )}
     </form>
   )
 }
@@ -124,7 +168,7 @@ function Boards() {
   const rows = useMemo(() => (index ? rowsOf(index) : []), [index])
   const agents = useMemo(() => fromAgents(rows), [rows])
   const groups = useMemo(() => (index ? inGroups(index, rows) : []), [index, rows])
-  const inOrder = useMemo(() => groups.flatMap(g => g.rows), [groups])
+  const inOrder = useMemo(() => groups.flatMap(g => (g.away ? [] : g.rows)), [groups])
   const fresh = agents.filter(r => isNews(board, r))
   const freshOn = useCallback((b: PhoneBoard) => (b.index ? fromAgents(rowsOf(b.index)).filter(r => isNews(b, r)).length : 0), [])
 
@@ -233,7 +277,7 @@ function Boards() {
           {tab === 'agents' ? (
             <FromAgents rows={agents} fresh={fresh} board={board} now={now} onOpen={open} onAll={() => pickTab('all')} onSeenAll={() => markSeen(board.key, fresh, rows)} />
           ) : tab === 'all' ? (
-            <Everything groups={groups} order={inOrder} board={board} now={now} onOpen={open} />
+            <Everything key={board.key} groups={groups} order={inOrder} board={board} now={now} onOpen={open} />
           ) : (
             index && (
               <Suspense fallback={<div className="wait" aria-label="Opening" />}>
@@ -306,30 +350,51 @@ function FromAgents({ rows, fresh, board, now, onOpen, onAll, onSeenAll }: { row
 }
 
 function Everything({ groups, order, board, now, onOpen }: { groups: Group[]; order: Row[]; board: PhoneBoard; now: number; onOpen: (rows: Row[], at: number) => void }) {
-  if (!order.length)
-    return (
-      <div className="ask is-in">
-        <h1>This board is empty</h1>
-        <p>What you put on it on your computer comes up here by itself.</p>
-      </div>
-    )
-  return groups.map(g => (
-    <section key={g.id}>
-      {g.title && <h2 className={cn('day', g.color && `is-group paper-${g.color}`)}>{g.title}</h2>}
-      {g.rows.map(r => (
-        <div key={r.id} className="line">
-          <Line row={r} meta={metaOf(r, r.by && dayOf(r.at, now) === 'Today' ? agoOf(r.at, now) : '')} isNew={isNews(board, r)} onOpen={() => onOpen(order, order.indexOf(r))} />
+  // what's tucked away is at the top, closed, as it is on the board: put away there, it's out of the way here too
+  const [out, setOut] = useState(false)
+  const put = groups.filter(g => g.away)
+  const tucked = put.flatMap(g => g.rows)
+  const list = (of: Group[], among: Row[]) =>
+    of.map(g => (
+      <section key={g.id}>
+        {g.title && g.id !== 'tucked' && <h2 className={cn('day', g.color && `is-group paper-${g.color}`)}>{g.title}</h2>}
+        {g.rows.map(r => (
+          <div key={r.id} className="line">
+            <Line row={r} meta={metaOf(r, r.by && dayOf(r.at, now) === 'Today' ? agoOf(r.at, now) : '')} isNew={isNews(board, r)} onOpen={() => onOpen(among, among.indexOf(r))} />
+          </div>
+        ))}
+      </section>
+    ))
+  return (
+    <>
+      {tucked.length > 0 && (
+        <div className={cn('put-away', out && 'is-out')}>
+          <button type="button" aria-expanded={out} onClick={() => setOut(!out)}>
+            <PanelTopClose strokeWidth={1.75} aria-hidden />
+            <span>Tucked away</span>
+            <small>{tucked.length}</small>
+            <ChevronDown strokeWidth={1.75} aria-hidden />
+          </button>
+          {out && list(put, tucked)}
         </div>
-      ))}
-    </section>
-  ))
+      )}
+      {order.length > 0 ? (
+        list(groups.filter(g => !g.away), order)
+      ) : (
+        <div className="ask is-in">
+          <h1>{tucked.length ? 'Everything on it is tucked away' : 'This board is empty'}</h1>
+          <p>What you put on it on your computer comes up here by itself.</p>
+        </div>
+      )}
+    </>
+  )
 }
 
 /** Which board to look at; and what there is to know about the copies. */
 function BoardList({ boards, board, now, freshOn, onPick }: { boards: PhoneBoard[]; board: PhoneBoard; now: number; freshOn: (b: PhoneBoard) => number; onPick: (b: PhoneBoard) => void }) {
   const [typing, setTyping] = useState(false)
   const several = new Set(boards.map(b => b.from)).size > 1
-  if (typing) return <AskCode wrong={false} onDone={() => location.reload()} />
+  if (typing) return <AskCode why="another" onDone={() => location.reload()} />
   const old = boards.filter(b => b.stopped)
   const list = (of: PhoneBoard[]) => (
     <ul className="board-list">
@@ -360,10 +425,10 @@ function BoardList({ boards, board, now, freshOn, onPick }: { boards: PhoneBoard
         </>
       )}
       <p className="quiet">
-        Boards get here from your computer: “Show on my phone”, in a board's menu. This is only to look at: nothing changes there.
+        Boards get here from your computer: “Show on my phone”, in each board's menu, for as many as you like. This is only to look at: nothing changes there.
       </p>
       <button type="button" className="link-btn" onClick={() => setTyping(true)}>
-        Use another code
+        Enter a new code
       </button>
     </>
   )

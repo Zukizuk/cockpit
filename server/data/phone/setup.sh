@@ -48,7 +48,7 @@ COCKPIT
   if sshd -T 2> /dev/null | grep -qi '^allow[ug]'; then
     echo "Your server lets in only the accounts its SSH settings name (AllowUsers or AllowGroups): add $who there."
   fi
-  echo 'Done. Press Test in Cockpit.'
+  echo 'Your server is ready for your boards.'
 }
 # (read whole before it starts: what it runs must not take the rest of it for an answer)
 main < /dev/null

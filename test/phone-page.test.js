@@ -39,6 +39,7 @@ test('phone list: what is tucked away is under Everything only, last, and by its
   const rows = rowsOf({ cards, links: [] })
   assert.deepEqual(fromAgents(rows).map(r => r.title), ['Is', 'here'])
   assert.deepEqual(inGroups({ cards }, rows).map(g => [g.title, g.rows.map(r => r.title)]), [['Now', ['here', 'Is']], ['Tucked away', ['alone', 'Was']], ['Old plans, tucked away', ['held']]])
+  assert.deepEqual(inGroups({ cards }, rows).map(g => !!g.away), [false, true, true])
 })
 
 test('phone list: a diagram is one line, with its arrows; so are shapes drawn side by side or joined', () => {
@@ -196,6 +197,21 @@ test('phone: a wrong code is told from a server with nothing on it, and never ta
   server = new Map()
   await empty.store.look()
   assert.deepEqual([empty.names(), empty.store.current().trouble, empty.store.current().ready], [[], '', true])
+})
+
+test('phone: a new code stays, though the Home Screen opens the address with the old one in it every time', async () => {
+  server = await serverWith({ Café: [at('a', 0, 0)] })
+  const OLD = 'B'.repeat(16)
+  const first = await open({ link: `#k=${OLD}` })
+  await first.store.look()
+  assert.equal(first.store.current().trouble, 'code')
+  // (pasted whole, the link does as well as the code in it)
+  assert.equal(await first.store.enterCode(`https://server.example.ts.net:4790/#k=${CODE}`), '')
+  const again = await open({ link: `#k=${OLD}`, kept: first.kept() })
+  await again.store.look()
+  assert.deepEqual([again.names(), again.store.current().trouble], [['Café'], ''])
+  // (a link with a code it hasn't had before still counts)
+  assert.equal((await open({ link: `#k=${'C'.repeat(16)}`, kept: first.kept() })).store.current().code, 'C'.repeat(16))
 })
 
 test('phone: a board sent while it was asking is asked for once more', async () => {

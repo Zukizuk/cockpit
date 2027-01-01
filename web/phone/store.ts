@@ -86,6 +86,9 @@ export function codeOf(typed: string) {
   return c.length === 16 && [...c].every(x => LETTERS.includes(x)) ? c : ''
 }
 
+/** The code in what was pasted or scanned: the code itself, or the link that carries it. */
+export const codeIn = (text: string) => codeOf(/[#&?]k=([^&\s]+)/.exec(text)?.[1] ?? text)
+
 type Keys = { kid: string; seal: CryptoKey }
 const utf8 = (s: string) => new TextEncoder().encode(s)
 /** The code's two keys: one opens pieces; the other, which names them, says which copies this code is for (kid). */
@@ -149,10 +152,15 @@ export type State = {
 
 /** The code comes in the link (#k=…, which no server is ever sent) and is kept; the link keeps it too, so a page added
  *  to the Home Screen, which has storage of its own, opens with it. */
+/** Codes another was put in place of here. The Home Screen opens the address it was added with, its old code in it, every
+ *  time: that one no longer counts, or the new code would have to be typed again at each opening. */
+const leftBehind = () => keptValue.get('codes-before').split(' ').filter(Boolean)
 function firstCode() {
   const given = codeOf(new URLSearchParams(location.hash.slice(1)).get('k') ?? '')
-  if (given) keptValue.set('code', given)
-  return given || codeOf(keptValue.get('code'))
+  const kept = codeOf(keptValue.get('code'))
+  if (!given || (kept && leftBehind().includes(given))) return kept
+  keptValue.set('code', given)
+  return given
 }
 
 let state: State = { code: firstCode(), boards: [], ready: false, trouble: '', heardAt: 0 }
@@ -174,9 +182,10 @@ const myKeys = () => {
 /** Another code, typed in. Says what's wrong with it, if anything: short, when it isn't a whole one; nothing, when it opens
  *  nothing here while the one before does, which then stays. */
 export async function enterCode(typed: string): Promise<'' | 'short' | 'nothing'> {
-  const code = codeOf(typed)
+  const code = codeIn(typed)
   if (!code) return 'short'
   if (state.boards.length && !(await opensSome(code))) return 'nothing'
+  keptValue.set('codes-before', [...new Set([...leftBehind(), state.code])].filter(c => c && c !== code).slice(-8).join(' '))
   keptValue.set('code', code)
   // (the link carries it again, for Add to Home Screen)
   history.replaceState(history.state, '', `#k=${code}`)

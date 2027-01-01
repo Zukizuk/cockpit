@@ -110,8 +110,12 @@ before(async () => {
   seed()
   const shownAt = await freePort()
   web = serve(www, shownAt)
+  // (ssh, stood in for: a server that doesn't know this computer, or one that's been set up)
+  fs.mkdirSync(path.join(T, 'ssh', 'server'), { recursive: true })
+  fs.writeFileSync(path.join(T, 'ssh', 'as'), 'refused')
+  fs.writeFileSync(path.join(T, 'ssh', 'ssh'), `#!/bin/sh\n[ "$(cat "${path.join(T, 'ssh', 'as')}")" = ready ] && exec "${PYTHON}" "${path.join(root, 'server', 'data', 'phone', 'receive.py')}" "${path.join(T, 'ssh', 'server')}"\necho 'me@203.0.113.7: Permission denied (publickey).' >&2\nexit 255\n`, { mode: 0o755 })
   server = spawn(process.execPath, [path.join(root, 'server', 'index.js')], {
-    env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none', COCKPIT_FAKE_AGENTS: '1', COCKPIT_PYTHON: PYTHON || '', COCKPIT_PHONE_APART: '500', COCKPIT_PHONE_ADDRESS: `http://127.0.0.1:${shownAt}/` },
+    env: { ...process.env, PATH: `${path.join(T, 'ssh')}${path.delimiter}${process.env.PATH}`, COCKPIT_HOME: home, COCKPIT_DATA: data, COCKPIT_PORT: String(port), COCKPIT_SLIDES_MAKERS: 'none', COCKPIT_FAKE_AGENTS: '1', COCKPIT_PYTHON: PYTHON || '', COCKPIT_PHONE_APART: '500', COCKPIT_PHONE_ADDRESS: `http://127.0.0.1:${shownAt}/` },
     stdio: 'ignore',
   })
   assert.ok(await until(() => fetch(`${base}/api/health`).then(r => r.ok), 30000), 'the server started')
@@ -248,8 +252,13 @@ test('boards on the phone: everything on it but what is private, and the board a
   await phone.getByRole('tab', { name: 'Everything' }).click()
   const rows = phone.locator('.row b')
   await phone.getByRole('button', { name: /Opening hours/ }).waitFor()
-  assert.deepEqual((await rows.allInnerTexts()).sort(), ['For next year', 'Guest, Site', 'Hidden', 'Launch review', 'Opening hours', 'What changed', 'costs'])
-  assert.equal(await phone.locator('section', { has: phone.getByRole('heading', { name: 'Tucked away' }) }).locator('.row b').innerText(), 'For next year')
+  assert.deepEqual((await rows.allInnerTexts()).sort(), ['Guest, Site', 'Hidden', 'Launch review', 'Opening hours', 'What changed', 'costs'], 'what is tucked away is out of the way')
+  await phone.getByRole('button', { name: 'Tucked away 1' }).click()
+  assert.equal(await phone.locator('.put-away .row b').innerText(), 'For next year')
+  await phone.locator('.put-away .row').click()
+  await phone.locator('.bar-title small').getByText('tucked away').waitFor()
+  await phone.goBack()
+  await phone.getByRole('button', { name: 'Tucked away 1' }).click()
   await phone.getByText('Only on your computer: 1 private card.').waitFor()
   assert.ok(!(await phone.locator('body').innerText()).includes('SECRET'))
   await phone.getByRole('button', { name: /costs/ }).click()
@@ -346,6 +355,79 @@ test('boards on the phone: a change on the computer comes up there, while the ca
   await phone.goBack()
 })
 
+test('boards on the phone: a card tucked away on the computer goes out of the way there too, and comes back', needsPython, async () => {
+  const count = () => phone.locator('main .row b').allInnerTexts()
+  await phone.getByRole('tab', { name: 'Everything' }).click()
+  assert.ok((await count()).includes('What changed'))
+  const title = page.locator('.react-flow__node', { hasText: 'What changed' }).locator('.card-head, header').first()
+  await title.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Tuck away/ }).click()
+  assert.ok(await until(async () => (await lookAgain(), !(await count()).includes('What changed')), 20_000), JSON.stringify(await status()))
+  await phone.getByRole('button', { name: 'Tucked away 2' }).waitFor()
+  await phone.getByRole('tab', { name: 'From agents' }).click()
+  assert.ok(!(await count()).includes('What changed'), 'nor among what came from agents')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+  assert.ok(await until(async () => (await lookAgain(), (await count()).includes('What changed')), 20_000), 'brought back')
+})
+
+test('boards on the phone: a new code is pasted, or scanned with the camera, in the page itself', { skip: needsPython.skip || (inWebKit && 'only Chrome lets a test paste, and has a camera to stand in for') }, async () => {
+  const { code, link } = await status()
+  const other = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] })).newPage()
+  other.setDefaultTimeout(8000)
+  await other.goto(link.split('#')[0])
+  await other.evaluate(() => navigator.clipboard.writeText('nothing of use'))
+  await other.getByRole('button', { name: 'Paste it' }).click()
+  await other.getByText("There's no code in what you copied").waitFor()
+  await other.evaluate(t => navigator.clipboard.writeText(t), code)
+  await other.getByRole('button', { name: 'Paste it' }).click()
+  await other.getByRole('heading', { name: 'Café' }).waitFor()
+
+  // the code as Cockpit draws it, held before the camera
+  await addOns()
+  await panel().getByRole('button', { name: 'Open it on my phone' }).click()
+  const svg = await panel().getByRole('img', { name: "The code for your phone's camera" }).evaluate(e => new XMLSerializer().serializeToString(e))
+  await shut()
+  await other.evaluate(() => localStorage.clear())
+  await other.goto('about:blank')
+  await other.goto(link.split('#')[0])
+  const see = async (svg, allowed = true) =>
+    other.evaluate(
+      async ([svg, allowed]) => {
+        const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 })
+        const g = c.getContext('2d')
+        const img = new Image()
+        img.src = `data:image/svg+xml,${encodeURIComponent(svg.replace('<svg', '<svg width="360" height="360"'))}`
+        if (svg) await img.decode()
+        const draw = () => {
+          g.fillStyle = '#556'
+          g.fillRect(0, 0, 1280, 720)
+          g.setTransform(1, 0.06, -0.06, 1, 480, 160)
+          g.fillStyle = '#fff'
+          g.fillRect(-20, -20, 400, 400)
+          if (svg) g.drawImage(img, 0, 0)
+          g.setTransform(1, 0, 0, 1, 0, 0)
+        }
+        draw()
+        setInterval(draw, 50)
+        window.camera = c.captureStream(20)
+        navigator.mediaDevices.getUserMedia = async () => {
+          if (!allowed) throw new DOMException('no', 'NotAllowedError')
+          return window.camera
+        }
+      },
+      [svg, allowed],
+    )
+  await see('', false)
+  await other.getByRole('button', { name: 'Scan the code' }).click()
+  await other.getByText('Your phone keeps the camera from Cockpit').waitFor()
+  await other.getByRole('button', { name: 'Close the camera' }).click()
+  await see(svg)
+  await other.getByRole('button', { name: 'Scan the code' }).click()
+  await other.getByRole('heading', { name: 'Café' }).waitFor()
+  assert.equal(await other.evaluate(() => window.camera.getTracks().every(t => t.readyState === 'ended')), true, 'the camera is off again')
+  await other.context().close()
+})
+
 test('boards on the phone: a second board is picked at the top; one that stops updating is plainly an old copy, until it is deleted', needsPython, async () => {
   await menu()
   await page.getByRole('menuitem', { name: /^News/ }).click()
@@ -412,4 +494,27 @@ test('boards on the phone: letting go of the server takes everything off it, and
   assert.equal(await page.locator('.space-switch [aria-label*="phone"]').count(), 0)
   await lookAgain()
   await phone.getByText('No board here yet').waitFor()
+})
+
+test('boards on the phone: a server is set up from a window Cockpit opens, and the panel goes on by itself', { skip: needsPython.skip || (process.platform === 'win32' && "Windows has its own ssh, which can't be stood in for") }, async () => {
+  // (the window itself is not opened here: test/phone-setup.test.js runs what it runs)
+  let opened = 0
+  await page.route('**/api/phone/run', r => (opened++, r.fulfill({ json: { ok: true } })))
+  await addOns()
+  if (!(await panel().count())) await page.getByRole('button', { name: 'Have a server of your own?' }).click()
+  await panel().getByLabel('Your server, as user@host').fill('me@203.0.113.7')
+  await panel().getByRole('button', { name: 'Connect' }).click()
+  await panel().getByText("me@203.0.113.7 doesn't let Cockpit in yet.").waitFor()
+  assert.equal(await panel().locator('code').count(), 0, 'nothing to copy unless it is asked for')
+  await panel().getByRole('button', { name: 'See what it runs' }).click()
+  assert.match(await panel().locator('code').innerText(), /authorized_keys/)
+  await panel().getByRole('button', { name: 'Hide what it runs' }).click()
+  await panel().getByRole('button', { name: 'Set it up' }).click()
+  await panel().getByText('A terminal window is open').waitFor()
+  assert.equal(opened, 1)
+  // (done there: its script has Cockpit look)
+  fs.writeFileSync(path.join(T, 'ssh', 'as'), 'ready')
+  await api('/api/phone/check', { method: 'POST', body: '{}' })
+  await panel().getByText('Connected to me@203.0.113.7').waitFor()
+  await shut()
 })

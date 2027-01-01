@@ -145,7 +145,7 @@ export function Open({ rows, first, top, stopped, onClose, onSeen, onOpen, find 
         </button>
         <button type="button" className="bar-title" aria-label={`${row.title}: to the top`} onClick={() => (look ? look.top() : pager.current?.querySelector('.leaf.is-here .leaf-scroll')?.scrollTo({ top: 0, behavior: 'smooth' }))}>
           <b>{row.title}</b>
-          <small>{[kindOf(c, !!row.all), ...(row.left ? ['no longer on the board'] : [row.by, row.at ? whenOf(row.at, Date.now()) : ''])].filter(Boolean).join(' · ')}</small>
+          <small>{[kindOf(c, !!row.all), ...(row.left ? ['no longer on the board'] : [row.away ? 'tucked away' : '', row.by, row.at ? whenOf(row.at, Date.now()) : ''])].filter(Boolean).join(' · ')}</small>
         </button>
         {look && (
           <button type="button" className="round" aria-label={look.wide ? 'Lay it out for the phone' : 'See it as on the computer'} onClick={() => look.set(!look.wide)}>

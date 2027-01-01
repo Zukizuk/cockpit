@@ -6,7 +6,7 @@ import type { PhoneCard, PhoneIndex } from './store'
 
 /** One line of the list. A diagram's has all its pieces, and the arrows between them. */
 export type Row = { id: string; card: PhoneCard; all?: PhoneCard[]; links?: BoardLink[]; title: string; by?: string; at: number; /** tucked away at the top edge of the board */ away?: boolean; /** taken off the board while it's open */ left?: boolean }
-export type Group = { id: string; title: string; color?: string; rows: Row[] }
+export type Group = { id: string; title: string; color?: string; rows: Row[]; /** put away at the top edge of the board */ away?: boolean }
 type Box = { x: number; y: number; w: number; h: number }
 
 export const boxOf = (c: PhoneCard): Box => ({ x: c.x ?? 0, y: c.y ?? 0, w: c.w ?? 0, h: c.h ?? 0 })
@@ -113,8 +113,8 @@ export function inGroups(index: Pick<PhoneIndex, 'cards'>, rows: Row[]): Group[]
     { id: 'new', title: 'Just shown', rows: fresh.sort((a, b) => b.at - a.at) },
     ...groups.map(g => ({ id: g.id, title: g.title || 'A group', color: g.color, rows: sorted(g.rows) })),
     { id: 'loose', title: groups.some(g => g.rows.length) ? 'Not in a group' : '', rows: sorted(loose) },
-    { id: 'tucked', title: 'Tucked away', rows: sorted(tucked) },
-    ...[...away.values()].map(g => ({ ...g, rows: sorted(g.rows) })),
+    { id: 'tucked', title: 'Tucked away', rows: sorted(tucked), away: true },
+    ...[...away.values()].map(g => ({ ...g, rows: sorted(g.rows), away: true })),
   ].filter(g => g.rows.length)
 }
 

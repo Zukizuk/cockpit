@@ -1837,13 +1837,19 @@ async function api(req, res, url) {
   // boards on the phone: the user's server they're copied to (phone.js). Which boards go is on the board itself (phone)
   if (area === 'phone') {
     // (where the boards go is the user's to say: never a tool an agent runs, so a change must come from the page itself)
-    if (method !== 'GET' && req.headers['sec-fetch-site'] !== 'same-origin') throw new UserError("Only Cockpit's own window can change where your boards go", 403)
+    // (looking whether the server is ready changes nothing of that: scripts/phone-setup.mjs asks for it when it's done)
+    if (method !== 'GET' && a !== 'check' && req.headers['sec-fetch-site'] !== 'same-origin') throw new UserError("Only Cockpit's own window can change where your boards go", 403)
     if (!a && method === 'GET') return json(res, 200, phone.status())
     if (a === 'setup' && method === 'POST') {
       phone.setup((await readBody(req)).host)
       return json(res, 200, await phone.check())
     }
     if (a === 'check' && method === 'POST') return json(res, 200, await phone.check())
+    // a terminal window that sends the setup to the server and runs it there: the user types their password, and that's all
+    if (a === 'run' && method === 'POST') {
+      if (!phone.status().setup) throw new UserError('Connect your server first')
+      return json(res, 200, runs.openOwnScript(appPath('scripts', 'phone-setup.mjs'), { env: { COCKPIT_PORT: String(PORT), COCKPIT_DATA: DATA_DIR } }))
+    }
     if (a === 'code' && method === 'POST') return json(res, 200, phone.useCode((await readBody(req)).code))
     if (a === 'remove' && method === 'POST') return json(res, 200, phone.takeOff((await readBody(req)).id))
     if (a === 'forget' && method === 'POST') return json(res, 200, await phone.forget({ anyway: (await readBody(req)).anyway === true }))
