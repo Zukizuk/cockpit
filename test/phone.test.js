@@ -804,7 +804,8 @@ test('phone: the script on the server writes pieces and the page where they belo
   const sha = '5f7f11f4b89befa92c9451ffa5c81e184c5ce3c9'
   const app = { version: '1.0.0', files: { 'index.html': sha } }
   const [hello, have, done] = talk(folder, { op: 'hello' }, { op: 'have', device: 'computer1', names: [n, b] }, { op: 'put', name: n, size: 2 }, two, { op: 'put', name: b, size: 2 }, two, { op: 'app', path: 'index.html', size: 2 }, two, { op: 'commit', device: 'computer1', kid: 'a'.repeat(12), list: n, names: [n, b], app: { ...app, files: { 'index.html': 'not its sum' } } })
-  assert.equal(hello.folder, fs.realpathSync(path.join(folder, 'www')))
+  // (native: Windows can give the temp folder under a short name, RUNNER~1, and only this writes it out as the script does)
+  assert.equal(hello.folder, fs.realpathSync.native(path.join(folder, 'www')))
   assert.deepEqual(have.missing, [n, b])
   assert.match(done.error, /did not arrive whole/)
 })
