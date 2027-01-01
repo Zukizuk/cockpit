@@ -125,17 +125,25 @@ const CSS_URL = /url\(\s{0,20}(?:"([^"\n]{1,2000})"|'([^'\n]{1,2000})'|([^\s'"()
 export function standAlone(html, file) {
   const home = path.dirname(path.resolve(file))
   let room = MAX_INSIDE
+  // (one that isn't there is looked for once, however often the page names it: on Windows each look takes a third of a
+  // millisecond, and a broken page can name it tens of thousands of times)
+  const missing = new Set()
   const read = (from, href) => {
     if (!isLocal(href)) return null
+    const key = `${from}|${href}`
+    if (missing.has(key)) return null
     try {
       const abs = ownFile(home, path.resolve(from, decodeURIComponent(href.split('#')[0].split('?')[0])))
       const st = abs && fs.statSync(abs)
-      if (!st?.isFile() || st.size > room) return null
-      room -= st.size
-      return { abs, bytes: fs.readFileSync(abs) }
+      if (st?.isFile() && st.size <= room) {
+        room -= st.size
+        return { abs, bytes: fs.readFileSync(abs) }
+      }
     } catch {
-      return null
+      // not there, or not a name a file can have
     }
+    missing.add(key)
+    return null
   }
   const inside = (from, href) => {
     const f = read(from, href.trim())

@@ -218,6 +218,23 @@ export function openOwnScript(file, { env = {}, ...how } = {}) {
   return openTerminal(sh, `${vars}${win ? '& ' : ''}${say(process.execPath)} ${say(file)}`, HOME, how)
 }
 
+/** The shell that runs the command and stays open. The command goes in base64: Windows Terminal takes double quotes out,
+ *  ends it at a ; and fills in %…%, and cmd reads quotes and & its own way. */
+function windowsShell(sh, command) {
+  return sh === 'bash'
+    ? [BASH, '-lc', `source <(echo ${Buffer.from(thenStay(command, 'bash')).toString('base64')} | base64 -d)`]
+    : [PWSH, '-NoLogo', '-NoExit', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')]
+}
+
+/** Windows Terminal's file, when it's there: a link Windows makes, which Node's existsSync and stat say isn't (1 Jan 2027: the terminal buttons opened nothing). */
+function hasTerminal(file) {
+  try {
+    return fs.lstatSync(file) ? file : ''
+  } catch {
+    return ''
+  }
+}
+
 function openTerminal(sh, command, dir, { launch = detachedLaunch, has = onPath } = {}) {
   if (mac) {
     openInMacTerminal(sh, command, dir, launch)
@@ -227,12 +244,15 @@ function openTerminal(sh, command, dir, { launch = detachedLaunch, has = onPath 
     openInLinuxTerminal(sh, command, dir, launch, has)
     return { ok: true, shell: sh }
   }
-  const wt = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'wt.exe')
-  const inner = sh === 'bash' ? [BASH, '-lc', thenStay(command, 'bash')] : [PWSH, '-NoLogo', '-NoExit', '-Command', command]
-  // Windows Terminal splits its own command line at ';': escape them so the command arrives whole
-  const [exe, args] = fs.existsSync(wt) ? [wt, ['-w', '0', 'new-tab', '-d', dir, '--title', 'Cockpit', ...inner.map(a => a.replace(/;/g, '\\;'))]] : [inner[0], inner.slice(1)]
+  const wt = hasTerminal(path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'wt.exe'))
+  const inner = windowsShell(sh, command)
+  const [exe, args] = wt ? [wt, ['-w', '0', 'new-tab', '-d', dir, '--title', 'Cockpit', ...inner]] : ['cmd.exe', ['/d', '/s', '/c', `"start "Cockpit" ${inner.map(a => `"${a}"`).join(' ')}"`]]
   if (launch !== detachedLaunch) return launch(exe, args, () => {}), { ok: true, shell: sh }
-  const child = spawn(exe, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })
+  // without Windows Terminal: a console window of its own, by way of start (a shell started apart from Cockpit gets no
+  // window and ends at once)
+  const child = wt
+    ? spawn(exe, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })
+    : spawn(exe, args, { cwd: dir, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
   child.on('error', () => {})
   child.unref()
   return { ok: true, shell: sh }
