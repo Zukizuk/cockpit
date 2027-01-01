@@ -291,7 +291,8 @@ function connect(s) {
   const end = why => {
     over ??= why
     clearTimeout(timer)
-    p.kill()
+    // (only one that started: Node 22 takes no process at all for every process in Cockpit's own group, Cockpit too)
+    if (p.pid) p.kill()
     wake?.()
   }
   // (first: a program that can't be started says so here, and with no one listening Cockpit itself would stop)

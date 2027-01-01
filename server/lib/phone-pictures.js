@@ -24,9 +24,10 @@ function run(cmd, args, ms = 20_000) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     let out = ''
-    const timer = setTimeout(() => p.kill('SIGKILL'), ms)
-    p.stdout.on('data', d => (out += d))
+    // (one that couldn't be started has no pipes, and isn't there to be stopped: phone.js, connect)
+    const timer = setTimeout(() => p.pid && p.kill('SIGKILL'), ms)
     p.on('error', e => (clearTimeout(timer), reject(e)))
+    p.stdout?.on('data', d => (out += d))
     p.on('close', code => (clearTimeout(timer), code === 0 ? resolve(out) : reject(new Error(`${cmd} ended with ${code}`))))
   })
 }

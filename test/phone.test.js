@@ -667,21 +667,26 @@ test('phone: with too much open on this computer a try fails, and Cockpit goes o
   const go = `
     import fs from 'node:fs'
     const phone = await import(${JSON.stringify(new URL('../server/lib/phone.js', import.meta.url).href)})
+    const { shrunk } = await import(${JSON.stringify(new URL('../server/lib/phone-pictures.js', import.meta.url).href)})
     phone.setup('standin')
     phone.status()
     const open = []
     try { for (;;) open.push(fs.openSync('/dev/null', 'r')) } catch {}
     open.splice(0, 3).forEach(f => fs.closeSync(f))
     const { error } = await phone.check()
+    const small = await shrunk(process.execPath, 100)
     open.forEach(f => fs.closeSync(f))
     const after = await phone.check()
-    fs.writeSync(1, JSON.stringify([error, after.error]))
+    fs.writeSync(1, JSON.stringify([error, after.error, small]))
     process.exit(0)`
-  const r = spawnSync('/bin/sh', ['-c', `ulimit -n 200; exec "$0" --input-type=module -e "$1"`, process.execPath, go], { env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: path.join(home, 'data') }, encoding: 'utf8' })
-  assert.equal(r.status, 0, r.stderr)
-  const [error, after] = JSON.parse(r.stdout)
+  // (detached, a group of its own: Node 22 ends its whole group when a program that never started is stopped, and that
+  // took GitHub's Mac down with the 0.2.114 release on it)
+  const r = spawnSync('/bin/sh', ['-c', `ulimit -n 200; exec "$0" --input-type=module -e "$1"`, process.execPath, go], { env: { ...process.env, COCKPIT_HOME: home, COCKPIT_DATA: path.join(home, 'data') }, encoding: 'utf8', detached: true })
+  assert.deepEqual([r.status, r.signal], [0, null], r.stderr)
+  const [error, after, small] = JSON.parse(r.stdout)
   assert.match(error, /Could not start Python/)
   assert.equal(after, '')
+  assert.equal(small, null)
 })
 
 test("phone: an older Cockpit doesn't put its own page over a newer one's", needsPython, async () => {
