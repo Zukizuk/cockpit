@@ -48,7 +48,10 @@ export function AgentFrames() {
     const mark = () => void (handled.current = Date.now())
     addEventListener('wheel', mark, { passive: true })
     addEventListener('pointerdown', mark, true)
+    // (by a key too: 0 shows everything, Ctrl + and − zoom)
+    const offs = [onEvent('view-jump', mark), onEvent('view-moved', mark)]
     return () => {
+      offs.forEach(off => off())
       removeEventListener('wheel', mark)
       removeEventListener('pointerdown', mark, true)
     }

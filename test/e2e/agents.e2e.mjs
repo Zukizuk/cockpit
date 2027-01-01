@@ -227,6 +227,29 @@ test("a card's whole title is that card, beside a longer one that holds it", asy
   assert.match(JSON.stringify((await act((await card('Launch')).ref, 'read')).steps[0].result), /This one/)
 })
 
+test('a view moved by a key stays: the board does not go to what an agent just did', async () => {
+  const zoom = () => page.evaluate(() => Number(/scale\((.+)\)/.exec(document.querySelector('.react-flow__viewport').style.transform)[1]))
+  const made = ['One in a row', 'Two in a row', 'Three in a row', 'Four in a row']
+  for (const t of made) await sticky(t)
+  await until(() => card(made[3]))
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 450 } })
+  await page.keyboard.press('0')
+  await page.waitForTimeout(4200) // (the click counts as moving the view for 4 s)
+  const r = await agent('act', { steps: made.map(ref => ({ ref, action: 'comment', args: ['Looked at'] })) })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  // zoomed in with the keys as it ends: what it worked on no longer fits on the screen, and the view stays all the same
+  const was = await zoom()
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Control+=')
+    await page.waitForTimeout(60)
+  }
+  await page.waitForTimeout(300)
+  const mine = await zoom()
+  assert.ok(mine > was, 'zoomed in')
+  await page.waitForTimeout(1200)
+  assert.equal(await zoom(), mine, 'left where the keys put it')
+})
+
 test('a ref from before the page loaded again still means its card, or says what it was', async () => {
   const before = (await agent('snapshot')).filter(c => c.component === 'card')
   assert.ok(before.length > 5)

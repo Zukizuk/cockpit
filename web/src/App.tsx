@@ -513,6 +513,7 @@ function Canvas({ initial }: { initial: Board }) {
       else if (d.key === '-') rf.zoomOut({ duration: 200 })
       else if (d.key) rf.zoomIn({ duration: 200 })
       else return zoomAt(d.deltaY, d.x, d.y)
+      emit('view-moved')
       board.persist()
     }
     addEventListener('cockpit:frame-zoom', onFrameZoom)
@@ -850,6 +851,7 @@ function Canvas({ initial }: { initial: Board }) {
       if (ctrl && !alt && (e.key === '0' || digit === '0') && Math.abs(windowZoom() - 1) >= 0.08) return
       if (ctrl && !alt && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0' || digit === '0')) {
         e.preventDefault()
+        emit('view-moved')
         if (e.key === '0' || digit === '0') rf.zoomTo(1, { duration: 200 })
         else if (e.key === '-') rf.zoomOut({ duration: 200 })
         else rf.zoomIn({ duration: 200 })

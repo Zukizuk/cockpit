@@ -2,6 +2,11 @@
 
 Newest first. Each change is listed under New, Improved or Fixed.
 
+## Coming next
+
+**Fixed**
+- Pressing 0 (show everything) or zooming with the keys just as an agent finished was undone: the board went to the agent's cards instead.
+
 ## 1 January 2027 (version 0.2.116)
 
 **New**

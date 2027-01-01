@@ -1620,7 +1620,8 @@ test('pasting a terminal table: into a sticky it is written as a Markdown table,
   const stickyWith = () =>
     until(async () => {
       const dir = path.join(notesDir, 'stickies')
-      return fs.readdirSync(dir).find(f => fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
+      // (not the temporary file of a save going on, which is gone a moment later)
+      return fs.readdirSync(dir).find(f => f.endsWith('.md') && fs.readFileSync(path.join(dir, f), 'utf8').includes(MD))
     }, 5000)
 
   // into a note
