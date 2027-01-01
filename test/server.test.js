@@ -2570,6 +2570,10 @@ test('mcp: a page, question or plan left on the board while the chat is not list
     assert.equal(await listenHint({ steps: [{ ref: 'Board', action: 'tidy' }] }, ok), '', 'nothing to answer: no hint')
     assert.equal(await listenHint(page, { ok: false, steps: [{ step: 0, error: { message: 'no' } }] }), '', 'a step that failed left nothing to answer')
     assert.match(await listenHint({ steps: [{ ref: 'Questions list', action: 'ask', args: ['Which?', 'A'] }] }, ok), /background command/, 'a question too')
+    const table = rows => ({ steps: [{ ref: 'Board', action: 'addTable', args: ['Audit', rows] }] })
+    assert.match(await listenHint(table([['What', 'Your call'], ['A', '']]), ok), /"Your call" column[\s\S]*Tell Claude button/, 'a table with a column to answer in')
+    assert.match(await listenHint(table([{ What: 'A', 'Approve?': '' }]), ok), /"Approve\?" column/, 'its rows given as objects')
+    assert.equal(await listenHint(table([['Item', 'Cost'], ['Oven', '320']]), ok), '', 'a table that asks nothing: no hint')
     listens = { you: true }
     assert.equal(await listenHint(page, ok), '', 'listening already: nothing to say')
     listens = null

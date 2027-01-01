@@ -15,12 +15,22 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - An agent that put a card in Focus can go on working: it leaves that Focus by itself. Yours is left alone.
 - On a Mac and Linux, agents listening to the board are told to stop when an update installs, not while it downloads.
 - Agents can add to your board while Cockpit is closed: a new card, a table cell or a comment waits, and goes in when you open Cockpit. The agent is told how it went.
+- Agents can rename a table, a page or a file's card, not only a note.
+- Agents can give a table's rows by column heading, and colour the cells that say a word ("Good" in green).
+- A table with a column for you to answer in ("Your call") reminds the agent to listen for you.
+- An agent that tries to write in a file's card is told to change the file itself.
 
 **Fixed**
 - On a Mac, a part of the board copied as a picture had no pictures in it, and an agent looking at the board saw it black while Cockpit was behind other windows.
 - A page in a picture of the board was drawn twice.
 - A caption that starts with a number ("1. The room") keeps it.
 - A new code typed on your phone stays; the page on the Home Screen asked for it again each time it opened.
+- On Windows, buttons that open a terminal window open one again, and the command arrives with its quotes.
+- Boards on your phone: on Windows, a broken page that names a missing picture many times no longer holds Cockpit up.
+- After Cockpit reloads, an agent's note of a card still means that card. It could mean another one.
+- An agent's group made round cards you had tucked away was empty. They come back and go in it.
+- An agent removing a group that is gone already no longer asks you to allow it.
+- An agent naming a card by its whole title gets that card, also when a longer title has the same words.
 
 ## 1 January 2027 (version 0.2.115)
 

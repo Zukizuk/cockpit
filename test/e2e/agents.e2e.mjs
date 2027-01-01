@@ -146,3 +146,100 @@ test('a group named where a card goes: the answer says what it is and what does 
   const caption = (await act('green.png', 'setCaption', ['1. The room'])).steps[0].result
   assert.match(caption, /"1\. The room" shows/)
 })
+
+const sections = async () => (await agent('snapshot')).find(c => c.component === 'board').value
+const card = async label => (await agent('query', { text: label })).find(c => c.component === 'card' && c.label === label)
+const sticky = async text => assert.equal((await act('Board', 'addSticky', [text])).ok, true, text)
+
+test('a group made round cards that are put away has them in it', async () => {
+  for (const t of ['Alpha note', 'Beta note']) await sticky(t)
+  await until(async () => (await card('Alpha note')) && card('Beta note'))
+  for (const t of ['Alpha note', 'Beta note']) assert.equal((await act(t, 'tuck')).ok, true)
+  await until(async () => (await card('Beta note'))?.value.tucked)
+  const made = await act('Board', 'addSection', ['Put away', ['Alpha note', 'Beta note']])
+  assert.equal(made.ok, true, JSON.stringify(made))
+  const inIt = await until(async () => (await card('Alpha note'))?.value.section === 'Put away' && (await card('Beta note'))?.value.section === 'Put away')
+  assert.ok(inIt, `both are in it: ${JSON.stringify([(await card('Alpha note'))?.value, (await card('Beta note'))?.value])}`)
+})
+
+test('a group that went with the one it was in is not asked about again, and one that never was says so', async () => {
+  for (const t of ['Gamma note', 'Delta note']) await sticky(t)
+  await until(async () => (await card('Gamma note')) && card('Delta note'))
+  assert.equal((await act('Board', 'addSection', ['Short lived', ['Gamma note', 'Delta note']])).ok, true)
+  await until(async () => (await sections()).sections?.includes('Short lived'))
+  assert.equal((await act('Board', 'removeSection', ['Short lived', true])).ok, true)
+  const began = Date.now()
+  const again = await act('Board', 'removeSection', ['Short lived', true])
+  assert.equal(again.ok, true, JSON.stringify(again))
+  assert.match(JSON.stringify(again), /off the board already/)
+  const never = await act('Board', 'removeSection', ['Nobody made this'])
+  assert.equal(never.ok, false)
+  assert.match(never.error.message, /No section "Nobody made this"/)
+  assert.ok(Date.now() - began < 6000, 'neither waited for Allow')
+})
+
+test('a table takes its rows as objects, a new title, and a colour for the cells that say a word', async () => {
+  const rowsOf = async t => (await act(t, 'read')).steps[0].result
+  const made = await act('Board', 'addTable', ['Checks', [{ Name: 'Login', Status: 'Good' }, { Name: 'Export', Status: 'Late', Owner: 'Ann' }]])
+  assert.equal(made.ok, true, JSON.stringify(made))
+  await until(() => card('Checks'))
+  assert.deepEqual((await rowsOf('Checks')).rows, [['Name', 'Status', 'Owner'], ['Login', 'Good', ''], ['Export', 'Late', 'Ann']])
+  assert.equal((await act('Checks', 'setRows', [[{ Owner: 'Bo', Name: 'Login', Status: 'Good' }]])).ok, true)
+  assert.deepEqual((await rowsOf('Checks')).rows, [['Name', 'Status', 'Owner'], ['Login', 'Good', 'Bo']], 'its columns keep their order')
+  const lit = await act('Checks', 'highlight', ['Status', 'Good', 'green'])
+  assert.equal(lit.ok, true, JSON.stringify(lit))
+  const cols = JSON.stringify((await rowsOf('Checks')).columns)
+  assert.match(cols, /Good/)
+  assert.match(cols, /green/)
+  assert.match((await act('Checks', 'highlight', [{ rows: [1] }, 'green'])).error.message, /highlight\(column, when/)
+  assert.match((await act('Checks', 'highlight', ['Status', 'Goood', 'green'])).error.message, /A rule is above/)
+  const was = (await card('Checks')).ref
+  await act('Checks', 'setCell', [1, 'Owner', was])
+  assert.equal((await rowsOf('Checks')).rows[1][2], was, "a cell's words stay as written, like a card's ref or not")
+  await act('Checks', 'setCell', [1, 'Owner', 'Bo'])
+  assert.equal((await act('Checks', 'rename', ['Release checks'])).ok, true)
+  const now = await until(() => card('Release checks'))
+  assert.equal(now?.ref, was, 'the same card, by its new name')
+  assert.deepEqual((await rowsOf('Release checks')).rows[1], ['Login', 'Good', 'Bo'])
+  assert.equal(await until(async () => (await page.locator('.react-flow__node-table', { hasText: 'Release checks' }).count()) === 1), true)
+})
+
+test('a page is renamed on the board; a file shown says how it is changed', async () => {
+  assert.equal((await act('Board', 'addPage', ['First draft', '<p>Hello</p>'])).ok, true)
+  await until(() => card('First draft'))
+  const named = await act('First draft', 'rename', ['Second draft'])
+  assert.equal(named.ok, true, JSON.stringify(named))
+  assert.ok(await until(() => card('Second draft')))
+  assert.ok(await until(() => page.locator('.react-flow__node-item', { hasText: 'Second draft' }).count()), 'on the card too')
+  fs.writeFileSync(path.join(T, 'plan.md'), '# The plan\n\nOne step.\n')
+  assert.equal((await act('Board', 'show', [path.join(T, 'plan.md')])).ok, true)
+  const md = await until(async () => (await agent('snapshot')).find(c => c.component === 'card' && /plan/i.test(c.label)))
+  const no = await act(md.ref, 'append', ['Another step.'])
+  assert.equal(no.ok, false)
+  assert.match(no.error.message, /your own file tools/)
+})
+
+test("a card's whole title is that card, beside a longer one that holds it", async () => {
+  for (const t of ['Launch', 'Launch party list']) await sticky(t)
+  await until(async () => (await card('Launch')) && card('Launch party list'))
+  const r = await act('Launch', 'comment', ['This one'])
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.match(JSON.stringify((await act((await card('Launch')).ref, 'read')).steps[0].result), /This one/)
+})
+
+test('a ref from before the page loaded again still means its card, or says what it was', async () => {
+  const before = (await agent('snapshot')).filter(c => c.component === 'card')
+  assert.ok(before.length > 5)
+  await page.reload()
+  await until(async () => Array.isArray(await agent('snapshot', {}, 'run-other')) && (await agent('snapshot', {}, 'run-other')).some(c => c.component === 'card'), 15_000)
+  await until(async () => (await agent('snapshot', {}, 'run-other')).filter(c => c.component === 'card').length >= before.length)
+  const after = new Map((await agent('snapshot', {}, 'run-other')).map(c => [c.ref, c.label]))
+  const moved = before.filter(c => after.get(c.ref) !== c.label)
+  const some = (moved.length ? moved : before).filter(c => before.filter(b => b.label === c.label).length === 1).slice(0, 5)
+  for (const c of some) {
+    const r = await act(c.ref, 'comment', [`For ${c.label}`])
+    assert.equal(r.ok, true, `${c.ref} ${c.label}: ${JSON.stringify(r)}`)
+    assert.match(JSON.stringify((await act(c.label, 'read', [], 'run-other')).steps[0].result), new RegExp(`For ${c.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  }
+  console.log(`      ${moved.length} of ${before.length} refs named another card after the reload`)
+})

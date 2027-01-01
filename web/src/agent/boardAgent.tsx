@@ -194,10 +194,23 @@ type BoardOptions = {
 /** Rows to add: arrays of text, or objects by column heading ({ Feature: "…", Status: "…" }), matched to the
  *  table's header where they land (an object used to become one "[object Object]" cell). */
 type RowGiven = string[] | Record<string, string>
+/** The groups agents took off since the page opened, by name: one named again (it went with the group it was in) isn't a mistake. */
+const groupsGone = new Set<string>()
 function rowsToAdd(rows: unknown): RowGiven[] {
   if (Array.isArray(rows) && rows.length && rows.every(r => r && typeof r === 'object' && !Array.isArray(r)))
     return rows.map(r => Object.fromEntries(Object.entries(r as object).map(([k, v]) => [k, String(v ?? '')])))
   return rowsOf(rows)
+}
+/** A whole table's rows, the header first. Given as objects by heading, the headings are the header: those the table
+ *  has keep their order, new ones come after. (1 Jan 2027: addTable and setRows refused what addRows takes.) */
+function wholeRows(rows: unknown, head: string[] = []): string[][] {
+  const given = rowsToAdd(rows)
+  if (given.some(Array.isArray)) return given as string[][]
+  const key = (h: string) => words(h).toLowerCase()
+  const keys = [...new Map((given as Record<string, string>[]).flatMap(r => Object.keys(r)).map(k => [key(k), words(k)])).values()]
+  const had = head.filter(h => keys.some(k => key(k) === key(h)))
+  const all = [...had, ...keys.filter(k => !had.some(h => key(h) === key(k)))]
+  return [all, ...(given as Record<string, string>[]).map(r => all.map(h => r[Object.keys(r).find(k => key(k) === key(h)) ?? ''] ?? ''))]
 }
 function rowsOf(rows: unknown): string[][] {
   const out = typeof rows === 'string' ? rowsFromText(rows) : Array.isArray(rows) ? rows.map(r => (Array.isArray(r) ? r.map(c => String(c ?? '')) : r && typeof r === 'object' ? null : [String(r ?? '')])) : []
@@ -396,7 +409,12 @@ const boardPrimitive = definePrimitive({
       // a section made just big enough for what's in it
       fitSection: (section: string) => call('onFitSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section')),
       // a section taken off the board: its cards stay, unless withCards is true (it waits for the user's Allow)
-      removeSection: (section: string, withCards?: unknown) => call('onRemoveSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), withCards === true || words(withCards).toLowerCase() === 'true'),
+      // (one that went with the group it was in, or a moment ago: nothing left to do, and the steps after it still run)
+      removeSection: (section: string, withCards?: unknown) => {
+        const names = context.options().sectionNames || []
+        if (!names.some(n => n.toLowerCase() === words(section).toLowerCase()) && groupsGone.has(words(section).toLowerCase())) return `"${words(section)}" is off the board already: nothing to remove.`
+        return call('onRemoveSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), withCards === true || words(withCards).toLowerCase() === 'true')
+      },
       // a section folded to its bar (what's in it out of sight, where it was), or opened again (fold false)
       foldSection: (section: string, fold?: unknown) => call('onFoldSection')(pick(context.options().sectionNames || [], section, x => x, x => x, 'section'), !(fold === false || words(fold).toLowerCase() === 'false')),
       // a section tucked away at the top with what's in it, or brought back (tuck false)
@@ -436,7 +454,7 @@ const boardPrimitive = definePrimitive({
         return track(post<{ path: string }>('/api/pages', { title: words(title) || 'Page', html: page, ...(by ? { by } : {}) }).then(r => call('onShow')(r.path, where)))
       },
       addTable: (title: string, rows: unknown, s?: string) => {
-        return track(call('onAddTable')(words(title) || 'Table', rowsOf(rows), into(s)))
+        return track(call('onAddTable')(words(title) || 'Table', wholeRows(rows), into(s)))
       },
       // flashcards and quiz questions on a study card: [{ q, a, choices?, hint?, write?, why? }] (choices: 2 to 6, the answer among them; why: shown once answered)
       addStudy: (title: string, cards: unknown, s?: string) => track(call('onAddStudy')(words(title) || 'Flashcards', cardsOf(cards), into(s))),
@@ -563,7 +581,7 @@ type CardOptions = {
   onFold?: (fold: boolean) => void
   onFocus?: () => void
   onMoveToSpace?: (space: string) => void
-  onRename?: (title: string) => void
+  onRename?: (title: string) => void | Promise<void>
   onColor?: (color: StickyColor) => void
   /** a diagram shape: its fill (white, yellow, peach, pink, green, blue, purple) */
   onFill?: (color: string) => void
@@ -607,7 +625,7 @@ const SIDES: Record<string, Side> = { right: 'right', left: 'left', below: 'belo
 export type TableChange = {
   setCell?: [row: unknown, column: unknown, text: string]
   addRows?: RowGiven[]
-  setRows?: string[][]
+  setRows?: RowGiven[]
   removeRow?: unknown
   sortBy?: [column: unknown, desc: boolean]
   setType?: [column: unknown, type: unknown, options?: unknown]
@@ -652,7 +670,10 @@ const cardPrimitive = definePrimitive({
       unfold: () => call('onFold')(false),
       focus: () => call('onFocus')(),
       moveToSpace: (space: string) => call('onMoveToSpace')(pick(context.options().spaces || [], space, s => s, s => s, 'space')),
-      rename: (title: string) => call('onRename')(words(title)),
+      rename: (title: string) => {
+        const r = call('onRename')(words(title))
+        if (r instanceof Promise) return track(r)
+      },
       setColor: (color: string) => {
         if (context.options().onFill) {
           const f = words(color).toLowerCase()
@@ -682,7 +703,7 @@ const cardPrimitive = definePrimitive({
       showContents: () => call('onVeil')(false),
       setCell: (row: unknown, column: unknown, text: string) => track(call('onTable')({ setCell: [row, column, String(text ?? '')] })),
       addRows: (rows: unknown) => track(call('onTable')({ addRows: rowsToAdd(rows) })),
-      setRows: (rows: unknown) => track(call('onTable')({ setRows: rowsOf(rows) })),
+      setRows: (rows: unknown) => track(call('onTable')({ setRows: rowsToAdd(rows) })),
       removeRow: (row: unknown) => track(call('onTable')({ removeRow: row })),
       // the rows under the header in order of one column: 'asc' (A to Z, small to big) or 'desc'
       sortBy: (column: unknown, order?: unknown) => track(call('onTable')({ sortBy: [column, /^(desc|z)/i.test(String(order ?? ''))] })),
@@ -1498,6 +1519,26 @@ export function BoardAgent() {
     const t: CardTimes = d.added || (boardSince && !d.born) ? { found: true, added: d.added, changed: d.changed, by: d.madeBy, since: boardSince } : { found: false }
     return { ...content, onBoard: cardTimesLine(t, d.madeBy) }
   }
+  /** A table, or a page or file shown, called something else, as the user's own rename does it (a file's name on the disk stays). */
+  const renameCard = async (c: Built, title: string) => {
+    if (!title) throw new Error('Give the new title.')
+    if (c.type === 'item') {
+      await post(`/api/shown/${c.ref}`, { title })
+      emit('shown', { id: c.ref })
+      emit('shown-renamed', { id: c.ref })
+    } else {
+      // (what the user typed in it a moment ago is saved first, under the name it was typed in)
+      const wait: Promise<unknown>[] = []
+      emit('table-flush', { path: c.ref, wait })
+      await Promise.all(wait)
+      const r = await post<{ path: string }>('/api/tables/rename', { path: c.ref, title })
+      tableLive.move(c.ref, r.path)
+      for (const n of rf.getNodes() as CardNode[]) if (n.type === 'table' && n.data.ref === c.ref) board.retarget(n.id, r.path)
+      await tables.reload()
+    }
+    await frame()
+    said(`Claude renamed ${c.title} to "${title}"`)
+  }
   const readCard = (c: Built): CardContent => {
     if (!visibleIds.has(c.id)) throw new Error("That card isn't shared with you.")
     const { peek, ...rest } = c.content
@@ -1717,8 +1758,14 @@ export function BoardAgent() {
   // that would go with it, a card folded away in it or joined to it too
   useEffect(() =>
     onOwnSection(name => {
+      let id = ''
       try {
-        const s = rf.getNode(pick(sectionListRef.current, name, x => x.id, x => x.name, 'section').id) as CardNode | undefined
+        id = pick(sectionListRef.current, name, x => x.id, x => x.name, 'section').id
+      } catch {
+        return true // (no such group: nothing would be removed, so nothing to ask the user; the step says what it found)
+      }
+      try {
+        const s = rf.getNode(id) as CardNode | undefined
         return !!s && s.data.madeBy === 'Claude' && board.groupPackage(s.id).every(n => n.data.madeBy === 'Claude')
       } catch {
         return false
@@ -2152,7 +2199,7 @@ export function BoardAgent() {
       rows.push(...added)
       done = `Claude added ${ch.addRows.length === 1 ? 'a row' : `${ch.addRows.length} rows`} to ${title}`
     } else if (ch.setRows) {
-      rows = ch.setRows
+      rows = wholeRows(ch.setRows, rows[0])
       if (rows.length > t.rows.length) move = { axis: 'row', at: t.rows.length, n: rows.length - t.rows.length }
       done = `Claude rewrote ${title}`
     } else if (ch.removeRow !== undefined) {
@@ -2181,17 +2228,24 @@ export function BoardAgent() {
       if (type === 'date') rows = rows.map((r, i) => (i ? r.map((v, j) => (j === c ? stored(v, next) : v)) : r))
       done = `Claude made ${head[c]?.trim() || `column ${c + 1}`} a ${type} column`
     } else if (ch.highlight) {
-      const c = col(ch.highlight[0])
-      const w = words(ch.highlight[1]).toLowerCase()
+      const given = ch.highlight
+      if (given.slice(0, 2).some(x => x && typeof x === 'object')) throw new Error('highlight takes highlight(column, when, value?, color?, row?), for example highlight("Status", "equals", "Late", "red"). One row by its number can\'t be tinted: give the rule its cells meet.')
+      const c = col(given[0])
+      // a word the column holds and no rule, then a colour ("Status", "Good", "green"): the cells that say so
+      const isCell = rows.slice(1).some(r => words(r[c]).toLowerCase() === words(given[1]).toLowerCase())
+      const isShade = (SHADES as string[]).includes(words(given[2]).toLowerCase().replace(/\b(whole )?row\b/, '').trim())
+      if (words(given[1]) && isCell && (isShade || given[2] === undefined) && !/^(empty|overdue|ticked)$/i.test(words(given[1]))) ch = { highlight: [given[0], 'equals', given[1], given[2], given[3]] }
+      const hl = ch.highlight!
+      const w = words(hl[1]).toLowerCase()
       // (overdue first: it starts with "over")
       const when: When | undefined = /^(overdue|past|late|before today)/.test(w) ? 'overdue' : /^(above|over|greater|more|>|after)/.test(w) ? 'above' : /^(below|under|less|<|before$)/.test(w) ? 'below' : /^(equals?|is|=|==)$/.test(w) ? 'equals' : /^contain/.test(w) ? 'contains' : /^(empty|blank|missing)/.test(w) ? 'empty' : /^(ticked|checked|done|true)/.test(w) ? 'ticked' : undefined
       if (!when) throw new Error('A rule is above, below, equals or contains (with a value), or empty, overdue (a date before today) or ticked.')
-      const value = words(ch.highlight[2])
+      const value = words(hl[2])
       if (['above', 'below', 'equals', 'contains'].includes(when) && !value) throw new Error(`"${when}" needs a value to compare with.`)
       // the colour, and whether the whole row takes it ("row", true, or "yellow row")
-      const shadeWord = words(ch.highlight[3]).toLowerCase().replace(/\b(whole )?row\b/, '').trim()
+      const shadeWord = words(hl[3]).toLowerCase().replace(/\b(whole )?row\b/, '').trim()
       const color = (SHADES as string[]).includes(shadeWord) ? (shadeWord as Shade) : 'red'
-      const wholeRow = ch.highlight[4] === true || /row/i.test(words(ch.highlight[4])) || /\brow\b/i.test(words(ch.highlight[3]))
+      const wholeRow = hl[4] === true || /row/i.test(words(hl[4])) || /\brow\b/i.test(words(hl[3]))
       const was = settingOf(t.meta, c) ?? {}
       meta = withSetting(t.meta, c, { ...was, rules: [...(was.rules ?? []), { when, ...(['above', 'below', 'equals', 'contains'].includes(when) ? { value } : {}), color, ...(wholeRow ? { row: true } : {}) }] })
       done = `Claude highlighted ${wholeRow ? 'rows' : 'cells'} by ${head[c]?.trim() || `column ${c + 1}`}`
@@ -2286,6 +2340,10 @@ export function BoardAgent() {
 
   // the cards a new section goes round, when the box round them would hold others too (a group is what lies in its box):
   // put side by side in open ground near where the first is, so the section holds them and nothing else
+  const putAway = (id: string) => {
+    const n = rf.getNode(id)
+    return !!n && !!(n.data.tucked || n.data.inside || n.data.shelf)
+  }
   const gatherClear = (ids: string[]) => {
     const all = rf.getNodes() as CardNode[]
     const mine = ids.map(id => all.find(n => n.id === id)).filter((n): n is CardNode => !!n && !n.hidden)
@@ -3305,6 +3363,8 @@ export function BoardAgent() {
           // all on one other board (a chat's own, while the user reads this one): the group is made there, out of sight
           const elsewhere = new Set(named.map(c => c.spaceId))
           if (away.length === named.length && elsewhere.size === 1) {
+            const hid = named.filter(c => putAway(c.id))
+            if (hid.length) throw new Error(`${hid.map(c => `"${c.title}"`).join(', ')} ${hid.length === 1 ? 'is' : 'are'} put away on the board "${spaceName(away[0].spaceId)}", so the group would miss ${hid.length === 1 ? 'it' : 'them'}: switchSpace there first, then try again.`)
             const id = board.addSectionAway(away[0].spaceId, named.map(c => c.id), title)
             if (!id) throw new Error(`Could not make the group "${title}" on the other board.`)
             touchCard(id, 'made')
@@ -3333,6 +3393,21 @@ export function BoardAgent() {
             })
             await clearSection(id, ids)
           }
+          // tucked away, on the shelf or in a folded group: brought back first, as moveToSection does (1 Jan 2027: the group
+          // was made round none of them, empty, and the answer said done)
+          const back = named.filter(c => putAway(c.id))
+          if (back.length)
+            return (async () => {
+              for (const c of back) {
+                if (putAway(c.id)) board.untuck(c.id)
+                await new Promise(r => setTimeout(r, 250))
+              }
+              const still = back.filter(c => putAway(c.id))
+              if (still.length) throw new Error(`${still.map(c => `"${c.title}"`).join(', ')} didn't come back: bringBack() on ${still.length === 1 ? 'it' : 'them'}, then try again.`)
+              gatherClear([...ids])
+              for (let f = 0; f < 3; f++) await frame()
+              await make()
+            })()
           if (!gatherClear([...ids])) return make()
           return (async () => {
             for (let f = 0; f < 3; f++) await frame()
@@ -3363,6 +3438,10 @@ export function BoardAgent() {
           const s = id && rf.getNode(id)
           if (!s) throw new Error(`No section "${name}".`)
           const inside = withCards ? board.groupPackage(s.id).map(n => n.id) : []
+          for (const g of [s.id, ...inside]) {
+            const gone = sectionList.find(x => x.id === g)?.name
+            if (gone) groupsGone.add(gone.toLowerCase())
+          }
           board.removeCards([s.id, ...inside])
           said(withCards ? `Claude took the group "${name}" off, with what was in it` : `Claude took the group "${name}" off (its cards stay)`)
         }}
@@ -3455,7 +3534,9 @@ export function BoardAgent() {
                       () => said(t ? `Claude named the note "${t}"` : "Claude took the note's title off"),
                       (e: Error) => said(e.message),
                     )
-                : undefined
+                : c.type === 'table' || c.type === 'item'
+                  ? t => (touchCard(c.id, 'writing'), renameCard(c, t))
+                  : undefined
             }
             onColor={c.value.kind === 'sticky note' ? color => (touchCard(c.id, 'arranging'), board.setColor(c.id, color)) : undefined}
             onRemove={() => board.removeCard(c.id)}

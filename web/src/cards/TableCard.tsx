@@ -228,6 +228,8 @@ export function TableCard({ id, data, selected }: NodeProps<CardNode>) {
   const saveRef = useRef(save)
   saveRef.current = save
 
+  // about to be renamed by an agent: what was typed is saved first
+  useEffect(() => onEvent('table-flush', (d: { path?: string; wait?: Promise<unknown>[] }) => void (d.path === data.ref && d.wait?.push(save()))), [data.ref, save])
   // written elsewhere (Claude, or Cockpit in another window): read it again, unless this is our own save
   useEffect(
     () =>
