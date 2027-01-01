@@ -67,7 +67,7 @@ export function PhonePanel({ phone, reload }: { phone: PhoneStatus | null; reloa
             <ToRun
               say={
                 <>
-                  {phone.host} doesn't let Cockpit in yet. Run this there once, then press Test. It puts a small script in a folder of its own, lets this {computer} run that and nothing else, and shows the folder on your Tailscale network.
+                  {phone.host} doesn't let Cockpit in yet. Run this there once, then press Test. It asks for your password there, and makes an account that can only take in your boards, apart from your own. Your devices see them over Tailscale.
                 </>
               }
               text={phone.setup}
@@ -254,7 +254,7 @@ function Below({ phone, busy, run, onMove, onLetGo }: { phone: PhoneStatus; busy
       <div ref={intoView} className="grid gap-2">
         <p className="text-[12.5px]">
           {open === 'stuck'
-            ? 'Disconnected anyway, the copies stay there, locked, until you delete the folder yourself (services/cockpit-phone).'
+            ? 'Disconnected anyway, the copies stay there, locked, until you delete the folder yourself (/srv/cockpit-phone).'
             : there
               ? "Your boards' copies are deleted from the server, and your phone can't open them any more. Your boards stay here as they are."
               : 'Nothing of yours is on it.'}

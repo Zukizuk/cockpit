@@ -5,8 +5,8 @@
 //   - phone-pack.js turns a board into an index and pieces (texts, pictures, files), each named by what's in it.
 //   - Everything is scrambled here with a code only this computer and the phone have: the server holds what it can't
 //     read. (AES-256-GCM; its two keys are made from the code.)
-//   - It goes over SSH, with a key let in to run one script (server/data/phone/receive.py), which keeps the pieces in a
-//     folder `tailscale serve` shows to the user's own devices. Only what the server doesn't have yet is sent, and what
+//   - It goes over SSH, to an account made for it there (server/data/phone/setup.sh), with a key let in to run one script
+//     (receive.py), which keeps the pieces in a folder `tailscale serve` shows to the user's own devices. Only what the server doesn't have yet is sent, and what
 //     no board needs any more is removed there. Nothing on the server can reach this computer.
 //
 // Another computer of the user's can send its boards there too, with the same code: the phone shows them together.
@@ -36,6 +36,7 @@ const KNOWN = () => path.join(DIR(), 'known_hosts')
 const SPOOL = () => path.join(DIR(), 'packed')
 export const STANDIN = () => path.join(DIR(), 'standin')
 const SCRIPT = appPath('server', 'data', 'phone', 'receive.py')
+const SETUP = appPath('server', 'data', 'phone', 'setup.sh')
 const PAGE = () => process.env.COCKPIT_PHONE_PAGE || appPath('web', 'dist', 'phone')
 
 /** What this script of ours must be able to do on the server (receive.py's VERSION). */
@@ -222,7 +223,7 @@ export function status() {
     code: s.code.replace(/.{4}(?=.)/g, '$&-'),
     address: s.address,
     link: s.address ? `${s.address}#k=${s.code}` : '',
-    setup: s.host === 'standin' ? '' : setupText(s),
+    setup: s.host === 'standin' ? '' : setupText(),
     serve: s.folder ? serveCommand(s.folder) : '',
     sentAt: s.sent?.at || 0,
     // each board put on the phone, and whether it's there yet; then those no longer kept up to date, and those on their way off
@@ -234,33 +235,17 @@ export function status() {
 }
 
 const serveCommand = folder => `sudo tailscale serve --bg --https=4790 "${folder}"`
-/** What to run on the server once: the script in its folder, this computer's key let in to run it and nothing else, and
- *  the folder shown to the user's own devices. Run again it changes nothing. (Its comments have no quotes or brackets:
- *  pasted in a shell that doesn't take comments, zsh, those would swallow what comes after.) */
-function setupText(s) {
+/** What to run on the server once (setup.sh): it makes an account of its own there, lets this computer's key in to run the
+ *  script and nothing else, and shows the folder to the user's own devices. */
+function setupText() {
   const key = publicHalf(KEY())
-  return [
-    `# Cockpit on my phone: run this on the server, as ${s.host.split('@')[0]}`,
-    'at="$HOME/services/cockpit-phone"',
-    'keys="$HOME/.ssh/authorized_keys"',
-    'mkdir -p "$at/www" "$HOME/.ssh" && chmod 700 "$HOME/.ssh"',
-    `cat > "$at/receive.py" <<'COCKPIT'`,
-    fs.readFileSync(SCRIPT, 'utf8').trimEnd(),
-    'COCKPIT',
-    '# lets this computer run that script and nothing else',
-    `if ! grep -qsF '${key.split(' ')[1]}' "$keys"; then`,
-    // (the file as it was stays beside it)
-    '  [ -f "$keys" ] && cp -p "$keys" "$keys.before-cockpit-phone"',
-    // (a last line with no end to it would run into ours, and neither key would work)
-    '  [ -s "$keys" ] && [ -n "$(tail -c 1 "$keys")" ] && echo >> "$keys"',
-    `  echo "restrict,command=\\"/usr/bin/python3 '$at/receive.py'\\" ${key}" >> "$keys" && chmod 600 "$keys"`,
-    'fi',
-    '# shown to your own devices, over Tailscale',
-    serveCommand('$at/www'),
-  ].join('\n')
+  const fill = { __SCRIPT__: fs.readFileSync(SCRIPT, 'utf8').trimEnd(), __KEY_ITSELF__: key.split(' ')[1], __KEY__: key }
+  return fs.readFileSync(SETUP, 'utf8').trimEnd().replace(/__(SCRIPT|KEY_ITSELF|KEY)__/g, m => fill[m])
 }
+/** Where Cockpit signs in: the account made for it, on the server the user gave as me@host. */
+const loginAt = host => `cockpit-phone@${host.split('@')[1]}`
 
-/** The server to keep the phone's copies on: user@host, or "standin" (a folder here). Its key and code are made now. */
+/** The server to keep the phone's copies on: user@host, the user being who runs the setup there, or "standin" (a folder here). Its key and code are made now. */
 export function setup(host) {
   const h = String(host ?? '').trim()
   if (!h) throw new UserError('Give your server as user@host')
@@ -291,7 +276,7 @@ function connect(s) {
     s.host === 'standin'
       ? (fs.mkdirSync(STANDIN(), { recursive: true }), spawn(process.env.COCKPIT_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), [SCRIPT, STANDIN()], { windowsHide: true }))
       : // (-C: the page's own files aren't scrambled, and travel at a third of their size)
-        spawn(sshProgram(), ['-C', ...OUR_KEY_ONLY, ...sshArgs({ key: KEY(), known: KNOWN(), host: s.host }), `echo ${NOT_OURS}`], { windowsHide: true })
+        spawn(sshProgram(), ['-C', ...OUR_KEY_ONLY, ...sshArgs({ key: KEY(), known: KNOWN(), host: loginAt(s.host) }), `echo ${NOT_OURS}`], { windowsHide: true })
   const cantStart = why => new Error(`Could not start ${s.host === 'standin' ? 'Python' : 'ssh'}: ${why}`)
   const answers = []
   let wake = null

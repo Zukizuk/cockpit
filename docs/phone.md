@@ -8,7 +8,7 @@ server there is nothing to turn on or to set up, and Cockpit's menus don't menti
 
 ## What you need
 
-- A server you reach with SSH, running Linux, with `/usr/bin/python3` (most have it).
+- A server you reach with SSH, running Linux, with `/usr/bin/python3` (most have it), where you can use `sudo`.
 - [Tailscale](https://tailscale.com) on that server and on your phone, signed in to the same account. It's what lets
   your own devices, and nobody else's, open the page.
 
@@ -18,11 +18,15 @@ Once for each computer:
 
 1. Open **Settings → Add-ons**. At the bottom, press **Have a server of your own? Show what it can do**. Under
    **Boards on my phone**, type your server as `user@host` and press **Connect**.
-2. Cockpit shows what to run on the server. Press **Copy it**, run it there, then press **Test**. It does three things:
-   - makes the folder `~/services/cockpit-phone`, for one small script and the copies;
-   - lets this computer's own key run that script and nothing else. Your `authorized_keys` as it was stays beside it,
-     as `authorized_keys.before-cockpit-phone`;
+2. Cockpit shows what to run on the server. Press **Copy it**, run it there as yourself (it asks for your password), then
+   press **Test**. It does three things:
+   - makes an account of its own, `cockpit-phone`, with no password, and its folder `/srv/cockpit-phone`, which your own
+     account can't look in;
+   - lets this computer's own key run one small script there, as that account, and nothing else;
    - shows the copies to your own devices, with `tailscale serve` on port 4790.
+
+   It stops, with nothing changed, if that name, folder or port is used for something else. Your own account, its keys
+   and your other Tailscale addresses stay as they are.
 3. Open a board's menu (its name, top left) and press **Show on my phone**. A small phone beside the board's name says
    it's there and kept up to date. Point at it to see how it's doing.
 4. Back in Settings, press **Open it on my phone** and point your phone's camera at the code. On an iPhone, press
@@ -88,9 +92,10 @@ included, sees files it can't read: how many there are, how big, and when they c
 Two things to know:
 
 - **The link and the QR code carry the code.** Keep them to yourself.
-- **The page itself comes from the server.** Whoever can change files in that folder could change the page, and the
-  changed one could read your boards when you next open it. That's anything that runs as the same user there, and anyone
-  who took over the server. If that would matter for a board, leave it off.
+- **The page itself comes from the server.** Whoever can change files in its folder could change the page, and the
+  changed one could read your boards when you next open it. An agent working under your own account there can't, unless
+  that account gets admin rights without your password: with `sudo` set up that way, or with Docker, which amounts to the
+  same. If that would matter for a board, leave it off.
 
 If you lose your phone, remove it from your Tailscale network. Then press **Disconnect** in Settings and connect again:
 that makes a new code.
@@ -107,12 +112,14 @@ code the first one shows under **Open it on my phone**.
 - **The small phone beside a board's name is amber:** point at it to see why. Cockpit tries again by itself, and until
   then the phone shows the board as it was.
 - **"This code opens nothing here":** the computer has a new code. Scan it again from Settings.
+- **"Permission denied", after you ran the setup:** some servers let in only the accounts their SSH settings name
+  (`AllowUsers` or `AllowGroups`). Add `cockpit-phone` there.
 - **A page shows without some of its data:** a page that loads files by itself while it runs can't do that on the
   phone. Everything written in it still shows.
 
 ## Taking it all off
 
-**Disconnect**, in Settings, deletes the copies. The script, its key and the empty page stay on the server. To remove
+**Disconnect**, in Settings, deletes the copies. The account, its script and the empty page stay on the server. To remove
 those too, run these there:
 
 ```bash
@@ -120,10 +127,12 @@ sudo tailscale serve --https=4790 off
 ```
 
 ```bash
-rm -r ~/services/cockpit-phone
+sudo userdel cockpit-phone
 ```
 
-Then take the line that ends in `cockpit-phone` out of `~/.ssh/authorized_keys`.
+```bash
+sudo rm -r /srv/cockpit-phone
+```
 
 ## How it's built
 
@@ -131,6 +140,7 @@ Then take the line that ends in `cockpit-phone` out of `~/.ssh/authorized_keys`.
   pieces, each named by what's in it, so only what changed is sent again. `phone-pictures.js` makes the small pictures:
   with the Mac's own tools, or PowerShell on Windows. On Linux there are none, and the phone shows words or an icon.
 - `server/data/phone/receive.py` is the script on the server. Its top says what it's asked and what it answers.
+  `setup.sh`, beside it, is what you run there once.
 - `web/phone/` is the phone's page, built by `npm run build` into `web/dist/phone`. It shares the board's styles and the
   parts that draw cards (`web/src/lib`), and the computer sends it to the server along with the boards.
 - To try it without a server, run a second Cockpit with its own folders and connect it to `standin`. It runs the same
