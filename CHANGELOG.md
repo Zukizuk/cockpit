@@ -14,6 +14,7 @@ Newest first. Each change is listed under New, Improved or Fixed.
 - An agent takes back a question of its own that you answered in the chat, without waiting for your Allow.
 - An agent that put a card in Focus can go on working: it leaves that Focus by itself. Yours is left alone.
 - On a Mac and Linux, agents listening to the board are told to stop when an update installs, not while it downloads.
+- Agents can add to your board while Cockpit is closed: a new card, a table cell or a comment waits, and goes in when you open Cockpit. The agent is told how it went.
 
 **Fixed**
 - On a Mac, a part of the board copied as a picture had no pictures in it, and an agent looking at the board saw it black while Cockpit was behind other windows.
